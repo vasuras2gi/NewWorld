@@ -1,0 +1,286 @@
+import { useEffect, useRef, useState } from "react";
+import { useGameStore } from "../entities/store/useGameStore";
+import { CHEAT_LIST } from "../engine/CheatManager";
+import Minimap from "./Minimap.jsx";
+import AnimationStudio from "./AnimationStudio.jsx";
+
+export default function HUD() {
+  const fps = useGameStore((s) => s.fps);
+  const drawCalls = useGameStore((s) => s.drawCalls);
+  const speed = useGameStore((s) => s.speed);
+  const wantedLevel = useGameStore((s) => s.wantedLevel);
+  const crimeHeat = useGameStore((s) => s.crimeHeat);
+  const mode = useGameStore((s) => s.mode);
+  const health = useGameStore((s) => s.health);
+  const isWasted = useGameStore((s) => s.isWasted);
+  const damageFlash = useGameStore((s) => s.damageFlash);
+  const weaponName = useGameStore((s) => s.weaponName);
+  const ammo = useGameStore((s) => s.ammo);
+  const combo = useGameStore((s) => s.combo);
+  const promptText = useGameStore((s) => s.promptText);
+  const weatherLabel = useGameStore((s) => s.weatherLabel);
+  const clockText = useGameStore((s) => s.clockText);
+  const cheatToast = useGameStore((s) => s.cheatToast);
+
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [cheatOpen, setCheatOpen] = useState(false);
+  const [cheatInput, setCheatInput] = useState("");
+  const cheatInputRef = useRef(null);
+
+  const toggleStudio = (nextState) => {
+    setStudioOpen((prev) => {
+      const val = typeof nextState === "boolean" ? nextState : !prev;
+      if (val) setCheatOpen(false);
+      window.__ANIM_STUDIO__?.setOpen(val);
+      return val;
+    });
+  };
+
+  useEffect(() => {
+    const onKey = (e) => {
+      const inInput = document.activeElement?.tagName === "INPUT";
+      if (e.code === "KeyB" && !inInput) {
+        toggleStudio();
+      } else if ((e.code === "Slash" || e.code === "Enter") && !inInput && !studioOpen) {
+        e.preventDefault();
+        document.exitPointerLock?.();
+        setCheatOpen(true);
+        setTimeout(() => cheatInputRef.current?.focus(), 20);
+      } else if (e.code === "Escape" && cheatOpen) {
+        setCheatOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [studioOpen, cheatOpen]);
+
+  const submitCheat = (e) => {
+    e.preventDefault();
+    if (cheatInput.trim()) {
+      window.__CHEATS__?.execute(cheatInput);
+    }
+    setCheatInput("");
+    setCheatOpen(false);
+  };
+
+  return (
+    <>
+      {/* Top-Left Debug + Controls */}
+      <div style={{
+        position: "fixed", top: 12, left: 12, padding: "8px 12px",
+        background: "rgba(0, 0, 0, 0.65)", color: "#00ff88",
+        fontFamily: "monospace", fontSize: "12px", borderRadius: "6px",
+        userSelect: "none", lineHeight: 1.45,
+      }}>
+        <div>FPS: {fps} | Calls: {drawCalls} | {clockText} | {weatherLabel}</div>
+        <div style={{ color: "#bbb", marginTop: 2 }}>
+          F: Car | Space: Jump | V: Melee | C: Crouch | Q: Cover | E: Pickup | 1-4: Guns | /: Cheats
+        </div>
+        <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+          <button
+            onClick={() => toggleStudio()}
+            style={{
+              padding: "3px 8px", background: "#0284c7",
+              color: "#fff", border: "none", borderRadius: 4, cursor: "pointer", fontSize: 11,
+            }}
+          >
+            {studioOpen ? "Close Anim Studio [B]" : "Anim Studio [B]"}
+          </button>
+          <button
+            onClick={() => {
+              document.exitPointerLock?.();
+              setCheatOpen((p) => !p);
+              setTimeout(() => cheatInputRef.current?.focus(), 20);
+            }}
+            style={{
+              padding: "3px 8px", background: "#7c3aed",
+              color: "#fff", border: "none", borderRadius: 4, cursor: "pointer", fontSize: 11,
+            }}
+          >
+            Cheats [/]
+          </button>
+        </div>
+      </div>
+
+      {/* GTA Classic Cheat Activated Toast Banner */}
+      {cheatToast && (
+        <div style={{
+          position: "fixed", top: 96, left: 12, padding: "8px 14px",
+          background: "rgba(0, 0, 0, 0.85)", color: "#facc15",
+          borderLeft: "4px solid #facc15", borderRadius: 4,
+          fontFamily: "monospace", fontSize: 13, fontWeight: "bold",
+          pointerEvents: "none", letterSpacing: "0.5px",
+          boxShadow: "0 4px 16px rgba(0,0,0,0.6)",
+        }}>
+          {cheatToast}
+        </div>
+      )}
+
+      {/* Interactive Cheat Code Console [/ or Enter] */}
+      {cheatOpen && (
+        <div style={{
+          position: "fixed", bottom: 110, left: "50%", transform: "translateX(-50%)",
+          width: 460, maxWidth: "92vw", background: "rgba(9, 13, 22, 0.94)",
+          border: "1px solid rgba(167, 139, 250, 0.5)", borderRadius: 10,
+          padding: 12, fontFamily: "monospace", color: "#e2e8f0", zIndex: 60,
+          backdropFilter: "blur(8px)",
+        }}>
+          <form onSubmit={submitCheat} style={{ display: "flex", gap: 6 }}>
+            <input
+              ref={cheatInputRef}
+              value={cheatInput}
+              onChange={(e) => setCheatInput(e.target.value)}
+              placeholder="Type cheat (e.g. TOOFAN, BARISH, HESOYAM, GUNS, NOCOPS)..."
+              style={{
+                flex: 1, padding: "7px 10px", background: "#020617", color: "#facc15",
+                border: "1px solid #475569", borderRadius: 5, fontFamily: "monospace",
+                textTransform: "uppercase", outline: "none",
+              }}
+            />
+            <button type="submit" style={{ padding: "0 14px", background: "#22c55e", color: "#052e16", fontWeight: "bold", border: "none", borderRadius: 5, cursor: "pointer" }}>
+              Apply
+            </button>
+            <button type="button" onClick={() => setCheatOpen(false)} style={{ padding: "0 10px", background: "#ef4444", color: "#fff", border: "none", borderRadius: 5, cursor: "pointer" }}>
+              ✕
+            </button>
+          </form>
+
+          {/* 1-Click Quick Cheat Chips */}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 8 }}>
+            {CHEAT_LIST.map((c) => (
+              <button
+                key={c.code}
+                type="button"
+                title={c.desc}
+                onClick={() => { window.__CHEATS__?.execute(c.code); setCheatOpen(false); }}
+                style={{
+                  padding: "3px 7px", fontSize: 10.5, background: "#1e293b", color: "#cbd5e1",
+                  border: "1px solid #334155", borderRadius: 4, cursor: "pointer",
+                }}
+              >
+                {c.code}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Top-Right Wanted Stars / Crime Heat */}
+      {!studioOpen && (
+        <div style={{
+          position: "fixed", top: 16, right: 24, textAlign: "right",
+          pointerEvents: "none", userSelect: "none",
+        }}>
+          {wantedLevel > 0 ? (
+            <div style={{ fontSize: "26px", letterSpacing: "4px", textShadow: "0 2px 6px rgba(0,0,0,0.8)" }}>
+              {[1, 2, 3, 4, 5].map((star) => (
+                <span key={star} style={{ color: star <= wantedLevel ? "#ffcc00" : "rgba(255,255,255,0.2)" }}>★</span>
+              ))}
+            </div>
+          ) : crimeHeat > 1 ? (
+            <div style={{ background: "rgba(0,0,0,0.65)", padding: "5px 10px", borderRadius: 6 }}>
+              <div style={{ color: "#f59e0b", fontFamily: "monospace", fontSize: 11, marginBottom: 3 }}>
+                CRIME HEAT
+              </div>
+              <div style={{ width: 110, height: 6, background: "#333", borderRadius: 3, overflow: "hidden" }}>
+                <div style={{ width: `${Math.min(100, (crimeHeat / 55) * 100)}%`, height: "100%", background: "#f59e0b" }} />
+              </div>
+            </div>
+          ) : null}
+        </div>
+      )}
+
+      {combo >= 2 && mode === "foot" && !studioOpen && (
+        <div style={{
+          position: "fixed", top: "24%", right: 32, pointerEvents: "none",
+          fontFamily: "Impact, sans-serif", color: "#38bdf8",
+          textShadow: "0 3px 12px rgba(0,0,0,0.9)", textAlign: "right",
+        }}>
+          <div style={{ fontSize: "42px", lineHeight: 1 }}>{combo}x</div>
+          <div style={{ fontSize: "13px", letterSpacing: "2px", color: "#e0f2fe" }}>FREE-FLOW COMBO</div>
+        </div>
+      )}
+
+      {promptText && mode === "foot" && !studioOpen && !cheatOpen && (
+        <div style={{
+          position: "fixed", bottom: 90, left: "50%", transform: "translateX(-50%)",
+          padding: "7px 16px", background: "rgba(0,0,0,0.75)", color: "#fde047",
+          fontFamily: "monospace", fontSize: "13px", borderRadius: "6px",
+          border: "1px solid rgba(253,224,71,0.4)", pointerEvents: "none",
+        }}>
+          {promptText}
+        </div>
+      )}
+
+      {!studioOpen && (
+        <div style={{
+          position: "fixed", bottom: 20, right: 24, padding: "10px 18px",
+          background: "rgba(0, 0, 0, 0.72)", color: "#ffffff",
+          fontFamily: "monospace", borderRadius: "8px", textAlign: "right",
+          pointerEvents: "none", userSelect: "none",
+          border: "1px solid rgba(255,255,255,0.15)",
+        }}>
+          {mode === "car" ? (
+            <>
+              <div style={{ fontSize: "28px", fontWeight: "bold", lineHeight: 1 }}>{speed}</div>
+              <div style={{ fontSize: "11px", color: "#aaa" }}>KM/H</div>
+            </>
+          ) : (
+            <>
+              <div style={{ fontSize: "14px", fontWeight: "bold", color: "#38bdf8" }}>{weaponName}</div>
+              <div style={{ fontSize: "12px", color: "#ddd", marginTop: 2 }}>
+                {weaponName === "FREE HANDS" ? "LMB: Punch | RMB: Kick | Space+LMB: Jump Punch" : `AMMO: ${ammo} | V: Melee`}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {mode === "foot" && weaponName !== "FREE HANDS" && !studioOpen && (
+        <div style={{
+          position: "fixed", top: "50%", left: "50%",
+          transform: "translate(-50%, -50%)",
+          color: "rgba(255, 255, 255, 0.9)", fontSize: "22px",
+          fontWeight: "bold", pointerEvents: "none", userSelect: "none",
+        }}>+</div>
+      )}
+
+      <div style={{
+        position: "fixed", bottom: 188, left: 20, width: 160, height: 10,
+        background: "rgba(0,0,0,0.65)", borderRadius: "4px", overflow: "hidden",
+        border: "1px solid rgba(255,255,255,0.25)", pointerEvents: "none",
+      }}>
+        <div style={{
+          width: `${Math.max(0, health)}%`, height: "100%",
+          background: health > 35 ? "#2ecc71" : "#e74c3c",
+          transition: "width 0.15s ease",
+        }} />
+      </div>
+
+      {damageFlash > 0 && (
+        <div style={{
+          position: "fixed", inset: 0, pointerEvents: "none",
+          boxShadow: `inset 0 0 90px rgba(255, 20, 20, ${damageFlash * 0.7})`,
+        }} />
+      )}
+
+      {isWasted && (
+        <div style={{
+          position: "fixed", inset: 0, background: "rgba(0,0,0,0.65)",
+          display: "flex", flexDirection: "column", alignItems: "center",
+          justifyContent: "center", pointerEvents: "none", userSelect: "none",
+        }}>
+          <div style={{
+            fontSize: "76px", fontWeight: 900, letterSpacing: "8px",
+            color: "#e63946", textShadow: "0 6px 24px rgba(0,0,0,0.9)",
+            fontFamily: "Impact, sans-serif",
+          }}>WASTED</div>
+          <div style={{ color: "#ccc", fontFamily: "monospace", marginTop: 8 }}>Respawning...</div>
+        </div>
+      )}
+
+      <AnimationStudio open={studioOpen} onClose={() => toggleStudio(false)} />
+      <Minimap />
+    </>
+  );
+}

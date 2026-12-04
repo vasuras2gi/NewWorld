@@ -1,0 +1,193 @@
+import * as THREE from 'three';
+
+export class CoverSystem {
+  // Fast local-space OBB raycast against a car (2.3m x 1.55m x 4.6m)
+  static rayHitCar(origin, dir, carMesh) {
+    const pos = carMesh.position;
+    const rot = carMesh.rotation.y;
+    const cos = Math.cos(rot);
+    const sin = Math.sin(rot);
+
+    // Transform ray origin & dir into car local space (-rot)
+    const dx = origin.x - pos.x;
+    const dz = origin.z - pos.z;
+    const ox = dx * cos - dz * sin;
+    const oy = origin.y - pos.y;
+    const oz = dx * sin + dz * cos;
+
+    const rdx = dir.x * cos - dir.z * sin;
+    const rdy = dir.y;
+    const rdz = dir.x * sin + dir.z * cos;
+
+    const invX = Math.abs(rdx) > 1e-6 ? 1 / rdx : 1e9;
+    const invY = Math.abs(rdy) > 1e-6 ? 1 / rdy : 1e9;
+    const invZ = Math.abs(rdz) > 1e-6 ? 1 / rdz : 1e9;
+
+    const tx1 = (-1.15 - ox) * invX;
+    const tx2 = (1.15 - ox) * invX;
+    const ty1 = (0.05 - oy) * invY;
+    const ty2 = (1.58 - oy) * invY;
+    const tz1 = (-2.3 - oz) * invZ;
+    const tz2 = (2.3 - oz) * invZ;
+
+    const tmin = Math.max(Math.min(tx1, tx2), Math.min(ty1, ty2), Math.min(tz1, tz2));
+    const tmax = Math.min(Math.max(tx1, tx2), Math.max(ty1, ty2), Math.max(tz1, tz2));
+
+    if (tmax >= 0 && tmin <= tmax && tmin > 0.05) return tmin;
+    return Infinity;
+  }
+
+  static rayHitBuilding(origin, dir, box) {
+    const invX = Math.abs(dir.x) > 1e-6 ? 1 / dir.x : 1e9;
+    const invZ = Math.abs(dir.z) > 1e-6 ? 1 / dir.z : 1e9;
+
+    const tx1 = (box.minX - origin.x) * invX;
+    const tx2 = (box.maxX - origin.x) * invX;
+    const tz1 = (box.minZ - origin.z) * invZ;
+    const tz2 = (box.maxZ - origin.z) * invZ;
+
+    const tmin = Math.max(Math.min(tx1, tx2), Math.min(tz1, tz2));
+    const tmax = Math.min(Math.max(tx1, tx2), Math.max(tz1, tz2));
+
+    if (tmax >= 0 && tmin <= tmax && tmin > 0.05) {
+      const hitY = origin.y + dir.y * tmin;
+      if (hitY >= 0 && hitY <= 52) return tmin;
+    }
+    return Infinity;
+  }
+
+  // Returns nearest cover hit distance for bullets (Buildings + All Cars + Ground)
+  static raycastCover(origin, dir, maxDist, chunkManager, carMeshes = []) {
+    let bestDist = maxDist;
+    let hitType = 'none';
+    let hitCar = null;
+
+    // 1. Ground plane
+    if (dir.y < -0.001) {
+      const tGround = -origin.y / dir.y;
+      if (tGround > 0.1 && tGround < bestDist) {
+        bestDist = tGround;
+        hitType = 'ground';
+      }
+    }
+
+    // 2. Buildings
+    if (chunkManager) {
+      const colliders = chunkManager.getActiveColliders();
+      for (const boxes of colliders.values()) {
+        for (let i = 0; i < boxes.length; i++) {
+          const t = this.rayHitBuilding(origin, dir, boxes[i]);
+          if (t < bestDist) {
+            bestDist = t;
+            hitType = 'building';
+          }
+        }
+      }
+    }
+
+    // 3. Cars (Real bullet cover!)
+    for (let i = 0; i < carMeshes.length; i++) {
+      const car = carMeshes[i];
+      if (!car || !car.visible) continue;
+      const t = this.rayHitCar(origin, dir, car);
+      if (t < bestDist) {
+        bestDist = t;
+        hitType = 'car';
+        hitCar = car;
+      }
+    }
+
+    return { hit: hitType !== 'none', dist: bestDist, type: hitType, hitCar };
+  }
+
+  // Segment check for flying enemy bullets (blocks bullets behind cars & walls)
+  static segmentBlocked(from, to, chunkManager, carMeshes = []) {
+    const dir = new THREE.Vector3().subVectors(to, from);
+    const len = dir.length();
+    if (len < 0.001) return null;
+    dir.divideScalar(len);
+
+    const res = this.raycastCover(from, dir, len, chunkManager, carMeshes);
+    if (res.hit) {
+      return {
+        point: from.clone().addScaledVector(dir, res.dist),
+        type: res.type,
+      };
+    }
+    return null;
+  }
+
+  // Finds nearest wall or car within 2.3m so Player can snap to Cover (Q key)
+  static findNearestCover(playerPos, chunkManager, carMeshes = []) {
+    let best = null;
+    let bestDist = 2.3;
+
+    // 1. Check nearby Buildings (High Cover)
+    if (chunkManager) {
+      const colliders = chunkManager.getActiveColliders();
+      for (const boxes of colliders.values()) {
+        for (let i = 0; i < boxes.length; i++) {
+          const b = boxes[i];
+          const cx = Math.max(b.minX, Math.min(playerPos.x, b.maxX));
+          const cz = Math.max(b.minZ, Math.min(playerPos.z, b.maxZ));
+          const dx = playerPos.x - cx;
+          const dz = playerPos.z - cz;
+          const dist = Math.hypot(dx, dz);
+
+          if (dist > 0.01 && dist < bestDist) {
+            bestDist = dist;
+            const nx = dx / dist;
+            const nz = dz / dist;
+            best = {
+              x: cx + nx * 0.52,
+              z: cz + nz * 0.52,
+              nx,
+              nz,
+              type: 'high',
+            };
+          }
+        }
+      }
+    }
+
+    // 2. Check nearby Cars (Low Cover - auto crouch behind car!)
+    for (let i = 0; i < carMeshes.length; i++) {
+      const car = carMeshes[i];
+      if (!car || !car.visible) continue;
+
+      const rot = car.rotation.y;
+      const cos = Math.cos(rot);
+      const sin = Math.sin(rot);
+      const dx = playerPos.x - car.position.x;
+      const dz = playerPos.z - car.position.z;
+
+      // Local space relative to car
+      const lx = dx * cos - dz * sin;
+      const lz = dx * sin + dz * cos;
+
+      const cx = Math.max(-1.15, Math.min(lx, 1.15));
+      const cz = Math.max(-2.3, Math.min(lz, 2.3));
+      const dlx = lx - cx;
+      const dlz = lz - cz;
+      const dist = Math.hypot(dlx, dlz);
+
+      if (dist > 0.01 && dist < bestDist) {
+        bestDist = dist;
+        const lnx = dlx / dist;
+        const lnz = dlz / dist;
+        const snapLx = cx + lnx * 0.55;
+        const snapLz = cz + lnz * 0.55;
+
+        // Rotate snap point & normal back to world space (+rot)
+        const wx = car.position.x + snapLx * cos + snapLz * sin;
+        const wz = car.position.z - snapLx * sin + snapLz * cos;
+        const wnx = lnx * cos + lnz * sin;
+        const wnz = -lnx * sin + lnz * cos;
+
+        best = { x: wx, z: wz, nx: wnx, nz: wnz, type: 'low' };
+      }
+    }
+
+    return best;
+  }
+}

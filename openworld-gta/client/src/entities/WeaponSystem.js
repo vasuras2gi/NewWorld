@@ -1,0 +1,802 @@
+import * as THREE from 'three';
+import { CoverSystem } from '../physics/CoverSystem';
+import { getTerrainHeight } from '../world/Terrain';
+
+export class WeaponSystem {
+  constructor(scene, camera) {
+    this.scene = scene;
+    this.camera = camera;
+    this.lastShot = 0;
+
+    this.dummy = new THREE.Object3D();
+    this.color = new THREE.Color();
+    this.rayOrigin = new THREE.Vector3();
+    this.baseDir = new THREE.Vector3();
+    this.rayDir = new THREE.Vector3();
+    this.muzzlePos = new THREE.Vector3();
+    this.hitPoint = new THREE.Vector3();
+    this.bulletDir = new THREE.Vector3();
+    this.prevPos = new THREE.Vector3();
+    this.rightVec = new THREE.Vector3();
+    this.upVec = new THREE.Vector3(0, 1, 0);
+
+    // 1. Pooled High-Speed Bullet & Sniper Vapor Tracers (per-instance color!)
+    this.maxBullets = 48;
+    this.bulletMesh = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.05, 0.05, 1.35),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
+      this.maxBullets
+    );
+    this.bulletMesh.frustumCulled = false;
+    this.bullets = [];
+    for (let i = 0; i < this.maxBullets; i++) {
+      this.bullets.push({
+        active: false, pos: new THREE.Vector3(), vel: new THREE.Vector3(),
+        quat: new THREE.Quaternion(), life: 0, maxLife: 0.4, scaleX: 1, scaleZ: 1,
+      });
+      this.hideInstance(this.bulletMesh, i);
+    }
+    this.bulletMesh.instanceMatrix.needsUpdate = true;
+    this.scene.add(this.bulletMesh);
+
+    // 2. Pooled Sparks (Cover / Metal)
+    this.maxSparks = 90;
+    this.sparkIdx = 0;
+    this.sparkMesh = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.1, 0.1, 0.1),
+      new THREE.MeshBasicMaterial({ color: 0xffaa22, toneMapped: false }),
+      this.maxSparks
+    );
+    this.sparkMesh.frustumCulled = false;
+    this.sparks = Array.from({ length: this.maxSparks }, () => ({
+      active: false, pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0, maxLife: 0.3,
+    }));
+    for (let i = 0; i < this.maxSparks; i++) this.hideInstance(this.sparkMesh, i);
+    this.sparkMesh.instanceMatrix.needsUpdate = true;
+    this.scene.add(this.sparkMesh);
+
+    // 3. Pooled Blood Mist
+    // 3. Pooled Fine Velocity-Stretched Blood Spray & Mist (Zero Big Balls!)
+    this.maxBlood = 160;
+    this.bloodIdx = 0;
+    const bloodDropGeo = new THREE.ConeGeometry(0.018, 0.14, 4);
+    bloodDropGeo.rotateX(Math.PI / 2);
+    this.bloodMesh = new THREE.InstancedMesh(
+      bloodDropGeo,
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+      this.maxBlood
+    );
+    this.bloodMesh.frustumCulled = false;
+    this.bloods = Array.from({ length: this.maxBlood }, () => ({
+      active: false, pos: new THREE.Vector3(), vel: new THREE.Vector3(),
+      life: 0, maxLife: 0.35, baseScale: 1,
+    }));
+    for (let i = 0; i < this.maxBlood; i++) this.hideInstance(this.bloodMesh, i);
+    this.bloodMesh.instanceMatrix.needsUpdate = true;
+    this.scene.add(this.bloodMesh);
+
+    // 4. Multi-Effect Muzzle Particles (Flames, Gun Smoke, Brass Shells, Flamethrower Stream & RPG Trails!)
+    this.maxMuzzleParts = 220;
+    this.muzzleIdx = 0;
+    this.muzzlePartMesh = new THREE.InstancedMesh(
+      new THREE.DodecahedronGeometry(0.14, 0),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
+      this.maxMuzzleParts
+    );
+    this.muzzlePartMesh.frustumCulled = false;
+    this.muzzleParts = Array.from({ length: this.maxMuzzleParts }, () => ({
+      active: false, pos: new THREE.Vector3(), vel: new THREE.Vector3(),
+      life: 0, maxLife: 0.4, startScale: 0.5, endScale: 1.5, gravity: 0, drag: 0.2,
+      isFlameDmg: false, damage: 0, onCarHit: null,
+    }));
+    for (let i = 0; i < this.maxMuzzleParts; i++) this.hideInstance(this.muzzlePartMesh, i);
+    this.muzzlePartMesh.instanceMatrix.needsUpdate = true;
+    this.scene.add(this.muzzlePartMesh);
+
+    // 5. Live RPG-7 Rocket Projectiles (Pool of 6)
+    this.rockets = [];
+    const rocketGeo = new THREE.CylinderGeometry(0.05, 0.06, 0.55, 6);
+    rocketGeo.rotateX(Math.PI / 2);
+    const rocketMat = new THREE.MeshBasicMaterial({ color: 0xff9922, toneMapped: false });
+    for (let i = 0; i < 6; i++) {
+      const mesh = new THREE.Mesh(rocketGeo, rocketMat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.rockets.push({
+        active: false, mesh, pos: new THREE.Vector3(), vel: new THREE.Vector3(),
+        life: 0, trailTimer: 0, onExplode: null,
+      });
+    }
+
+    // 6. Active Burning Targets (Flamethrower DoT + Rising Fire Visuals)
+    this.burningTargets = new Map();
+  }
+
+  hideInstance(mesh, index) {
+    this.dummy.position.set(0, -50, 0);
+    this.dummy.scale.set(0, 0, 0);
+    this.dummy.updateMatrix();
+    mesh.setMatrixAt(index, this.dummy.matrix);
+  }
+
+  spawnMuzzleParticle({
+    x, y, z, vx, vy, vz,
+    colorHex = 0xffaa22, life = 0.25, startScale = 0.4, endScale = 1.1,
+    gravity = 0, drag = 0.15, isFlameDmg = false, damage = 0,
+  }) {
+    const idx = this.muzzleIdx;
+    this.muzzleIdx = (this.muzzleIdx + 1) % this.maxMuzzleParts;
+    const p = this.muzzleParts[idx];
+    p.active = true;
+    p.pos.set(x, y, z);
+    p.vel.set(vx, vy, vz);
+    p.maxLife = life;
+    p.life = life;
+    p.startScale = startScale;
+    p.endScale = endScale;
+    p.gravity = gravity;
+    p.drag = drag;
+    p.isFlameDmg = isFlameDmg;
+    p.damage = damage;
+
+    this.color.setHex(colorHex);
+    this.muzzlePartMesh.setColorAt(idx, this.color);
+    if (this.muzzlePartMesh.instanceColor) this.muzzlePartMesh.instanceColor.needsUpdate = true;
+  }
+
+  // Weapon-Specific Muzzle Particle Signature (Sparks + Gun Smoke + Brass Shells + RPG Backblast!)
+  emitWeaponMuzzleFX(def, origin, forwardDir) {
+    const fx = def.muzzleFX;
+    if (!fx) return;
+
+    this.rightVec.crossVectors(forwardDir, this.upVec).normalize();
+
+    // 1. Directional Muzzle Flame Sparks
+    for (let i = 0; i < fx.count; i++) {
+      const spread = def.id === 'shotgun' ? 3.8 : def.id === 'sniper' ? 1.8 : 2.2;
+      const spd = fx.speed * (0.55 + Math.random() * 0.75);
+      this.spawnMuzzleParticle({
+        x: origin.x, y: origin.y, z: origin.z,
+        vx: forwardDir.x * spd + (Math.random() - 0.5) * spread,
+        vy: forwardDir.y * spd + (Math.random() - 0.5) * spread,
+        vz: forwardDir.z * spd + (Math.random() - 0.5) * spread,
+        colorHex: i % 2 === 0 ? fx.color : 0xfff3c4,
+        life: 0.08 + Math.random() * 0.10,
+        startScale: 0.25 * fx.flashScale,
+        endScale: 0.05,
+        gravity: 3,
+        drag: 0.05,
+      });
+    }
+
+    // 2. Expanding Gunpowder Smoke Puffs
+    for (let i = 0; i < fx.smoke; i++) {
+      const isRpg = def.id === 'rpg';
+      const dirSign = isRpg && i >= fx.smoke * 0.5 ? -1.4 : 1.0; // RPG Backblast behind shooter!
+      const spd = (isRpg ? 5.5 : 2.6) * (0.5 + Math.random() * 0.7) * dirSign;
+      this.spawnMuzzleParticle({
+        x: origin.x + (isRpg && dirSign < 0 ? -forwardDir.x * 1.1 : 0),
+        y: origin.y,
+        z: origin.z + (isRpg && dirSign < 0 ? -forwardDir.z * 1.1 : 0),
+        vx: forwardDir.x * spd + (Math.random() - 0.5) * 1.8,
+        vy: 0.8 + Math.random() * 1.4,
+        vz: forwardDir.z * spd + (Math.random() - 0.5) * 1.8,
+        colorHex: isRpg ? 0x64748b : 0x94a3b8,
+        life: isRpg ? 0.65 + Math.random() * 0.35 : 0.32 + Math.random() * 0.22,
+        startScale: isRpg ? 0.9 : 0.45,
+        endScale: isRpg ? 3.4 : 1.45,
+        gravity: -1.6, // Smoke gently rises!
+        drag: 0.18,
+      });
+    }
+
+    // 3. Ejecting Brass / Red Shotgun Shell Casing to the Right!
+    if (fx.shellColor) {
+      const ej = 2.6 + Math.random() * 1.4;
+      this.spawnMuzzleParticle({
+        x: origin.x - forwardDir.x * 0.25,
+        y: origin.y + 0.05,
+        z: origin.z - forwardDir.z * 0.25,
+        vx: this.rightVec.x * ej + (Math.random() - 0.5) * 0.8,
+        vy: 2.2 + Math.random() * 1.2,
+        vz: this.rightVec.z * ej + (Math.random() - 0.5) * 0.8,
+        colorHex: fx.shellColor,
+        life: 0.65,
+        startScale: 0.24,
+        endScale: 0.22,
+        gravity: 19,
+        drag: 0.8,
+      });
+    }
+  }
+
+  igniteTarget(kind, ref, duration = 4.2) {
+    const existing = this.burningTargets.get(ref);
+    if (existing) {
+      existing.timer = Math.max(existing.timer, duration);
+    } else {
+      this.burningTargets.set(ref, { kind, ref, timer: duration, tick: 0.2 });
+    }
+  }
+
+  spawnBurst(x, y, z, count = 8) {
+    for (let i = 0; i < count; i++) {
+      const idx = this.sparkIdx;
+      this.sparkIdx = (this.sparkIdx + 1) % this.maxSparks;
+      const s = this.sparks[idx];
+      s.active = true;
+      s.pos.set(x, y, z);
+      s.vel.set((Math.random() - 0.5) * 14, 2.5 + Math.random() * 8, (Math.random() - 0.5) * 14);
+      s.maxLife = 0.22 + Math.random() * 0.18;
+      s.life = s.maxLife;
+    }
+  }
+
+  spawnBlood(x, y, z, dir = { x: 0, z: 0 }, count = 14) {
+    const total = Math.round(count * 1.6);
+    const shades = [0x6e0606, 0x990b0b, 0xb91c1c, 0xdc143c];
+    for (let i = 0; i < total; i++) {
+      const idx = this.bloodIdx;
+      this.bloodIdx = (this.bloodIdx + 1) % this.maxBlood;
+      const b = this.bloods[idx];
+      const isMist = i % 3 === 0;
+      const fwdSpd = isMist ? 1.5 + Math.random() * 3.5 : 4.5 + Math.random() * 8.5;
+      const cone = isMist ? 4.8 : 2.6;
+
+      b.active = true;
+      b.pos.set(
+        x + (Math.random() - 0.5) * 0.12,
+        y + (Math.random() - 0.5) * 0.12,
+        z + (Math.random() - 0.5) * 0.12
+      );
+      b.vel.set(
+        (dir.x || 0) * fwdSpd + (Math.random() - 0.5) * cone,
+        (isMist ? 1.8 : 0.8) + Math.random() * 3.8,
+        (dir.z || 0) * fwdSpd + (Math.random() - 0.5) * cone
+      );
+      b.maxLife = isMist ? 0.22 + Math.random() * 0.14 : 0.30 + Math.random() * 0.22;
+      b.life = b.maxLife;
+      b.baseScale = isMist ? 0.45 + Math.random() * 0.4 : 0.65 + Math.random() * 0.55;
+
+      this.color.setHex(shades[i % shades.length]);
+      this.bloodMesh.setColorAt(idx, this.color);
+    }
+    if (this.bloodMesh.instanceColor) this.bloodMesh.instanceColor.needsUpdate = true;
+  }
+
+  rayTestCharacter(origin, dir, maxDist, charPos, charHeading, isDowned) {
+    const dx = charPos.x - origin.x;
+    const dz = charPos.z - origin.z;
+    const hLenSq = dir.x * dir.x + dir.z * dir.z;
+    if (hLenSq < 1e-6) return null;
+
+    const t = (dx * dir.x + dz * dir.z) / hLenSq;
+    if (t < 0.7 || t > maxDist) return null;
+
+    const hx = origin.x + dir.x * t;
+    const hy = origin.y + dir.y * t;
+    const hz = origin.z + dir.z * t;
+
+    const localY = hy - charPos.y;
+    const horizDist = Math.hypot(hx - charPos.x, hz - charPos.z);
+
+    if (isDowned) {
+      if (localY >= 0.04 && localY <= 1.15 && horizDist < 0.75) {
+        return { dist: t, zone: localY > 0.72 ? 'head' : 'torso' };
+      }
+      return null;
+    }
+
+    if (localY < 0.05 || localY > 1.88 || horizDist > 0.46) return null;
+
+    const rx = hx - charPos.x;
+    const rz = hz - charPos.z;
+    const localX = rx * Math.cos(charHeading) - rz * Math.sin(charHeading);
+
+    if (localY >= 1.48) {
+      if (horizDist <= 0.26) return { dist: t, zone: 'head' };
+      return null;
+    }
+    if (localY < 0.86) {
+      if (horizDist <= 0.34) return { dist: t, zone: localX < 0 ? 'lLeg' : 'rLeg' };
+      return null;
+    }
+    if (Math.abs(localX) > 0.20) {
+      return { dist: t, zone: localX < 0 ? 'lArm' : 'rArm' };
+    }
+    return { dist: t, zone: 'torso' };
+  }
+
+  tryShoot(
+    player,
+    npcManager,
+    policeManager,
+    chunkManager,
+    carMeshes,
+    pickupManager,
+    onCrime,
+    onCarHit = null,
+    onExplosion = null
+  ) {
+    const def = player.getActiveWeaponDef();
+    if (!def || !def.isGun) return null;
+    if (player.inCover && !player.isPeeking) return null;
+
+    const now = performance.now();
+    if (now - this.lastShot < def.fireRate) return null;
+    if (!player.consumeAmmo()) return null;
+    this.lastShot = now;
+
+    player.triggerShootAnim(def.recoil);
+    player.getMuzzleWorldPosition(this.muzzlePos);
+
+    this.camera.getWorldPosition(this.rayOrigin);
+    this.camera.getWorldDirection(this.baseDir);
+
+    // Emit custom muzzle particles (flames, smoke, brass shells, RPG backblast!)
+    this.emitWeaponMuzzleFX(def, this.muzzlePos, this.baseDir);
+
+    // ==================== 1. RPG-7 ROCKET PROJECTILE ====================
+    if (def.projectileType === 'rocket') {
+      const r = this.rockets.find((item) => !item.active) || this.rockets[0];
+      r.active = true;
+      r.pos.copy(this.muzzlePos).addScaledVector(this.baseDir, 0.35);
+      r.vel.copy(this.baseDir).multiplyScalar(42);
+      r.life = 4.2;
+      r.trailTimer = 0;
+      r.onExplode = onExplosion;
+      r.mesh.position.copy(r.pos);
+      r.mesh.lookAt(r.pos.x + r.vel.x, r.pos.y + r.vel.y, r.pos.z + r.vel.z);
+      r.mesh.visible = true;
+      if (onCrime) onCrime(25, 'kill');
+      return def;
+    }
+
+    // ==================== 2. FLAMETHROWER VOLUMETRIC STREAM ====================
+    if (def.projectileType === 'flame') {
+      for (let f = 0; f < 3; f++) {
+        const spd = 16 + Math.random() * 5;
+        this.spawnMuzzleParticle({
+          x: this.muzzlePos.x,
+          y: this.muzzlePos.y,
+          z: this.muzzlePos.z,
+          vx: this.baseDir.x * spd + (Math.random() - 0.5) * 2.4,
+          vy: this.baseDir.y * spd + (Math.random() - 0.5) * 1.6 + 0.6,
+          vz: this.baseDir.z * spd + (Math.random() - 0.5) * 2.4,
+          colorHex: f === 0 ? 0xffef5c : f === 1 ? 0xff7b00 : 0xff2e00,
+          life: 0.62 + Math.random() * 0.24,
+          startScale: 0.65,
+          endScale: 3.1,
+          gravity: -2.4, // Fire rises!
+          drag: 0.35,
+          isFlameDmg: f === 0,
+          damage: def.damage,
+        });
+      }
+      if (onCrime) onCrime(6, 'minor');
+      return def;
+    }
+
+    // ==================== 3. HITSCAN & .50 SNIPER VAPOR RAIL ====================
+    const spreadMult = player.isCrouching || player.isPeeking ? 0.55 : 1.0;
+    const isSniper = def.projectileType === 'sniper';
+    let shotCrimeSev = 0;
+    let shotCrimeType = 'minor';
+
+    for (let p = 0; p < def.pellets; p++) {
+      this.rayDir.copy(this.baseDir);
+      this.rayDir.x += (Math.random() - 0.5) * def.spread * spreadMult * 2;
+      this.rayDir.y += (Math.random() - 0.5) * def.spread * spreadMult * 2;
+      this.rayDir.z += (Math.random() - 0.5) * def.spread * spreadMult * 2;
+      this.rayDir.normalize();
+
+      const coverHit = CoverSystem.raycastCover(this.rayOrigin, this.rayDir, def.range, chunkManager, carMeshes);
+      let hitDist = coverHit.dist;
+      let hitType = coverHit.hit ? 'surface' : 'none';
+      let hitZone = 'torso';
+      let hitNpc = null;
+      let hitOfficerUnit = null;
+
+      for (let i = 0; i < npcManager.npcs.length; i++) {
+        const npc = npcManager.npcs[i];
+        if ((!npc.mesh.visible && !npc.liveRagdoll) || npc.state === 'respawning' || npc.state === 'dying' || npc.state === 'finisher_locked') continue;
+        const isOnGround = npc.state === 'downed' || npc.state === 'knockdown';
+        const res = this.rayTestCharacter(
+          this.rayOrigin, this.rayDir, hitDist,
+          npc.mesh.position, npc.mesh.rotation.y, isOnGround
+        );
+        if (res) {
+          hitDist = res.dist;
+          hitZone = res.zone;
+          hitNpc = npc;
+          hitOfficerUnit = null;
+          hitType = 'npc';
+        }
+      }
+
+      if (policeManager) {
+        const officers = policeManager.getShootableOfficers();
+        for (let i = 0; i < officers.length; i++) {
+          const unit = officers[i];
+          const isOnGround = unit.officerState === 'downed' || unit.officerState === 'knockdown';
+          const res = this.rayTestCharacter(
+            this.rayOrigin, this.rayDir, hitDist,
+            unit.officer.position, unit.officer.rotation.y, isOnGround
+          );
+          if (res) {
+            hitDist = res.dist;
+            hitZone = res.zone;
+            hitOfficerUnit = unit;
+            hitNpc = null;
+            hitType = 'cop';
+          }
+        }
+      }
+
+      this.hitPoint.copy(this.rayOrigin).addScaledVector(this.rayDir, hitDist);
+      this.bulletDir.subVectors(this.hitPoint, this.muzzlePos);
+      const travelDist = this.bulletDir.length() || 1;
+      this.bulletDir.divideScalar(travelDist);
+
+      const bIdx = this.bullets.findIndex((item) => !item.active);
+      const slot = bIdx !== -1 ? bIdx : 0;
+      const b = this.bullets[slot];
+      b.active = true;
+
+      if (isSniper) {
+        // Persistent glowing .50 BMG supersonic vapor beam!
+        b.pos.copy(this.muzzlePos).addScaledVector(this.bulletDir, travelDist * 0.5);
+        b.vel.set(0, 0, 0);
+        b.maxLife = 0.42;
+        b.life = 0.42;
+        b.scaleX = 0.85;
+        b.scaleZ = travelDist / 1.35;
+        this.color.setHex(0xe0f2fe);
+      } else {
+        b.pos.copy(this.muzzlePos);
+        b.vel.copy(this.bulletDir).multiplyScalar(170);
+        b.maxLife = Math.min(travelDist / 170, 0.7);
+        b.life = b.maxLife;
+        b.scaleX = def.id === 'shotgun' ? 0.75 : 1.0;
+        b.scaleZ = def.id === 'shotgun' ? 0.65 : 1.0;
+        this.color.setHex(def.id === 'smg' ? 0xfde047 : 0xffee66);
+      }
+      this.bulletMesh.setColorAt(slot, this.color);
+      if (this.bulletMesh.instanceColor) this.bulletMesh.instanceColor.needsUpdate = true;
+
+      this.dummy.position.copy(this.muzzlePos);
+      this.dummy.lookAt(this.hitPoint);
+      b.quat.copy(this.dummy.quaternion);
+
+      const zoneMult = hitZone === 'head' ? 3.2 : (hitZone === 'torso' ? 1.0 : 0.75);
+      const finalDamage = def.damage * zoneMult;
+      const knockback = def.knockback || 10;
+      const goreOpts = { sourceType: def.goreSource || player.activeWeapon };
+
+      if (hitType === 'npc' && hitNpc) {
+        this.spawnBlood(this.hitPoint.x, this.hitPoint.y, this.hitPoint.z, this.rayDir, isSniper || hitZone === 'head' ? 18 : 9);
+        const wasAlive = hitNpc.hp > 0;
+        npcManager.damageNPC(
+          hitNpc, finalDamage, this.rayDir, knockback, pickupManager, hitZone, null, isSniper ? 0.02 : 0.2, false, goreOpts
+        );
+        const killed = wasAlive && hitNpc.hp <= 0;
+        shotCrimeSev = Math.max(shotCrimeSev, killed ? 28 : 12);
+        if (killed && shotCrimeType !== 'cop') shotCrimeType = 'kill';
+      } else if (hitType === 'cop' && hitOfficerUnit) {
+        this.spawnBlood(this.hitPoint.x, this.hitPoint.y, this.hitPoint.z, this.rayDir, isSniper || hitZone === 'head' ? 18 : 10);
+        const wasAlive = hitOfficerUnit.hp > 0;
+        policeManager.damageOfficer(
+          hitOfficerUnit, finalDamage, this.rayDir, knockback, pickupManager, hitZone, null, isSniper ? 0.02 : 0.2, goreOpts
+        );
+        const killed = wasAlive && hitOfficerUnit.hp <= 0;
+        shotCrimeSev = Math.max(shotCrimeSev, killed ? 55 : 22);
+        shotCrimeType = 'cop';
+      } else if (hitType === 'surface') {
+        this.spawnBurst(this.hitPoint.x, this.hitPoint.y, this.hitPoint.z, isSniper ? 14 : (p === 0 ? 8 : 3));
+        if (coverHit.type === 'car' && coverHit.hitCar && onCarHit) {
+          onCarHit(coverHit.hitCar, def.damage * (isSniper ? 0.75 : 0.45));
+        }
+      }
+    }
+
+    if (onCrime) onCrime(shotCrimeSev > 0 ? shotCrimeSev : 3, shotCrimeType);
+    return def;
+  }
+
+  updateParticles(list, mesh, delta, gravity) {
+    let dirty = false;
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      if (!s.active) continue;
+      dirty = true;
+
+      s.life -= delta;
+      if (s.life <= 0) {
+        s.active = false;
+        this.hideInstance(mesh, i);
+        continue;
+      }
+
+      s.vel.y -= gravity * delta;
+      s.pos.addScaledVector(s.vel, delta);
+      const floorY = getTerrainHeight(s.pos.x, s.pos.z) + 0.04;
+      if (s.pos.y < floorY) {
+        s.pos.y = floorY;
+        s.vel.y *= -0.25;
+        s.vel.x *= 0.6;
+        s.vel.z *= 0.6;
+      }
+
+      const scale = s.life / s.maxLife;
+      this.dummy.position.copy(s.pos);
+      this.dummy.rotation.set(s.life * 8, s.life * 6, 0);
+      this.dummy.scale.set(scale, scale, scale);
+      this.dummy.updateMatrix();
+      mesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    if (dirty) mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  update(
+    delta,
+    {
+      npcManager = null,
+      policeManager = null,
+      chunkManager = null,
+      carMeshes = null,
+      pickupManager = null,
+      onCarHit = null,
+      onExplosion = null,
+    } = {}
+  ) {
+    // 1. Update Bullet & Sniper Vapor Trails
+    let bulletsDirty = false;
+    for (let i = 0; i < this.maxBullets; i++) {
+      const b = this.bullets[i];
+      if (!b.active) continue;
+      bulletsDirty = true;
+
+      b.life -= delta;
+      if (b.life <= 0) {
+        b.active = false;
+        this.hideInstance(this.bulletMesh, i);
+        continue;
+      }
+
+      b.pos.addScaledVector(b.vel, delta);
+      const fade = b.vel.lengthSq() < 0.01 ? Math.max(0.05, b.life / b.maxLife) : 1.0;
+      this.dummy.position.copy(b.pos);
+      this.dummy.quaternion.copy(b.quat);
+      this.dummy.scale.set(b.scaleX * fade, b.scaleX * fade, b.scaleZ);
+      this.dummy.updateMatrix();
+      this.bulletMesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    if (bulletsDirty) this.bulletMesh.instanceMatrix.needsUpdate = true;
+
+    // 2. Update Live RPG-7 Rockets
+    for (let i = 0; i < this.rockets.length; i++) {
+      const r = this.rockets[i];
+      if (!r.active) continue;
+
+      r.life -= delta;
+      this.prevPos.copy(r.pos);
+      r.vel.y -= 2.4 * delta; // Realistic rocket arc drop
+      r.pos.addScaledVector(r.vel, delta);
+      r.mesh.position.copy(r.pos);
+      r.mesh.lookAt(r.pos.x + r.vel.x, r.pos.y + r.vel.y, r.pos.z + r.vel.z);
+
+      // Smoke & Flame Exhaust Trail
+      r.trailTimer -= delta;
+      if (r.trailTimer <= 0) {
+        r.trailTimer = 0.022;
+        this.spawnMuzzleParticle({
+          x: r.pos.x, y: r.pos.y, z: r.pos.z,
+          vx: (Math.random() - 0.5) * 1.4, vy: 0.8, vz: (Math.random() - 0.5) * 1.4,
+          colorHex: Math.random() > 0.4 ? 0x94a3b8 : 0xff7b00,
+          life: 0.48, startScale: 0.55, endScale: 2.3, gravity: -1.5, drag: 0.2,
+        });
+      }
+
+      let hit = r.life <= 0 || r.pos.y <= getTerrainHeight(r.pos.x, r.pos.z) + 0.15;
+      if (!hit && chunkManager && carMeshes) {
+        const blk = CoverSystem.segmentBlocked(this.prevPos, r.pos, chunkManager, carMeshes);
+        if (blk) {
+          r.pos.copy(blk.point);
+          hit = true;
+        }
+      }
+      if (!hit && npcManager) {
+        for (let n = 0; n < npcManager.npcs.length; n++) {
+          const npc = npcManager.npcs[n];
+          if (!npc.mesh.visible || npc.state === 'respawning') continue;
+          const dx = npc.mesh.position.x - r.pos.x;
+          const dz = npc.mesh.position.z - r.pos.z;
+          const dy = npc.mesh.position.y + 1.0 - r.pos.y;
+          if (dx * dx + dy * dy + dz * dz < 1.35) { hit = true; break; }
+        }
+      }
+
+      if (hit) {
+        r.active = false;
+        r.mesh.visible = false;
+        const cb = r.onExplode || onExplosion;
+        if (cb) cb(r.pos.clone(), true); // true = rocket shockwave flips nearby cars!
+      }
+    }
+
+    // 3. Update Multi-Effect Muzzle & Flamethrower Particles
+    let mDirty = false;
+    for (let i = 0; i < this.maxMuzzleParts; i++) {
+      const p = this.muzzleParts[i];
+      if (!p.active) continue;
+      mDirty = true;
+
+      p.life -= delta;
+      if (p.life <= 0) {
+        p.active = false;
+        this.hideInstance(this.muzzlePartMesh, i);
+        continue;
+      }
+
+      p.vel.y -= p.gravity * delta;
+      const damp = Math.pow(p.drag, delta);
+      p.vel.x *= damp;
+      p.vel.z *= damp;
+      p.pos.addScaledVector(p.vel, delta);
+
+      const floorY = getTerrainHeight(p.pos.x, p.pos.z) + 0.05;
+      if (p.pos.y < floorY) {
+        p.pos.y = floorY;
+        p.vel.y *= -0.3;
+        p.vel.x *= 0.55;
+        p.vel.z *= 0.55;
+      }
+
+      // Flamethrower Fireball Collision & Ignition!
+      if (p.isFlameDmg) {
+        if (npcManager) {
+          for (let n = 0; n < npcManager.npcs.length; n++) {
+            const npc = npcManager.npcs[n];
+            if ((!npc.mesh.visible && !npc.liveRagdoll) || npc.state === 'respawning' || npc.state === 'dying') continue;
+            const dx = npc.mesh.position.x - p.pos.x;
+            const dz = npc.mesh.position.z - p.pos.z;
+            if (dx * dx + dz * dz < 1.45) {
+              npcManager.damageNPC(npc, p.damage, { x: p.vel.x * 0.05, z: p.vel.z * 0.05 }, 3, pickupManager, 'torso', null, 0.2, false, { sourceType: 'fire' });
+              this.igniteTarget('npc', npc, 4.5);
+              if (npc.state === 'walk' || npc.state === 'aggro') npc.state = 'flee';
+              p.isFlameDmg = false;
+              break;
+            }
+          }
+        }
+        if (p.isFlameDmg && policeManager) {
+          const officers = policeManager.getShootableOfficers();
+          for (let c = 0; c < officers.length; c++) {
+            const u = officers[c];
+            const dx = u.officer.position.x - p.pos.x;
+            const dz = u.officer.position.z - p.pos.z;
+            if (dx * dx + dz * dz < 1.45) {
+              policeManager.damageOfficer(u, p.damage, { x: p.vel.x * 0.05, z: p.vel.z * 0.05 }, 3, pickupManager, 'torso', null, 0.2, { sourceType: 'fire' });
+              this.igniteTarget('cop', u, 4.5);
+              p.isFlameDmg = false;
+              break;
+            }
+          }
+        }
+        if (p.isFlameDmg && carMeshes && onCarHit) {
+          for (let c = 0; c < carMeshes.length; c++) {
+            const cm = carMeshes[c];
+            const dx = cm.position.x - p.pos.x;
+            const dz = cm.position.z - p.pos.z;
+            if (dx * dx + dz * dz < 5.2) {
+              onCarHit(cm, p.damage * 1.4);
+              p.isFlameDmg = false;
+              break;
+            }
+          }
+        }
+      }
+
+      const prog = 1 - p.life / p.maxLife;
+      const sc = THREE.MathUtils.lerp(p.startScale, p.endScale, prog) * (prog > 0.72 ? (1 - prog) / 0.28 : 1);
+      this.dummy.position.copy(p.pos);
+      this.dummy.rotation.set(prog * 5, prog * 4, 0);
+      this.dummy.scale.setScalar(Math.max(0.01, sc));
+      this.dummy.updateMatrix();
+      this.muzzlePartMesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    if (mDirty) this.muzzlePartMesh.instanceMatrix.needsUpdate = true;
+
+    // 4. Burn DoT & Flame Particles on Ignited NPCs / Cops
+    if (this.burningTargets.size > 0) {
+      for (const [ref, entry] of this.burningTargets.entries()) {
+        entry.timer -= delta;
+        entry.tick -= delta;
+
+        const isNpc = entry.kind === 'npc';
+        const dead = isNpc
+          ? (ref.hp <= 0 || ref.state === 'respawning')
+          : (ref.hp <= 0 || ref.officerState === 'dead' || ref.officerState === 'in_car');
+
+        if (dead || entry.timer <= 0) {
+          this.burningTargets.delete(ref);
+          continue;
+        }
+
+        const pos = isNpc ? ref.mesh.position : ref.officer.position;
+        if (Math.random() < delta * 18) {
+          this.spawnMuzzleParticle({
+            x: pos.x + (Math.random() - 0.5) * 0.45,
+            y: pos.y + 0.7 + Math.random() * 0.8,
+            z: pos.z + (Math.random() - 0.5) * 0.45,
+            vx: (Math.random() - 0.5) * 0.8,
+            vy: 2.8 + Math.random() * 1.5,
+            vz: (Math.random() - 0.5) * 0.8,
+            colorHex: Math.random() > 0.45 ? 0xff6b00 : 0xffe066,
+            life: 0.34, startScale: 0.45, endScale: 1.15, gravity: -2.0, drag: 0.5,
+          });
+        }
+
+        if (entry.tick <= 0) {
+          entry.tick = 0.35;
+          if (isNpc && npcManager) {
+            npcManager.damageNPC(ref, 10, { x: 0, z: 0 }, 1.5, pickupManager, 'torso', null, 0.1, false, { sourceType: 'fire' });
+          } else if (!isNpc && policeManager) {
+            policeManager.damageOfficer(ref, 10, { x: 0, z: 0 }, 1.5, pickupManager, 'torso', null, 0.1, { sourceType: 'fire' });
+          }
+        }
+      }
+    }
+
+    this.updateParticles(this.sparks, this.sparkMesh, delta, 26);
+    // Directional Velocity-Stretched Blood Spray Update
+    let bloodDirty = false;
+    for (let i = 0; i < this.maxBlood; i++) {
+      const b = this.bloods[i];
+      if (!b.active) continue;
+      bloodDirty = true;
+      b.life -= delta;
+      if (b.life <= 0) {
+        b.active = false;
+        this.hideInstance(this.bloodMesh, i);
+        continue;
+      }
+
+      b.vel.y -= 17 * delta;
+      b.pos.addScaledVector(b.vel, delta);
+      const floorY = getTerrainHeight(b.pos.x, b.pos.z) + 0.03;
+      if (b.pos.y < floorY) {
+        b.pos.y = floorY;
+        b.vel.multiplyScalar(0.2);
+      }
+
+      const spd = b.vel.length();
+      const fade = b.life / b.maxLife;
+      const sc = b.baseScale * fade;
+      this.dummy.position.copy(b.pos);
+      if (spd > 0.2) {
+        this.dummy.lookAt(b.pos.x + b.vel.x, b.pos.y + b.vel.y, b.pos.z + b.vel.z);
+      }
+      this.dummy.scale.set(sc * 0.85, sc * 0.85, sc * Math.min(2.6, 0.6 + spd * 0.24));
+      this.dummy.updateMatrix();
+      this.bloodMesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    if (bloodDirty) this.bloodMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  destroy() {
+    this.scene.remove(this.bulletMesh, this.sparkMesh, this.bloodMesh, this.muzzlePartMesh);
+    this.rockets.forEach((r) => this.scene.remove(r.mesh));
+    this.rockets[0]?.mesh.geometry.dispose();
+    this.rockets[0]?.mesh.material.dispose();
+    this.bulletMesh.geometry.dispose();
+    this.bulletMesh.material.dispose();
+    this.sparkMesh.geometry.dispose();
+    this.sparkMesh.material.dispose();
+    this.bloodMesh.geometry.dispose();
+    this.bloodMesh.material.dispose();
+    this.muzzlePartMesh.geometry.dispose();
+    this.muzzlePartMesh.material.dispose();
+    this.burningTargets.clear();
+  }
+}

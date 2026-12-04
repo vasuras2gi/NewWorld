@@ -1,0 +1,381 @@
+import * as THREE from 'three';
+import { SkyDome } from './SkyDome';
+
+export class DayNightCycle {
+  constructor(scene, sunLight, hemiLight, chunkManager, car) {
+    this.scene = scene;
+    this.sunLight = sunLight;
+    this.hemiLight = hemiLight;
+    this.chunkManager = chunkManager;
+    this.car = car;
+
+    // 0.65 = GTA V Golden Afternoon (long dramatic building shadows immediately on boot!)
+    this.time = 0.65;
+    this.cycleSpeed = 0.0011;
+    this.nightFactor = 0;
+
+    this.skyDome = new SkyDome(this.scene);
+    this.dayZenith = new THREE.Color(0x1d4ed8);
+    this.sunsetZenith = new THREE.Color(0x312e81);
+    this.nightZenith = new THREE.Color(0x060b19);
+    this.curZenith = new THREE.Color();
+    this.sunDir = new THREE.Vector3();
+
+    this.daySky = new THREE.Color(0x87ceeb);
+    this.sunsetSky = new THREE.Color(0xff844b);
+    this.nightSky = new THREE.Color(0x131d36);
+    this.lightningColor = new THREE.Color(0xdbeafe);
+    this.currentSky = new THREE.Color();
+
+    this.sunColorDay = new THREE.Color(0xfff1d6);
+    this.moonColorNight = new THREE.Color(0x8bb4f0);
+
+    this.dayHemiSky = new THREE.Color(0xddeeff);
+    this.nightHemiSky = new THREE.Color(0x6482b8);
+    this.dayHemiGround = new THREE.Color(0x2a2a2a);
+    this.nightHemiGround = new THREE.Color(0x2c3244);
+
+    // 4 High-Impact Pooled Street PointLights snapped to the 4 nearest lamps
+    this.streetLights = [];
+    for (let i = 0; i < 4; i++) {
+      const light = new THREE.PointLight(0xffc978, 0, 38, 1.35);
+      light.position.set(0, -20, 0);
+      this.scene.add(light);
+      this.streetLights.push(light);
+    }
+  }
+
+  setTime(normTime) {
+    this.time = ((normTime % 1) + 1) % 1;
+  }
+
+  getClockString() {
+    const totalMins = Math.floor(this.time * 24 * 60);
+    const hrs = Math.floor(totalMins / 60) % 24;
+    const mins = totalMins % 60;
+    return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+  }
+
+  update(delta, playerX, playerZ, fastForward = false, weatherState = null) {
+    const mult = fastForward ? 60 : 1;
+    this.time = (this.time + this.cycleSpeed * mult * delta) % 1;
+
+    const angle = (this.time - 0.25) * Math.PI * 2;
+    const sunHeight = Math.sin(angle);
+    const sunDist = 90;
+
+    const dayFactor = THREE.MathUtils.clamp((sunHeight + 0.1) / 0.4, 0, 1);
+    const nightFactor = 1 - dayFactor;
+    this.nightFactor = nightFactor;
+
+    const lightY = dayFactor > 0.05 ? Math.max(sunHeight * sunDist, 14) : 65;
+    const lightX = dayFactor > 0.05 ? playerX + Math.cos(angle) * sunDist : playerX - 45;
+    this.sunLight.position.set(lightX, lightY, playerZ + 40);
+    this.sunLight.target.position.set(playerX, 0, playerZ);
+    this.sunLight.target.updateMatrixWorld();
+    this.sunLight.color.lerpColors(this.moonColorNight, this.sunColorDay, dayFactor);
+
+    if (sunHeight > 0.2) {
+      this.currentSky.copy(this.daySky);
+      this.curZenith.copy(this.dayZenith);
+    } else if (sunHeight > -0.15) {
+      const t = (sunHeight + 0.15) / 0.35;
+      if (t < 0.5) {
+        this.currentSky.lerpColors(this.nightSky, this.sunsetSky, t * 2);
+        this.curZenith.lerpColors(this.nightZenith, this.sunsetZenith, t * 2);
+      } else {
+        this.currentSky.lerpColors(this.sunsetSky, this.daySky, (t - 0.5) * 2);
+        this.curZenith.lerpColors(this.sunsetZenith, this.dayZenith, (t - 0.5) * 2);
+      }
+    } else {
+      this.currentSky.copy(this.nightSky);
+      this.curZenith.copy(this.nightZenith);
+    }
+
+    let sunMult = 1.0;
+    let lightning = 0.0;
+    if (weatherState) {
+      sunMult = weatherState.sunMult;
+      lightning = weatherState.lightningFlash || 0;
+
+      if (weatherState.skyDarken > 0.01) {
+        this.currentSky.lerp(weatherState.skyTint, weatherState.skyDarken * (0.4 + dayFactor * 0.6));
+        this.curZenith.lerp(weatherState.skyTint, weatherState.skyDarken * 0.75);
+      }
+      if (lightning > 0.01) {
+        this.currentSky.lerp(this.lightningColor, lightning * 0.72);
+        this.curZenith.lerp(this.lightningColor, lightning * 0.6);
+      }
+      this.scene.fog.near = weatherState.fogNear;
+      this.scene.fog.far = weatherState.fogFar;
+    }
+
+    this.scene.background.copy(this.currentSky);
+    this.scene.fog.color.copy(this.currentSky);
+
+    // Sync Procedural Sky Dome (Zenith gradient + Sun disc + Night stars)
+    this.sunDir.set(Math.cos(angle), Math.max(-0.2, sunHeight), 0.42);
+    this.skyDome.update(
+      { x: playerX, y: 0, z: playerZ },
+      {
+        topColor: this.curZenith,
+        horizonColor: this.currentSky,
+        sunDir: this.sunDir,
+        sunColor: this.sunLight.color,
+        sunStrength: dayFactor * sunMult,
+        starFactor:
+          nightFactor *
+          (1 - (weatherState?.rain || 0)) *
+          (1 - (weatherState?.skyDarken || 0) * 0.7),
+      }
+    );
+
+    // Modulate IBL car/window reflections naturally across day, storm & night
+    this.scene.environmentIntensity = 0.28 + dayFactor * 0.82 * sunMult;
+
+    const moonFloor = nightFactor * 0.42;
+    this.sunLight.intensity = (dayFactor * 1.65 + moonFloor) * sunMult + lightning * 2.8;
+    this.hemiLight.intensity = (0.56 + dayFactor * 0.30) * (0.62 + sunMult * 0.38) + lightning * 1.2;
+    this.hemiLight.color.lerpColors(this.nightHemiSky, this.dayHemiSky, dayFactor);
+    this.hemiLight.groundColor.lerpColors(this.nightHemiGround, this.dayHemiGround, dayFactor);
+
+    const lampFactor = Math.max(nightFactor, weatherState ? weatherState.rain * 0.75 : 0);
+    this.chunkManager.buildingMat.emissiveIntensity = lampFactor * 1.85;
+    this.chunkManager.lampMat.emissiveIntensity = 0.25 + lampFactor * 3.4;
+    this.chunkManager.lightPoolMat.opacity = lampFactor * 0.92;
+    this.chunkManager.lightConeMat.opacity = lampFactor * 0.34;
+    this.chunkManager.setNightGlowVisible(lampFactor > 0.06);
+
+    this.car.setHeadlights(lampFactor > 0.32);
+
+    if (lampFactor > 0.05) {
+      const nearest = this.chunkManager.getNearestStreetlights(playerX, playerZ, this.streetLights.length);
+      const intensity = lampFactor * 95;
+      for (let i = 0; i < this.streetLights.length; i++) {
+        const lamp = nearest[i];
+        if (lamp) {
+          this.streetLights[i].position.set(lamp.x, (lamp.y || 0) + 5.8, lamp.z);
+          this.streetLights[i].intensity = intensity;
+        } else {
+          this.streetLights[i].intensity = 0;
+        }
+      }
+    } else {
+      for (let i = 0; i < this.streetLights.length; i++) {
+        this.streetLights[i].intensity = 0;
+      }
+    }
+  }
+}
+
+
+
+
+// import * as THREE from "three";
+// import { SkyDome } from "./SkyDome";
+
+// export class DayNightCycle {
+//   constructor(scene, sunLight, hemiLight, chunkManager, car) {
+//     this.scene = scene;
+//     this.sunLight = sunLight;
+//     this.hemiLight = hemiLight;
+//     this.chunkManager = chunkManager;
+//     this.car = car;
+
+//     this.time = 0.42; // 10:05 AM
+//     this.cycleSpeed = 0.0011; // ~15 real mins per 24h cycle (hold T to fast-forward)
+//     this.nightFactor = 0;
+
+//     this.daySky = new THREE.Color(0x87ceeb);
+//     this.sunsetSky = new THREE.Color(0xff7b47);
+//     this.nightSky = new THREE.Color(0x131d36); // Rich deep twilight blue (never pitch-black!)
+//     this.lightningColor = new THREE.Color(0xdbeafe);
+//     this.currentSky = new THREE.Color();
+
+//     this.sunColorDay = new THREE.Color(0xfff5e6);
+//     this.moonColorNight = new THREE.Color(0x8bb4f0);
+
+//     this.dayHemiSky = new THREE.Color(0xddeeff);
+//     this.nightHemiSky = new THREE.Color(0x6482b8);
+//     this.dayHemiGround = new THREE.Color(0x2a2a2a);
+//     this.nightHemiGround = new THREE.Color(0x2c3244);
+
+//     this.skyDome = new SkyDome(this.scene);
+//     this.dayZenith = new THREE.Color(0x1d4ed8);
+//     this.sunsetZenith = new THREE.Color(0x312e81);
+//     this.nightZenith = new THREE.Color(0x060b19);
+//     this.curZenith = new THREE.Color();
+//     this.sunDir = new THREE.Vector3();
+
+//     // 4 High-Impact Pooled Street PointLights snapped to the 4 nearest lamps around the player
+//     this.streetLights = [];
+//     for (let i = 0; i < 4; i++) {
+//       const light = new THREE.PointLight(0xffc978, 0, 38, 1.35);
+//       light.position.set(0, -20, 0);
+//       this.scene.add(light);
+//       this.streetLights.push(light);
+//     }
+//   }
+
+//   setTime(normTime) {
+//     this.time = ((normTime % 1) + 1) % 1;
+//   }
+
+//   getClockString() {
+//     const totalMins = Math.floor(this.time * 24 * 60);
+//     const hrs = Math.floor(totalMins / 60) % 24;
+//     const mins = totalMins % 60;
+//     return `${String(hrs).padStart(2, "0")}:${String(mins).padStart(2, "0")}`;
+//   }
+
+//   update(delta, playerX, playerZ, fastForward = false, weatherState = null) {
+//     const mult = fastForward ? 60 : 1;
+//     this.time = (this.time + this.cycleSpeed * mult * delta) % 1;
+
+//     const angle = (this.time - 0.25) * Math.PI * 2;
+//     const sunHeight = Math.sin(angle);
+//     const sunDist = 90;
+
+//     const dayFactor = THREE.MathUtils.clamp((sunHeight + 0.1) / 0.4, 0, 1);
+//     const nightFactor = 1 - dayFactor;
+//     this.nightFactor = nightFactor;
+
+//     // During night, directional light smoothly shifts to an angled high Moonlight so roads & hills stay clear!
+//     const lightY = dayFactor > 0.05 ? Math.max(sunHeight * sunDist, 14) : 65;
+//     const lightX =
+//       dayFactor > 0.05 ? playerX + Math.cos(angle) * sunDist : playerX - 45;
+//     this.sunLight.position.set(lightX, lightY, playerZ + 40);
+//     this.sunLight.target.position.set(playerX, 0, playerZ);
+//     this.sunLight.target.updateMatrixWorld();
+//     this.sunLight.color.lerpColors(
+//       this.moonColorNight,
+//       this.sunColorDay,
+//       dayFactor,
+//     );
+
+//     if (sunHeight > 0.2) {
+//       this.currentSky.copy(this.daySky);
+//     } else if (sunHeight > -0.15) {
+//       const t = (sunHeight + 0.15) / 0.35;
+//       if (t < 0.5)
+//         this.currentSky.lerpColors(this.nightSky, this.sunsetSky, t * 2);
+//       else
+//         this.currentSky.lerpColors(this.sunsetSky, this.daySky, (t - 0.5) * 2);
+//     } else {
+//       this.currentSky.copy(this.nightSky);
+//     }
+
+//     let sunMult = 1.0;
+//     let lightning = 0.0;
+//     if (weatherState) {
+//       sunMult = weatherState.sunMult;
+//       lightning = weatherState.lightningFlash || 0;
+
+//       if (weatherState.skyDarken > 0.01) {
+//         this.currentSky.lerp(
+//           weatherState.skyTint,
+//           weatherState.skyDarken * (0.4 + dayFactor * 0.6),
+//         );
+//       }
+//       if (lightning > 0.01) {
+//         this.currentSky.lerp(this.lightningColor, lightning * 0.72);
+//       }
+//       this.scene.fog.near = weatherState.fogNear;
+//       this.scene.fog.far = weatherState.fogFar;
+//     }
+
+//     this.scene.background.copy(this.currentSky);
+//     this.scene.fog.color.copy(this.currentSky);
+
+//     // Sync Procedural Sky Dome (Zenith gradient + Sun disc + Stars!)
+//     if (sunHeight > 0.2) this.curZenith.copy(this.dayZenith);
+//     else if (sunHeight > -0.15) {
+//       const t = (sunHeight + 0.15) / 0.35;
+//       if (t < 0.5)
+//         this.curZenith.lerpColors(this.nightZenith, this.sunsetZenith, t * 2);
+//       else
+//         this.curZenith.lerpColors(
+//           this.sunsetZenith,
+//           this.dayZenith,
+//           (t - 0.5) * 2,
+//         );
+//     } else this.curZenith.copy(this.nightZenith);
+
+//     if (weatherState && weatherState.skyDarken > 0.01) {
+//       this.curZenith.lerp(weatherState.skyTint, weatherState.skyDarken * 0.75);
+//     }
+//     this.sunDir.set(Math.cos(angle), Math.max(-0.2, sunHeight), 0.42);
+//     this.skyDome.update(
+//       { x: playerX, y: 0, z: playerZ },
+//       {
+//         topColor: this.curZenith,
+//         horizonColor: this.currentSky,
+//         sunDir: this.sunDir,
+//         sunColor: this.sunLight.color,
+//         sunStrength: dayFactor * sunMult,
+//         starFactor:
+//           nightFactor *
+//           (1 - (weatherState?.rain || 0)) *
+//           (1 - (weatherState?.skyDarken || 0) * 0.7),
+//       },
+//     );
+//     // Dim environment reflections naturally at night so cars don't glow unnaturally
+//     this.scene.environmentIntensity = 0.28 + dayFactor * 0.78 * sunMult;
+
+//     // Bright daylight sun -> crisp silvery Moonlight (0.42) at night!
+//     const moonFloor = nightFactor * 0.42;
+//     this.sunLight.intensity =
+//       (dayFactor * 1.5 + moonFloor) * sunMult + lightning * 2.8;
+//     this.hemiLight.intensity =
+//       (0.56 + dayFactor * 0.3) * (0.62 + sunMult * 0.38) + lightning * 1.2;
+//     this.hemiLight.color.lerpColors(
+//       this.nightHemiSky,
+//       this.dayHemiSky,
+//       dayFactor,
+//     );
+//     this.hemiLight.groundColor.lerpColors(
+//       this.nightHemiGround,
+//       this.dayHemiGround,
+//       dayFactor,
+//     );
+
+//     // Streetlights, Neon Signs & Road Light Pools glow strongly at night & during storms!
+//     const lampFactor = Math.max(
+//       nightFactor,
+//       weatherState ? weatherState.rain * 0.75 : 0,
+//     );
+//     this.chunkManager.buildingMat.emissiveIntensity = lampFactor * 1.85;
+//     this.chunkManager.lampMat.emissiveIntensity = 0.25 + lampFactor * 3.4;
+//     this.chunkManager.lightPoolMat.opacity = lampFactor * 0.92;
+//     this.chunkManager.lightConeMat.opacity = lampFactor * 0.34;
+//     this.chunkManager.setNightGlowVisible(lampFactor > 0.06);
+
+//     this.car.setHeadlights(lampFactor > 0.32);
+
+//     if (lampFactor > 0.05) {
+//       const nearest = this.chunkManager.getNearestStreetlights(
+//         playerX,
+//         playerZ,
+//         this.streetLights.length,
+//       );
+//       const intensity = lampFactor * 95;
+//       for (let i = 0; i < this.streetLights.length; i++) {
+//         const lamp = nearest[i];
+//         if (lamp) {
+//           this.streetLights[i].position.set(
+//             lamp.x,
+//             (lamp.y || 0) + 5.8,
+//             lamp.z,
+//           );
+//           this.streetLights[i].intensity = intensity;
+//         } else {
+//           this.streetLights[i].intensity = 0;
+//         }
+//       }
+//     } else {
+//       for (let i = 0; i < this.streetLights.length; i++) {
+//         this.streetLights[i].intensity = 0;
+//       }
+//     }
+//   }
+// }

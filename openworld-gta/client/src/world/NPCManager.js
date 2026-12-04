@@ -1,0 +1,2249 @@
+import * as THREE from "three";
+import { CharacterFactory } from "../entities/CharacterFactory";
+import { buildWeaponMesh } from "../entities/WeaponDefs";
+import {
+  AnimationController,
+  createEmptyPose,
+} from "../animation/AnimationController";
+import { getTerrainHeight, ROAD_CONFIG } from "./Terrain";
+
+const ENEMY_MELEE_MOVES = [
+  "punch_jab",
+  "punch_cross",
+  "punch_hook",
+  "kick_front",
+];
+const SHOOT_DOWNED_POSES = [
+  "downed_back_shoot",
+  "downed_side_shoot",
+  "downed_kneel_shoot",
+];
+
+const getWalkY = (x, z, refY = 0) =>
+  window.__SURFACE_HEIGHT__
+    ? window.__SURFACE_HEIGHT__(x, z, refY)
+    : getTerrainHeight(x, z);
+
+const JOB_PROFILES = [
+  {
+    job: "gang_red",
+    gang: "red",
+    shirts: [0x991b1b, 0x7f1d1d],
+    pants: [0x111827, 0x1f2937],
+    armed: true,
+    fighter: true,
+    skill: 0.9,
+    hp: 105,
+  },
+  {
+    job: "gang_green",
+    gang: "green",
+    shirts: [0x15803d, 0x166534],
+    pants: [0x1e293b, 0x171717],
+    armed: true,
+    fighter: true,
+    skill: 0.9,
+    hp: 105,
+  },
+  {
+    job: "office",
+    gang: null,
+    shirts: [0x1e293b, 0x334155],
+    pants: [0x0f172a, 0x1e293b],
+    armed: false,
+    fighter: false,
+    skill: 0.2,
+    hp: 75,
+  },
+  {
+    job: "worker",
+    gang: null,
+    shirts: [0xea580c, 0xd97706],
+    pants: [0x1e3a5f, 0x292524],
+    armed: false,
+    fighter: true,
+    skill: 0.65,
+    hp: 100,
+  },
+  {
+    job: "doctor",
+    gang: null,
+    shirts: [0xf1f5f9],
+    pants: [0x334155, 0x1e293b],
+    armed: false,
+    fighter: false,
+    skill: 0.15,
+    hp: 75,
+  },
+  {
+    job: "jogger",
+    gang: null,
+    shirts: [0x0284c7, 0x9333ea],
+    pants: [0x18181b],
+    armed: false,
+    fighter: true,
+    skill: 0.75,
+    hp: 90,
+  },
+  {
+    job: "citizen",
+    gang: null,
+    shirts: [0x457b9d, 0xf4a261, 0x2a9d8f, 0xe9c46a, 0x9b5de5],
+    pants: [0x222831, 0x2d3a4b, 0x3b3530],
+    armed: false,
+    fighter: true,
+    skill: 0.45,
+    hp: 85,
+  },
+];
+
+// Matches each NPC's job/personality to meaningful indoor & outdoor city activities!
+const JOB_PREF_ACTIVITIES = {
+  gang_red: ["gang_gather", "gang_spar", "crowd_gather"],
+  gang_green: ["gang_gather", "gang_spar", "crowd_gather"],
+  office: ["work_desk", "police_duty", "cafe_sit", "shop_browse", "bus_wait"],
+  worker: ["work_desk", "park_workout", "crowd_gather", "cafe_sit", "bus_wait"],
+  doctor: ["work_desk", "cafe_sit", "shop_browse", "social_chat", "home_chill"],
+  jogger: ["park_workout", "crowd_gather", "cafe_sit", "shop_browse"],
+  citizen: ["shop_browse", "cafe_sit", "home_chill", "crowd_gather", "social_chat", "bus_wait", "work_desk"],
+};
+
+function createHitSpring() {
+  return {
+    sX: 0, sY: 0, sZ: 0, vsX: 0, vsY: 0, vsZ: 0,
+    hX: 0, hY: 0, vhX: 0, vhY: 0,
+    laX: 0, raX: 0, vlaX: 0, vraX: 0,
+  };
+}
+
+export class NPCManager {
+  constructor(
+    scene,
+    chunkSize = ROAD_CONFIG.chunkSize,
+    count = 20,
+    ragdollSystem = null
+  ) {
+    this.scene = scene;
+    this.chunkSize = chunkSize;
+    this.ragdollSystem = ragdollSystem;
+    this.sidewalkOffset = ROAD_CONFIG.sidewalkCenter;
+    this.maxDist = 135;
+    this.npcs = [];
+    this.tempMuzzle = new THREE.Vector3();
+    this.turfScanTimer = 1.2;
+    this.activityScanTimer = 0.6;
+    this.seededActivities = false;
+    this.frameIdx = 0;
+    this._criminalsBuf = [];
+    this._ragdollPoseBuf = createEmptyPose();
+
+    this.hpBgGeo = new THREE.PlaneGeometry(0.68, 0.09);
+    this.hpFillGeo = new THREE.PlaneGeometry(0.64, 0.06);
+    this.hpFillGeo.translate(0.32, 0, 0);
+    this.hpBgMat = new THREE.MeshBasicMaterial({
+      color: 0x090d16,
+      side: THREE.DoubleSide,
+    });
+
+    for (let i = 0; i < count; i++) {
+      this.spawnNPC(i);
+    }
+  }
+
+  createHealthBar(barColor = 0x22c55e) {
+    const group = new THREE.Group();
+    group.position.y = 2.08;
+    group.visible = false;
+
+    const bg = new THREE.Mesh(this.hpBgGeo, this.hpBgMat);
+    const fillMat = new THREE.MeshBasicMaterial({
+      color: barColor,
+      side: THREE.DoubleSide,
+    });
+    const fill = new THREE.Mesh(this.hpFillGeo, fillMat);
+    fill.position.set(-0.32, 0, 0.005);
+
+    group.add(bg, fill);
+    return { group, fill, fillMat };
+  }
+
+  spawnNPC(index) {
+    const profileIdx =
+      index < 4
+        ? 0
+        : index < 8
+          ? 1
+          : 2 + ((index - 8) % (JOB_PROFILES.length - 2));
+    const prof = JOB_PROFILES[profileIdx];
+
+    const gender =
+      prof.job === "worker" ? "male" : index % 2 === 0 ? "male" : "female";
+    const age = prof.gang
+      ? "young"
+      : index % 5 === 0
+        ? "elder"
+        : index % 3 === 0
+          ? "young"
+          : "adult";
+    const skinTones = [0xf1c29b, 0xe0ac82, 0xc6865c, 0x8d5524, 0xffd5b8];
+    const hairColors = [0x1c1614, 0x4a3222, 0x7c5030, 0x222222, 0xb88b4a];
+
+    const shirtColor = prof.shirts[index % prof.shirts.length];
+    const pantsColor = prof.pants[index % prof.pants.length];
+    const skinColor = skinTones[index % skinTones.length];
+    const hairColor = hairColors[index % hairColors.length];
+    const hasGlasses = index % 4 === 0;
+
+    const rig = CharacterFactory.createHumanoid({
+      role: "npc",
+      gender,
+      age,
+      job: prof.job,
+      shirtColor,
+      pantsColor,
+      skinColor,
+      hairColor,
+      hasGlasses,
+    });
+
+    const baseArmed = prof.armed || index % 9 === 0;
+    const isFighter = age === "elder" ? false : prof.fighter;
+    const weaponId = prof.gang && index % 2 === 0 ? "shotgun" : "pistol";
+    let gunMesh = null;
+    let muzzleFlash = null;
+
+    if (baseArmed) {
+      const built = buildWeaponMesh(weaponId);
+      gunMesh = built.group;
+      gunMesh.rotation.x = -Math.PI / 2;
+      gunMesh.visible = false;
+
+      muzzleFlash = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.1, 0),
+        new THREE.MeshBasicMaterial({ color: 0xff9933, toneMapped: false })
+      );
+      muzzleFlash.position.set(0, 0.05, built.muzzleZ);
+      muzzleFlash.visible = false;
+      gunMesh.add(muzzleFlash);
+      rig.rHandSocket.add(gunMesh);
+    }
+
+    const hpBar = this.createHealthBar(
+      prof.gang === "red"
+        ? 0xef4444
+        : prof.gang === "green"
+          ? 0x22c55e
+          : 0xfacc15
+    );
+    rig.group.add(hpBar.group);
+    this.scene.add(rig.group);
+
+    const npc = {
+      mesh: rig.group,
+      rig,
+      anim: new AnimationController(rig),
+      hpBar,
+      job: prof.job,
+      gang: prof.gang,
+      gender,
+      age,
+      skill: age === "elder" ? 0.1 : prof.skill,
+      shirtColor,
+      pantsColor,
+      skinColor,
+      hairColor,
+      hasGlasses,
+      gunMesh,
+      muzzleFlash,
+      flashTimer: 0,
+      baseArmed,
+      isArmed: baseArmed,
+      isFighter,
+      weaponId,
+      maxHp: prof.hp,
+      hp: prof.hp,
+      state: "walk", // 'walk' | 'go_activity' | 'do_activity' | 'aggro' | 'flee' | ...
+      rivalTarget: null,
+      isCriminal: false,
+      crimeTimer: 0,
+
+      // Living Indoor/Outdoor Work, Social & Gathering Routine State
+      activitySpot: null,
+      activityTimer: 0,
+      activityPhase: Math.random() * 10,
+      activityTravelTimer: 0,
+      activityCooldown: 1 + Math.random() * 4,
+      sparCooldown: 1.5,
+
+      // Locational Limb Disability & Cumulative Trauma
+      zoneTrauma: { head: 0, torso: 0, lArm: 0, rArm: 0, lLeg: 0, rLeg: 0 },
+      legInjured: null,
+      lLegDisabled: false,
+      rLegDisabled: false,
+      lArmDisabled: false,
+      rArmDisabled: false,
+
+      // Live Rig-Driven Ragdoll + Unconscious KO State
+      liveRagdoll: null,
+      ragdollRootYaw: 0,
+      isUnconscious: false,
+      koTimer: 0,
+      knockdownElapsed: 0,
+      settleTimer: 0,
+      downedAfterKnockdown: false,
+
+      // Procedural 2nd-Order Spring-Damper Hit Physics
+      hitSpring: createHitSpring(),
+
+      downedPose: "downed_writhe",
+      aimYaw: 0,
+      groundRecoil: 0,
+      axis: "z",
+      dir: 1,
+      baseSpeed:
+        age === "elder"
+          ? 1.55
+          : prof.job === "jogger"
+            ? 4.4
+            : 2.3 + Math.random() * 1.0,
+      vx: 0,
+      vz: 0,
+      staggerTimer: 0,
+      knockdownTimer: 0,
+      getupTimer: 0,
+      blockTimer: 0,
+      rollTimer: 0,
+      rollCooldown: 0,
+      rollDirX: 0,
+      rollDirZ: 0,
+      pendingRoll: false,
+      strafeDir: Math.random() > 0.5 ? 1 : -1,
+      strafeTimer: 1.5,
+      comboQueue: 0,
+      attackCooldown: 0.7,
+      downedTimer: 0,
+      dyingTimer: 0,
+      deathData: null,
+      shootCooldown: 1.0,
+      respawnTimer: 0,
+    };
+
+    this.placeNearPlayer(npc, 0, 35, true);
+    this.npcs.push(npc);
+  }
+
+  // ==================== LIVING CITY WORK / SHOP / GATHERING SYSTEM ====================
+  releaseActivity(npc) {
+    if (npc.activitySpot) {
+      if (npc.activitySpot.occupiedBy === npc) {
+        npc.activitySpot.occupiedBy = null;
+      }
+      npc.activitySpot = null;
+    }
+    npc.activityTimer = 0;
+    npc.activityTravelTimer = 0;
+  }
+
+  findBestActivitySpot(npc, chunkManager, refPos, maxRadius = 85) {
+    if (!chunkManager || typeof chunkManager.getActivitySpots !== "function") {
+      return null;
+    }
+    const spots = chunkManager.getActivitySpots();
+    if (!spots || spots.length === 0) return null;
+
+    const prefs = JOB_PREF_ACTIVITIES[npc.job] || JOB_PREF_ACTIVITIES.citizen;
+    let best = null;
+    let bestScore = Infinity;
+
+    for (let i = 0; i < spots.length; i++) {
+      const s = spots[i];
+      if (s.occupiedBy && s.occupiedBy !== npc) continue;
+      const dx = s.x - refPos.x;
+      const dz = s.z - refPos.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > maxRadius) continue;
+
+      const prefIdx = prefs.indexOf(s.type);
+      const rolePenalty = prefIdx === -1 ? 42 : prefIdx * 6;
+      const indoorBonus = s.buildingType !== "outdoor" ? -10 : 0;
+      const score = dist + rolePenalty + indoorBonus + Math.random() * 14;
+      if (score < bestScore) {
+        bestScore = score;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  // Populates nearby open Mall, Offices, Police Station, Houses, Gang Colony & Parks right away!
+  seedInitialActivities(chunkManager, playerPos) {
+    const spots = chunkManager?.getActivitySpots?.();
+    if (!spots || spots.length === 0) return;
+    this.seededActivities = true;
+
+    let assigned = 0;
+    const targetCount = Math.min(13, Math.floor(this.npcs.length * 0.65));
+
+    for (let i = 0; i < this.npcs.length && assigned < targetCount; i++) {
+      const n = this.npcs[i];
+      if (n.state !== "walk") continue;
+      const spot = this.findBestActivitySpot(n, chunkManager, playerPos, 115);
+      if (!spot) continue;
+
+      spot.occupiedBy = n;
+      n.activitySpot = spot;
+      n.state = "do_activity";
+      n.activityTimer = 18 + Math.random() * 24;
+      n.mesh.position.set(spot.x, spot.y, spot.z);
+      n.mesh.rotation.set(0, spot.yaw, 0);
+      n.mesh.visible = true;
+      n.anim.setBase("idle", 1.0);
+      assigned++;
+    }
+  }
+
+  assignNearbyActivities(chunkManager, playerPos) {
+    if (!chunkManager?.getActivitySpots) return;
+    let activeCount = 0;
+    for (let i = 0; i < this.npcs.length; i++) {
+      const st = this.npcs[i].state;
+      if (st === "do_activity" || st === "go_activity") activeCount++;
+    }
+    if (activeCount >= Math.floor(this.npcs.length * 0.65)) return;
+
+    for (let i = 0; i < this.npcs.length; i++) {
+      const n = this.npcs[i];
+      if (n.state !== "walk" || n.activityCooldown > 0) continue;
+      const spot = this.findBestActivitySpot(n, chunkManager, n.mesh.position, 44);
+      if (!spot) continue;
+
+      spot.occupiedBy = n;
+      n.activitySpot = spot;
+      n.state = "go_activity";
+      n.activityTravelTimer = 14;
+      n.activityTimer = 16 + Math.random() * 22;
+      break;
+    }
+  }
+
+  // Expressive Procedural Living Animations (Typing, Shopping, Conversing, Campfire Hyping, Workouts, Sparring!)
+  applyActivityPose(n, delta, playerPos) {
+    const spot = n.activitySpot;
+    if (!spot) return;
+    n.activityPhase += delta;
+    const t = n.activityPhase;
+    const r = n.rig;
+    const mode = spot.anim || "social_talk";
+
+    if (mode === "work_type") {
+      // Typing at Office PC / Police Desk / Mall Cashier / House Kitchen Counter!
+      const fastL = Math.sin(t * 11.5) * 0.08;
+      const fastR = Math.cos(t * 12.2) * 0.08;
+      r.spine.rotation.x += -0.10 + Math.sin(t * 1.4) * 0.03;
+      r.head.rotation.x += 0.16 + Math.sin(t * 1.1) * 0.04;
+      r.head.rotation.y += Math.sin(t * 0.75) * 0.24;
+      r.leftArm.rotation.set(0.76 + fastL, -0.22, -0.08);
+      r.lElbow.rotation.x = 1.12 + fastL * 0.7;
+      r.rightArm.rotation.set(0.76 + fastR, 0.22, 0.08);
+      r.rElbow.rotation.x = 1.12 - fastR * 0.7;
+    } else if (mode === "gang_hype") {
+      // Energetic Gang Colony Campfire / Boombox Music Bounce & Fist-Pumping!
+      const beat = Math.sin(t * 5.6);
+      const bob = Math.abs(beat);
+      r.pelvis.position.y = 0.84 - bob * 0.055;
+      r.spine.rotation.x += -0.06 + beat * 0.08;
+      r.spine.rotation.y += Math.sin(t * 2.8) * 0.14;
+      r.head.rotation.x += beat * 0.18;
+      r.rightArm.rotation.set(1.18 + beat * 0.42, 0.18, 0.16);
+      r.rElbow.rotation.x = 1.05 - beat * 0.35;
+      r.leftArm.rotation.set(0.68 - beat * 0.25, -0.22, -0.14);
+      r.lElbow.rotation.x = 0.92 + beat * 0.25;
+    } else if (mode === "workout") {
+      // Park Fitness & Basketball Court: Rhythmic Overhead Presses / Arm Jacks & Dynamic Squats!
+      const cycle = Math.sin(t * 3.4);
+      const lift = (cycle + 1) * 0.5; // 0..1
+      r.pelvis.position.y = 0.84 - (1 - lift) * 0.16;
+      r.spine.rotation.x += -0.14 * (1 - lift);
+      r.leftLeg.rotation.x += (1 - lift) * 0.42;
+      r.rightLeg.rotation.x += (1 - lift) * 0.42;
+      r.lKnee.rotation.x -= (1 - lift) * 0.78;
+      r.rKnee.rotation.x -= (1 - lift) * 0.78;
+      r.leftArm.rotation.set(0.4 + lift * 2.1, -0.12, -0.25 - lift * 0.35);
+      r.lElbow.rotation.x = 0.55 - lift * 0.35;
+      r.rightArm.rotation.set(0.4 + lift * 2.1, 0.12, 0.25 + lift * 0.35);
+      r.rElbow.rotation.x = 0.55 - lift * 0.35;
+    } else if (mode === "idle_guard" && spot.type === "gang_spar") {
+      // Gang Colony Courtyard Shadowboxing Training!
+      n.sparCooldown -= delta;
+      if (n.sparCooldown <= 0 && !n.anim.isActionPlaying()) {
+        n.sparCooldown = 1.6 + Math.random() * 1.4;
+        const move = ENEMY_MELEE_MOVES[Math.floor(Math.random() * ENEMY_MELEE_MOVES.length)];
+        n.anim.playAction(move);
+      }
+    } else {
+      // Expressive Social Chatting, Mall Browsing, Cafe Hangout & Crowd Gathering!
+      const gesture = Math.sin(t * 2.8);
+      const g2 = Math.cos(t * 1.9);
+      r.spine.rotation.y += Math.sin(t * 0.9) * 0.12;
+      r.head.rotation.x += Math.sin(t * 2.4) * 0.11;
+      r.head.rotation.y += Math.sin(t * 1.1) * 0.22;
+
+      // Subtle curious head turn if player walks right up to chat!
+      const dxP = playerPos.x - n.mesh.position.x;
+      const dzP = playerPos.z - n.mesh.position.z;
+      if (dxP * dxP + dzP * dzP < 36) {
+        const toPYaw = Math.atan2(-dxP, -dzP);
+        const rel = Math.atan2(
+          Math.sin(toPYaw - n.mesh.rotation.y),
+          Math.cos(toPYaw - n.mesh.rotation.y)
+        );
+        r.head.rotation.y = THREE.MathUtils.clamp(rel, -0.65, 0.65);
+      }
+
+      if (gesture > 0) {
+        r.rightArm.rotation.set(0.55 + gesture * 0.45, 0.18, 0.12);
+        r.rElbow.rotation.x = 0.95 + g2 * 0.25;
+        r.leftArm.rotation.set(0.22, -0.10, -0.06);
+        r.lElbow.rotation.x = 0.52;
+      } else {
+        r.leftArm.rotation.set(0.55 - gesture * 0.40, -0.18, -0.12);
+        r.lElbow.rotation.x = 0.90 + g2 * 0.25;
+        r.rightArm.rotation.set(0.22, 0.10, 0.06);
+        r.rElbow.rotation.x = 0.48;
+      }
+    }
+  }
+
+  getAppearance(npc) {
+    return {
+      shirt: npc.shirtColor,
+      pants: npc.pantsColor,
+      skin: npc.skinColor,
+      hair: npc.hairColor,
+      gender: npc.gender,
+      hasGlasses: npc.hasGlasses,
+      isPolice: false,
+    };
+  }
+
+  releaseLiveRagdoll(npc) {
+    if (npc.liveRagdoll && this.ragdollSystem) {
+      this.ragdollSystem.release(npc.liveRagdoll);
+    }
+    npc.liveRagdoll = null;
+  }
+
+  resetHealthAndLimbs(npc) {
+    this.releaseLiveRagdoll(npc);
+    this.releaseActivity(npc);
+    npc.hp = npc.maxHp;
+    npc.isArmed = npc.baseArmed;
+    npc.legInjured = null;
+    npc.lLegDisabled = false;
+    npc.rLegDisabled = false;
+    npc.lArmDisabled = false;
+    npc.rArmDisabled = false;
+    npc.isUnconscious = false;
+    npc.koTimer = 0;
+    npc.downedAfterKnockdown = false;
+    npc.knockdownElapsed = 0;
+    npc.settleTimer = 0;
+    npc.anim.ragdollBlend = 0;
+    const zt = npc.zoneTrauma;
+    zt.head = zt.torso = zt.lArm = zt.rArm = zt.lLeg = zt.rLeg = 0;
+    const sp = npc.hitSpring;
+    sp.sX = sp.sY = sp.sZ = sp.vsX = sp.vsY = sp.vsZ = 0;
+    sp.hX = sp.hY = sp.vhX = sp.vhY = 0;
+    sp.laX = sp.raX = sp.vlaX = sp.vraX = 0;
+  }
+
+  injectHitSpring(npc, hitZone, hitDir, knockback) {
+    const sp = npc.hitSpring;
+    const power = THREE.MathUtils.clamp(knockback * 0.55, 2.5, 9.5);
+    const yaw = npc.mesh.rotation.y;
+    const fwdX = -Math.sin(yaw);
+    const fwdZ = -Math.cos(yaw);
+    const rightX = Math.cos(yaw);
+    const rightZ = -Math.sin(yaw);
+    const localFwd = (hitDir.x || 0) * fwdX + (hitDir.z || 0) * fwdZ;
+    const localRight = (hitDir.x || 0) * rightX + (hitDir.z || 0) * rightZ;
+
+    if (hitZone === "head") {
+      sp.vhX += -localFwd * power * 1.45;
+      sp.vhY += localRight * power * 1.6;
+      sp.vsX += -localFwd * power * 0.55;
+    } else if (hitZone === "lArm") {
+      sp.vlaX -= power * 1.8;
+      sp.vsY += power * 1.3;
+      sp.vsZ -= power * 0.45;
+    } else if (hitZone === "rArm") {
+      sp.vraX -= power * 1.8;
+      sp.vsY -= power * 1.3;
+      sp.vsZ += power * 0.45;
+    } else {
+      sp.vsX += -localFwd * power * 1.1;
+      sp.vsZ += -localRight * power * 0.65;
+      sp.vhX += localFwd * power * 0.5;
+    }
+  }
+
+  applyProceduralJointPhysics(npc, delta) {
+    const dt = Math.min(delta, 0.033);
+    const sp = npc.hitSpring;
+    const k = 95;
+    const c = 14;
+
+    const step = (val, vel) => {
+      const acc = -k * val - c * vel;
+      const nv = vel + acc * dt;
+      return [THREE.MathUtils.clamp(val + nv * dt, -0.85, 0.85), nv];
+    };
+
+    [sp.sX, sp.vsX] = step(sp.sX, sp.vsX);
+    [sp.sY, sp.vsY] = step(sp.sY, sp.vsY);
+    [sp.sZ, sp.vsZ] = step(sp.sZ, sp.vsZ);
+    [sp.hX, sp.vhX] = step(sp.hX, sp.vhX);
+    [sp.hY, sp.vhY] = step(sp.hY, sp.vhY);
+    [sp.laX, sp.vlaX] = step(sp.laX, sp.vlaX);
+    [sp.raX, sp.vraX] = step(sp.raX, sp.vraX);
+
+    const r = npc.rig;
+    r.spine.rotation.x += sp.sX;
+    r.spine.rotation.y += sp.sY;
+    r.spine.rotation.z += sp.sZ;
+    r.head.rotation.x += sp.hX;
+    r.head.rotation.y += sp.hY;
+    r.leftArm.rotation.x += sp.laX;
+    r.rightArm.rotation.x += sp.raX;
+
+    if (npc.rArmDisabled && npc.state !== "downed") {
+      r.rightArm.rotation.set(-0.08 + sp.raX * 0.5, 0.14, 0.24);
+      r.rElbow.rotation.x = 0.26;
+    }
+    if (npc.lArmDisabled && npc.state !== "downed") {
+      r.leftArm.rotation.set(-0.08 + sp.laX * 0.5, -0.14, -0.24);
+      r.lElbow.rotation.x = 0.26;
+    }
+  }
+
+  enterLiveKnockdown(
+    npc,
+    hitDir,
+    knockback,
+    hitZone,
+    goDownedAfter = false,
+    unconscious = false
+  ) {
+    this.releaseActivity(npc);
+    npc.state = "knockdown";
+    npc.downedAfterKnockdown = goDownedAfter;
+    npc.isUnconscious = unconscious;
+    npc.koTimer = unconscious ? 3.5 + Math.random() * 1.7 : 0;
+    npc.knockdownElapsed = 0;
+    npc.settleTimer = 0;
+    npc.vx = 0;
+    npc.vz = 0;
+    npc.hpBar.group.visible = false;
+    npc.anim.stopOverlays();
+
+    if (this.ragdollSystem) {
+      this.releaseLiveRagdoll(npc);
+      npc.ragdollRootYaw = npc.mesh.rotation.y;
+      const kb = Math.min(13.5, Math.max(5.5, knockback * 0.72));
+      npc.liveRagdoll = this.ragdollSystem.spawn(
+        npc.mesh.position,
+        npc.mesh.rotation.y,
+        {
+          x: (hitDir.x || 0) * kb,
+          y: hitZone === "lLeg" || hitZone === "rLeg" ? 2.8 : 2.2,
+          z: (hitDir.z || 0) * kb,
+        },
+        this.getAppearance(npc),
+        hitZone,
+        npc.rig,
+        { isLiveKnockdown: true, isUnconscious: unconscious }
+      );
+      if (npc.liveRagdoll) {
+        npc.mesh.visible = true;
+        return;
+      }
+    }
+
+    npc.knockdownTimer = 0.9;
+    npc.downedPose = "downed_writhe";
+    npc.anim.setBase("downed_writhe", 1.0);
+    npc.anim.playImpact("collapse_back");
+  }
+
+  snapToGround(npc, chunkManager = null) {
+    if (chunkManager) {
+      const col = chunkManager.resolveCollision(
+        npc.mesh.position.x,
+        npc.mesh.position.z,
+        0.52,
+        npc.mesh.position.y
+      );
+      if (col.hit) {
+        npc.mesh.position.x = col.x;
+        npc.mesh.position.z = col.z;
+        npc.strafeDir = -npc.strafeDir;
+      }
+    }
+    npc.mesh.position.y = getWalkY(
+      npc.mesh.position.x,
+      npc.mesh.position.z,
+      npc.mesh.position.y
+    );
+  }
+
+  setShadow(npc, enabled) {
+    if (npc.rig.shadowMeshes) {
+      npc.rig.shadowMeshes[0].castShadow = enabled;
+      npc.rig.shadowMeshes[1].castShadow = enabled;
+    }
+  }
+
+  startCombatRoll(npc, targetPos) {
+    const dx = targetPos.x - npc.mesh.position.x;
+    const dz = targetPos.z - npc.mesh.position.z;
+    const dist = Math.hypot(dx, dz) || 1;
+    const sideX = -dz / dist;
+    const sideZ = dx / dist;
+    npc.strafeDir = Math.random() > 0.5 ? 1 : -1;
+    npc.rollDirX = sideX * npc.strafeDir;
+    npc.rollDirZ = sideZ * npc.strafeDir;
+    npc.rollTimer = 0.52;
+    npc.rollCooldown = 3.6 + Math.random() * 2.0;
+    npc.pendingRoll = false;
+    npc.state = "evade_roll";
+    npc.mesh.rotation.y = Math.atan2(-npc.rollDirX, -npc.rollDirZ);
+    npc.anim.stopOverlays();
+    npc.anim.playAction("combat_roll");
+  }
+
+  executeFinisherKill(
+    npc,
+    hitDir,
+    knockback,
+    hitZone,
+    pickupManager,
+    goreOpts = {}
+  ) {
+    this.releaseLiveRagdoll(npc);
+    this.releaseActivity(npc);
+    npc.hp = 0;
+    this.finalizeRagdollDeath(
+      npc,
+      hitDir,
+      knockback,
+      hitZone,
+      pickupManager,
+      goreOpts
+    );
+  }
+
+  spawnEjectedDriver(doorPos, carHeading, isAngry) {
+    let candidate = null;
+    let maxDistSq = -1;
+    for (let i = 0; i < this.npcs.length; i++) {
+      const n = this.npcs[i];
+      if (n.state !== "walk" && n.state !== "respawning") continue;
+      const dx = n.mesh.position.x - doorPos.x;
+      const dz = n.mesh.position.z - doorPos.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq > maxDistSq) {
+        maxDistSq = dSq;
+        candidate = n;
+      }
+    }
+    if (!candidate) return null;
+
+    this.resetHealthAndLimbs(candidate);
+    candidate.mesh.visible = true;
+    candidate.mesh.position.set(
+      doorPos.x,
+      getWalkY(doorPos.x, doorPos.z, doorPos.y),
+      doorPos.z
+    );
+    candidate.mesh.rotation.set(0, carHeading + Math.PI / 2, 0);
+    candidate.isFighter = isAngry;
+
+    const outX = -Math.cos(carHeading);
+    const outZ = Math.sin(carHeading);
+    this.enterLiveKnockdown(
+      candidate,
+      { x: outX, z: outZ },
+      11,
+      "torso",
+      false,
+      false
+    );
+    return candidate;
+  }
+
+  getCriminalNPCs() {
+    this._criminalsBuf.length = 0;
+    for (let i = 0; i < this.npcs.length; i++) {
+      const n = this.npcs[i];
+      if (
+        n.isCriminal &&
+        (n.mesh.visible || n.liveRagdoll) &&
+        n.state !== "respawning" &&
+        n.state !== "dying" &&
+        n.state !== "downed" &&
+        n.state !== "finisher_locked"
+      ) {
+        this._criminalsBuf.push(n);
+      }
+    }
+    return this._criminalsBuf;
+  }
+
+  applyExplosion(center, radius, pickupManager) {
+    for (let i = 0; i < this.npcs.length; i++) {
+      const n = this.npcs[i];
+      if (
+        (!n.mesh.visible && !n.liveRagdoll) ||
+        n.state === "respawning" ||
+        n.state === "dying" ||
+        n.state === "finisher_locked"
+      )
+        continue;
+      const dx = n.mesh.position.x - center.x;
+      const dz = n.mesh.position.z - center.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < radius && Math.abs(n.mesh.position.y - center.y) < 6) {
+        const dir = {
+          x: dist > 0.1 ? dx / dist : 1,
+          z: dist > 0.1 ? dz / dist : 0,
+        };
+        const falloff = 1 - dist / radius;
+        this.damageNPC(
+          n,
+          160 * falloff,
+          dir,
+          22 * falloff + 8,
+          pickupManager,
+          "torso",
+          null,
+          0,
+          false,
+          { sourceType: "explosion", explosive: true }
+        );
+      }
+    }
+  }
+
+  pickDownedPose(npc, hitZone) {
+    if (!npc.isArmed || npc.rArmDisabled) return "downed_writhe";
+    if (hitZone === "lLeg" || hitZone === "rLeg") {
+      return Math.random() < 0.62 ? "downed_kneel_shoot" : "downed_side_shoot";
+    }
+    return SHOOT_DOWNED_POSES[
+      Math.floor(Math.random() * SHOOT_DOWNED_POSES.length)
+    ];
+  }
+
+  updateHealthBar(npc, playerPos) {
+    const show =
+      npc.mesh.visible &&
+      npc.hp < npc.maxHp &&
+      npc.hp > 0 &&
+      npc.state !== "respawning" &&
+      npc.state !== "dying" &&
+      npc.state !== "finisher_locked";
+    npc.hpBar.group.visible = show;
+    if (!show) return;
+
+    const ratio = THREE.MathUtils.clamp(npc.hp / npc.maxHp, 0.01, 1);
+    npc.hpBar.fill.scale.x = ratio;
+    npc.hpBar.fillMat.color.setHex(
+      npc.isUnconscious
+        ? 0xa855f7
+        : ratio > 0.5
+          ? 0x22c55e
+          : ratio > 0.28
+            ? 0xf59e0b
+            : 0xef4444
+    );
+    const isLow = npc.state === "downed" || npc.state === "knockdown";
+    npc.hpBar.group.position.y = isLow
+      ? npc.downedPose === "downed_kneel_shoot"
+        ? 1.48
+        : 0.95
+      : 2.08;
+    npc.hpBar.group.rotation.y =
+      Math.atan2(
+        playerPos.x - npc.mesh.position.x,
+        playerPos.z - npc.mesh.position.z
+      ) - npc.mesh.rotation.y;
+  }
+
+  placeNearPlayer(npc, px, pz, initial = false, chunkManager = null) {
+    this.resetHealthAndLimbs(npc);
+    npc.rivalTarget = null;
+    npc.isCriminal = false;
+    npc.crimeTimer = 0;
+    npc.vx = 0;
+    npc.vz = 0;
+    npc.aimYaw = 0;
+    npc.groundRecoil = 0;
+    npc.staggerTimer = 0;
+    npc.knockdownTimer = 0;
+    npc.getupTimer = 0;
+    npc.blockTimer = 0;
+    npc.rollTimer = 0;
+    npc.rollCooldown = 0;
+    npc.pendingRoll = false;
+    npc.dyingTimer = 0;
+    npc.activityCooldown = 2 + Math.random() * 5;
+    npc.mesh.visible = true;
+    npc.mesh.rotation.set(0, 0, 0);
+    npc.hpBar.group.visible = false;
+    npc.anim.stopOverlays();
+    if (npc.gunMesh) npc.gunMesh.visible = false;
+    if (npc.muzzleFlash) npc.muzzleFlash.visible = false;
+
+    // 55% chance to respawn directly into a nearby open building or gathering spot!
+    if (chunkManager && Math.random() < 0.55) {
+      const spot = this.findBestActivitySpot(
+        npc,
+        chunkManager,
+        { x: px, z: pz },
+        110
+      );
+      if (spot && Math.hypot(spot.x - px, spot.z - pz) > 18) {
+        spot.occupiedBy = npc;
+        npc.activitySpot = spot;
+        npc.state = "do_activity";
+        npc.activityTimer = 18 + Math.random() * 24;
+        npc.mesh.position.set(spot.x, spot.y, spot.z);
+        npc.mesh.rotation.set(0, spot.yaw, 0);
+        npc.anim.setBase("idle", 1.0);
+        return;
+      }
+    }
+
+    const cx = Math.floor(px / this.chunkSize);
+    const cz = Math.floor(pz / this.chunkSize);
+    const side =
+      Math.random() > 0.5 ? this.sidewalkOffset : -this.sidewalkOffset;
+    const chunkOffset = initial
+      ? Math.floor(Math.random() * 3) - 1
+      : Math.random() > 0.5
+        ? 1
+        : -1;
+
+    npc.state = "walk";
+    npc.anim.setBase(
+      npc.job === "jogger" ? "run" : "walk",
+      npc.job === "jogger" ? 0.8 : 0.85
+    );
+
+    npc.axis = Math.random() > 0.5 ? "x" : "z";
+    npc.dir = Math.random() > 0.5 ? 1 : -1;
+
+    if (npc.axis === "z") {
+      const x =
+        (cx + (Math.floor(Math.random() * 3) - 1)) * this.chunkSize + side;
+      const z =
+        (cz + chunkOffset) * this.chunkSize + (Math.random() - 0.5) * 50;
+      npc.mesh.position.set(x, getWalkY(x, z, 0), z);
+      npc.mesh.rotation.y = npc.dir === 1 ? Math.PI : 0;
+    } else {
+      const z =
+        (cz + (Math.floor(Math.random() * 3) - 1)) * this.chunkSize + side;
+      const x =
+        (cx + chunkOffset) * this.chunkSize + (Math.random() - 0.5) * 50;
+      npc.mesh.position.set(x, getWalkY(x, z, 0), z);
+      npc.mesh.rotation.y = npc.dir === 1 ? -Math.PI / 2 : Math.PI / 2;
+    }
+  }
+
+  damageNPC(
+    npc,
+    amount,
+    hitDir,
+    knockback = 12,
+    pickupManager = null,
+    hitZone = "torso",
+    impactClip = null,
+    ragdollDelay = 0.24,
+    isMelee = false,
+    goreOpts = null
+  ) {
+    if (
+      npc.state === "respawning" ||
+      npc.state === "dying" ||
+      npc.state === "finisher_locked"
+    )
+      return { blocked: false, dodged: false };
+
+    // Interrupt any indoor/outdoor activity immediately when attacked!
+    this.releaseActivity(npc);
+
+    if (npc.state === "evade_roll" && npc.rollTimer > 0.14 && hitZone !== "car") {
+      return { blocked: false, dodged: true };
+    }
+
+    const canBlock = !npc.lArmDisabled && !npc.rArmDisabled;
+    if (isMelee && npc.state === "blocking" && canBlock && npc.hp > 32) {
+      npc.hp = Math.max(15, npc.hp - amount * 0.22);
+      npc.vx = hitDir.x * 2.8;
+      npc.vz = hitDir.z * 2.8;
+      npc.blockTimer = 0.14;
+      npc.attackCooldown = 0.22;
+      npc.comboQueue = 2;
+      return { blocked: true, dodged: false };
+    }
+
+    if (
+      isMelee &&
+      npc.state === "aggro" &&
+      !npc.anim.isActionPlaying() &&
+      npc.hp > 34
+    ) {
+      const roll = Math.random();
+      if (!npc.legInjured && npc.rollCooldown <= 0 && roll < npc.skill * 0.18) {
+        const sideX = -hitDir.z;
+        const sideZ = hitDir.x;
+        npc.strafeDir = Math.random() > 0.5 ? 1 : -1;
+        npc.rollDirX = sideX * npc.strafeDir;
+        npc.rollDirZ = sideZ * npc.strafeDir;
+        npc.rollTimer = 0.52;
+        npc.rollCooldown = 3.8;
+        npc.state = "evade_roll";
+        npc.mesh.rotation.y = Math.atan2(-npc.rollDirX, -npc.rollDirZ);
+        npc.anim.playAction("combat_roll");
+        return { blocked: false, dodged: true };
+      }
+      if (!npc.legInjured && roll < npc.skill * 0.30) {
+        npc.vx = hitDir.x * 7.8;
+        npc.vz = hitDir.z * 7.8;
+        npc.attackCooldown = 0.28;
+        npc.comboQueue = 2;
+        npc.anim.setBase("walk_back", 1.4);
+        return { blocked: false, dodged: true };
+      }
+      if (canBlock && roll < npc.skill * 0.54) {
+        npc.state = "blocking";
+        npc.blockTimer = 0.42;
+        npc.hp = Math.max(15, npc.hp - amount * 0.25);
+        npc.vx = hitDir.x * 3.2;
+        npc.vz = hitDir.z * 3.2;
+        npc.attackCooldown = 0.24;
+        npc.comboQueue = 2;
+        return { blocked: true, dodged: false };
+      }
+    }
+
+    const zoneKey = npc.zoneTrauma[hitZone] !== undefined ? hitZone : "torso";
+    npc.zoneTrauma[zoneKey] += amount;
+    const zTrauma = npc.zoneTrauma[zoneKey];
+
+    let limbSwept = false;
+    if (hitZone === "lLeg" && zTrauma >= 22) {
+      npc.legInjured = "left";
+      if (!npc.lLegDisabled) {
+        npc.lLegDisabled = true;
+        limbSwept = true;
+      }
+    }
+    if (hitZone === "rLeg" && zTrauma >= 22) {
+      npc.legInjured = "right";
+      if (!npc.rLegDisabled) {
+        npc.rLegDisabled = true;
+        limbSwept = true;
+      }
+    }
+    if (hitZone === "rArm" && zTrauma >= 24 && !npc.rArmDisabled) {
+      npc.rArmDisabled = true;
+      if (npc.isArmed) {
+        npc.isArmed = false;
+        if (npc.gunMesh) npc.gunMesh.visible = false;
+        if (npc.muzzleFlash) npc.muzzleFlash.visible = false;
+        if (pickupManager) pickupManager.spawn(npc.mesh.position, npc.weaponId);
+      }
+    }
+    if (hitZone === "lArm" && zTrauma >= 24 && !npc.lArmDisabled) {
+      npc.lArmDisabled = true;
+    }
+
+    const mergedGore = {
+      ...(goreOpts || {}),
+      sourceType:
+        goreOpts?.sourceType ||
+        (hitZone === "car" ? "car" : isMelee ? "melee" : "pistol"),
+      zoneTrauma: zTrauma,
+    };
+
+    npc.hp -= amount;
+    npc.rollTimer = 0;
+
+    if (npc.liveRagdoll && this.ragdollSystem) {
+      if (npc.hp <= 0) {
+        const liveR = npc.liveRagdoll;
+        npc.liveRagdoll = null;
+        npc.state = "respawning";
+        npc.respawnTimer = 6;
+        npc.isCriminal = false;
+        npc.rivalTarget = null;
+        npc.mesh.visible = false;
+        npc.hpBar.group.visible = false;
+        if (npc.isArmed && pickupManager) {
+          pickupManager.spawn(npc.mesh.position, npc.weaponId);
+        }
+        this.ragdollSystem.convertToDead(
+          liveR,
+          hitDir,
+          knockback,
+          hitZone,
+          mergedGore
+        );
+      } else {
+        this.ragdollSystem.applyImpulse(
+          npc.liveRagdoll,
+          hitDir,
+          knockback,
+          hitZone
+        );
+        npc.settleTimer = 0;
+        if (hitZone === "head" && amount >= 28) {
+          npc.isUnconscious = true;
+          npc.liveRagdoll.isUnconscious = true;
+          npc.koTimer = Math.max(npc.koTimer, 3.8);
+        }
+        if (npc.hp <= 32 || (npc.lLegDisabled && npc.rLegDisabled)) {
+          npc.downedAfterKnockdown = true;
+        }
+      }
+      return { blocked: false, dodged: false };
+    }
+
+    this.injectHitSpring(npc, hitZone, hitDir, knockback);
+
+    const wasDowned = npc.state === "downed";
+    if (!wasDowned) {
+      npc.mesh.rotation.y =
+        Math.atan2(hitDir.x, hitDir.z) + (Math.random() - 0.5) * 0.38;
+    }
+
+    const slideSpeed = wasDowned
+      ? Math.min(4.5, knockback * 0.3)
+      : Math.min(11, Math.max(4.5, knockback * 0.65));
+    npc.vx = hitDir.x * slideSpeed;
+    npc.vz = hitDir.z * slideSpeed;
+
+    const bothLegsBroken = npc.lLegDisabled && npc.rLegDisabled;
+    const isKnockoutHit =
+      hitZone === "head" && (amount >= 36 || knockback >= 13.5 || zTrauma >= 58);
+
+    if (npc.hp <= 0) {
+      npc.hpBar.group.visible = false;
+      npc.anim.stopOverlays();
+      const delay =
+        hitZone === "car" || wasDowned ? 0 : Math.min(0.12, ragdollDelay);
+      if (delay <= 0.02) {
+        this.finalizeRagdollDeath(
+          npc,
+          hitDir,
+          knockback,
+          hitZone,
+          pickupManager,
+          mergedGore
+        );
+      } else {
+        const reactClip =
+          impactClip ||
+          (hitZone === "head"
+            ? "impact_head_snap"
+            : hitZone === "torso"
+              ? "impact_gut_fold"
+              : "impact_stagger_left");
+        npc.anim.playImpact(reactClip);
+        npc.state = "dying";
+        npc.dyingTimer = delay;
+        npc.deathData = {
+          hitDir: { x: hitDir.x, z: hitDir.z },
+          knockback,
+          hitZone,
+          pickupManager,
+          goreOpts: mergedGore,
+        };
+      }
+    } else if (isKnockoutHit && !wasDowned) {
+      this.enterLiveKnockdown(
+        npc,
+        hitDir,
+        Math.max(9, knockback),
+        hitZone,
+        npc.hp <= 22 || bothLegsBroken,
+        true
+      );
+    } else if ((npc.hp <= 32 || bothLegsBroken) && !wasDowned) {
+      npc.downedPose = this.pickDownedPose(npc, hitZone);
+      this.enterLiveKnockdown(
+        npc,
+        hitDir,
+        Math.max(8, knockback),
+        hitZone,
+        true,
+        false
+      );
+    } else if (
+      npc.hp > 32 &&
+      !wasDowned &&
+      (knockback >= 11.5 ||
+        limbSwept ||
+        hitZone === "car" ||
+        (isMelee && amount >= 34))
+    ) {
+      this.enterLiveKnockdown(npc, hitDir, knockback, hitZone, false, false);
+    } else if (wasDowned) {
+      npc.groundRecoil = 0.45;
+      npc.shootCooldown = Math.max(npc.shootCooldown, 0.6);
+    } else {
+      npc.anim.stopOverlays();
+      const reactClip =
+        impactClip ||
+        (hitZone === "head"
+          ? "impact_head_snap"
+          : hitZone === "torso"
+            ? "impact_gut_fold"
+            : "impact_stagger_left");
+      npc.anim.playImpact(reactClip);
+      npc.state = "stagger";
+      npc.staggerTimer = 0.34;
+      npc.anim.setBase("idle", 1.0);
+      if (
+        !npc.legInjured &&
+        npc.rollCooldown <= 0 &&
+        (npc.isArmed || npc.isFighter) &&
+        Math.random() < npc.skill * 0.48
+      ) {
+        npc.pendingRoll = true;
+      }
+    }
+
+    return { blocked: false, dodged: false };
+  }
+
+  finalizeRagdollDeath(
+    npc,
+    hitDir,
+    knockback,
+    hitZone,
+    pickupManager,
+    goreOpts = {}
+  ) {
+    this.releaseLiveRagdoll(npc);
+    this.releaseActivity(npc);
+    npc.state = "respawning";
+    npc.respawnTimer = 6;
+    npc.isCriminal = false;
+    npc.rivalTarget = null;
+    npc.mesh.visible = false;
+    npc.hpBar.group.visible = false;
+
+    if (npc.isArmed && pickupManager) {
+      pickupManager.spawn(npc.mesh.position, npc.weaponId);
+    }
+    if (this.ragdollSystem) {
+      this.ragdollSystem.spawn(
+        npc.mesh.position,
+        npc.mesh.rotation.y,
+        {
+          x: hitDir.x * knockback,
+          y: hitZone === "head" ? 2.4 : 3.2,
+          z: hitDir.z * knockback,
+        },
+        this.getAppearance(npc),
+        hitZone,
+        npc.rig,
+        goreOpts
+      );
+    }
+  }
+
+  scanGangTurfWars() {
+    for (let i = 0; i < this.npcs.length; i++) {
+      const a = this.npcs[i];
+      if (!a.gang || a.state !== "walk") continue;
+
+      for (let j = 0; j < this.npcs.length; j++) {
+        if (i === j) continue;
+        const b = this.npcs[j];
+        if (
+          !b.mesh.visible ||
+          b.state === "respawning" ||
+          b.state === "dying" ||
+          b.state === "downed" ||
+          b.state === "knockdown" ||
+          b.state === "finisher_locked"
+        )
+          continue;
+
+        const isRival = b.gang && b.gang !== a.gang;
+        const isMugVictim = !b.gang && b.state === "walk" && Math.random() < 0.03;
+        if (!isRival && !isMugVictim) continue;
+
+        const dx = b.mesh.position.x - a.mesh.position.x;
+        const dz = b.mesh.position.z - a.mesh.position.z;
+        if (dx * dx + dz * dz < 26 * 26) {
+          this.releaseActivity(a);
+          a.state = "gang_fight";
+          a.rivalTarget = b;
+          a.isCriminal = true;
+          a.crimeTimer = 28;
+          if (a.isArmed && a.gunMesh) a.gunMesh.visible = true;
+
+          if (isRival && (b.state === "walk" || b.state === "do_activity")) {
+            this.releaseActivity(b);
+            b.state = "gang_fight";
+            b.rivalTarget = a;
+            b.isCriminal = true;
+            b.crimeTimer = 28;
+            if (b.isArmed && b.gunMesh) b.gunMesh.visible = true;
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  update(
+    delta,
+    playerPos,
+    playerCar,
+    policeManager,
+    pickupManager,
+    onCrime,
+    onPlayerHit,
+    chunkManager = null
+  ) {
+    const playerOnFoot = !playerCar;
+    this.frameIdx++;
+
+    // Populate nearby open buildings & gathering spots once chunks finish initial load!
+    if (!this.seededActivities && chunkManager) {
+      this.seedInitialActivities(chunkManager, playerPos);
+    }
+
+    this.turfScanTimer -= delta;
+    if (this.turfScanTimer <= 0) {
+      this.turfScanTimer = 1.6;
+      this.scanGangTurfWars();
+    }
+
+    this.activityScanTimer -= delta;
+    if (this.activityScanTimer <= 0 && chunkManager) {
+      this.activityScanTimer = 1.4;
+      this.assignNearbyActivities(chunkManager, playerPos);
+    }
+
+    for (let i = 0; i < this.npcs.length; i++) {
+      const n = this.npcs[i];
+
+      if (n.state === "finisher_locked") {
+        n.hpBar.group.visible = false;
+        n.anim.update(delta);
+        continue;
+      }
+
+      if (n.rollCooldown > 0) n.rollCooldown -= delta;
+      if (n.activityCooldown > 0) n.activityCooldown -= delta;
+
+      if (n.crimeTimer > 0) {
+        n.crimeTimer -= delta;
+        if (n.crimeTimer <= 0) n.isCriminal = false;
+      }
+
+      if (n.flashTimer > 0) {
+        n.flashTimer -= delta;
+        if (n.flashTimer <= 0 && n.muzzleFlash) n.muzzleFlash.visible = false;
+      }
+
+      if (n.state === "respawning") {
+        n.respawnTimer -= delta;
+        if (n.respawnTimer <= 0)
+          this.placeNearPlayer(n, playerPos.x, playerPos.z, false, chunkManager);
+        continue;
+      }
+
+      // LIVE RIG-DRIVEN PHYSICS RAGDOLL -> SEAMLESS BLEND TO GET-UP
+      if (n.state === "knockdown") {
+        if (n.liveRagdoll && this.ragdollSystem) {
+          n.knockdownElapsed += delta;
+          const info = this.ragdollSystem.getRagdollPoseInfo(n.liveRagdoll);
+
+          if (info) {
+            const gy = getWalkY(info.x, info.z, n.mesh.position.y);
+            n.mesh.position.set(info.x, gy, info.z);
+            n.mesh.rotation.set(0, n.ragdollRootYaw, 0);
+            n.mesh.visible = true;
+
+            this.ragdollSystem.extractRigPose(
+              n.liveRagdoll,
+              info.x,
+              gy,
+              info.z,
+              n.ragdollRootYaw,
+              this._ragdollPoseBuf
+            );
+            n.anim.applyRagdollPose(this._ragdollPoseBuf, delta);
+            this.updateHealthBar(n, playerPos);
+
+            if (n.knockdownElapsed > 0.45 && info.speed < 0.78) {
+              n.settleTimer += delta;
+            } else {
+              n.settleTimer = Math.max(0, n.settleTimer - delta * 0.5);
+            }
+          }
+
+          const settled = n.settleTimer >= 0.34 || n.knockdownElapsed >= 2.2;
+          if (settled && n.isUnconscious && n.koTimer > 0) {
+            n.koTimer -= delta;
+            continue;
+          }
+
+          if (settled && info) {
+            const gy = getWalkY(info.x, info.z, n.mesh.position.y);
+            const finalYaw = info.yaw;
+            const isFaceDown = info.isFaceDown;
+
+            this.ragdollSystem.extractRigPose(
+              n.liveRagdoll,
+              info.x,
+              gy,
+              info.z,
+              finalYaw,
+              this._ragdollPoseBuf
+            );
+
+            this.releaseLiveRagdoll(n);
+            n.mesh.visible = true;
+            n.mesh.position.set(info.x, gy, info.z);
+            n.mesh.rotation.set(0, finalYaw, 0);
+
+            const wasKO = n.isUnconscious;
+            n.isUnconscious = false;
+
+            n.anim.beginRagdollBlendOut(
+              this._ragdollPoseBuf,
+              wasKO ? 0.52 : 0.42
+            );
+
+            const stayDown =
+              n.downedAfterKnockdown ||
+              n.hp <= 32 ||
+              (n.lLegDisabled && n.rLegDisabled);
+
+            if (stayDown) {
+              n.state = "downed";
+              n.downedTimer = n.isArmed ? 14 : 11;
+              n.downedPose = this.pickDownedPose(n, "torso");
+              n.aimYaw = 0;
+              n.groundRecoil = 0;
+              n.shootCooldown = 0.75;
+              n.attackCooldown = 0.75;
+              if (n.isArmed && !n.rArmDisabled && n.gunMesh)
+                n.gunMesh.visible = true;
+              n.anim.stopOverlays();
+              n.anim.setBase(n.downedPose, 1.0);
+            } else {
+              const getupClip = isFaceDown ? "getup_front" : "getup_back";
+              const getupSpd = wasKO ? 0.85 : 1.0;
+              n.state = "getup";
+              n.getupTimer = (isFaceDown ? 1.12 : 1.04) / getupSpd;
+              n.anim.stopOverlays();
+              n.anim.setBase("idle_guard", 1.0);
+              n.anim.playAction(getupClip, { speed: getupSpd });
+            }
+          }
+          continue;
+        }
+
+        n.knockdownTimer -= delta;
+        this.snapToGround(n, chunkManager);
+        n.anim.update(delta);
+        if (n.knockdownTimer <= 0) {
+          n.state = "getup";
+          n.getupTimer = 1.04;
+          n.anim.stopOverlays();
+          n.anim.setBase("idle_guard", 1.0);
+          n.anim.playAction("getup_back");
+        }
+        continue;
+      }
+
+      if (Math.abs(n.vx) > 0.05 || Math.abs(n.vz) > 0.05) {
+        n.mesh.position.x += n.vx * delta;
+        n.mesh.position.z += n.vz * delta;
+        const drag = Math.pow(0.008, delta);
+        n.vx *= drag;
+        n.vz *= drag;
+      }
+
+      const toPx = playerPos.x - n.mesh.position.x;
+      const toPz = playerPos.z - n.mesh.position.z;
+      const distToPlayer = Math.hypot(toPx, toPz) || 0.01;
+
+      if (n.state === "dying") {
+        n.dyingTimer -= delta;
+        this.snapToGround(n, chunkManager);
+        n.anim.update(delta);
+        this.applyProceduralJointPhysics(n, delta);
+        if (n.dyingTimer <= 0) {
+          this.finalizeRagdollDeath(
+            n,
+            n.deathData.hitDir,
+            n.deathData.knockback,
+            n.deathData.hitZone,
+            n.deathData.pickupManager,
+            n.deathData.goreOpts
+          );
+        }
+        continue;
+      }
+
+      this.updateHealthBar(n, playerPos);
+
+      if (n.state === "getup") {
+        n.getupTimer -= delta;
+        this.snapToGround(n, chunkManager);
+        this.setShadow(n, distToPlayer < 34);
+        n.anim.update(delta);
+        this.applyProceduralJointPhysics(n, delta);
+        if (n.getupTimer <= 0) {
+          n.state = n.isFighter || n.isArmed ? "aggro" : "flee";
+          n.attackCooldown = 0.45;
+          n.shootCooldown = 0.55;
+          if (n.isArmed && !n.rArmDisabled && n.gunMesh)
+            n.gunMesh.visible = true;
+        }
+        continue;
+      }
+
+      if (n.state === "stagger") {
+        n.staggerTimer -= delta;
+        this.snapToGround(n, chunkManager);
+        this.setShadow(n, distToPlayer < 34);
+        n.anim.update(delta);
+        this.applyProceduralJointPhysics(n, delta);
+        if (n.staggerTimer <= 0) {
+          if (n.isArmed && !n.rArmDisabled && n.gunMesh)
+            n.gunMesh.visible = true;
+          if (n.pendingRoll && !n.legInjured) {
+            this.startCombatRoll(n, playerPos);
+          } else {
+            n.state = n.isFighter || n.isArmed ? "aggro" : "flee";
+            n.attackCooldown = 0.38 + Math.random() * 0.3;
+          }
+        }
+        continue;
+      }
+
+      if (n.state === "evade_roll") {
+        n.rollTimer -= delta;
+        const spd = 7.8 * (0.45 + 0.55 * Math.max(0, n.rollTimer / 0.52));
+        n.mesh.position.x += n.rollDirX * spd * delta;
+        n.mesh.position.z += n.rollDirZ * spd * delta;
+        this.snapToGround(n, chunkManager);
+        this.setShadow(n, distToPlayer < 34);
+        n.anim.update(delta);
+        if (n.rollTimer <= 0) {
+          n.state = "aggro";
+          n.attackCooldown = 0.25;
+          n.shootCooldown = 0.28;
+        }
+        continue;
+      }
+
+      if (n.state === "blocking") {
+        n.blockTimer -= delta;
+        n.mesh.rotation.y = Math.atan2(-toPx, -toPz);
+        this.snapToGround(n, chunkManager);
+        this.setShadow(n, distToPlayer < 34);
+        n.anim.setBase("idle_guard", 1.0);
+        n.anim.update(delta);
+        n.rig.leftArm.rotation.set(1.15, 0.35, -0.05);
+        n.rig.lElbow.rotation.x = 1.9;
+        n.rig.rightArm.rotation.set(1.15, -0.35, 0.05);
+        n.rig.rElbow.rotation.x = 1.9;
+        this.applyProceduralJointPhysics(n, delta);
+
+        if (n.blockTimer <= 0 || n.lArmDisabled || n.rArmDisabled)
+          n.state = "aggro";
+        continue;
+      }
+
+      if (n.state === "downed") {
+        n.downedTimer -= delta;
+        if (n.downedTimer <= 0) {
+          this.damageNPC(
+            n,
+            999,
+            { x: 0, z: 0 },
+            2,
+            pickupManager,
+            "torso",
+            null,
+            0
+          );
+          continue;
+        }
+
+        this.snapToGround(n);
+        n.anim.setBase(n.downedPose, 1.0);
+        n.anim.update(delta);
+        this.applyProceduralJointPhysics(n, delta);
+
+        n.attackCooldown -= delta;
+        if (
+          playerOnFoot &&
+          distToPlayer < 2.35 &&
+          n.attackCooldown <= 0 &&
+          !n.anim.isActionPlaying() &&
+          !n.anim.isImpactPlaying()
+        ) {
+          n.attackCooldown = 1.35 + Math.random() * 0.4;
+          n.mesh.rotation.y = Math.atan2(-toPx, -toPz);
+          n.anim.playAction("downed_kick", {
+            onHit: () => {
+              const dNow = Math.hypot(
+                playerPos.x - n.mesh.position.x,
+                playerPos.z - n.mesh.position.z
+              );
+              if (dNow < 2.55 && onPlayerHit) onPlayerHit(11);
+            },
+          });
+        } else if (n.isArmed && !n.rArmDisabled && policeManager) {
+          const targetYaw = Math.atan2(-toPx, -toPz);
+          const relYaw = Math.atan2(
+            Math.sin(targetYaw - n.mesh.rotation.y),
+            Math.cos(targetYaw - n.mesh.rotation.y)
+          );
+
+          let canFire = true;
+          if (Math.abs(relYaw) > 1.25) {
+            n.mesh.rotation.y +=
+              Math.sign(relYaw) * Math.min(Math.abs(relYaw) - 1.0, 1.3 * delta);
+            canFire = Math.abs(relYaw) < 1.65;
+          }
+
+          const clampedTwist = THREE.MathUtils.clamp(relYaw, -1.05, 1.05);
+          n.aimYaw = THREE.MathUtils.lerp(
+            n.aimYaw,
+            clampedTwist,
+            1 - Math.exp(-9 * delta)
+          );
+          n.groundRecoil = THREE.MathUtils.lerp(
+            n.groundRecoil,
+            0,
+            1 - Math.exp(-14 * delta)
+          );
+
+          if (
+            !n.anim.isImpactPlaying() &&
+            !n.anim.isActionPlaying() &&
+            n.anim.ragdollBlend <= 0.05
+          ) {
+            const fp = n.anim.finalPose;
+            n.rig.spine.rotation.y = (fp.spine[1] || 0) + n.aimYaw * 0.55;
+            n.rig.head.rotation.y = (fp.head[1] || 0) + n.aimYaw * 0.45;
+            n.rig.rightArm.rotation.y = (fp.rightArm[1] || 0) + n.aimYaw * 0.35;
+            n.rig.rightArm.rotation.x = (fp.rightArm[0] || 0) + n.groundRecoil;
+          }
+
+          n.shootCooldown -= delta;
+          if (
+            n.shootCooldown <= 0 &&
+            distToPlayer < 28 &&
+            distToPlayer >= 2.35 &&
+            canFire &&
+            !n.anim.isImpactPlaying() &&
+            !n.anim.isActionPlaying()
+          ) {
+            n.shootCooldown = 1.35 + Math.random() * 0.45;
+            n.groundRecoil = 0.34;
+            const spreadPenalty = n.lArmDisabled ? 1.8 : 0.8;
+            if (n.muzzleFlash) {
+              n.muzzleFlash.visible = true;
+              n.flashTimer = 0.06;
+              n.mesh.updateMatrixWorld(true);
+              n.muzzleFlash.getWorldPosition(this.tempMuzzle);
+              policeManager.spawnEnemyBullet(
+                n.mesh.position,
+                true,
+                playerPos,
+                1.0,
+                onPlayerHit,
+                spreadPenalty,
+                this.tempMuzzle
+              );
+            } else {
+              policeManager.spawnEnemyBullet(
+                n.mesh.position,
+                true,
+                playerPos,
+                1.0,
+                onPlayerHit,
+                spreadPenalty
+              );
+            }
+          }
+        }
+        continue;
+      }
+
+      if (n.state === "gang_fight") {
+        const t = n.rivalTarget;
+        if (
+          !t ||
+          (!t.mesh.visible && !t.liveRagdoll) ||
+          t.state === "respawning" ||
+          t.state === "dying" ||
+          t.state === "downed" ||
+          t.state === "finisher_locked"
+        ) {
+          n.rivalTarget = null;
+          n.state = "walk";
+          if (n.gunMesh) n.gunMesh.visible = false;
+          continue;
+        }
+        const dx = t.mesh.position.x - n.mesh.position.x;
+        const dz = t.mesh.position.z - n.mesh.position.z;
+        const dist = Math.hypot(dx, dz) || 0.01;
+        if (dist > 45) {
+          n.rivalTarget = null;
+          n.state = "walk";
+          continue;
+        }
+
+        n.mesh.visible = distToPlayer < 105;
+        this.setShadow(n, distToPlayer < 34);
+        n.mesh.rotation.y = Math.atan2(-dx, -dz);
+        n.isCriminal = true;
+        n.crimeTimer = Math.max(n.crimeTimer, 18);
+
+        if (n.isArmed && !n.rArmDisabled && dist > 3.5) {
+          n.strafeTimer -= delta;
+          if (n.strafeTimer <= 0) {
+            n.strafeTimer = 1.4 + Math.random() * 1.2;
+            n.strafeDir = -n.strafeDir;
+          }
+          const sideX = -dz / dist;
+          const sideZ = dx / dist;
+          if (dist > 14) {
+            const spd = n.legInjured ? 2.1 : 4.5;
+            n.mesh.position.x +=
+              ((dx / dist) * 0.8 + sideX * n.strafeDir * 0.4) * spd * delta;
+            n.mesh.position.z +=
+              ((dz / dist) * 0.8 + sideZ * n.strafeDir * 0.4) * spd * delta;
+            n.anim.setBase(n.legInjured ? "limp_walk" : "run", 0.9);
+          } else {
+            const spd = n.legInjured ? 1.8 : 3.1;
+            n.mesh.position.x += sideX * n.strafeDir * spd * delta;
+            n.mesh.position.z += sideZ * n.strafeDir * spd * delta;
+            n.anim.setBase(
+              n.strafeDir > 0 ? "strafe_right" : "strafe_left",
+              1.02
+            );
+          }
+          this.snapToGround(n, chunkManager);
+          n.anim.update(delta);
+          const pYaw = n.rig.pelvis.rotation.y || 0;
+          n.rig.spine.rotation.y = -0.22 - pYaw;
+          n.rig.head.rotation.y = 0.22;
+          n.rig.rightArm.rotation.set(Math.PI / 2 - 0.1, 0.28, 0.05);
+          n.rig.rElbow.rotation.x = 0.2;
+          if (!n.lArmDisabled) {
+            n.rig.leftArm.rotation.set(Math.PI / 2, -0.35, -0.05);
+            n.rig.lElbow.rotation.x = 0.35;
+          }
+          this.applyProceduralJointPhysics(n, delta);
+
+          n.shootCooldown -= delta;
+          if (n.shootCooldown <= 0 && dist < 24) {
+            n.shootCooldown = 1.1 + Math.random() * 0.6;
+            if (n.muzzleFlash) {
+              n.muzzleFlash.visible = true;
+              n.flashTimer = 0.06;
+            }
+            if (Math.random() < (n.lArmDisabled ? 0.35 : 0.62)) {
+              this.damageNPC(
+                t,
+                22,
+                { x: dx / dist, z: dz / dist },
+                10,
+                pickupManager,
+                "torso"
+              );
+            }
+          }
+        } else {
+          const spd = n.legInjured ? 2.1 : 4.8;
+          if (dist > 1.75 && !n.anim.isActionPlaying()) {
+            n.mesh.position.x += (dx / dist) * spd * delta;
+            n.mesh.position.z += (dz / dist) * spd * delta;
+            n.anim.setBase(n.legInjured ? "limp_walk" : "run", 0.92);
+          } else {
+            n.anim.setBase("idle_guard", 1.0);
+          }
+          this.snapToGround(n, chunkManager);
+          n.attackCooldown -= delta;
+          if (
+            dist <= 2.3 &&
+            n.attackCooldown <= 0 &&
+            !n.anim.isActionPlaying()
+          ) {
+            n.attackCooldown = 0.95 + Math.random() * 0.45;
+            const moveId = n.rArmDisabled
+              ? "kick_front"
+              : ENEMY_MELEE_MOVES[
+                  Math.floor(Math.random() * ENEMY_MELEE_MOVES.length)
+                ];
+            n.anim.playAction(moveId, {
+              onHit: () => {
+                if (
+                  Math.hypot(
+                    t.mesh.position.x - n.mesh.position.x,
+                    t.mesh.position.z - n.mesh.position.z
+                  ) < 2.6
+                ) {
+                  this.damageNPC(
+                    t,
+                    20,
+                    { x: dx / dist, z: dz / dist },
+                    8,
+                    pickupManager,
+                    "head",
+                    null,
+                    0.22,
+                    true,
+                    { sourceType: "melee" }
+                  );
+                }
+              },
+            });
+          }
+          n.anim.update(delta);
+          this.applyProceduralJointPhysics(n, delta);
+        }
+        continue;
+      }
+
+      if (n.state === "aggro") {
+        if (distToPlayer > 48) {
+          n.state = "walk";
+          if (n.gunMesh) n.gunMesh.visible = false;
+          continue;
+        }
+
+        n.mesh.visible = true;
+        this.setShadow(n, distToPlayer < 34);
+        n.mesh.rotation.y = Math.atan2(-toPx, -toPz);
+
+        if (n.isArmed && !n.rArmDisabled && distToPlayer > 3.6 && policeManager) {
+          n.strafeTimer -= delta;
+          if (n.strafeTimer <= 0) {
+            n.strafeTimer = 1.4 + Math.random() * 1.4;
+            n.strafeDir = -n.strafeDir;
+            if (
+              !n.legInjured &&
+              n.rollCooldown <= 0 &&
+              distToPlayer < 22 &&
+              Math.random() < n.skill * 0.30
+            ) {
+              this.startCombatRoll(n, playerPos);
+              continue;
+            }
+          }
+          const sideX = -toPz / distToPlayer;
+          const sideZ = toPx / distToPlayer;
+
+          if (distToPlayer > 17) {
+            const spd = n.legInjured ? 2.0 : 4.8;
+            n.mesh.position.x +=
+              ((toPx / distToPlayer) * 0.8 + sideX * n.strafeDir * 0.5) *
+              spd *
+              delta;
+            n.mesh.position.z +=
+              ((toPz / distToPlayer) * 0.8 + sideZ * n.strafeDir * 0.5) *
+              spd *
+              delta;
+            n.anim.setBase(n.legInjured ? "limp_walk" : "run", 0.92);
+          } else if (distToPlayer < 7.5) {
+            const spd = n.legInjured ? 1.8 : 3.1;
+            n.mesh.position.x -= (toPx / distToPlayer) * spd * delta;
+            n.mesh.position.z -= (toPz / distToPlayer) * spd * delta;
+            n.anim.setBase("walk_back", 1.05);
+          } else {
+            const spd = n.legInjured ? 1.8 : 3.2;
+            n.mesh.position.x += sideX * n.strafeDir * spd * delta;
+            n.mesh.position.z += sideZ * n.strafeDir * spd * delta;
+            n.anim.setBase(
+              n.strafeDir > 0 ? "strafe_right" : "strafe_left",
+              1.05
+            );
+          }
+          this.snapToGround(n, chunkManager);
+          n.anim.update(delta);
+
+          const pYaw = n.rig.pelvis.rotation.y || 0;
+          n.rig.spine.rotation.y = -0.22 - pYaw;
+          n.rig.head.rotation.y = 0.22;
+          n.rig.rightArm.rotation.set(Math.PI / 2 - 0.1, 0.28, 0.05);
+          n.rig.rElbow.rotation.x = 0.2;
+          if (!n.lArmDisabled) {
+            n.rig.leftArm.rotation.set(Math.PI / 2, -0.38, -0.05);
+            n.rig.lElbow.rotation.x = 0.35;
+          }
+          this.applyProceduralJointPhysics(n, delta);
+
+          n.shootCooldown -= delta;
+          if (n.shootCooldown <= 0 && distToPlayer < 28) {
+            n.shootCooldown = 1.2 + Math.random() * 0.5;
+            n.isCriminal = true;
+            n.crimeTimer = 20;
+            const spread = n.lArmDisabled ? 2.4 : 1.2;
+            if (n.muzzleFlash) {
+              n.muzzleFlash.visible = true;
+              n.flashTimer = 0.06;
+              n.mesh.updateMatrixWorld(true);
+              n.muzzleFlash.getWorldPosition(this.tempMuzzle);
+              policeManager.spawnEnemyBullet(
+                n.mesh.position,
+                false,
+                playerPos,
+                1.1,
+                onPlayerHit,
+                spread,
+                this.tempMuzzle
+              );
+            } else {
+              policeManager.spawnEnemyBullet(
+                n.mesh.position,
+                false,
+                playerPos,
+                1.1,
+                onPlayerHit,
+                spread
+              );
+            }
+          }
+        } else {
+          if (n.lArmDisabled && n.rArmDisabled) {
+            n.state = "flee";
+            continue;
+          }
+
+          n.strafeTimer -= delta;
+          if (n.strafeTimer <= 0) {
+            n.strafeTimer = 1.1 + Math.random() * 1.2;
+            n.strafeDir = -n.strafeDir;
+            if (
+              !n.lArmDisabled &&
+              !n.rArmDisabled &&
+              distToPlayer < 3.4 &&
+              Math.random() < n.skill * 0.35 &&
+              !n.anim.isActionPlaying()
+            ) {
+              n.state = "blocking";
+              n.blockTimer = 0.55;
+              this.snapToGround(n, chunkManager);
+              continue;
+            }
+          }
+
+          const chaseSpd = n.legInjured ? 2.1 : 5.2;
+          if (distToPlayer > 2.25 && !n.anim.isActionPlaying()) {
+            n.mesh.position.x += (toPx / distToPlayer) * chaseSpd * delta;
+            n.mesh.position.z += (toPz / distToPlayer) * chaseSpd * delta;
+            n.anim.setBase(n.legInjured ? "limp_walk" : "run", 0.94);
+          } else if (distToPlayer > 1.45 && !n.anim.isActionPlaying()) {
+            const sideX = -toPz / distToPlayer;
+            const sideZ = toPx / distToPlayer;
+            const sSpd = n.legInjured ? 1.6 : 2.8;
+            n.mesh.position.x += sideX * n.strafeDir * sSpd * delta;
+            n.mesh.position.z += sideZ * n.strafeDir * sSpd * delta;
+            n.anim.setBase(
+              n.strafeDir > 0 ? "strafe_right" : "strafe_left",
+              0.96
+            );
+          } else {
+            n.anim.setBase("idle_guard", 1.0);
+          }
+          this.snapToGround(n, chunkManager);
+
+          n.attackCooldown -= delta;
+          if (
+            playerOnFoot &&
+            distToPlayer <= 2.45 &&
+            n.attackCooldown <= 0 &&
+            !n.anim.isActionPlaying()
+          ) {
+            const isFollowUp = n.comboQueue > 0;
+            n.comboQueue = isFollowUp
+              ? n.comboQueue - 1
+              : Math.random() < n.skill * 0.65
+                ? 1
+                : 0;
+            n.attackCooldown =
+              n.comboQueue > 0 ? 0.38 : 0.95 + Math.random() * 0.55;
+
+            let moveId;
+            if (n.rArmDisabled) {
+              moveId = Math.random() > 0.5 ? "punch_jab" : "kick_front";
+            } else if (n.lArmDisabled) {
+              moveId = Math.random() > 0.5 ? "punch_cross" : "kick_front";
+            } else {
+              moveId = isFollowUp
+                ? Math.random() > 0.5
+                  ? "punch_cross"
+                  : "kick_front"
+                : ENEMY_MELEE_MOVES[
+                    Math.floor(Math.random() * ENEMY_MELEE_MOVES.length)
+                  ];
+            }
+
+            n.vx = (toPx / distToPlayer) * 3.2;
+            n.vz = (toPz / distToPlayer) * 3.2;
+
+            n.anim.playAction(moveId, {
+              onHit: () => {
+                const dNow = Math.hypot(
+                  playerPos.x - n.mesh.position.x,
+                  playerPos.z - n.mesh.position.z
+                );
+                if (dNow < 2.65 && onPlayerHit) {
+                  onPlayerHit(moveId === "kick_front" ? 13 : 9);
+                }
+              },
+            });
+          }
+          n.anim.update(delta);
+          this.applyProceduralJointPhysics(n, delta);
+        }
+
+        if (
+          playerCar &&
+          Math.abs(playerCar.speed) > 3 &&
+          distToPlayer < 2.3 &&
+          Math.abs(playerCar.mesh.position.y - n.mesh.position.y) < 2.4
+        ) {
+          const sign = Math.sign(playerCar.speed) || 1;
+          this.damageNPC(
+            n,
+            100,
+            {
+              x: -Math.sin(playerCar.heading) * sign,
+              z: -Math.cos(playerCar.heading) * sign,
+            },
+            Math.max(12, Math.abs(playerCar.speed) * 1.1),
+            pickupManager,
+            "car",
+            null,
+            0,
+            false,
+            { sourceType: "car" }
+          );
+          if (onCrime) onCrime(25);
+        }
+        continue;
+      }
+
+      if (n.state === "flee") {
+        const fleeSpd = n.legInjured ? 2.0 : n.age === "elder" ? 2.8 : 5.4;
+        n.mesh.position.x -= (toPx / distToPlayer) * fleeSpd * delta;
+        n.mesh.position.z -= (toPz / distToPlayer) * fleeSpd * delta;
+        this.snapToGround(n, chunkManager);
+        n.mesh.rotation.y = Math.atan2(toPx, toPz);
+        n.mesh.visible = distToPlayer < 105;
+        this.setShadow(n, distToPlayer < 34);
+        n.anim.setBase(
+          n.legInjured ? "limp_walk" : "run",
+          n.age === "elder" ? 0.75 : 1.05
+        );
+        n.anim.update(delta);
+        this.applyProceduralJointPhysics(n, delta);
+
+        if (distToPlayer > 75) n.state = "walk";
+        continue;
+      }
+
+      // WALKING TOWARD AN INDOOR / OUTDOOR ACTIVITY SPOT
+      if (n.state === "go_activity") {
+        const spot = n.activitySpot;
+        n.activityTravelTimer -= delta;
+        if (!spot || n.activityTravelTimer <= 0 || distToPlayer > this.maxDist) {
+          this.releaseActivity(n);
+          n.state = "walk";
+          n.activityCooldown = 5 + Math.random() * 5;
+          continue;
+        }
+
+        const dx = spot.x - n.mesh.position.x;
+        const dz = spot.z - n.mesh.position.z;
+        const dSpot = Math.hypot(dx, dz);
+
+        if (dSpot < 0.75) {
+          n.mesh.position.set(spot.x, spot.y, spot.z);
+          n.mesh.rotation.y = spot.yaw;
+          n.state = "do_activity";
+          n.anim.setBase(
+            spot.anim === "idle_guard" ? "idle_guard" : "idle",
+            1.0
+          );
+          continue;
+        }
+
+        const spd = n.legInjured ? 1.5 : n.baseSpeed;
+        n.mesh.position.x += (dx / dSpot) * spd * delta;
+        n.mesh.position.z += (dz / dSpot) * spd * delta;
+        n.mesh.rotation.y = Math.atan2(-dx, -dz);
+        this.snapToGround(n, chunkManager);
+
+        n.mesh.visible = distToPlayer < 105;
+        if (n.mesh.visible) {
+          this.setShadow(n, distToPlayer < 34);
+          n.anim.setBase(n.legInjured ? "limp_walk" : "walk", 0.9);
+          n.anim.update(delta);
+          this.applyProceduralJointPhysics(n, delta);
+        }
+        continue;
+      }
+
+      // ACTIVELY WORKING / SHOPPING / CHATTING / EXERCISING / GANG GATHERING!
+      if (n.state === "do_activity") {
+        const spot = n.activitySpot;
+        n.activityTimer -= delta;
+        if (!spot || n.activityTimer <= 0 || distToPlayer > this.maxDist) {
+          this.releaseActivity(n);
+          if (distToPlayer > this.maxDist) {
+            this.placeNearPlayer(n, playerPos.x, playerPos.z, false, chunkManager);
+          } else {
+            n.state = "walk";
+            n.activityCooldown = 6 + Math.random() * 8;
+          }
+          continue;
+        }
+
+        n.mesh.position.set(spot.x, spot.y, spot.z);
+        const yawDiff = Math.atan2(
+          Math.sin(spot.yaw - n.mesh.rotation.y),
+          Math.cos(spot.yaw - n.mesh.rotation.y)
+        );
+        n.mesh.rotation.y += yawDiff * (1 - Math.exp(-8 * delta));
+
+        n.mesh.visible = distToPlayer < 105;
+        if (n.mesh.visible) {
+          this.setShadow(n, distToPlayer < 34);
+          const stride = distToPlayer < 36 ? 1 : distToPlayer < 70 ? 2 : 4;
+          if ((this.frameIdx + i) % stride === 0) {
+            n.anim.setBase(
+              spot.anim === "idle_guard" ? "idle_guard" : "idle",
+              1.0
+            );
+            n.anim.update(delta * stride);
+            this.applyActivityPose(n, delta * stride, playerPos);
+            this.applyProceduralJointPhysics(n, delta * stride);
+          }
+        }
+
+        // Height-aware vehicle strike check if player drives into an outdoor gathering!
+        if (
+          playerCar &&
+          Math.abs(playerCar.speed) > 3 &&
+          distToPlayer < 2.2 &&
+          Math.abs(playerCar.mesh.position.y - n.mesh.position.y) < 2.4
+        ) {
+          const sign = Math.sign(playerCar.speed) || 1;
+          this.damageNPC(
+            n,
+            100,
+            {
+              x: -Math.sin(playerCar.heading) * sign,
+              z: -Math.cos(playerCar.heading) * sign,
+            },
+            Math.max(12, Math.abs(playerCar.speed) * 1.1),
+            pickupManager,
+            "car",
+            null,
+            0,
+            false,
+            { sourceType: "car" }
+          );
+          if (onCrime) onCrime(25);
+        }
+        continue;
+      }
+
+      // NORMAL SIDEWALK WALK / JOG
+      const activeSpeed = n.legInjured ? n.baseSpeed * 0.4 : n.baseSpeed;
+      if (n.axis === "z") n.mesh.position.z += n.dir * activeSpeed * delta;
+      else n.mesh.position.x += n.dir * activeSpeed * delta;
+
+      if (
+        playerCar &&
+        Math.abs(playerCar.speed) > 3 &&
+        Math.abs(playerCar.mesh.position.y - n.mesh.position.y) < 2.4
+      ) {
+        const dx = playerCar.mesh.position.x - n.mesh.position.x;
+        const dz = playerCar.mesh.position.z - n.mesh.position.z;
+        if (dx * dx + dz * dz < 4.5) {
+          const sign = Math.sign(playerCar.speed) || 1;
+          this.damageNPC(
+            n,
+            100,
+            {
+              x: -Math.sin(playerCar.heading) * sign,
+              z: -Math.cos(playerCar.heading) * sign,
+            },
+            Math.max(12, Math.abs(playerCar.speed) * 1.1),
+            pickupManager,
+            "car",
+            null,
+            0,
+            false,
+            { sourceType: "car" }
+          );
+          if (onCrime) onCrime(25);
+          continue;
+        }
+      }
+
+      if (distToPlayer > this.maxDist) {
+        this.placeNearPlayer(n, playerPos.x, playerPos.z, false, chunkManager);
+        continue;
+      }
+
+      n.mesh.visible = distToPlayer < 105;
+      if (n.mesh.visible) {
+        this.snapToGround(n, chunkManager);
+        this.setShadow(n, distToPlayer < 34);
+        const stride = distToPlayer < 32 ? 1 : distToPlayer < 65 ? 2 : 4;
+        if ((this.frameIdx + i) % stride === 0) {
+          n.anim.setBase(
+            n.legInjured ? "limp_walk" : n.job === "jogger" ? "run" : "walk",
+            n.legInjured ? 0.9 : 0.85
+          );
+          n.anim.update(delta * stride);
+        }
+      }
+    }
+  }
+
+  destroy() {
+    this.npcs.forEach((n) => {
+      this.releaseLiveRagdoll(n);
+      this.releaseActivity(n);
+      this.scene.remove(n.mesh);
+      n.hpBar.fillMat.dispose();
+    });
+    this.npcs = [];
+    this.hpBgGeo.dispose();
+    this.hpFillGeo.dispose();
+    this.hpBgMat.dispose();
+  }
+}

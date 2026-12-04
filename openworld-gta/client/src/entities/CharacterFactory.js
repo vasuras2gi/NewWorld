@@ -1,0 +1,830 @@
+import * as THREE from 'three';
+
+// Main Player Outfit Preset: 'suit' (Business Man) | 'adventurer' (Adventurer + 3D Backpack)
+const PLAYER_STYLE = 'adventurer';
+
+function tintHex(hex, mult = 1.0) {
+  const c = new THREE.Color(hex);
+  c.r = Math.min(1, c.r * mult);
+  c.g = Math.min(1, c.g * mult);
+  c.b = Math.min(1, c.b * mult);
+  return c.getHex();
+}
+
+const _tmpCol = new THREE.Color();
+
+// Per-Facet Painted Low-Poly Loft (Sharp Quaternius flat planes, zero blurry gradients)
+// Forward = -Z (frontness = +1), Back = +Z (frontness = -1), Right = +X (sideX = +1)
+function createPaintedLoft(rings, radialSegs = 10, colorFn = null) {
+  const numRings = rings.length;
+  const cols = radialSegs + 1;
+  const gridX = new Float32Array(numRings * cols);
+  const gridY = new Float32Array(numRings * cols);
+  const gridZ = new Float32Array(numRings * cols);
+
+  for (let r = 0; r < numRings; r++) {
+    const ring = rings[r];
+    const y = ring.y;
+    const rx = ring.rx;
+    const rz = ring.rz;
+    const ox = ring.ox || 0;
+    const oz = ring.oz || 0;
+    const frontFlat = ring.frontFlat || 0;
+    const backFlat = ring.backFlat || 0;
+    const frontBulge = ring.frontBulge || 0;
+
+    for (let s = 0; s <= radialSegs; s++) {
+      const theta = ((s + 0.5) / radialSegs) * Math.PI * 2;
+      const cos = Math.cos(theta);
+      const sin = Math.sin(theta);
+
+      let x = ox + cos * rx;
+      let z = oz + sin * rz;
+
+      if (sin < 0) {
+        const fw = -sin;
+        if (frontFlat > 0) z = THREE.MathUtils.lerp(z, oz - rz * (1 - frontFlat), fw * fw);
+        if (frontBulge !== 0) z -= frontBulge * fw * fw;
+      } else if (sin > 0 && backFlat > 0) {
+        const bw = sin;
+        z = THREE.MathUtils.lerp(z, oz + rz * (1 - backFlat), bw * bw);
+      }
+
+      const idx = r * cols + s;
+      gridX[idx] = x;
+      gridY[idx] = y;
+      gridZ[idx] = z;
+    }
+  }
+
+  const quadCount = (numRings - 1) * radialSegs;
+  const positions = new Float32Array(quadCount * 6 * 3);
+  const colors = new Float32Array(quadCount * 6 * 3);
+  let pOff = 0;
+
+  for (let r = 0; r < numRings - 1; r++) {
+    const midY = (rings[r].y + rings[r + 1].y) * 0.5;
+    const ringShade = ((rings[r].shade ?? 1.0) + (rings[r + 1].shade ?? 1.0)) * 0.5;
+
+    for (let s = 0; s < radialSegs; s++) {
+      const i00 = r * cols + s;
+      const i01 = r * cols + (s + 1);
+      const i10 = (r + 1) * cols + s;
+      const i11 = (r + 1) * cols + (s + 1);
+
+      const midTheta = ((s + 1.0) / radialSegs) * Math.PI * 2;
+      const sideX = Math.cos(midTheta);
+      const frontness = -Math.sin(midTheta);
+
+      const hex = colorFn ? colorFn(midY, frontness, sideX, r) : 0xffffff;
+      _tmpCol.setHex(hex);
+      const ao = ringShade * (frontness < -0.2 ? 0.94 : 1.0);
+      const cr = Math.min(1, _tmpCol.r * ao);
+      const cg = Math.min(1, _tmpCol.g * ao);
+      const cb = Math.min(1, _tmpCol.b * ao);
+
+      const triVerts = [i00, i10, i01, i01, i10, i11];
+      for (let t = 0; t < 6; t++) {
+        const vi = triVerts[t];
+        positions[pOff] = gridX[vi];
+        positions[pOff + 1] = gridY[vi];
+        positions[pOff + 2] = gridZ[vi];
+        colors[pOff] = cr;
+        colors[pOff + 1] = cg;
+        colors[pOff + 2] = cb;
+        pOff += 3;
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+const _m4 = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _e = new THREE.Euler();
+const _pos = new THREE.Vector3();
+const _scl = new THREE.Vector3();
+const _v = new THREE.Vector3();
+const _col = new THREE.Color();
+
+function mergeStylizedParts(parts, material) {
+  let totalVerts = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const g = parts[i].geo;
+    totalVerts += g.index ? g.index.count : g.attributes.position.count;
+  }
+
+  const outPos = new Float32Array(totalVerts * 3);
+  const outCol = new Float32Array(totalVerts * 3);
+
+  let vOffset = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    const g = p.geo;
+    const pAttr = g.attributes.position;
+    const cAttr = g.attributes.color;
+    const idx = g.index;
+    const count = idx ? idx.count : pAttr.count;
+
+    _pos.set(p.pos ? p.pos[0] : 0, p.pos ? p.pos[1] : 0, p.pos ? p.pos[2] : 0);
+    _e.set(p.rot ? p.rot[0] : 0, p.rot ? p.rot[1] : 0, p.rot ? p.rot[2] : 0, 'XYZ');
+    _q.setFromEuler(_e);
+    _scl.set(p.scale ? p.scale[0] : 1, p.scale ? p.scale[1] : 1, p.scale ? p.scale[2] : 1);
+    _m4.compose(_pos, _q, _scl);
+
+    _col.setHex(p.color ?? 0xffffff);
+    const shade = p.shade ?? 1.0;
+
+    for (let k = 0; k < count; k++) {
+      const vi = idx ? idx.getX(k) : k;
+      const o3 = (vOffset + k) * 3;
+
+      _v.fromBufferAttribute(pAttr, vi).applyMatrix4(_m4);
+      outPos[o3] = _v.x;
+      outPos[o3 + 1] = _v.y;
+      outPos[o3 + 2] = _v.z;
+
+      if (p.useVertexColor && cAttr) {
+        outCol[o3] = Math.min(1, cAttr.getX(vi) * shade);
+        outCol[o3 + 1] = Math.min(1, cAttr.getY(vi) * shade);
+        outCol[o3 + 2] = Math.min(1, cAttr.getZ(vi) * shade);
+      } else {
+        const ao = cAttr ? cAttr.getX(vi) : 1.0;
+        const mult = ao * shade;
+        outCol[o3] = Math.min(1, _col.r * mult);
+        outCol[o3 + 1] = Math.min(1, _col.g * mult);
+        outCol[o3 + 2] = Math.min(1, _col.b * mult);
+      }
+    }
+    vOffset += count;
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(outPos, 3));
+  merged.setAttribute('color', new THREE.BufferAttribute(outCol, 3));
+  merged.computeVertexNormals();
+  merged.computeBoundingSphere();
+
+  return new THREE.Mesh(merged, material);
+}
+
+// ==================== QUATERNIUS SCULPTED ANATOMICAL RING PROFILES ====================
+// Slender athletic V-taper torso with naturally sloped shoulders & flared shirt/jacket hem
+const TORSO_RINGS_MALE = [
+  { y: -0.095, rx: 0.010, rz: 0.010, shade: 0.76 },
+  { y: -0.075, rx: 0.152, rz: 0.104, frontFlat: 0.14, backFlat: 0.10, shade: 0.90 }, // Jacket/tunic skirt hem
+  { y:  0.005, rx: 0.140, rz: 0.096, frontFlat: 0.14, shade: 0.94 }, // Hip line
+  { y:  0.105, rx: 0.128, rz: 0.090, frontFlat: 0.12, shade: 0.96 }, // Slim V-taper waist
+  { y:  0.220, rx: 0.158, rz: 0.106, frontFlat: 0.10, frontBulge: 0.012, shade: 1.01 }, // Ribcage
+  { y:  0.340, rx: 0.192, rz: 0.114, frontFlat: 0.10, frontBulge: 0.018, shade: 1.05 }, // Crisp chest
+  { y:  0.405, rx: 0.190, rz: 0.102, shade: 1.03 }, // Natural sloped shoulders
+  { y:  0.455, rx: 0.112, rz: 0.074, shade: 0.96 }, // Trapezius slope
+  { y:  0.482, rx: 0.054, rz: 0.054, shade: 0.90 }, // Collar seat
+];
+
+const TORSO_RINGS_FEMALE = [
+  { y: -0.075, rx: 0.010, rz: 0.010, shade: 0.76 },
+  { y: -0.055, rx: 0.144, rz: 0.098, shade: 0.90 },
+  { y:  0.030, rx: 0.122, rz: 0.088, shade: 0.94 },
+  { y:  0.120, rx: 0.108, rz: 0.080, shade: 0.96 },
+  { y:  0.225, rx: 0.138, rz: 0.096, frontBulge: 0.016, shade: 1.01 },
+  { y:  0.320, rx: 0.166, rz: 0.108, frontBulge: 0.038, shade: 1.05 },
+  { y:  0.398, rx: 0.162, rz: 0.090, shade: 1.02 },
+  { y:  0.448, rx: 0.098, rz: 0.066, shade: 0.94 },
+  { y:  0.475, rx: 0.048, rz: 0.048, shade: 0.88 },
+];
+
+// Chiseled Quaternius Head: Sharp triangular chin, clean flat cheek planes & tall brow
+const HEAD_RINGS = [
+  { y: 0.018, rx: 0.010, rz: 0.010, oz: -0.018, shade: 0.82 },
+  { y: 0.036, rx: 0.042, rz: 0.050, oz: -0.028, frontFlat: 0.22, shade: 0.90 }, // Crisp V-chin
+  { y: 0.082, rx: 0.076, rz: 0.086, oz: -0.014, frontFlat: 0.20, shade: 0.97 }, // Tapered jaw
+  { y: 0.134, rx: 0.094, rz: 0.102, oz: -0.005, frontFlat: 0.16, shade: 1.01 }, // Cheekbones
+  { y: 0.188, rx: 0.098, rz: 0.108, oz:  0.002, frontFlat: 0.14, shade: 1.04 }, // Forehead / brow
+  { y: 0.242, rx: 0.092, rz: 0.102, oz:  0.008, shade: 1.01 }, // Cranium
+  { y: 0.278, rx: 0.056, rz: 0.064, oz:  0.008, shade: 0.96 },
+  { y: 0.292, rx: 0.008, rz: 0.008, oz:  0.008, shade: 0.90 },
+];
+
+// Sculpted 3D Adventurer Beard Shell (Sits 5mm cleanly over lower jawline & chin!)
+const BEARD_RINGS = [
+  { y: 0.016, rx: 0.010, rz: 0.010, oz: -0.024, shade: 0.86 },
+  { y: 0.032, rx: 0.048, rz: 0.058, oz: -0.033, frontFlat: 0.22, shade: 0.95 },
+  { y: 0.082, rx: 0.084, rz: 0.094, oz: -0.019, frontFlat: 0.20, shade: 1.00 },
+  { y: 0.120, rx: 0.092, rz: 0.094, oz: -0.012, frontFlat: 0.18, shade: 0.98 },
+  { y: 0.126, rx: 0.010, rz: 0.010, oz: -0.012, shade: 0.90 },
+];
+
+// Slender Faceted Upper Arm (Tucks seamlessly into sloped shoulder!)
+const UPPER_ARM_RINGS = [
+  { y:  0.052, rx: 0.010, rz: 0.010, shade: 0.90 },
+  { y:  0.028, rx: 0.056, rz: 0.058, shade: 1.04 }, // Deltoid cap
+  { y: -0.038, rx: 0.058, rz: 0.060, shade: 1.02 },
+  { y: -0.135, rx: 0.050, rz: 0.052, shade: 0.99 }, // Short sleeve edge
+  { y: -0.158, rx: 0.043, rz: 0.045, shade: 0.96 }, // Clean step to bare arm
+  { y: -0.260, rx: 0.039, rz: 0.041, shade: 0.93 },
+  { y: -0.292, rx: 0.038, rz: 0.040, shade: 0.89 },
+  { y: -0.312, rx: 0.010, rz: 0.010, shade: 0.84 },
+];
+
+// Slender Faceted Forearm (Tapers cleanly to slim wrist + crisp white suit cuff!)
+const FOREARM_RINGS = [
+  { y:  0.034, rx: 0.010, rz: 0.010, shade: 0.86 },
+  { y:  0.008, rx: 0.041, rz: 0.043, shade: 0.98 },
+  { y: -0.080, rx: 0.043, rz: 0.046, shade: 1.02 },
+  { y: -0.185, rx: 0.034, rz: 0.036, shade: 0.98 },
+  { y: -0.224, rx: 0.032, rz: 0.034, shade: 0.96 }, // Suit white cuff band
+  { y: -0.260, rx: 0.026, rz: 0.028, shade: 0.92 }, // Slim wrist
+  { y: -0.276, rx: 0.010, rz: 0.010, shade: 0.88 },
+];
+
+// Tall Slender Tailored Thigh
+const THIGH_RINGS = [
+  { y:  0.060, rx: 0.010, rz: 0.010, shade: 0.82 },
+  { y:  0.020, rx: 0.076, rz: 0.082, shade: 0.94 },
+  { y: -0.085, rx: 0.078, rz: 0.084, shade: 1.02 },
+  { y: -0.235, rx: 0.064, rz: 0.068, shade: 1.00 },
+  { y: -0.335, rx: 0.055, rz: 0.059, shade: 0.96 }, // Knee patch ring
+  { y: -0.398, rx: 0.050, rz: 0.054, shade: 0.90 },
+  { y: -0.418, rx: 0.010, rz: 0.010, shade: 0.84 },
+];
+
+// Tall Slender Shin & Calf -> Cuffed Boot / Dress Shoe
+const SHIN_RINGS = [
+  { y:  0.040, rx: 0.010, rz: 0.010, shade: 0.86 },
+  { y:  0.006, rx: 0.052, rz: 0.056, shade: 0.96 },
+  { y: -0.115, rx: 0.056, rz: 0.064, oz: 0.008, shade: 1.02 },
+  { y: -0.250, rx: 0.045, rz: 0.050, oz: 0.004, shade: 0.96 },
+  { y: -0.288, rx: 0.049, rz: 0.054, oz: 0.002, shade: 0.94 }, // Boot collar lip
+  { y: -0.342, rx: 0.042, rz: 0.046, shade: 0.90 },
+  { y: -0.362, rx: 0.010, rz: 0.010, shade: 0.84 },
+];
+
+// Tapered 3D Adventurer Backpack Body (Hugs upper-mid back cleanly like image_586038!)
+const BACKPACK_RINGS = [
+  { y: 0.11, rx: 0.010, rz: 0.010, oz: 0.16, shade: 0.80 },
+  { y: 0.13, rx: 0.132, rz: 0.072, oz: 0.17, backFlat: 0.25, shade: 0.90 },
+  { y: 0.24, rx: 0.146, rz: 0.086, oz: 0.18, backFlat: 0.22, shade: 0.98 },
+  { y: 0.36, rx: 0.158, rz: 0.092, oz: 0.18, backFlat: 0.20, shade: 1.04 },
+  { y: 0.40, rx: 0.140, rz: 0.076, oz: 0.17, shade: 1.00 },
+  { y: 0.42, rx: 0.010, rz: 0.010, oz: 0.16, shade: 0.92 },
+];
+
+export class CharacterFactory {
+  static geos = null;
+  static bodyMat = null;
+
+  static initAssets() {
+    if (this.geos) return;
+
+    // Signature Quaternius Matte Flat-Shaded Material
+    this.bodyMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      flatShading: true,
+      roughness: 0.86,
+      metalness: 0.04,
+    });
+
+    const pelvisMale = createPaintedLoft([
+      { y: -0.115, rx: 0.010, rz: 0.010, shade: 0.76 },
+      { y: -0.088, rx: 0.128, rz: 0.088, oz: 0.008, shade: 0.86 },
+      { y: -0.020, rx: 0.144, rz: 0.100, oz: 0.010, frontFlat: 0.12, shade: 0.98 },
+      { y:  0.060, rx: 0.138, rz: 0.096, oz: 0.004, shade: 1.00 },
+      { y:  0.100, rx: 0.128, rz: 0.088, shade: 0.92 },
+      { y:  0.115, rx: 0.010, rz: 0.010, shade: 0.82 },
+    ], 10);
+
+    const pelvisFemale = createPaintedLoft([
+      { y: -0.115, rx: 0.010, rz: 0.010, shade: 0.76 },
+      { y: -0.088, rx: 0.138, rz: 0.096, oz: 0.014, shade: 0.86 },
+      { y: -0.020, rx: 0.164, rz: 0.114, oz: 0.018, shade: 0.98 },
+      { y:  0.060, rx: 0.142, rz: 0.098, oz: 0.006, shade: 0.98 },
+      { y:  0.100, rx: 0.122, rz: 0.084, shade: 0.92 },
+      { y:  0.115, rx: 0.010, rz: 0.010, shade: 0.82 },
+    ], 10);
+
+    const neckGeo = createPaintedLoft([
+      { y: -0.055, rx: 0.052, rz: 0.052, shade: 0.86 },
+      { y:  0.010, rx: 0.042, rz: 0.044, shade: 0.94 },
+      { y:  0.072, rx: 0.046, rz: 0.048, shade: 0.88 },
+    ], 8);
+
+    // Sculpted Hair Cranium Dome (Pairs with jagged nape spikes & front swept fringe!)
+    const hairShellGeo = createPaintedLoft([
+      { y: 0.148, rx: 0.104, rz: 0.112, oz: 0.014, shade: 0.90 },
+      { y: 0.206, rx: 0.112, rz: 0.120, oz: 0.012, shade: 1.00 },
+      { y: 0.262, rx: 0.104, rz: 0.114, oz: 0.008, shade: 1.06 },
+      { y: 0.296, rx: 0.064, rz: 0.072, oz: 0.006, shade: 1.04 },
+      { y: 0.308, rx: 0.010, rz: 0.010, oz: 0.006, shade: 0.98 },
+    ], 10);
+
+    // Stylized Tapered Quaternius Open Hand Blade
+    const handPalmGeo = createPaintedLoft([
+      { y:  0.000, rx: 0.025, rz: 0.027, shade: 0.94 },
+      { y: -0.040, rx: 0.019, rz: 0.040, oz: -0.008, shade: 1.02 },
+      { y: -0.090, rx: 0.014, rz: 0.035, oz: -0.014, shade: 1.00 },
+      { y: -0.122, rx: 0.007, rz: 0.018, oz: -0.018, shade: 0.94 },
+    ], 6);
+
+    // Sleek Low-Poly Boot / Tailored Dress Shoe (Bottom cleanly at y = -0.41 -> World Y = 0.00!)
+    const shoeGeo = createPaintedLoft([
+      { y: -0.408, rx: 0.052, rz: 0.120, oz: -0.046, frontFlat: 0.14, shade: 0.82 },
+      { y: -0.382, rx: 0.050, rz: 0.116, oz: -0.044, frontFlat: 0.14, shade: 0.96 },
+      { y: -0.348, rx: 0.045, rz: 0.088, oz: -0.022, shade: 1.02 },
+      { y: -0.320, rx: 0.044, rz: 0.050, oz:  0.004, shade: 0.95 },
+    ], 8);
+
+    const backpackBodyGeo = createPaintedLoft(BACKPACK_RINGS, 8);
+    const beardShellGeo = createPaintedLoft(BEARD_RINGS, 10);
+
+    this.geos = {
+      pelvisMale,
+      pelvisFemale,
+      neckGeo,
+      hairShellGeo,
+      handPalmGeo,
+      shoeGeo,
+      backpackBodyGeo,
+      beardShellGeo,
+      box: new THREE.BoxGeometry(1, 1, 1),
+      prism: new THREE.CylinderGeometry(0.5, 0.5, 1, 6),
+      wedge: new THREE.ConeGeometry(0.5, 1, 4),
+      octa: new THREE.OctahedronGeometry(0.5, 0),
+    };
+  }
+
+  static createHumanoid({
+    role = 'npc',
+    gender = 'male',
+    age = 'adult',
+    job = 'citizen',
+    shirtColor = 0x3b82f6,
+    pantsColor = 0x1e293b,
+    skinColor = 0xf1c29b,
+    hairColor = 0x1c1614,
+    hasGlasses = false,
+    style = null,
+  } = {}) {
+    this.initAssets();
+    const g = this.geos;
+    const isFemale = gender === 'female' && role !== 'police' && role !== 'player';
+    const isPolice = role === 'police';
+    const isPlayer = role === 'player';
+    const isGang = job === 'gang_red' || job === 'gang_green';
+    const isWorker = job === 'worker';
+    const isDoctor = job === 'doctor';
+    const isJogger = job === 'jogger';
+    const isElder = age === 'elder';
+
+    const seed = ((shirtColor * 3 + pantsColor * 7 + hairColor) >>> 0) % 10;
+
+    // Resolve Exact Archetype (Business Man Suit vs Adventurer!)
+    const playerPreset = style || PLAYER_STYLE;
+    const isSuit =
+      (isPlayer && playerPreset === 'suit') ||
+      job === 'office';
+    const isAdventurer =
+      (isPlayer && playerPreset === 'adventurer') ||
+      (!isPlayer && !isPolice && !isFemale && job === 'citizen' && seed % 2 === 0);
+
+    // Override authentic curated palettes for Player Suit / Adventurer so they match Poly Pizza 1:1!
+    let finalShirt = shirtColor;
+    let finalPants = pantsColor;
+    let finalSkin = skinColor;
+    let finalHair = isElder ? 0xc2c8d2 : hairColor;
+
+    if (isPlayer && isSuit) {
+      finalShirt = 0x1f242c; // Crisp tailored dark charcoal suit
+      finalPants = 0x191d24; // Matching slim suit trousers
+      finalSkin = 0xe8be96;  // Warm stylized skin tone
+      finalHair = 0x4e321e;  // Warm chestnut-brown swept hair (Business Man look!)
+    } else if (isAdventurer) {
+      finalShirt = isPlayer ? 0x4e523a : tintHex(0x4e523a, 0.92 + (seed % 3) * 0.08); // Olive tunic
+      finalPants = 0x61533b; // Earthy brown cargo trousers
+      finalSkin = isPlayer ? 0xe8be96 : skinColor;
+      finalHair = isPlayer ? 0x3b2618 : finalHair; // Rich dark brown hair & beard
+    }
+
+    const hasBeard =
+      !isFemale &&
+      !isPolice &&
+      !isSuit &&
+      (isAdventurer || isWorker || (isGang && seed % 2 === 0));
+
+    const darkTrim = 0x14171f;
+    const beltLeather = isAdventurer ? 0x3e3222 : 0x1c1917;
+    const buckleMetal = 0xcbd5e1;
+    const goldColor = 0xfacc15;
+    const shoeColor =
+      isPolice || isSuit
+        ? 0x12151c
+        : isAdventurer
+          ? 0x3a3d42
+          : 0x262c36;
+    const limbScale = isFemale ? 0.88 : 1.0;
+
+    const group = new THREE.Group();
+
+    // ==================== 1. PELVIS & BELT ====================
+    const pelvis = new THREE.Group();
+    pelvis.position.set(0, 0.84, 0);
+    group.add(pelvis);
+
+    const pelvisParts = [
+      { geo: isFemale ? g.pelvisFemale : g.pelvisMale, color: finalPants },
+      {
+        geo: g.prism,
+        color: beltLeather,
+        pos: [0, 0.072, 0],
+        scale: [isFemale ? 0.270 : 0.288, 0.042, isFemale ? 0.194 : 0.204],
+      },
+      {
+        geo: g.box,
+        color: isAdventurer ? 0x8b7355 : buckleMetal,
+        pos: [0, 0.072, isFemale ? -0.098 : -0.104],
+        scale: [0.052, 0.044, 0.016],
+      },
+    ];
+
+    if (isPolice) {
+      pelvisParts.push(
+        { geo: g.box, color: 0x11151d, pos: [0.154, 0.025, -0.02], scale: [0.050, 0.12, 0.078] },
+        { geo: g.box, color: 0x11151d, pos: [-0.148, 0.066, -0.04], scale: [0.046, 0.070, 0.064] }
+      );
+    }
+
+    const pelvisMesh = mergeStylizedParts(pelvisParts, this.bodyMat);
+    pelvisMesh.castShadow = true;
+    pelvisMesh.receiveShadow = true;
+    pelvis.add(pelvisMesh);
+
+    // ==================== 2. SPINE — SCULPTED V-TAPER TORSO + EXACT OUTFITS ====================
+    const spine = new THREE.Group();
+    spine.position.set(0, 0.08, 0);
+    pelvis.add(spine);
+
+    const torsoRings = isFemale ? TORSO_RINGS_FEMALE : TORSO_RINGS_MALE;
+    const suitCol = isPlayer && isSuit ? finalShirt : tintHex(finalShirt, 0.82);
+    const lapelCol = tintHex(suitCol, 0.72);
+    const stripeDark = tintHex(finalShirt, 0.84);
+    const stripeLight = tintHex(finalShirt, 1.08);
+
+    const torsoGeo = createPaintedLoft(torsoRings, 12, (y, front, sx) => {
+      const absX = Math.abs(sx);
+
+      if (isSuit) {
+        // BUSINESS MAN SUIT: Crisp White V-Shirt + Tie + Tailored Jacket + Front White Split & Back Vent!
+        if (front > 0.58) {
+          if (y > 0.17) {
+            const vHalf = 0.06 + Math.max(0, (y - 0.17) / 0.29) * 0.36;
+            if (absX < 0.10) return 0x4b5563; // Slate grey tie
+            if (absX < vHalf) return 0xf8fafc; // Crisp white dress shirt
+            if (absX < vHalf + 0.16) return lapelCol; // Tailored lapel crease
+          } else if (y < 0.02 && absX < 0.20) {
+            return 0xf8fafc; // Iconic bottom white shirt triangle inside open suit hem!
+          }
+        }
+        // Subtle dark center seam along lower back jacket vent
+        if (front < -0.78 && y < 0.04 && absX < 0.08) return tintHex(suitCol, 0.72);
+        return suitCol;
+      }
+
+      if (isAdventurer) {
+        // ADVENTURER TUNIC: Muted Olive Horizontal Stripes + Crew Collar + Chest Backpack Straps!
+        if (y > 0.435) return tintHex(finalShirt, 0.74); // Crew neck collar
+        if (front > 0.48 && absX > 0.38 && absX < 0.66 && y > 0.06) return 0x3b3324; // Front harness straps
+        if (y < -0.02) return tintHex(finalShirt, 0.82); // Tunic hem shadow
+        if ((y > 0.31 && y < 0.37) || (y > 0.18 && y < 0.24)) return stripeLight;
+        if ((y > 0.24 && y < 0.31) || (y > 0.08 && y < 0.15)) return stripeDark;
+        return finalShirt;
+      }
+
+      if (isPolice) {
+        if (y > 0.40) return front > 0.72 && absX < 0.14 ? 0x090d16 : finalShirt;
+        if (y >= 0.05 && y <= 0.39) {
+          if (front > 0.68 && sx < -0.18 && sx > -0.52 && y > 0.29 && y < 0.37) return goldColor;
+          if (front < -0.65 && absX < 0.55 && y > 0.27 && y < 0.35) return 0xe2e8f0;
+          return 0x0c1322;
+        }
+        return finalShirt;
+      }
+
+      if (isWorker) {
+        if (y >= 0.04 && y <= 0.39) {
+          if (y > 0.11 && y < 0.17) return 0xe2e8f0;
+          if (front > 0.55 && absX > 0.32 && absX < 0.54) return 0xe2e8f0;
+          return 0xf97316;
+        }
+        return finalShirt;
+      }
+
+      if (isDoctor) {
+        if (front > 0.66 && absX < 0.28) return 0x0284c7;
+        return 0xf1f5f9;
+      }
+
+      if (isGang) {
+        if (front > 0.66 && y > 0.04 && y < 0.15 && absX < 0.45) return tintHex(finalShirt, 0.84);
+        if (front > 0.68 && y > 0.34 && y < 0.41 && absX < 0.32) return goldColor;
+        return finalShirt;
+      }
+
+      if (y > 0.43) return tintHex(finalShirt, 0.80);
+      if (isJogger && front > 0.72 && absX < 0.12) return 0xf8fafc;
+      return finalShirt;
+    });
+
+    const torsoParts = [{ geo: torsoGeo, useVertexColor: true }];
+
+    if (isSuit) {
+      // Crisp 3D White Collar Wings + Raised Tie Knot/Blade + Slim 3D Lapel Edges!
+      torsoParts.push(
+        { geo: g.box, color: 0xf8fafc, pos: [-0.044, 0.452, -0.042], rot: [0.22, 0.34, -0.24], scale: [0.056, 0.046, 0.072] },
+        { geo: g.box, color: 0xf8fafc, pos: [0.044, 0.452, -0.042], rot: [0.22, -0.34, 0.24], scale: [0.056, 0.046, 0.072] },
+        { geo: g.box, color: 0x64748b, pos: [0, 0.415, -0.106], scale: [0.032, 0.034, 0.022] }, // Tie knot
+        { geo: g.box, color: 0x4b5563, pos: [0, 0.305, -0.114], rot: [-0.06, 0, 0], scale: [0.028, 0.20, 0.014] }, // Tie blade
+        { geo: g.box, color: lapelCol, pos: [-0.058, 0.310, -0.110], rot: [0, 0.18, -0.28], scale: [0.034, 0.25, 0.016] },
+        { geo: g.box, color: lapelCol, pos: [0.058, 0.310, -0.110], rot: [0, -0.18, 0.28], scale: [0.034, 0.25, 0.016] },
+        { geo: g.box, color: 0x11151d, pos: [0, 0.165, -0.102], scale: [0.018, 0.018, 0.012] } // Suit waist button
+      );
+    } else if (isAdventurer) {
+      // EXACT ADVENTURER 3D BACKPACK (Tapered pack + Angled Top Lid + Twin Buckle Straps + Bedroll!)
+      const packMain = 0x4c4432;
+      const packFlap = 0x5c533c;
+      const strapDark = 0x352e21;
+      const bedrollCol = 0x6e654b;
+      const buckleCol = 0x9ca3af;
+      torsoParts.push(
+        { geo: g.backpackBodyGeo, color: packMain },
+        // Overhanging angled top flap lid
+        { geo: g.box, color: packFlap, pos: [0, 0.345, 0.205], rot: [0.16, 0, 0], scale: [0.305, 0.115, 0.145] },
+        // Twin vertical leather straps + metallic buckles on back of pack
+        { geo: g.box, color: strapDark, pos: [-0.072, 0.265, 0.268], rot: [0.05, 0, 0], scale: [0.026, 0.23, 0.016] },
+        { geo: g.box, color: strapDark, pos: [0.072, 0.265, 0.268], rot: [0.05, 0, 0], scale: [0.026, 0.23, 0.016] },
+        { geo: g.box, color: buckleCol, pos: [-0.072, 0.285, 0.278], scale: [0.032, 0.024, 0.012] },
+        { geo: g.box, color: buckleCol, pos: [0.072, 0.285, 0.278], scale: [0.032, 0.024, 0.012] },
+        // Lower rear pocket pouch
+        { geo: g.box, color: tintHex(packMain, 0.85), pos: [0, 0.175, 0.258], scale: [0.22, 0.105, 0.042] },
+        // Horizontal rolled sleeping mat / bedroll across top of shoulders (peeks out nicely from front!)
+        { geo: g.prism, color: bedrollCol, pos: [0, 0.425, 0.148], rot: [0, 0, Math.PI / 2], scale: [0.112, 0.395, 0.112] },
+        { geo: g.prism, color: strapDark, pos: [-0.11, 0.425, 0.148], rot: [0, 0, Math.PI / 2], scale: [0.118, 0.028, 0.118] },
+        { geo: g.prism, color: strapDark, pos: [0.11, 0.425, 0.148], rot: [0, 0, Math.PI / 2], scale: [0.118, 0.028, 0.118] },
+        // Over-the-shoulder harness caps bridging back pack to front straps
+        { geo: g.box, color: strapDark, pos: [-0.115, 0.432, 0.015], rot: [0.18, 0, 0.12], scale: [0.044, 0.026, 0.22] },
+        { geo: g.box, color: strapDark, pos: [0.115, 0.432, 0.015], rot: [0.18, 0, -0.12], scale: [0.044, 0.026, 0.22] }
+      );
+    } else if (isGang) {
+      torsoParts.push({
+        geo: g.octa, color: tintHex(finalShirt, 0.78),
+        pos: [0, 0.415, 0.092], scale: [0.21, 0.13, 0.14],
+      });
+    }
+
+    const torsoMesh = mergeStylizedParts(torsoParts, this.bodyMat);
+    torsoMesh.castShadow = true;
+    torsoMesh.receiveShadow = true;
+    spine.add(torsoMesh);
+
+    // ==================== 3. CHISELED HEAD, SCULPTED HAIR (FRONT SWEEP + JAGGED BACK NAPE!) ====================
+    const head = new THREE.Group();
+    head.position.set(0, isFemale ? 0.485 : 0.495, 0);
+    spine.add(head);
+
+    const headScale = isFemale ? 0.96 : 1.04;
+    const headGeo = createPaintedLoft(HEAD_RINGS, 10, () => finalSkin);
+
+    const headParts = [
+      { geo: g.neckGeo, color: finalSkin, scale: [isFemale ? 0.88 : 1.0, 1.0, isFemale ? 0.88 : 1.0] },
+      { geo: headGeo, useVertexColor: true, pos: [0, 0.02, 0], scale: [headScale, headScale, headScale] },
+      // Subtle Sculpted Nose Bridge
+      { geo: g.wedge, color: tintHex(finalSkin, 0.94), pos: [0, 0.150, -0.104], rot: [-0.22, 0, 0], scale: [0.024, 0.052, 0.032] },
+      // Clean Low-Poly Ears
+      { geo: g.box, color: tintHex(finalSkin, 0.91), pos: [-0.098, 0.160, 0.004], rot: [0, 0.18, 0.12], scale: [0.018, 0.048, 0.034] },
+      { geo: g.box, color: tintHex(finalSkin, 0.91), pos: [0.098, 0.160, 0.004], rot: [0, -0.18, -0.12], scale: [0.018, 0.048, 0.034] },
+      // Authentic Subtle Quaternius Eyes (Deep-set dark brown/charcoal eyes — NO oversized white blocks!)
+      { geo: g.box, color: 0xe2e8f0, pos: [-0.039, 0.175, -0.094], scale: [0.028, 0.016, 0.010] },
+      { geo: g.box, color: 0xe2e8f0, pos: [0.039, 0.175, -0.094], scale: [0.028, 0.016, 0.010] },
+      { geo: g.box, color: 0x1e1612, pos: [-0.038, 0.175, -0.098], scale: [0.018, 0.016, 0.008] },
+      { geo: g.box, color: 0x1e1612, pos: [0.038, 0.175, -0.098], scale: [0.018, 0.016, 0.008] },
+      // Bold Sculpted Brow Ridge / Eyebrows
+      { geo: g.box, color: tintHex(finalHair, 0.80), pos: [-0.039, 0.197, -0.100], rot: [0, 0, 0.08], scale: [0.045, 0.014, 0.018] },
+      { geo: g.box, color: tintHex(finalHair, 0.80), pos: [0.039, 0.197, -0.100], rot: [0, 0, -0.08], scale: [0.045, 0.014, 0.018] },
+    ];
+
+    if (hasBeard) {
+      // Sculpted 3D Adventurer Full Beard + Mustache + Recessed Mouth Slot
+      headParts.push(
+        { geo: g.beardShellGeo, color: finalHair, pos: [0, 0.018, 0], scale: [headScale, headScale, headScale] },
+        { geo: g.box, color: tintHex(finalHair, 0.90), pos: [0, 0.118, -0.098], scale: [0.080, 0.020, 0.022] },
+        { geo: g.box, color: tintHex(finalSkin, 0.88), pos: [0, 0.102, -0.102], scale: [0.038, 0.013, 0.010] }
+      );
+    } else {
+      headParts.push({
+        geo: g.box,
+        color: isFemale ? 0xb85c68 : tintHex(finalSkin, 0.78),
+        pos: [0, 0.104, -0.092],
+        scale: [0.036, 0.009, 0.010],
+      });
+    }
+
+    if (isPolice) {
+      headParts.push(
+        { geo: g.hairShellGeo, color: finalHair, pos: [0, 0.01, 0.008], scale: [0.96, 0.92, 0.96] },
+        { geo: g.prism, color: 0x0f1b38, pos: [0, 0.275, 0.006], rot: [-0.08, 0, 0], scale: [0.242, 0.082, 0.260] },
+        { geo: g.prism, color: 0x090f1f, pos: [0, 0.236, 0.004], scale: [0.216, 0.034, 0.230] },
+        { geo: g.box, color: 0x0b0f17, pos: [0, 0.230, -0.128], rot: [0.16, 0, 0], scale: [0.192, 0.018, 0.106] },
+        { geo: g.box, color: goldColor, pos: [0, 0.266, -0.126], scale: [0.038, 0.040, 0.014] }
+      );
+    } else if (isWorker) {
+      headParts.push(
+        { geo: g.hairShellGeo, color: 0xeab308, pos: [0, 0.04, 0], scale: [1.10, 1.04, 1.08] },
+        { geo: g.prism, color: 0xca8a04, pos: [0, 0.224, -0.015], scale: [0.256, 0.022, 0.282] },
+        { geo: g.box, color: 0xfef08a, pos: [0, 0.312, 0], scale: [0.034, 0.034, 0.19] }
+      );
+    } else if (isFemale) {
+      headParts.push(
+        { geo: g.hairShellGeo, color: finalHair, pos: [0, 0.02, 0.004], scale: [1.04, 1.03, 1.04] },
+        { geo: g.octa, color: tintHex(finalHair, 0.92), pos: [0, 0.145, 0.104], scale: [0.22, 0.26, 0.14] },
+        { geo: g.box, color: tintHex(finalHair, 0.88), pos: [-0.094, 0.140, 0.028], rot: [0, 0, 0.08], scale: [0.050, 0.19, 0.086] },
+        { geo: g.box, color: tintHex(finalHair, 0.88), pos: [0.094, 0.140, 0.028], rot: [0, 0, -0.08], scale: [0.050, 0.19, 0.086] },
+        { geo: g.box, color: tintHex(finalHair, 1.06), pos: [-0.034, 0.244, -0.086], rot: [0.22, 0.18, 0.28], scale: [0.120, 0.050, 0.064] }
+      );
+    } else if (isGang) {
+      headParts.push(
+        { geo: g.hairShellGeo, color: tintHex(finalShirt, 0.76), pos: [0, 0.026, 0], scale: [1.05, 1.02, 1.05] },
+        { geo: g.box, color: darkTrim, pos: [0, 0.224, 0.122], rot: [-0.12, 0, 0], scale: [0.170, 0.018, 0.106] }
+      );
+    } else {
+      // EXACT QUATERNIUS LAYERED HAIR: Front Swept Bangs + Side Locks + 5 Jagged Back Nape Spikes!
+      const hairHi = tintHex(finalHair, 1.12);
+      const hairLo = tintHex(finalHair, 0.86);
+      headParts.push(
+        { geo: g.hairShellGeo, color: finalHair, pos: [0, 0.018, 0.004], scale: [1.04, 1.04, 1.05] },
+        // Top voluminous swept quiff (Business Man / Adventurer silhouette)
+        { geo: g.box, color: hairHi, pos: [0.016, 0.286, -0.034], rot: [-0.18, 0.14, -0.22], scale: [0.155, 0.066, 0.155] },
+        // Asymmetric diagonal front bangs draping over forehead
+        { geo: g.wedge, color: hairHi, pos: [-0.044, 0.244, -0.094], rot: [0.34, 0.18, 0.56], scale: [0.076, 0.112, 0.060] },
+        { geo: g.wedge, color: finalHair, pos: [0.056, 0.236, -0.086], rot: [0.24, -0.22, -0.46], scale: [0.062, 0.092, 0.052] },
+        // Tapered side locks framing temples
+        { geo: g.wedge, color: hairLo, pos: [-0.100, 0.176, -0.010], rot: [Math.PI, 0, 0.08], scale: [0.034, 0.115, 0.052] },
+        { geo: g.wedge, color: hairLo, pos: [0.100, 0.176, -0.010], rot: [Math.PI, 0, -0.08], scale: [0.034, 0.115, 0.052] },
+        // Signature Back Nape Hair Spikes (Visible cleanly from 3rd-person camera like image_586038!)
+        { geo: g.wedge, color: hairLo, pos: [-0.076, 0.125, 0.084], rot: [Math.PI - 0.18, 0, 0.16], scale: [0.044, 0.125, 0.042] },
+        { geo: g.wedge, color: finalHair, pos: [-0.038, 0.118, 0.102], rot: [Math.PI - 0.12, 0, 0.06], scale: [0.048, 0.135, 0.044] },
+        { geo: g.wedge, color: hairLo, pos: [0.000, 0.112, 0.108], rot: [Math.PI - 0.10, 0, 0], scale: [0.050, 0.140, 0.044] },
+        { geo: g.wedge, color: finalHair, pos: [0.038, 0.118, 0.102], rot: [Math.PI - 0.12, 0, -0.06], scale: [0.048, 0.135, 0.044] },
+        { geo: g.wedge, color: hairLo, pos: [0.076, 0.125, 0.084], rot: [Math.PI - 0.18, 0, -0.16], scale: [0.044, 0.125, 0.042] }
+      );
+    }
+
+    if (hasGlasses && !isPlayer && !isAdventurer && !isSuit && !hasBeard) {
+      headParts.push(
+        { geo: g.box, color: 0x1e293b, pos: [-0.040, 0.175, -0.108], scale: [0.048, 0.026, 0.010] },
+        { geo: g.box, color: 0x1e293b, pos: [0.040, 0.175, -0.108], scale: [0.048, 0.026, 0.010] },
+        { geo: g.box, color: buckleMetal, pos: [0, 0.179, -0.110], scale: [0.030, 0.006, 0.008] }
+      );
+    }
+
+    const headMesh = mergeStylizedParts(headParts, this.bodyMat);
+    headMesh.castShadow = true;
+    head.add(headMesh);
+
+    // ==================== 4. SLENDER FACETED ARMS, CRISP CUFFS & STYLIZED HANDS ====================
+    const hasLongSleeves = isSuit || isGang || isDoctor || isJogger;
+    const upperArmColor = isDoctor ? 0xf1f5f9 : isSuit ? suitCol : isGang ? tintHex(finalShirt, 0.86) : finalShirt;
+    const cuffColor = isSuit ? 0xf8fafc : tintHex(upperArmColor, 0.76);
+
+    const upperArmGeo = createPaintedLoft(UPPER_ARM_RINGS, 6, (y) => {
+      if (hasLongSleeves) return upperArmColor;
+      if (y > -0.128) return upperArmColor;
+      if (y > -0.158) return tintHex(upperArmColor, 0.78); // Rolled short-sleeve cuff
+      return finalSkin; // Clean bare arm below short sleeve
+    });
+
+    const forearmGeo = createPaintedLoft(FOREARM_RINGS, 6, (y) => {
+      if (!hasLongSleeves) return finalSkin;
+      if (y < -0.232) return finalSkin;
+      if (y < -0.192) return cuffColor; // Crisp white suit shirt cuff peeking out!
+      return upperArmColor;
+    });
+
+    const buildArm = (side) => {
+      // Closer shoulderX (0.184) tucks deltoid seamlessly into sloped torso -> ZERO robotic gap!
+      const shoulderX = side * (isFemale ? 0.162 : 0.184);
+      const shoulderY = isFemale ? 0.385 : 0.400;
+
+      const upperArm = new THREE.Group();
+      upperArm.position.set(shoulderX, shoulderY, 0);
+      spine.add(upperArm);
+
+      const upperMesh = mergeStylizedParts(
+        [{ geo: upperArmGeo, useVertexColor: true, scale: [limbScale, 1.0, limbScale] }],
+        this.bodyMat
+      );
+      upperArm.add(upperMesh);
+
+      const elbow = new THREE.Group();
+      elbow.position.set(0, -0.285, 0);
+      upperArm.add(elbow);
+
+      const lowerParts = [
+        { geo: forearmGeo, useVertexColor: true, scale: [limbScale, 1.0, limbScale] },
+        { geo: g.handPalmGeo, color: finalSkin, pos: [0, -0.252, 0], scale: [limbScale, 1.0, limbScale] },
+        {
+          geo: g.box,
+          color: tintHex(finalSkin, 0.94),
+          pos: [-side * 0.020 * limbScale, -0.290, -0.032],
+          rot: [0.42, 0, side * 0.38],
+          scale: [0.017 * limbScale, 0.042, 0.019 * limbScale],
+        },
+      ];
+
+      const lowerMesh = mergeStylizedParts(lowerParts, this.bodyMat);
+      elbow.add(lowerMesh);
+
+      return { upperArm, elbow };
+    };
+
+    const leftArmBuilt = buildArm(-1);
+    const rightArmBuilt = buildArm(1);
+
+    const rHandSocket = new THREE.Group();
+    rHandSocket.position.set(0, -0.295, -0.025);
+    rightArmBuilt.elbow.add(rHandSocket);
+
+    // ==================== 5. TALL SLENDER LEGS, CARGO POCKETS & SLEEK BOOTS ====================
+    const hasCargo = isAdventurer || isGang || isWorker;
+    const thighGeo = createPaintedLoft(THIGH_RINGS, 8, (y, front) => {
+      if (hasCargo && y < -0.315 && y > -0.405 && front > 0.25) return tintHex(finalPants, 0.76); // Knee patch
+      return finalPants;
+    });
+
+    const shinGeo = createPaintedLoft(SHIN_RINGS, 8, (y) => {
+      if (y < -0.270) return shoeColor; // Crisp boot collar / trouser cuff
+      return finalPants;
+    });
+
+    const buildLeg = (side) => {
+      // Natural slender hip spacing (0.082) -> tall athletic Quaternius stance!
+      const hipX = side * (isFemale ? 0.080 : 0.082);
+
+      const thigh = new THREE.Group();
+      thigh.position.set(hipX, -0.04, 0);
+      pelvis.add(thigh);
+
+      const thighParts = [
+        { geo: thighGeo, useVertexColor: true, scale: [isFemale ? 0.92 : 1.0, 1.0, isFemale ? 0.92 : 1.0] },
+      ];
+      if (hasCargo) {
+        // 3D Low-Poly Side Cargo Pocket + Back Thigh Pocket (matches image_586038!)
+        thighParts.push(
+          { geo: g.box, color: tintHex(finalPants, 0.84), pos: [side * 0.072, -0.19, 0], scale: [0.022, 0.125, 0.084] },
+          { geo: g.box, color: tintHex(finalPants, 0.80), pos: [0, -0.10, 0.076], scale: [0.072, 0.085, 0.020] }
+        );
+      }
+
+      const thighMesh = mergeStylizedParts(thighParts, this.bodyMat);
+      thigh.add(thighMesh);
+
+      const knee = new THREE.Group();
+      knee.position.set(0, -0.39, 0);
+      thigh.add(knee);
+
+      const shinParts = [
+        { geo: shinGeo, useVertexColor: true, scale: [isFemale ? 0.92 : 1.0, 1.0, isFemale ? 0.92 : 1.0] },
+        { geo: g.shoeGeo, color: shoeColor },
+        { geo: g.box, color: tintHex(shoeColor, 0.65), pos: [0, -0.400, -0.046], scale: [0.100, 0.018, 0.238] },
+      ];
+
+      const shinMesh = mergeStylizedParts(shinParts, this.bodyMat);
+      knee.add(shinMesh);
+
+      return { thigh, knee };
+    };
+
+    const leftLegBuilt = buildLeg(-1);
+    const rightLegBuilt = buildLeg(1);
+
+    return {
+      group,
+      pelvis,
+      spine,
+      head,
+      leftArm: leftArmBuilt.upperArm,
+      lElbow: leftArmBuilt.elbow,
+      rightArm: rightArmBuilt.upperArm,
+      rElbow: rightArmBuilt.elbow,
+      rHandSocket,
+      leftLeg: leftLegBuilt.thigh,
+      lKnee: leftLegBuilt.knee,
+      rightLeg: rightLegBuilt.thigh,
+      rKnee: rightLegBuilt.knee,
+      shadowMeshes: [torsoMesh, pelvisMesh],
+    };
+  }
+}
