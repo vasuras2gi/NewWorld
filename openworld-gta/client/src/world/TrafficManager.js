@@ -463,7 +463,8 @@ export class TrafficManager {
         !playerCar &&
         ((distP < 9.5 && aheadDot > 0.35) || distP < 4.4);
 
-      const aheadInfo = this.findCarAhead(c, i, fwdX, fwdZ);
+      if (c.ghostT > 0) c.ghostT -= delta;
+      const aheadInfo = c.ghostT > 0 ? null : this.findCarAhead(c, i, fwdX, fwdZ);
       let blockedByCar = false;
 
       if (aheadInfo) {
@@ -483,6 +484,18 @@ export class TrafficManager {
       }
 
       const shouldStop = c.isHijackFrozen || blockedByPlayer || blockedByCar;
+
+      // anti-jam: a car that has been stuck bumper-to-bumper for a while phases through the car ahead,
+      // and one that stays stuck for long is simply re-spawned somewhere free
+      if (c.currentSpeed < 0.5 && !c.isHijackFrozen && !blockedByPlayer) {
+        c.stuckT = (c.stuckT || 0) + delta;
+        if (c.stuckT > 3.2 && !(c.ghostT > 0)) c.ghostT = 4.5;
+        if (c.stuckT > 11 && distP > 45) {
+          c.stuckT = 0;
+          this.placeNearPlayer(c, playerPos.x, playerPos.z, false, i);
+          continue;
+        }
+      } else c.stuckT = 0;
 
       const targetSpd = shouldStop
         ? 0

@@ -5,6 +5,7 @@ import { mergeColoredParts } from "../utils/GeometryMerger";
 import { getDistrict, getTerrainHeight, ROAD_CONFIG, WORLD_BOUNDS, riverInfluence, getMountainTown, MOUNTAIN_TOWNS } from "./Terrain";
 import { slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutBlock, meerutLandmarks, cityClutter, realismDetails, boundaryWalls, parkourExtras } from "./DistrictBuilders";
 import { RoadNetwork } from "./RoadNetwork";
+import { compoundKind, buildCompound } from "./Compounds";
 import { InteriorBuilder } from "./InteriorBuilder";
 
 const INTERIOR_LABELS = {
@@ -1075,6 +1076,14 @@ export class ChunkManager {
       slot: (sl) => buildingSlots.push(sl),
     };
 
+    let compoundBuilt = false;
+    if (!hasCenterLandmark) {
+      const ck = compoundKind(district, cx, cz);
+      if (ck) {
+        compoundBuilt = buildCompound(ck, lifeCtx, spawnEnterable, cx, cz);
+        if (import.meta.env?.DEV) (window.__COMPOUNDS = window.__COMPOUNDS || []).push(`${ck}@${cx},${cz}:${compoundBuilt ? "ok" : buildCompound.fail}`);
+      }
+    }
     if (district === "alptown") alpineTownChunk(lifeCtx, MOUNTAIN_TOWNS);
     if (district === "meerut") meerutLandmarks(lifeCtx);
 
@@ -1089,6 +1098,7 @@ export class ChunkManager {
         if (hasCenterLandmark && (bx === 1 || bx === 2) && (bz === 1 || bz === 2)) {
           continue;
         }
+        if (compoundBuilt) continue;
 
         const seed = (cx * 73856093) ^ (cz * 19349663) ^ (idx * 83492791);
         const r1 = this.seededRandom(seed);
@@ -1289,6 +1299,7 @@ export class ChunkManager {
             emissiveParts.push({ geo: p.box, color: 0xef4444, pos: [lx, baseY + h + tierH + 9.2, lz], scale: [0.55, 0.55, 0.55] });
           } else {
             archParts.push({ geo: p.box, color: 0x334155, pos: [lx, baseY + h + 0.45, lz], scale: [w + 0.4, 0.9, d + 0.4] });
+            colliders[colliders.length - 1].top = baseY + h + 0.9;
             if (r2 > 0.48) {
               const bCol = neonColors[Math.floor(r1 * neonColors.length)];
               archParts.push({ geo: p.box, color: 0x1e293b, pos: [lx, baseY + h + 2.6, lz - d * 0.38], scale: [6.8, 3.2, 0.36] });
@@ -1372,6 +1383,7 @@ export class ChunkManager {
             signColor: neonColors[Math.floor(r1 * neonColors.length)],
           });
           archParts.push({ geo: p.box, color: 0x3f3f46, pos: [lx, baseY + h + 0.35, lz], scale: [w + 0.25, 0.7, d + 0.25] });
+          colliders[colliders.length - 1].top = baseY + h + 0.7; // stand on the roof cap, not inside it
           if (r3 > 0.62) {
             archParts.push(
               { geo: p.cyl, color: 0x78350f, pos: [lx + 1.8, baseY + h + 2.6, lz - 1.4], scale: [2.2, 2.4, 2.2] },

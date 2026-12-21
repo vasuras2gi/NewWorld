@@ -56,6 +56,40 @@ export class CoverSystem {
     return Infinity;
   }
 
+  // chunk-level broad phase: cached AABB of a chunk's colliders vs the ray segment (skips hundreds of boxes per shot)
+  static rayMayHitChunk(origin, dir, maxDist, boxes) {
+    let bb = boxes._bb;
+    if (!bb || boxes._bbN !== boxes.length) {
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (let i = 0; i < boxes.length; i++) {
+        const b = boxes[i];
+        if (b.minX < x0) x0 = b.minX;
+        if (b.maxX > x1) x1 = b.maxX;
+        if (b.minZ < z0) z0 = b.minZ;
+        if (b.maxZ > z1) z1 = b.maxZ;
+      }
+      bb = boxes._bb = [x0, x1, z0, z1];
+      boxes._bbN = boxes.length;
+    }
+    if (bb[0] === Infinity) return false;
+    let tmin = 0, tmax = maxDist;
+    if (Math.abs(dir.x) < 1e-6) {
+      if (origin.x < bb[0] || origin.x > bb[1]) return false;
+    } else {
+      const a = (bb[0] - origin.x) / dir.x, b = (bb[1] - origin.x) / dir.x;
+      tmin = Math.max(tmin, Math.min(a, b));
+      tmax = Math.min(tmax, Math.max(a, b));
+    }
+    if (Math.abs(dir.z) < 1e-6) {
+      if (origin.z < bb[2] || origin.z > bb[3]) return false;
+    } else {
+      const a = (bb[2] - origin.z) / dir.z, b = (bb[3] - origin.z) / dir.z;
+      tmin = Math.max(tmin, Math.min(a, b));
+      tmax = Math.min(tmax, Math.max(a, b));
+    }
+    return tmin <= tmax;
+  }
+
   // Returns nearest cover hit distance for bullets (Buildings + All Cars + Ground)
   static raycastCover(origin, dir, maxDist, chunkManager, carMeshes = []) {
     let bestDist = maxDist;
@@ -75,6 +109,7 @@ export class CoverSystem {
     if (chunkManager) {
       const colliders = chunkManager.getActiveColliders();
       for (const boxes of colliders.values()) {
+        if (!this.rayMayHitChunk(origin, dir, bestDist, boxes)) continue;
         for (let i = 0; i < boxes.length; i++) {
           const t = this.rayHitBuilding(origin, dir, boxes[i]);
           if (t < bestDist) {

@@ -121,6 +121,7 @@ export class GameEngine {
       this.chunkManager,
       this.car
     );
+    if (this.quality < 2) this.setQuality(this.quality);
     this.weather = new WeatherSystem(this.scene, this.chunkManager);
     this.vehicleFX = new VehicleFX(this.scene);
     this.carjackSeq = null;
@@ -1973,6 +1974,7 @@ export class GameEngine {
 
   initRenderer() {
     this.usePostFX = true;
+    this.quality = 2;
     this.isTouch = typeof window !== "undefined" && (new URLSearchParams(window.location.search).has("touch") || ((navigator.maxTouchPoints || 0) > 0 && window.matchMedia("(pointer: coarse)").matches));
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isTouch,
@@ -2003,7 +2005,7 @@ export class GameEngine {
     this._lowFpsT = 0;
     const dpr = window.devicePixelRatio || 1;
     this.renderer.setPixelRatio(q === 0 ? Math.min(dpr, 0.85) : q === 1 ? Math.min(dpr, 1) : Math.min(dpr, 1.6));
-    this.usePostFX = q >= 2 || !this.isTouch; // bloom / grading passes only on HIGH (or desktop)
+    this.usePostFX = q >= 2; // bloom / grading passes only on HIGH (or desktop)
     if (this.scene?.fog) {
       this.scene.fog.near = q === 0 ? 45 : 90;
       this.scene.fog.far = q === 0 ? 135 : 320;
@@ -2016,6 +2018,10 @@ export class GameEngine {
       }
       this.chunkManager.sliceMs = q === 0 ? 3 : 5;
     }
+    // fewer per-pixel lights on lighter presets (every light costs on every lit pixel)
+    const sl = this.dayNight?.streetLights;
+    if (sl) for (let i = 0; i < sl.length; i++) sl[i].visible = q >= 2 || i < 2;
+    if (this.renderer.shadowMap) this.renderer.shadowMap.type = q >= 2 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     if (this.sunLight) {
       this.sunLight.castShadow = q > 0;
       const sz = q === 1 ? 1024 : 2048;
@@ -3058,9 +3064,10 @@ export class GameEngine {
         );
       window.__GAME_STATE__ && (window.__GAME_STATE__.gfx = this.quality);
       // phones: if it stays under ~24 fps for ~3 s, step the graphics preset down automatically
-      if (this.isTouch && this.quality > 0 && this.chunkManager?.activeChunks.size > 4 && !this.studioOpen) {
-        this._lowFpsT = fps < 24 ? (this._lowFpsT || 0) + 0.12 : 0;
-        if (this._lowFpsT > 3) {
+      if (this.quality > 0 && this.chunkManager?.activeChunks.size > 4 && !this.studioOpen) {
+        const lowFps = this.isTouch ? 24 : 32;
+        this._lowFpsT = fps < lowFps ? (this._lowFpsT || 0) + 0.12 : 0;
+        if (this._lowFpsT > (this.isTouch ? 3 : 4)) {
           this.setQuality(this.quality - 1);
           this.showToast?.(`Auto graphics: ${["LITE", "MED", "HIGH"][this.quality]} (low FPS)`);
         }
