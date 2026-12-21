@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { animLibrary } from "../animation/AnimationClips";
+if (import.meta.env?.DEV) window.__ANIMLIB__ = animLibrary;
 
 // =====================================================================================
 //  PARKOUR — vault, ledge mantle, free wall-climb, wall-run + wall-jump, air flips.
@@ -9,6 +11,33 @@ import * as THREE from "three";
 // =====================================================================================
 
 const L = THREE.MathUtils.lerp;
+const _t = new THREE.Vector3(), _d = new THREE.Vector3();
+const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _qs = new THREE.Quaternion();
+const _down = new THREE.Vector3(0, -1, 0), _ax = new THREE.Vector3(1, 0, 0);
+
+// analytic two-bone IK for an arm (elbow bulges back) or a leg (knee bulges forward); target in world space
+function limbIK(root, mid, tx, ty, tz, l1, l2, isLeg, w) {
+  if (!root || !mid || w <= 0.01) return;
+  const parent = root.parent;
+  parent.updateWorldMatrix(true, false);
+  _t.set(tx, ty, tz);
+  parent.worldToLocal(_t);
+  _d.copy(_t).sub(root.position);
+  let dist = _d.length();
+  if (dist < 0.05) return;
+  dist = Math.min((l1 + l2) * 0.985, Math.max(Math.abs(l1 - l2) + 0.04, dist));
+  _d.normalize();
+  const alpha = Math.acos(THREE.MathUtils.clamp((l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist), -1, 1));
+  const beta = Math.acos(THREE.MathUtils.clamp((l1 * l1 + l2 * l2 - dist * dist) / (2 * l1 * l2), -1, 1));
+  _q1.setFromUnitVectors(_down, _d);
+  _q2.setFromAxisAngle(_ax, isLeg ? alpha : -alpha);
+  _qs.copy(_q1).multiply(_q2);
+  const flex = isLeg ? -(Math.PI - beta) : Math.PI - beta;
+  root.quaternion.slerp(_qs, w);
+  mid.rotation.x += (flex - mid.rotation.x) * w;
+  mid.rotation.y *= 1 - w;
+  mid.rotation.z *= 1 - w;
+}
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -28,6 +57,9 @@ export class Parkour {
     this.m = null; // active move data
     this.cphase = 0;
     this.wrCool = 0;
+    this.contacts = null;
+    this.ikTail = null; // last IK targets, faded out after a move ends
+    this.ikTailW = 0;
   }
 
   get active() {
@@ -159,8 +191,6 @@ export class Parkour {
     this.state = "none";
     this.m = null;
     this.t = 0;
-    p.rigGroup.position.set(0, 0, 0);
-    p.rigGroup.rotation.z = 0;
     p.isGrounded = false;
     p.airTime = 0.01;
     if (applyFall) p.vy = Math.min(p.vy, 0);
@@ -173,8 +203,8 @@ export class Parkour {
     const x1 = pos.x + fx * reach, z1 = pos.z + fz * reach;
     this.m = {
       x0: pos.x, z0: pos.z, y0: pos.y, x1, z1,
-      y1: this.ground(x1, z1, pos.y + 0.6), H, dur: hs > 6 ? 0.5 : 0.66, fx, fz,
-      spd: Math.max(hs, 4),
+      y1: this.ground(x1, z1, pos.y + 0.6), H, dur: hs > 6 ? 0.52 : 0.66, fx, fz,
+      spd: Math.max(hs, 4), edge: hit.dist, depth: hit.out - hit.dist,
     };
     this.state = "vault";
     this.t = 0;
@@ -187,15 +217,17 @@ export class Parkour {
     const p = this.p, m = this.m, pos = p.mesh.position;
     this.t += delta;
     const u = Math.min(1, this.t / m.dur);
-    const hu = smooth(0.12, 1, u);
+    const hu = smooth(0.1, 1, u);
     pos.x = L(m.x0, m.x1, hu);
     pos.z = L(m.z0, m.z1, hu);
-    pos.y = L(m.y0, m.y1, u) + Math.sin(Math.PI * Math.pow(u, 0.75)) * (m.H + 0.42);
-    this.drive(delta, {
-      la: [1.55, 0, -0.25], ra: [1.55 - 0.5 * smooth(0.3, 0.6, u), 0, 0.25], le: 0.25, re: 0.25,
-      ll: [1.95, 0, 0], lk: 2.1, rl: [1.05, 0, 0], rk: 1.6, sp: 0.5, hd: -0.12,
-      rotZ: Math.sin(Math.PI * u) * 0.3,
-    });
+    pos.y = L(m.y0, m.y1, u) + Math.sin(Math.PI * Math.pow(u, 0.75)) * (m.H + 0.4);
+    // both hands plant on the obstacle top while the hips swing over
+    const w = smooth(0.08, 0.22, u) * (1 - smooth(0.5, 0.64, u));
+    const rx = Math.cos(p.heading), rz = -Math.sin(p.heading);
+    const hx = m.x0 + m.fx * (m.edge + Math.min(0.35, m.depth * 0.4)), hz = m.z0 + m.fz * (m.edge + Math.min(0.35, m.depth * 0.4));
+    const ik = [];
+    for (const s of [-1, 1]) ik.push({ arm: true, side: s, x: hx + rx * 0.2 * s, y: m.y0 + m.H + 0.03, z: hz + rz * 0.2 * s, w });
+    this.drive(delta, { clip: "pk_vault", time: u * 0.56, speed: 0, rotZ: Math.sin(Math.PI * u) * 0.18, ik });
     if (u >= 1) {
       p.vx = m.fx * m.spd;
       p.vz = m.fz * m.spd;
@@ -209,10 +241,12 @@ export class Parkour {
   startMantle(hit, fx, fz) {
     const p = this.p, pos = p.mesh.position;
     const inside = Math.min(0.9, (hit.out - hit.dist) * 0.5 + 0.35);
+    const hang = hit.top - 1.68;
     this.m = {
-      x0: pos.x, z0: pos.z, y0: pos.y,
+      x0: pos.x, z0: pos.z, y0: pos.y, yh: Math.max(pos.y, hang),
       x1: pos.x + fx * (hit.dist + inside), z1: pos.z + fz * (hit.dist + inside), y1: hit.top,
-      dur: 0.95, fx, fz,
+      ex: pos.x + fx * hit.dist, ez: pos.z + fz * hit.dist,
+      dur: 1.0, fx, fz,
     };
     this.state = "mantle";
     this.t = 0;
@@ -224,19 +258,22 @@ export class Parkour {
     const p = this.p, m = this.m, pos = p.mesh.position;
     this.t += delta;
     const u = Math.min(1, this.t / m.dur);
-    const rise = smooth(0, 0.55, u);
-    const fwd = smooth(0.5, 1, u);
-    pos.y = L(m.y0, m.y1 - 0.04, rise) + (u > 0.5 ? (m.y1 - (m.y1 - 0.04)) * fwd : 0);
-    pos.x = L(m.x0, m.x1, fwd);
-    pos.z = L(m.z0, m.z1, fwd);
-    const hang = 1 - smooth(0.4, 0.62, u);
-    this.drive(delta, {
-      la: [L(0.9, 3.0, hang), 0, -0.2 * hang], ra: [L(0.9, 3.0, hang), 0, 0.2 * hang],
-      le: L(1.6, 0.2, hang), re: L(1.6, 0.2, hang),
-      ll: [L(1.5, 0.2 + 0.25 * Math.sin(this.t * 10), hang), 0, 0], lk: L(1.8, 0.5, hang),
-      rl: [L(0.3, -0.05, hang), 0, 0], rk: L(0.5, 0.4, hang),
-      sp: L(0.55, 0.05, hang), hd: L(0.1, -0.35, hang),
-    });
+    // 0-.2 reach to hang height, .2-.6 pull up the wall, .6-1 knee over + stand + step out
+    const a = smooth(0, 0.2, u), b = smooth(0.2, 0.62, u), c = smooth(0.58, 1, u);
+    const yMid = m.y1 - 0.5;
+    pos.y = u < 0.2 ? L(m.y0, m.yh, a) : u < 0.62 ? L(m.yh, Math.max(m.yh, yMid), b) : L(Math.max(m.yh, yMid), m.y1, c);
+    pos.x = L(m.x0, m.x1, smooth(0.55, 1, u));
+    pos.z = L(m.z0, m.z1, smooth(0.55, 1, u));
+    // hands: on the ledge edge, then pushing on the top surface just behind it
+    const onTop = smooth(0.45, 0.6, u);
+    const w = smooth(0.0, 0.1, u) * (1 - smooth(0.62, 0.78, u));
+    const rx = Math.cos(p.heading), rz = -Math.sin(p.heading);
+    const ik = [];
+    for (const s of [-1, 1]) {
+      ik.push({ arm: true, side: s, x: m.ex + m.fx * 0.3 * onTop + rx * 0.24 * s, y: m.y1 + 0.02, z: m.ez + m.fz * 0.3 * onTop + rz * 0.24 * s, w });
+    }
+    const body = 1 - smooth(0.55, 1, u);
+    this.drive(delta, { clip: "pk_mantle", time: u, speed: 0, rigZ: -0.3 * body, ik });
     if (u >= 1) {
       pos.y = m.y1;
       p.vx = m.fx * 2.5;
@@ -254,7 +291,6 @@ export class Parkour {
     this.state = "climb";
     this.t = 0;
     this.cphase = 0;
-    // snap to the wall face
     const dirx = -hit.nx, dirz = -hit.nz;
     pos.x += dirx * (hit.dist - 0.62);
     pos.z += dirz * (hit.dist - 0.62);
@@ -262,6 +298,9 @@ export class Parkour {
     p.vx = p.vz = 0;
     p.vy = 0;
     p.isCrouching = false;
+    // contact points (world heights) of hands / feet: they stay planted until the body moves out of reach
+    this.contacts = { hl: pos.y + 1.75, hr: pos.y + 1.95, fl: pos.y + 0.2, fr: pos.y + 0.45 };
+    this.cdisp = { ...this.contacts };
   }
 
   runClimb(delta, input, cm, W, S, A, D, spaceJust) {
@@ -302,16 +341,14 @@ export class Parkour {
       return false;
     }
     const up = W || input.isPressed("Space");
-    const vyT = up ? 2.7 : S ? -3.2 : 0;
-    // shimmy sideways (relative to the wall)
+    const vyT = up ? 2.5 : S ? -3.0 : 0;
     const rx = m.nz, rz = -m.nx;
     const sh = (D ? 1 : 0) - (A ? 1 : 0);
     if (sh) {
-      const nx = pos.x + rx * sh * 1.9 * delta, nz = pos.z + rz * sh * 1.9 * delta;
+      const nx = pos.x + rx * sh * 1.7 * delta, nz = pos.z + rz * sh * 1.7 * delta;
       const chk = cm.rayBox(nx, nz, dirx, dirz, 1.4, pos.y);
       if (chk && (chk.nx || chk.nz)) { pos.x = nx; pos.z = nz; }
     }
-    // stay glued to the wall
     const h2 = cm.rayBox(pos.x, pos.z, dirx, dirz, 1.4, pos.y);
     if (h2) { pos.x += dirx * (h2.dist - 0.62); pos.z += dirz * (h2.dist - 0.62); }
     pos.y += vyT * delta;
@@ -323,13 +360,35 @@ export class Parkour {
       this.cool = 0.3;
       return false;
     }
-    this.cphase += delta * (Math.abs(vyT) > 0.1 ? 6.5 : 0) + (sh ? delta * 4 : 0);
-    const ph = Math.sin(this.cphase);
-    this.drive(delta, {
-      la: [2.75 + 0.35 * ph, 0, -0.28], ra: [2.75 - 0.35 * ph, 0, 0.28], le: 0.35 + 0.45 * Math.max(0, -ph), re: 0.35 + 0.45 * Math.max(0, ph),
-      ll: [0.5 + 0.55 * ph, 0, 0], lk: 1.15 - 0.5 * ph, rl: [0.5 - 0.55 * ph, 0, 0], rk: 1.15 + 0.5 * ph,
-      sp: 0.12, hd: -0.35,
-    });
+
+    // ---- limb contacts: re-grip a hand / foot only when it falls out of comfortable reach ----
+    const C = this.contacts, Dd = this.cdisp, y = pos.y;
+    const step = (key, lo, hi, upT, dnT) => {
+      const rel = C[key] - y;
+      if (rel < lo) C[key] = y + upT;
+      else if (rel > hi) C[key] = y + dnT;
+    };
+    step("hl", 1.4, 2.02, 1.95, 1.55);
+    step("hr", 1.5, 2.05, 2.0, 1.7);
+    step("fl", -0.02, 0.62, 0.5, 0.06);
+    step("fr", 0.12, 0.7, 0.55, 0.12);
+    const k = 1 - Math.exp(-16 * delta);
+    for (const key in C) Dd[key] += (C[key] - Dd[key]) * k;
+
+    const moving = Math.abs(vyT) > 0.1 || sh;
+    this.cphase += delta * (moving ? 1.0 : 0);
+    const wx = pos.x + dirx * 0.55, wz = pos.z + dirz * 0.55; // wall face
+    const lat = (s, o) => [wx + rx * o * s, wz + rz * o * s];
+    const [hlx, hlz] = lat(-1, 0.22), [hrx, hrz] = lat(1, 0.22), [flx, flz] = lat(-1, 0.14), [frx, frz] = lat(1, 0.14);
+    const ik = [
+      { arm: true, side: -1, x: hlx, y: Dd.hl, z: hlz, w: 1 },
+      { arm: true, side: 1, x: hrx, y: Dd.hr, z: hrz, w: 1 },
+      { arm: false, side: -1, x: flx + dirx * 0.04, y: Dd.fl, z: flz + dirz * 0.04, w: 0.95 },
+      { arm: false, side: 1, x: frx + dirx * 0.04, y: Dd.fr, z: frz + dirz * 0.04, w: 0.95 },
+    ];
+    // torso sway follows whichever limb just re-gripped (clip phase advances with progress)
+    const spd = moving ? (Math.abs(vyT) / 2.5) * 0.9 + (sh ? 0.4 : 0) : 0;
+    this.drive(delta, { clip: moving ? "pk_climb" : "pk_hang", speed: spd || 1, rigZ: -0.3, ik });
     return true;
   }
 
@@ -341,7 +400,6 @@ export class Parkour {
     const gy = this.ground(pos.x, pos.z, pos.y);
     const done = !w || (!w.nx && !w.nz) || this.t > 1.25 || !W || pos.y <= gy + 0.05;
     if (spaceJust) {
-      // wall jump
       p.vx = m.nx * 6.2 + m.tx * 5.2;
       p.vz = m.nz * 6.2 + m.tz * 5.2;
       p.vy = 9.0;
@@ -367,72 +425,80 @@ export class Parkour {
     const vy = m.vy - 2.9 * this.t;
     pos.y += vy * delta;
     p.heading = Math.atan2(-m.tx, -m.tz);
-    const ph = Math.sin(this.t * 15);
-    this.drive(delta, {
-      la: [0.9 + 0.8 * ph, 0, -0.15], ra: [0.9 - 0.8 * ph, 0, 0.15], le: 1.1, re: 1.1,
-      ll: [0.9 * ph, 0, 0], lk: 0.8 + 0.7 * Math.max(0, -ph), rl: [-0.9 * ph, 0, 0], rk: 0.8 + 0.7 * Math.max(0, ph),
-      sp: 0.1, hd: 0, rotZ: -m.side * 0.5,
-    });
+    this.drive(delta, { clip: m.side > 0 ? "pk_wallrun_r" : "pk_wallrun_l", speed: 1, rotZ: -m.side * 0.2, rigZ: 0, ik: [] });
     return true;
   }
 
-  // ---- shared: run the animation controller, then override joints with the parkour pose ----
-  drive(delta, pose) {
-    const p = this.p;
+  // ---- shared: crossfade to the clip, drive its time, offset the rig, then plant limbs with IK ----
+  drive(delta, o) {
+    const p = this.p, rg = p.rigGroup, a = p.anim;
     p.isGrounded = false;
     p.airTime = 0;
     p.mesh.rotation.y = p.heading;
-    p.rigGroup.rotation.x = pose.rotX || 0;
-    p.rigGroup.rotation.z = pose.rotZ || 0;
-    p.anim.setBase("jump", 1.0);
-    p.anim.update(delta);
+    const base = a.layers.base;
+    if (base.clipId !== o.clip) a.setBase(o.clip, o.speed ?? 0);
+    base.speed = o.speed ?? 0;
+    base.playing = true;
+    if (o.time !== undefined) base.time = o.time;
+    a.update(delta);
+    const k = 1 - Math.exp(-14 * delta);
+    rg.position.x += ((o.rigX || 0) - rg.position.x) * k;
+    rg.position.y += ((o.rigY || 0) - rg.position.y) * k;
+    rg.position.z += ((o.rigZ || 0) - rg.position.z) * k;
+    rg.rotation.x += ((o.rotX || 0) - rg.rotation.x) * k;
+    rg.rotation.z += ((o.rotZ || 0) - rg.rotation.z) * k;
     p.gunSocket.visible = false;
-    this.applyPose(pose, delta, 1);
+    this.applyIK(o.ik, 1);
+    this.ikTail = o.ik && o.ik.length ? o.ik : null;
+    this.ikTailW = 1;
   }
 
-  applyPose(P, delta, w = 1) {
+  applyIK(list, scale) {
+    if (!list || !list.length) return;
     const r = this.p.rig;
-    const k = (1 - Math.exp(-22 * delta)) * w;
-    const J = (j, x, y, z) => {
-      j.rotation.x += (x - j.rotation.x) * k;
-      j.rotation.y += (y - j.rotation.y) * k;
-      j.rotation.z += (z - j.rotation.z) * k;
-    };
-    r.leftArm.rotation.order = "YXZ";
-    r.rightArm.rotation.order = "YXZ";
-    J(r.leftArm, ...P.la);
-    J(r.rightArm, ...P.ra);
-    J(r.lElbow, P.le, 0, 0);
-    J(r.rElbow, P.re, 0, 0);
-    J(r.leftLeg, ...P.ll);
-    J(r.rightLeg, ...P.rl);
-    J(r.lKnee, P.lk, 0, 0);
-    J(r.rKnee, P.rk, 0, 0);
-    J(r.spine, P.sp, 0, 0);
-    J(r.head, P.hd, 0, 0);
+    this.p.mesh.updateWorldMatrix(true, true);
+    for (const e of list) {
+      const w = e.w * scale;
+      if (e.arm) limbIK(e.side < 0 ? r.leftArm : r.rightArm, e.side < 0 ? r.lElbow : r.rElbow, e.x, e.y, e.z, 0.285, 0.3, false, w);
+      else limbIK(e.side < 0 ? r.leftLeg : r.rightLeg, e.side < 0 ? r.lKnee : r.rKnee, e.x, e.y, e.z, 0.39, 0.4, true, w);
+    }
   }
 
-  // ---- after the normal animation pass: tucked front / back flip while airborne ----
+  // ---- after the normal animation pass: fade the IK out, ease the rig offsets home, tuck flips ----
   applyAirPose(delta) {
-    const p = this.p;
-    if (this.flipT <= 0 || p.isGrounded || this.active) {
+    const p = this.p, rg = p.rigGroup;
+    if (this.active) return;
+    if (this.ikTail && this.ikTailW > 0.01) {
+      this.ikTailW = Math.max(0, this.ikTailW - delta / 0.16);
+      this.applyIK(this.ikTail, this.ikTailW * this.ikTailW);
+    }
+    if (this.flipT <= 0 || p.isGrounded) {
       if (this.flipT > 0 && p.isGrounded) this.onLand();
+      const k = 1 - Math.exp(-12 * delta);
+      rg.position.x *= 1 - k; rg.position.y *= 1 - k; rg.position.z *= 1 - k;
+      rg.rotation.z *= 1 - k;
+      if (this.flipT <= 0) rg.rotation.x *= 1 - k;
       return;
     }
     this.flipT = Math.max(0, this.flipT - delta);
     const u = 1 - this.flipT / 0.72;
     const th = -this.flipDir * Math.PI * 2 * smooth(0, 1, u);
     const c = 0.95;
-    p.rigGroup.rotation.x = th;
-    p.rigGroup.position.set(0, c * (1 - Math.cos(th)), -c * Math.sin(th));
-    const tuck = Math.sin(Math.PI * Math.min(1, u * 1.1));
-    this.applyPose({
-      la: [L(0.3, 1.35, tuck), 0, -0.1], ra: [L(0.3, 1.35, tuck), 0, 0.1], le: 1.5 * tuck, re: 1.5 * tuck,
-      ll: [L(0.1, 1.9, tuck), 0, 0], rl: [L(0.1, 1.9, tuck), 0, 0], lk: 2.2 * tuck, rk: 2.2 * tuck,
-      sp: 0.4 * tuck, hd: 0.2 * tuck,
-    }, delta, 1);
-    if (this.flipT <= 0) {
-      p.rigGroup.position.set(0, 0, 0);
-    }
+    rg.rotation.x = th;
+    rg.position.set(0, c * (1 - Math.cos(th)), -c * Math.sin(th));
+    // tuck pose from the flip clip, layered over the airborne animation
+    const clip = animLibrary.getClip("pk_flip");
+    const pose = p.anim.layerPose;
+    p.anim.sampleClip(clip, Math.min(1, u), pose);
+    const wgt = 0.92;
+    const r = p.rig;
+    const J = (j, v) => { j.rotation.x = L(j.rotation.x, v[0], wgt); j.rotation.y = L(j.rotation.y, v[1], wgt); j.rotation.z = L(j.rotation.z, v[2], wgt); };
+    J(r.leftArm, pose.leftArm); J(r.rightArm, pose.rightArm);
+    r.lElbow.rotation.x = L(r.lElbow.rotation.x, pose.lElbow[0], wgt); r.rElbow.rotation.x = L(r.rElbow.rotation.x, pose.rElbow[0], wgt);
+    J(r.leftLeg, pose.leftLeg); J(r.rightLeg, pose.rightLeg);
+    r.lKnee.rotation.x = L(r.lKnee.rotation.x, pose.lKnee[0], wgt); r.rKnee.rotation.x = L(r.rKnee.rotation.x, pose.rKnee[0], wgt);
+    J(r.spine, pose.spine); J(r.head, pose.head);
+    p.gunSocket.visible = false;
+    if (this.flipT <= 0) { rg.position.set(0, 0, 0); rg.rotation.x = 0; }
   }
 }
