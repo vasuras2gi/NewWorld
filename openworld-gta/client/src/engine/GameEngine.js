@@ -1995,14 +1995,16 @@ export class GameEngine {
     this.envRT = buildCityEnvironmentMap(this.renderer);
     this.scene.environment = this.envRT.texture;
     this.postFX = new PostFX(this.renderer, this.scene, this.camera);
-    window.__SETQUALITY__ = (q) => this.setQuality(q);
+    window.__SETQUALITY__ = (q, manual = false) => { if (manual) this._qManual = true; this.setQuality(q); };
     if (this.isTouch) this.setQuality(1); // phones start in the light preset
   }
 
   // 0 = lite (phones / tunnel), 1 = medium, 2 = full
   setQuality(q) {
     this.quality = q;
-    this._lowFpsT = 0;
+    this._lowT = 0;
+    this._highT = 0;
+    this._drs = 1;
     const dpr = window.devicePixelRatio || 1;
     this.renderer.setPixelRatio(q === 0 ? Math.min(dpr, 0.85) : q === 1 ? Math.min(dpr, 1) : Math.min(dpr, 1.6));
     this.usePostFX = q >= 2; // bloom / grading passes only on HIGH (or desktop)
@@ -3027,6 +3029,62 @@ export class GameEngine {
     gs.heading = activeHeading;
   }
 
+  // GTA-style smart rendering: dynamic resolution first (cheap, invisible steps), preset change only when that is not enough,
+  // and the quality climbs back up on its own once the frame rate has been healthy for a while.
+  adaptiveQuality(fps, dt) {
+    if (this._qManual || this.studioOpen || !(this.chunkManager?.activeChunks.size > 4)) return;
+    const t = (this._aqT = (this._aqT || 0) + dt);
+    const low = this.isTouch ? 26 : 42, high = this.isTouch ? 54 : 57;
+    const drs = this._drs ?? 1;
+    if (fps < low) {
+      this._lowT = (this._lowT || 0) + dt;
+      this._highT = 0;
+      if (this._lowT > 1.2) {
+        this._lowT = 0;
+        if (drs > 0.62) {
+          this._drs = Math.max(0.6, drs - 0.1);
+          this._applyRatio();
+        } else if (this.quality > 0) {
+          this._qCap = this.quality - 1; // do not climb back to the level that just failed (for a while)
+          this._qCapT = t + 90;
+          this._drs = 1;
+          this.setQuality(this.quality - 1);
+          this._lastDown = t;
+          this.showToast?.(`Auto graphics: ${["LITE", "MED", "HIGH"][this.quality]}`);
+        }
+      }
+    } else if (fps >= high) {
+      this._lowT = 0;
+      this._highT = (this._highT || 0) + dt;
+      if (drs < 1 && this._highT > 2) {
+        this._highT = 0;
+        this._drs = Math.min(1, drs + 0.05);
+        this._applyRatio();
+      } else if (drs >= 1 && this._highT > 12 && t - (this._lastDown || -99) > 20) {
+        const cap = t < (this._qCapT || 0) ? this._qCap : 2;
+        if (this.quality < cap) {
+          this._highT = 0;
+          this._qUp = t;
+          this.setQuality(this.quality + 1);
+          this.showToast?.(`Auto graphics: ${["LITE", "MED", "HIGH"][this.quality]} (FPS is good)`);
+        }
+      }
+    } else {
+      this._lowT = Math.max(0, (this._lowT || 0) - dt * 0.5);
+      this._highT = Math.max(0, (this._highT || 0) - dt);
+    }
+  }
+
+  _applyRatio() {
+    const dpr = window.devicePixelRatio || 1;
+    const q = this.quality;
+    const base = q === 0 ? Math.min(dpr, 0.85) : q === 1 ? Math.min(dpr, 1) : Math.min(dpr, 1.6);
+    this.renderer.setPixelRatio(base * (this._drs ?? 1));
+    const w = this.container.clientWidth, h = this.container.clientHeight;
+    this.renderer.setSize(w, h);
+    this.postFX?.resize(w, h);
+  }
+
   trackPerformance() {
     this.frameCount++;
     const now = performance.now();
@@ -3063,15 +3121,7 @@ export class GameEngine {
           this.dayNight.getClockString()
         );
       window.__GAME_STATE__ && (window.__GAME_STATE__.gfx = this.quality);
-      // phones: if it stays under ~24 fps for ~3 s, step the graphics preset down automatically
-      if (this.quality > 0 && this.chunkManager?.activeChunks.size > 4 && !this.studioOpen) {
-        const lowFps = this.isTouch ? 24 : 32;
-        this._lowFpsT = fps < lowFps ? (this._lowFpsT || 0) + 0.12 : 0;
-        if (this._lowFpsT > (this.isTouch ? 3 : 4)) {
-          this.setQuality(this.quality - 1);
-          this.showToast?.(`Auto graphics: ${["LITE", "MED", "HIGH"][this.quality]} (low FPS)`);
-        }
-      }
+      this.adaptiveQuality(fps, 0.12);
       this.frameCount = 0;
       this.lastStatsUpdate = now;
     }

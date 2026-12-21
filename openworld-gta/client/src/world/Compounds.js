@@ -7,18 +7,21 @@
 import { makeRng } from "./DistrictBuilders";
 
 // a few guaranteed showpieces close to the start, the rest is scattered by hash
-const FORCED = { "3,2": "government", "-4,-2": "police", "0,-3": "villa", "-4,3": "police", "-2,3": "villa", "2,-3": "government" };
+// candidate chunks near the start (the ones whose footprint is free of roads / steep ground get built)
+const NEAR = "-4,-4 -4,-3 -4,-2 -4,1 -4,2 -4,3 -3,-4 -3,-3 -2,-3 -2,-2 -2,1 -2,3 -1,-3 1,-3 1,-2 1,3 2,-4 2,-3 3,-4 3,-3 3,-2 3,2 3,1 3,3 5,-1 5,1 5,3".split(" ");
+const NEAR_KINDS = ["government", "police", "villa"];
+const FORCED = Object.fromEntries(NEAR.map((k, i) => [k, NEAR_KINDS[i % 3]]));
 
 const RATES = {
-  hills: [["castle", 0.05], ["villa", 0.08]],
-  forest: [["castle", 0.05]],
-  frost: [["castle", 0.06]],
-  mountains: [["castle", 0.04]],
-  grove: [["villa", 0.12], ["police", 0.06]],
-  downtown: [["government", 0.04], ["police", 0.07]],
-  desert: [["army", 0.08], ["villa", 0.06]],
-  industrial: [["army", 0.07], ["police", 0.06]],
-  cyberpunk: [["police", 0.05], ["government", 0.05]],
+  hills: [["castle", 0.12], ["villa", 0.2]],
+  forest: [["castle", 0.12]],
+  frost: [["castle", 0.14]],
+  mountains: [["castle", 0.1]],
+  grove: [["villa", 0.25], ["police", 0.15]],
+  downtown: [["government", 0.1], ["police", 0.15]],
+  desert: [["army", 0.2], ["villa", 0.15]],
+  industrial: [["army", 0.16], ["police", 0.14]],
+  cyberpunk: [["police", 0.12], ["government", 0.12]],
 };
 
 export function compoundKind(district, cx, cz) {
@@ -43,7 +46,10 @@ const STONE = 0x9ca3af, STONE_D = 0x6b7280, SAND = 0xd6c9a8, WHITE = 0xf1f5f9, A
 
 export function buildCompound(kind, ctx, spawnEnterable, cx, cz) {
   const { p, arch, detail, glow, colliders, worldX, worldZ, clear, height } = ctx;
-  if (!clear(worldX, worldZ, 57, 57, 0.4)) { buildCompound.fail = `${cx},${cz} roads`; return false; }
+  // sample the whole footprint (plus a margin) for roads: a centre + corner test misses roads that cut across an edge
+  for (let gx = -28; gx <= 28; gx += 8) for (let gz = -28; gz <= 28; gz += 8) {
+    if (!clear(worldX + gx, worldZ + gz, 8, 8, 1.0)) { buildCompound.fail = `${cx},${cz} roads`; return false; }
+  }
 
   // ---- levelled platform: stand on the highest ground, hide the slope under a foundation ----
   let hi = -Infinity, lo = Infinity;
@@ -53,7 +59,7 @@ export function buildCompound(kind, ctx, spawnEnterable, cx, cz) {
     if (h < lo) lo = h;
   }
   const relief = hi - lo;
-  if (relief > (kind === "castle" ? 9 : 3.2) || lo < -0.4) { buildCompound.fail = `${cx},${cz} relief ${relief.toFixed(1)} lo ${lo.toFixed(1)}`; return false; }
+  if (relief > (kind === "castle" ? 4.2 : 1.8) || lo < -0.4) { buildCompound.fail = `${cx},${cz} relief ${relief.toFixed(1)} lo ${lo.toFixed(1)}`; return false; }
   const cy = hi + 0.1;
 
   const B = (c, x, y, z, sx, sy, sz, rot) => arch.push({ geo: p.box, color: c, pos: [x, y, z], scale: [sx, sy, sz], rot });
@@ -70,15 +76,15 @@ export function buildCompound(kind, ctx, spawnEnterable, cx, cz) {
 
   // foundation slab + steps on the south edge so people / cars can reach the platform
   const depth = cy - lo + 3;
-  B(kind === "castle" ? STONE_D : kind === "army" ? 0x4b5563 : 0xa8a29e, 0, cy - depth / 2, 0, 60, depth, 60);
+  B(kind === "castle" ? STONE_D : kind === "army" ? 0x4b5563 : 0xa8a29e, 0, cy - depth / 2, 0, 58, depth, 58);
   if (relief > 0.45) {
-    const hS = height(worldX, worldZ + 33);
-    const n = Math.max(1, Math.ceil((cy - hS) / 0.55));
+    const hS = height(worldX, worldZ + 34);
+    const n = Math.max(1, Math.ceil((cy - hS) / 0.62));
     for (let i = 0; i < n; i++) {
       const y = cy - (i + 1) * ((cy - hS) / n);
       const topY = y + 0.0;
-      B(0x9ca3af, 0, topY - 1.2, 30 + 1.2 * (i + 0.5), 12, 2.4, 1.2);
-      solid(0, 30 + 1.2 * (i + 0.5), 6, 0.6, topY, topY - 2.4);
+      B(0x9ca3af, 0, topY - 1.2, 29 + 0.8 * (i + 0.5), 12, 2.4, 0.8);
+      solid(0, 29 + 0.8 * (i + 0.5), 6, 0.4, topY, topY - 2.4);
     }
   }
 

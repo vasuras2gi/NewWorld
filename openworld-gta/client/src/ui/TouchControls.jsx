@@ -227,7 +227,7 @@ export default function TouchControls() {
 
   useEffect(() => { document.body.classList.toggle("show-info", info); }, [info]);
   useEffect(() => { autoRef.current = auto; localStorage.setItem("touchAutoFire", auto ? "1" : "0"); }, [auto]);
-  const cycleGfx = () => { const n = (gfx + 1) % 3; setGfx(n); localStorage.setItem("touchGfx", String(n)); window.__SETQUALITY__?.(n); };
+  const cycleGfx = () => { const n = (gfx + 1) % 3; setGfx(n); localStorage.setItem("touchGfx", String(n)); window.__SETQUALITY__?.(n, true); };
 
   if (!enabled) return null;
 
