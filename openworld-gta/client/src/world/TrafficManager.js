@@ -425,6 +425,7 @@ export class TrafficManager {
     const lampMesh = new THREE.InstancedMesh(lampGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), J * 24);
     lampMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(J * 24 * 3), 3);
     const o = new THREE.Object3D();
+    const fallGeo = poleGeo.clone().translate(0, 2.6, 0);
     this.signalHeads = [];
     let pi = 0, hi = 0, li = 0;
     for (const j of this.signalJunctions) {
@@ -432,8 +433,10 @@ export class TrafficManager {
         const px = j.x + sx * 9.8, pz = j.z + sz * 9.8;
         const y = getTerrainHeight(px, pz);
         o.position.set(px, y + 2.6, pz); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1); o.updateMatrix();
+        const myPole = pi;
         poleMesh.setMatrixAt(pi++, o.matrix);
-        net.addWallCollider?.(px, pz, 0, 0.2, 0.2, y - 0.2, y + 5);
+        const col = net.addWallCollider?.(px, pz, 0, 0.2, 0.2, y - 0.2, y + 5);
+        const myHeads = [], myLamps = [], headStart = this.signalHeads.length;
         for (const face of [0, 1]) {
           // head faces the traffic arriving from outside the junction along this axis
           const nx = face === 0 ? sx : 0, nz = face === 1 ? sz : 0;
@@ -444,6 +447,7 @@ export class TrafficManager {
           armMesh.setMatrixAt(hi, o.matrix);
           o.position.set(hx, hy, hz); o.rotation.set(0, yaw, 0); o.scale.set(1, 1, 1); o.updateMatrix();
           housingMesh.setMatrixAt(hi, o.matrix);
+          myHeads.push(hi);
           hi++;
           const base = li;
           for (let k = 0; k < 3; k++) { // red, yellow, green (top to bottom)
@@ -452,6 +456,22 @@ export class TrafficManager {
             lampMesh.setMatrixAt(li++, o.matrix);
           }
           this.signalHeads.push({ axis: face === 0 ? 'x' : 'z', base });
+          myLamps.push(base);
+        }
+        if (net.registerBreakable) {
+          const headObjs = this.signalHeads.slice(headStart);
+          const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+          net.registerBreakable({
+            kind: 'signal', x: px, z: pz, y, col, broken: false, fallGeo: fallGeo, fallMat: poleMesh.material,
+            onBreak: () => {
+              poleMesh.setMatrixAt(myPole, zero); poleMesh.instanceMatrix.needsUpdate = true;
+              for (const h of myHeads) { housingMesh.setMatrixAt(h, zero); armMesh.setMatrixAt(h, zero); }
+              housingMesh.instanceMatrix.needsUpdate = true; armMesh.instanceMatrix.needsUpdate = true;
+              for (const b of myLamps) for (let k = 0; k < 3; k++) lampMesh.setMatrixAt(b + k, zero);
+              lampMesh.instanceMatrix.needsUpdate = true;
+              for (const h of headObjs) h.dead = true;
+            },
+          });
         }
       }
     }
@@ -469,6 +489,7 @@ export class TrafficManager {
     const on = [new THREE.Color(0xff2a1f).multiplyScalar(1.8), new THREE.Color(0xffc21a).multiplyScalar(1.8), new THREE.Color(0x22ff6a).multiplyScalar(1.8)];
     const off = new THREE.Color(0x1c1111), offY = new THREE.Color(0x1c1708), offG = new THREE.Color(0x0d1a11);
     for (const h of this.signalHeads) {
+      if (h.dead) continue;
       const st = this.signalState(h.axis);
       this.signalLamps.setColorAt(h.base, st === 'r' ? on[0] : off);
       this.signalLamps.setColorAt(h.base + 1, st === 'y' ? on[1] : offY);
@@ -495,7 +516,48 @@ export class TrafficManager {
     return false;
   }
 
+  // traffic that is knocked about (or driving free of the route splines) must not pass through walls, buildings or
+  // lamp posts: push it back out, kill the closing speed, and bounce a knocked car off the obstacle
+  collideWorld(c, delta) {
+    const shape = c.type === 'bike' ? BIKE_SHAPE : c.type === 'truck' ? TRUCK_SHAPE : CAR_SHAPE;
+    const p = c.mesh.position;
+    const sin = Math.sin(c.mesh.rotation.y), cos = Math.cos(c.mesh.rotation.y);
+    let sx = 0, sz = 0, hit = false;
+    for (let i = 0; i < shape.o.length; i++) {
+      const o = shape.o[i];
+      const x = p.x + sin * o, z = p.z + cos * o;
+      const r = this.world(x, z, shape.r + 0.1, p.y);
+      if (r.hit) { hit = true; sx += r.x - x; sz += r.z - z; }
+    }
+    // knock poles over when moving fast enough
+    const spd = Math.max(Math.abs(c.currentSpeed), c.knock ? Math.hypot(c.knock.vx, c.knock.vz) : 0);
+    if (spd > 4 && this.poles) {
+      const fx = -sin, fz = -cos;
+      for (let i = 0; i < shape.o.length; i++) {
+        const o = shape.o[i];
+        if (this.poles(p.x + sin * o, p.z + cos * o, shape.r + 0.2, fx, fz)) { c.currentSpeed *= 0.55; break; }
+      }
+    }
+    if (!hit) return;
+    const n = shape.o.length;
+    const cx = sx / n, cz = sz / n;
+    p.x += cx; p.z += cz;
+    const len = Math.hypot(cx, cz) || 1;
+    const nx = cx / len, nz = cz / len;
+    if (c.knock) {
+      const vn = c.knock.vx * nx + c.knock.vz * nz;
+      if (vn < 0) { c.knock.vx -= 1.5 * vn * nx; c.knock.vz -= 1.5 * vn * nz; }
+    }
+    if (c.mode === 'grid' && !c.knock && (c.worldBump || 0) <= 0) {
+      c.mesh.rotation.y += Math.PI; // came to a wall: turn around instead of grinding against it
+      c.worldBump = 2.5;
+    }
+    if (c.worldBump > 0) c.worldBump -= delta;
+    c.currentSpeed *= 0.35;
+  }
+
   update(delta, playerPos, playerCar, vehicleFX, onExplode, onPlayerCrash) {
+    for (let i = 0; i < this.cars.length; i++) if (this.cars[i].worldBump > 0) this.cars[i].worldBump -= delta;
     this.signalClock = (this.signalClock || 0) + delta;
     if (!this.signalsBuilt && window.__ROAD_NETWORK__?.signalJunctions?.length) this.buildSignals();
     else this.refreshSignalColors();
@@ -760,6 +822,11 @@ export class TrafficManager {
         k.vx *= dec; k.vz *= dec;
         c.mesh.rotation.y += k.spin * Math.min(1, k.t * 2) * delta;
         if (k.t <= 0) c.knock = null;
+      }
+
+      if (this.world && (c.knock || c.mode === 'grid') && !c.destroyed && !c.fallen) {
+        const wdx = c.mesh.position.x - playerPos.x, wdz = c.mesh.position.z - playerPos.z;
+        if (wdx * wdx + wdz * wdz < 6400) this.collideWorld(c, delta);
       }
 
       const targetPitch = getDrivePitch(

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // Main Player Outfit Preset: 'suit' (Business Man) | 'adventurer' (Adventurer + 3D Backpack)
 const PLAYER_STYLE = 'adventurer';
@@ -167,10 +168,11 @@ function mergeStylizedParts(parts, material) {
   const merged = new THREE.BufferGeometry();
   merged.setAttribute('position', new THREE.BufferAttribute(outPos, 3));
   merged.setAttribute('color', new THREE.BufferAttribute(outCol, 3));
-  merged.computeVertexNormals();
-  merged.computeBoundingSphere();
+  // smooth shading across shallow angles (rounded limbs / cloth), hard edges stay on sharp creases
+  const smooth = toCreasedNormals(merged, 0.95);
+  smooth.computeBoundingSphere();
 
-  return new THREE.Mesh(merged, material);
+  return new THREE.Mesh(smooth, material);
 }
 
 // ==================== QUATERNIUS SCULPTED ANATOMICAL RING PROFILES ====================
@@ -285,8 +287,8 @@ export class CharacterFactory {
     // Signature Quaternius Matte Flat-Shaded Material
     this.bodyMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      flatShading: true,
-      roughness: 0.86,
+      flatShading: false,
+      roughness: 0.80,
       metalness: 0.04,
     });
 

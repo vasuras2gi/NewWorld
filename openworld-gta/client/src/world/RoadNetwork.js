@@ -297,6 +297,12 @@ export class RoadNetwork {
     this.signalJunctions = [];
     this.roadLamps = [];
     this._utilTiles = new Map();
+    this.breakables = [];
+    this._brkGrid = new Map();
+    this._fallActive = [];
+    this._fallPool = [];
+    this.onBreak = null;
+    this.onLampDead = null;
     this.boostPads = [];
     this._sampleGrid = new Map();
     this.plazaMat = new THREE.MeshStandardMaterial({
@@ -338,14 +344,8 @@ export class RoadNetwork {
       this.group.add(glowMesh);
     }
 
-    // roadside lamp posts, cross-arms and drooping power lines, tiled so far ones are frustum-culled
-    for (const t of this._utilTiles.values()) {
-      const m = mergeFlatParts(t.parts, this.structMat);
-      if (m) { m.castShadow = false; m.receiveShadow = false; this.group.add(m); }
-      const g = mergeFlatParts(t.glow, this.glowMat);
-      if (g) this.group.add(g);
-    }
-    this._utilTiles.clear();
+    // roadside lamp posts + power lines: one instanced mesh per 120 m tile (frustum-culled) so each pole can break
+    this._buildUtilityMeshes();
 
     this.structParts.length = 0;
     this.glowParts.length = 0;
@@ -384,6 +384,7 @@ export class RoadNetwork {
       maxY,
     };
     this.registerInGrid(this.wallGrid, entry, cx, cz, Math.hypot(halfW, halfL) + 2.5);
+    return entry;
   }
 
   addDeckSegment(cx, cz, yaw, roadHalfW, totalHalfW, halfL, y0, y1) {
@@ -1014,31 +1015,31 @@ export class RoadNetwork {
   }
 
   // Lamp posts every ~36 m alternating sides along the outer kerb, an arm reaching over the carriageway, and two
-  // power lines sagging between same-side poles. Everything follows the road centre-line, so nothing floats or
-  // cuts through blocks (the old chunk-grid lamps ignored where the roads really are).
+  // power lines sagging between same-side poles. Everything follows the road centre-line. Posts, lamp heads and
+  // wire segments are kept as per-tile instance data so a car can knock a single post (and its wires) down.
   addRoadsideUtilities(stations, { halfW, totalHalfW, junctions, bridgeFlags, closed, count }) {
-    const gBox = this.prims.box;
-    const gCyl = this.prims.cyl;
     const tileOf = (x, z) => {
       const k = `${Math.floor(x / 120)},${Math.floor(z / 120)}`;
       let t = this._utilTiles.get(k);
-      if (!t) this._utilTiles.set(k, (t = { parts: [], glow: [] }));
+      if (!t) this._utilTiles.set(k, (t = { posts: [], heads: [], wires: [], post: [], head: [], wire: [] }));
       return t;
     };
-    const WIRE = 0x14171c, POLE = 0x2c323b;
     let nextDist = 14, side = 1;
     const last = { '-1': null, '1': null };
-    const wire = (tile, A, B, off) => {
+    const ARM = 4.6;
+    const addWire = (tile, A, B) => {
       const L = Math.hypot(B[0] - A[0], B[2] - A[2]);
       const sag = L * 0.022;
       const N = 5;
-      const at = (t) => [A[0] + (B[0] - A[0]) * t + off[0], A[1] + (B[1] - A[1]) * t - sag * 4 * t * (1 - t), A[2] + (B[2] - A[2]) * t + off[1]];
+      const at = (t) => [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t - sag * 4 * t * (1 - t), A[2] + (B[2] - A[2]) * t];
+      const start = tile.wire.length;
       for (let k = 0; k < N; k++) {
         const P = at(k / N), Q = at((k + 1) / N);
         const dx = Q[0] - P[0], dy = Q[1] - P[1], dz = Q[2] - P[2];
         const hl = Math.hypot(dx, dz), len = Math.hypot(hl, dy);
-        tile.parts.push({ geo: gBox, color: WIRE, pos: [(P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2, (P[2] + Q[2]) / 2], rot: [-Math.atan2(dy, hl), Math.atan2(dx, dz), 0], scale: [0.035, 0.035, len + 0.02] });
+        tile.wire.push({ pos: [(P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2, (P[2] + Q[2]) / 2], rot: [-Math.atan2(dy, hl), Math.atan2(dx, dz), 0], scale: [0.035, 0.035, len + 0.02] });
       }
+      return [start, N];
     };
     for (let i = 4; i < stations.length - 4; i++) {
       const s = stations[i];
@@ -1053,29 +1054,182 @@ export class RoadNetwork {
       const gy = getTerrainHeight(px, pz) + 0.12;
       const inx = -s.nx * side, inz = -s.nz * side;
       const yaw = Math.atan2(inx, inz);
-      const armL = Math.min(5.2, halfW * 0.7 + 1.4);
-      const topY = gy + 7.3;
       const tile = tileOf(px, pz);
-      tile.parts.push(
-        { geo: gCyl, color: 0x3a2a22, pos: [px, gy + 0.3, pz], scale: [0.5, 0.6, 0.5] },
-        { geo: gCyl, color: POLE, pos: [px, gy + 3.65, pz], scale: [0.2, 7.3, 0.2] },
-        { geo: gBox, color: POLE, pos: [px + inx * armL * 0.5, gy + 7.0, pz + inz * armL * 0.5], rot: [0, yaw, 0], scale: [0.14, 0.14, armL] },
-        { geo: gBox, color: 0x4b5563, pos: [px, gy + 6.5, pz], rot: [0, Math.atan2(s.nx, s.nz), 0], scale: [0.12, 0.12, 1.2] },
-        { geo: gCyl, color: 0x9ca3af, pos: [px + s.nx * 0.5, gy + 6.68, pz + s.nz * 0.5], scale: [0.1, 0.2, 0.1] },
-        { geo: gCyl, color: 0x9ca3af, pos: [px - s.nx * 0.5, gy + 6.68, pz - s.nz * 0.5], scale: [0.1, 0.2, 0.1] }
-      );
-      tile.glow.push({ geo: gBox, color: 0xfff3c4, pos: [px + inx * (armL - 0.3), gy + 6.88, pz + inz * (armL - 0.3)], rot: [0, yaw, 0], scale: [0.5, 0.12, 0.8] });
-      this.addWallCollider(px, pz, 0, 0.22, 0.22, gy - 0.2, gy + 6.5);
-      const hx = px + inx * (armL - 0.3), hz = pz + inz * (armL - 0.3);
-      this.roadLamps.push({ x: hx, y: getTerrainHeight(hx, hz), z: hz });
-      const cur = { x: px, z: pz, y: topY - 0.7, tx: s.nx, tz: s.nz };
+      const hx = px + inx * (ARM - 0.3), hz = pz + inz * (ARM - 0.3);
+      const lamp = { x: hx, y: getTerrainHeight(hx, hz), z: hz, dead: false, idx: this.roadLamps.length };
+      this.roadLamps.push(lamp);
+      const post = { kind: 'lamp', x: px, z: pz, y: gy, yaw, tile, postIdx: tile.post.length, headIdx: tile.head.length, lamp, broken: false, spanPrev: null, spanNext: null, col: null, topY: gy + 7.3 };
+      tile.post.push({ pos: [px, gy, pz], yaw });
+      tile.head.push({ pos: [px, gy, pz], yaw });
+      post.col = this.addWallCollider(px, pz, 0, 0.22, 0.22, gy - 0.2, gy + 6.5);
+      // wire attachment points (cross offsets along the road normal)
+      const att = (o) => [px + s.nx * o, gy + 6.6, pz + s.nz * o];
+      post.att = att;
       const prev = last[side];
-      if (prev && Math.hypot(prev.x - cur.x, prev.z - cur.z) < 95) {
-        for (const o of [-0.5, 0.5]) {
-          wire(tile, [prev.x + prev.tx * o, prev.y, prev.z + prev.tz * o], [cur.x + cur.tx * o, cur.y, cur.z + cur.tz * o], [0, 0]);
-        }
+      if (prev && Math.hypot(prev.x - px, prev.z - pz) < 95) {
+        const a1 = addWire(tile, prev.att(-0.5), att(-0.5));
+        const a2 = addWire(tile, prev.att(0.5), att(0.5));
+        post.spanPrev = [a1, a2];
+        prev.spanNext = [a1, a2];
+        prev.spanNextTile = tile;
       }
-      last[side] = cur;
+      post.spanTile = tile;
+      last[side] = post;
+      this.registerBreakable(post);
+    }
+  }
+
+  registerBreakable(b) {
+    this.breakables.push(b);
+    const k = `${Math.floor(b.x / 16)},${Math.floor(b.z / 16)}`;
+    let a = this._brkGrid.get(k);
+    if (!a) this._brkGrid.set(k, (a = []));
+    a.push(b);
+  }
+
+  _buildUtilityMeshes() {
+    const gBox = this.prims.box, gCyl = this.prims.cyl;
+    const POLE = 0x2c323b;
+    const ARM = 4.6;
+    // lamp-post geometry in local space (+z = towards the road)
+    const postParts = [
+      { geo: gCyl, color: 0x3a2a22, pos: [0, 0.3, 0], scale: [0.5, 0.6, 0.5] },
+      { geo: gCyl, color: POLE, pos: [0, 3.65, 0], scale: [0.2, 7.3, 0.2] },
+      { geo: gBox, color: POLE, pos: [0, 7.0, ARM * 0.5], scale: [0.14, 0.14, ARM] },
+      { geo: gBox, color: 0x4b5563, pos: [0, 6.5, 0], scale: [0.12, 0.12, 1.2] },
+      { geo: gCyl, color: 0x9ca3af, pos: [0, 6.68, 0.5], scale: [0.1, 0.2, 0.1] },
+      { geo: gCyl, color: 0x9ca3af, pos: [0, 6.68, -0.5], scale: [0.1, 0.2, 0.1] },
+    ];
+    const postMesh0 = mergeFlatParts(postParts, this.structMat);
+    const headMesh0 = mergeFlatParts([{ geo: gBox, color: 0xfff3c4, pos: [0, 6.88, ARM - 0.3], scale: [0.5, 0.12, 0.8] }], this.glowMat);
+    this._postGeo = postMesh0.geometry;
+    this._headGeo = headMesh0.geometry;
+    const wireGeo = new THREE.BoxGeometry(1, 1, 1);
+    const wc = new Float32Array(wireGeo.attributes.position.count * 3);
+    const wcol = new THREE.Color(0x14171c);
+    for (let i = 0; i < wireGeo.attributes.position.count; i++) { wc[i * 3] = wcol.r; wc[i * 3 + 1] = wcol.g; wc[i * 3 + 2] = wcol.b; }
+    wireGeo.setAttribute('color', new THREE.BufferAttribute(wc, 3));
+    this._wireGeo = wireGeo;
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1);
+    for (const t of this._utilTiles.values()) {
+      if (t.post.length) {
+        const pm = new THREE.InstancedMesh(this._postGeo, this.structMat, t.post.length);
+        const hm = new THREE.InstancedMesh(this._headGeo, this.glowMat, t.head.length);
+        for (let i = 0; i < t.post.length; i++) {
+          const d = t.post[i];
+          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), d.yaw);
+          m.compose(v.set(d.pos[0], d.pos[1], d.pos[2]), q, sc);
+          pm.setMatrixAt(i, m); hm.setMatrixAt(i, m);
+        }
+        pm.castShadow = false; pm.receiveShadow = false;
+        pm.computeBoundingSphere(); hm.computeBoundingSphere();
+        this.group.add(pm, hm);
+        t.postMesh = pm; t.headMesh = hm;
+      }
+      if (t.wire.length) {
+        const wm = new THREE.InstancedMesh(this._wireGeo, this.structMat, t.wire.length);
+        for (let i = 0; i < t.wire.length; i++) {
+          const d = t.wire[i];
+          e.set(d.rot[0], d.rot[1], d.rot[2], 'YXZ');
+          q.setFromEuler(e);
+          m.compose(v.set(d.pos[0], d.pos[1], d.pos[2]), q, sc.set(d.scale[0], d.scale[1], d.scale[2]));
+          wm.setMatrixAt(i, m);
+        }
+        sc.set(1, 1, 1);
+        wm.computeBoundingSphere();
+        this.group.add(wm);
+        t.wireMesh = wm;
+      }
+    }
+  }
+
+  _zeroInstance(mesh, i) {
+    if (!mesh) return;
+    mesh.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0));
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  _killSpan(post, span, tile) {
+    if (!span) return;
+    const mesh = tile?.wireMesh;
+    if (!mesh) return;
+    for (const [start, n] of span) for (let k = 0; k < n; k++) this._zeroInstance(mesh, start + k);
+  }
+
+  // knock a breakable (lamp post / signal pole) over; dirX,dirZ = direction of the hit
+  breakPole(b, dirX, dirZ) {
+    if (b.broken) return;
+    b.broken = true;
+    if (b.kind === 'lamp') {
+      this._zeroInstance(b.tile.postMesh, b.postIdx);
+      this._zeroInstance(b.tile.headMesh, b.headIdx);
+      this._killSpan(b, b.spanPrev, b.spanTile);
+      this._killSpan(b, b.spanNext, b.spanNextTile || b.spanTile);
+      if (b.lamp) { b.lamp.dead = true; this.onLampDead?.(b.lamp); }
+      if (b.col) { b.col.minY = 1e9; b.col.maxY = -1e9; }
+      this.spawnFall(this._postGeo, this.structMat, b.x, b.y, b.z, dirX, dirZ, b.yaw);
+    } else if (b.kind === 'signal') {
+      b.onBreak?.();
+      if (b.col) { b.col.minY = 1e9; b.col.maxY = -1e9; }
+      this.spawnFall(b.fallGeo, b.fallMat, b.x, b.y, b.z, dirX, dirZ, 0);
+    }
+    this.onBreak?.(b);
+  }
+
+  // test a circle (x,z,r) against breakable poles; returns the first one broken
+  breakPolesNear(x, z, r, dirX, dirZ) {
+    const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
+    let hit = null;
+    for (let ox = -1; ox <= 1; ox++) for (let oz = -1; oz <= 1; oz++) {
+      const a = this._brkGrid.get(`${cx + ox},${cz + oz}`);
+      if (!a) continue;
+      for (const b of a) {
+        if (b.broken) continue;
+        const dx = b.x - x, dz = b.z - z;
+        if (dx * dx + dz * dz < (r + 0.35) * (r + 0.35)) { this.breakPole(b, dirX, dirZ); hit = hit || b; }
+      }
+    }
+    return hit;
+  }
+
+  spawnFall(geo, mat, x, y, z, dirX, dirZ, yaw) {
+    let f = this._fallPool.pop();
+    if (!f) {
+      if (this._fallActive.length >= 16) { f = this._fallActive.shift(); }
+      else { f = { mesh: new THREE.Mesh(geo, mat), t: 0 }; }
+    }
+    f.mesh.geometry = geo; f.mesh.material = mat;
+    f.mesh.castShadow = true;
+    f.t = 0; f.life = 30;
+    f.x = x; f.y = y; f.z = z; f.yaw = yaw;
+    const l = Math.hypot(dirX, dirZ) || 1;
+    f.dx = dirX / l; f.dz = dirZ / l;
+    f.mesh.position.set(x, y, z);
+    f.mesh.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+    f.mesh.visible = true;
+    if (!f.mesh.parent) this.group.add(f.mesh);
+    this._fallActive.push(f);
+  }
+
+  updateFalling(dt) {
+    const up = new THREE.Vector3(0, 1, 0);
+    for (let i = this._fallActive.length - 1; i >= 0; i--) {
+      const f = this._fallActive[i];
+      f.t += dt; f.life -= dt;
+      // ease-in fall to ~84 deg, then two small bounces
+      let ang;
+      if (f.t < 0.85) { const k = f.t / 0.85; ang = k * k * 1.47; }
+      else if (f.t < 1.15) { const k = (f.t - 0.85) / 0.3; ang = 1.47 - Math.sin(k * Math.PI) * 0.1; }
+      else ang = 1.47;
+      const axis = new THREE.Vector3(f.dz, 0, -f.dx);
+      const qT = new THREE.Quaternion().setFromAxisAngle(axis, ang);
+      const qY = new THREE.Quaternion().setFromAxisAngle(up, f.yaw);
+      f.mesh.quaternion.copy(qT).multiply(qY);
+      if (f.life <= 0) {
+        f.mesh.visible = false;
+        this._fallActive.splice(i, 1);
+        this._fallPool.push(f);
+      }
     }
   }
 

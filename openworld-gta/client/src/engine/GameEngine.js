@@ -2967,6 +2967,45 @@ export class GameEngine {
       }
       this.rainFX.update(delta, weatherState.rain, activePos, em);
     }
+
+    // street furniture: cars (player + traffic) knock lamp posts and signal poles over
+    {
+      const rn = this.chunkManager.roadNetwork;
+      if (!this._poleHooked) {
+        this._poleHooked = true;
+        rn.onBreak = (b) => {
+          this.weapons.spawnBurst(b.x, (b.y || 0) + (b.kind === "lamp" ? 6.4 : 4.6), b.z, 16);
+          if (this._poleByPlayer) {
+            this.camShake = Math.max(this.camShake, 0.25);
+            this.police?.reportCrime(new THREE.Vector3(b.x, b.y || 0, b.z), 6, "minor");
+            this.showToast?.(b.kind === "lamp" ? "STREET LIGHT DESTROYED" : "TRAFFIC SIGNAL DESTROYED");
+          }
+        };
+        this.traffic.world = (x, z, r, y) => {
+          const a = this.chunkManager.resolveCollision(x, z, r, y);
+          const b = rn.resolveRoadColliders(a.x, a.z, r, y);
+          return { x: b.x, z: b.z, hit: a.hit || b.hit };
+        };
+        this.traffic.poles = (x, z, r, dx, dz) => rn.breakPolesNear(x, z, r, dx, dz);
+      }
+      if (this.mode === "car" && !this.car.isAirVehicle() && Math.abs(this.car.speed) > 4) {
+        const sh = this.car.getCollisionShape();
+        const cp = this.car.mesh.position, h = this.car.heading;
+        const sn = Math.sin(h), cs = Math.cos(h);
+        this._poleByPlayer = true;
+        for (let i = 0; i < sh.offsets.length; i++) {
+          const o = sh.offsets[i];
+          if (rn.breakPolesNear(cp.x + sn * o, cp.z + cs * o, sh.r + 0.2, -sn * Math.sign(this.car.speed), -cs * Math.sign(this.car.speed))) {
+            const sp = Math.abs(this.car.speed);
+            this.car.speed *= 0.7;
+            if (this.car.isBike() && sp > 12) this.crashPlayerBike(this.car.vx || 0, this.car.vz || 0, sp * 0.7);
+            break;
+          }
+        }
+        this._poleByPlayer = false;
+      }
+      rn.updateFalling(delta);
+    }
     if (weatherState.lightningFlash > 0.85) {
       this.camShake = Math.max(this.camShake, 0.12);
     }

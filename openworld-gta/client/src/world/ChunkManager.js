@@ -1705,6 +1705,7 @@ export class ChunkManager {
         const a = this._rlGrid.get(`${gx + dx},${gz + dz}`);
         if (!a) continue;
         for (const l of a) {
+          if (l.dead) continue;
           const ddx = l.x - px, ddz = l.z - pz;
           candidates.push({ x: l.x, y: l.y, z: l.z, distSq: ddx * ddx + ddz * ddz });
         }
@@ -1739,6 +1740,11 @@ export class ChunkManager {
     this.nightGlowMeshes.push(pools, cones);
     this.scene.add(pools, cones);
     this._roadGlow = [pools, cones];
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    this.roadNetwork.onLampDead = (lamp) => {
+      pools.setMatrixAt(lamp.idx, zero); cones.setMatrixAt(lamp.idx, zero);
+      pools.instanceMatrix.needsUpdate = true; cones.instanceMatrix.needsUpdate = true;
+    };
   }
 
   // Highest walkable top (roof / crate / wall / platform) under (x,z) that the feet can reach this frame
