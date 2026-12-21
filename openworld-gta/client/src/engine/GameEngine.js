@@ -2197,6 +2197,14 @@ export class GameEngine {
     this.update(scaledDelta, rawDelta);
 
     this.renderer.info.reset();
+    // a larger near plane in third person keeps depth precision high at range (no z-fighting on roofs / trim)
+    {
+      const wantNear = this.cameraMode === "first" ? 0.08 : 0.35;
+      if (Math.abs(this.camera.near - wantNear) > 1e-4) {
+        this.camera.near = wantNear;
+        this.camera.updateProjectionMatrix();
+      }
+    }
     // Render live rearview mirror right before main PostFX pass!
     this.renderRearviewMirror();
 

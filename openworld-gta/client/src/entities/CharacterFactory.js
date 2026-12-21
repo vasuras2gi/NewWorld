@@ -101,8 +101,9 @@ function createPaintedLoft(rings, radialSegs = 10, colorFn = null) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geo.computeVertexNormals();
-  return geo;
+  const smooth = toCreasedNormals(geo, 0.95);
+  geo.dispose();
+  return smooth;
 }
 
 const _m4 = new THREE.Matrix4();
@@ -598,6 +599,7 @@ export class CharacterFactory {
     spine.add(head);
 
     const headScale = isFemale ? 0.96 : 1.04;
+    const irisCol = [0x4a2f1c, 0x3b5f8a, 0x3f6b45, 0x7a5a2a][Math.abs((finalShirt | 0) ^ (finalHair | 0) ^ (finalSkin | 0)) % 4];
     const headGeo = createPaintedLoft(HEAD_RINGS, 10, () => finalSkin);
 
     const headParts = [
@@ -609,10 +611,17 @@ export class CharacterFactory {
       { geo: g.box, color: tintHex(finalSkin, 0.91), pos: [-0.098, 0.160, 0.004], rot: [0, 0.18, 0.12], scale: [0.018, 0.048, 0.034] },
       { geo: g.box, color: tintHex(finalSkin, 0.91), pos: [0.098, 0.160, 0.004], rot: [0, -0.18, -0.12], scale: [0.018, 0.048, 0.034] },
       // Authentic Subtle Quaternius Eyes (Deep-set dark brown/charcoal eyes — NO oversized white blocks!)
-      { geo: g.box, color: 0xe2e8f0, pos: [-0.039, 0.175, -0.094], scale: [0.028, 0.016, 0.010] },
-      { geo: g.box, color: 0xe2e8f0, pos: [0.039, 0.175, -0.094], scale: [0.028, 0.016, 0.010] },
-      { geo: g.box, color: 0x1e1612, pos: [-0.038, 0.175, -0.098], scale: [0.018, 0.016, 0.008] },
-      { geo: g.box, color: 0x1e1612, pos: [0.038, 0.175, -0.098], scale: [0.018, 0.016, 0.008] },
+      // eyes: white, coloured iris, dark pupil, tiny catch-light, upper lid line
+      { geo: g.box, color: 0xf1f5f9, pos: [-0.040, 0.175, -0.095], scale: [0.036, 0.021, 0.010] },
+      { geo: g.box, color: 0xf1f5f9, pos: [0.040, 0.175, -0.095], scale: [0.036, 0.021, 0.010] },
+      { geo: g.box, color: irisCol, pos: [-0.039, 0.175, -0.1005], scale: [0.020, 0.020, 0.006] },
+      { geo: g.box, color: irisCol, pos: [0.039, 0.175, -0.1005], scale: [0.020, 0.020, 0.006] },
+      { geo: g.box, color: 0x0b0806, pos: [-0.039, 0.175, -0.1035], scale: [0.011, 0.011, 0.004] },
+      { geo: g.box, color: 0x0b0806, pos: [0.039, 0.175, -0.1035], scale: [0.011, 0.011, 0.004] },
+      { geo: g.box, color: 0xffffff, pos: [-0.034, 0.1795, -0.105], scale: [0.0045, 0.0045, 0.003] },
+      { geo: g.box, color: 0xffffff, pos: [0.044, 0.1795, -0.105], scale: [0.0045, 0.0045, 0.003] },
+      { geo: g.box, color: tintHex(finalSkin, 0.55), pos: [-0.040, 0.1875, -0.0985], scale: [0.040, 0.006, 0.009] },
+      { geo: g.box, color: tintHex(finalSkin, 0.55), pos: [0.040, 0.1875, -0.0985], scale: [0.040, 0.006, 0.009] },
       // Bold Sculpted Brow Ridge / Eyebrows
       { geo: g.box, color: tintHex(finalHair, 0.80), pos: [-0.039, 0.197, -0.100], rot: [0, 0, 0.08], scale: [0.045, 0.014, 0.018] },
       { geo: g.box, color: tintHex(finalHair, 0.80), pos: [0.039, 0.197, -0.100], rot: [0, 0, -0.08], scale: [0.045, 0.014, 0.018] },
@@ -626,12 +635,13 @@ export class CharacterFactory {
         { geo: g.box, color: tintHex(finalSkin, 0.88), pos: [0, 0.102, -0.102], scale: [0.038, 0.013, 0.010] }
       );
     } else {
-      headParts.push({
-        geo: g.box,
-        color: isFemale ? 0xb85c68 : tintHex(finalSkin, 0.78),
-        pos: [0, 0.104, -0.092],
-        scale: [0.036, 0.009, 0.010],
-      });
+      headParts.push(
+        { geo: g.box, color: isFemale ? 0xc4606e : tintHex(finalSkin, 0.74), pos: [0, 0.107, -0.093], scale: [0.040, 0.008, 0.010] },
+        { geo: g.box, color: isFemale ? 0xa8485a : tintHex(finalSkin, 0.66), pos: [0, 0.098, -0.092], scale: [0.034, 0.009, 0.010] },
+        // soft cheek tone
+        { geo: g.box, color: tintHex(finalSkin, isFemale ? 1.04 : 0.97), pos: [-0.060, 0.135, -0.090], scale: [0.030, 0.020, 0.008] },
+        { geo: g.box, color: tintHex(finalSkin, isFemale ? 1.04 : 0.97), pos: [0.060, 0.135, -0.090], scale: [0.030, 0.020, 0.008] }
+      );
     }
 
     if (isPolice) {

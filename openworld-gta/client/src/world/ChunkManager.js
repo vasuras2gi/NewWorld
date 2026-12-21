@@ -1464,15 +1464,14 @@ export class ChunkManager {
             [0.88, 0.74, 0.66],
           ];
           const bt = brickTints[Math.floor(r2 * brickTints.length)];
-          buildingSlots.push({ lx, lz, baseY, w, h, d, r: bt[0], g: bt[1], b: bt[2], dress: true, capped: true });
+          buildingSlots.push({ lx, lz, baseY, w, h, d, r: bt[0], g: bt[1], b: bt[2], dress: true });
           colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9, top: baseY + h });
           addBuildingPortal({
             lx, lz, baseY, w, h, d, side: streetSide, style: "apartment",
             accentColor: awningColors[Math.floor(r3 * awningColors.length)],
             signColor: neonColors[Math.floor(r1 * neonColors.length)],
           });
-          archParts.push({ geo: p.box, color: 0x3f3f46, pos: [lx, baseY + h + 0.35, lz], scale: [w + 0.25, 0.7, d + 0.25] });
-          colliders[colliders.length - 1].top = baseY + h + 0.7; // stand on the roof cap, not inside it
+          // (the old dark roof cap is gone: it z-fought with the new parapet / trim; roofs are the building's own top face)
           if (r3 > 0.62) {
             archParts.push(
               { geo: p.cyl, color: 0x78350f, pos: [lx + 1.8, baseY + h + 2.6, lz - 1.4], scale: [2.2, 2.4, 2.2] },
