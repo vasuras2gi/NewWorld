@@ -35,6 +35,28 @@ export default function HUD() {
 
   const [studioOpen, setStudioOpen] = useState(false);
   const [cheatOpen, setCheatOpen] = useState(false);
+  // PC graphics: "auto" (adaptive) or a fixed preset 0 / 1 / 2
+  const [gfxMode, setGfxMode] = useState(() => {
+    const v = localStorage.getItem("pcGfx");
+    return v === "0" || v === "1" || v === "2" ? Number(v) : "auto";
+  });
+  const [gfxNow, setGfxNow] = useState(2);
+  useEffect(() => {
+    if (IS_TOUCH) return undefined;
+    let applied = false;
+    const iv = setInterval(() => {
+      if (!applied && window.__GFXMODE__) { window.__GFXMODE__(gfxMode); applied = true; }
+      const g = window.__GAME_STATE__?.gfx;
+      if (typeof g === "number") setGfxNow(g);
+    }, 500);
+    return () => clearInterval(iv);
+  }, [gfxMode]);
+  const cycleGfx = () => {
+    const next = gfxMode === "auto" ? 0 : gfxMode === 2 ? "auto" : gfxMode + 1;
+    setGfxMode(next);
+    localStorage.setItem("pcGfx", String(next));
+    window.__GFXMODE__?.(next);
+  };
   const [cheatInput, setCheatInput] = useState("");
   const cheatInputRef = useRef(null);
 
@@ -97,6 +119,16 @@ export default function HUD() {
             }}
           >
             {studioOpen ? "Close Anim Studio [B]" : "Anim Studio [B]"}
+          </button>}
+          {!IS_TOUCH && <button
+            onClick={cycleGfx}
+            title="Graphics: AUTO adapts to your FPS; LOW / MED / HIGH are fixed"
+            style={{
+              padding: "3px 8px", background: gfxMode === "auto" ? "#15803d" : "#b45309",
+              color: "#fff", border: "none", borderRadius: 4, cursor: "pointer", fontSize: 11,
+            }}
+          >
+            GFX: {gfxMode === "auto" ? "AUTO" : ["LOW", "MED", "HIGH"][gfxMode]}{gfxMode === "auto" ? ` (${["LOW", "MED", "HIGH"][gfxNow]})` : ""}
           </button>}
           <button
             onClick={() => {

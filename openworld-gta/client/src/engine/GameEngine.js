@@ -1995,6 +1995,12 @@ export class GameEngine {
     this.envRT = buildCityEnvironmentMap(this.renderer);
     this.scene.environment = this.envRT.texture;
     this.postFX = new PostFX(this.renderer, this.scene, this.camera);
+    // PC graphics button: 'auto' (adaptive) or a fixed preset 0 LITE / 1 MED / 2 HIGH
+    window.__GFXMODE__ = (m) => {
+      if (m === "auto") { this._qManual = false; this._qCap = 2; this._qCapT = 0; this._highT = 0; this._lowT = 0; }
+      else { this._qManual = true; this.setQuality(Number(m)); }
+      window.__GAME_STATE__ && (window.__GAME_STATE__.gfxAuto = !this._qManual);
+    };
     window.__SETQUALITY__ = (q, manual = false) => { if (manual) this._qManual = true; this.setQuality(q); };
     if (this.isTouch) this.setQuality(1); // phones start in the light preset
   }
@@ -3034,7 +3040,7 @@ export class GameEngine {
   adaptiveQuality(fps, dt) {
     if (this._qManual || this.studioOpen || !(this.chunkManager?.activeChunks.size > 4)) return;
     const t = (this._aqT = (this._aqT || 0) + dt);
-    const low = this.isTouch ? 26 : 42, high = this.isTouch ? 54 : 57;
+    const low = 26, high = 30; // below 26 for ~1 s: lower; 30+ for 12 s: restore
     const drs = this._drs ?? 1;
     if (fps < low) {
       this._lowT = (this._lowT || 0) + dt;
@@ -3046,7 +3052,7 @@ export class GameEngine {
           this._applyRatio();
         } else if (this.quality > 0) {
           this._qCap = this.quality - 1; // do not climb back to the level that just failed (for a while)
-          this._qCapT = t + 90;
+          this._qCapT = t + 45;
           this._drs = 1;
           this.setQuality(this.quality - 1);
           this._lastDown = t;
@@ -3056,16 +3062,16 @@ export class GameEngine {
     } else if (fps >= high) {
       this._lowT = 0;
       this._highT = (this._highT || 0) + dt;
-      if (drs < 1 && this._highT > 2) {
+      if (drs < 1 && this._highT > 1.5) {
         this._highT = 0;
-        this._drs = Math.min(1, drs + 0.05);
+        this._drs = Math.min(1, drs + 0.1);
         this._applyRatio();
-      } else if (drs >= 1 && this._highT > 12 && t - (this._lastDown || -99) > 20) {
+      } else if (drs >= 1 && this._highT > 12 && t - (this._lastDown || -99) > 10) {
         const cap = t < (this._qCapT || 0) ? this._qCap : 2;
         if (this.quality < cap) {
           this._highT = 0;
           this._qUp = t;
-          this.setQuality(this.quality + 1);
+          this.setQuality(cap); // straight back to the best level that is allowed
           this.showToast?.(`Auto graphics: ${["LITE", "MED", "HIGH"][this.quality]} (FPS is good)`);
         }
       }
@@ -3120,7 +3126,7 @@ export class GameEngine {
           areaAndWeather,
           this.dayNight.getClockString()
         );
-      window.__GAME_STATE__ && (window.__GAME_STATE__.gfx = this.quality);
+      if (window.__GAME_STATE__) { window.__GAME_STATE__.gfx = this.quality; window.__GAME_STATE__.gfxAuto = !this._qManual; }
       this.adaptiveQuality(fps, 0.12);
       this.frameCount = 0;
       this.lastStatsUpdate = now;
@@ -3137,6 +3143,7 @@ export class GameEngine {
     delete window.__ANIM_STUDIO__;
     delete window.__CHEATS__;
     delete window.__SETQUALITY__;
+    delete window.__GFXMODE__;
     delete window.__CAM__;
     window.removeEventListener("wheel", this.onWheelZoom);
     delete window.__SURFACE_HEIGHT__;
