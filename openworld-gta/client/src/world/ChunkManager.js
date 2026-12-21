@@ -178,6 +178,7 @@ export class ChunkManager {
 
     this.dummy = new THREE.Object3D();
     this.color = new THREE.Color();
+    this.buildRoadLampGlow();
   }
 
   seededRandom(seed) {
@@ -1506,8 +1507,8 @@ export class ChunkManager {
         archParts.push(
           { geo: p.box, color: light, pos: [lx, top + ph / 2, lz - d / 2 - 0.05], scale: [w + 0.5, ph, pt] },
           { geo: p.box, color: light, pos: [lx, top + ph / 2, lz + d / 2 + 0.05], scale: [w + 0.5, ph, pt] },
-          { geo: p.box, color: light, pos: [lx - w / 2 - 0.05, top + ph / 2, lz], scale: [pt, ph, d + 0.5] },
-          { geo: p.box, color: light, pos: [lx + w / 2 + 0.05, top + ph / 2, lz], scale: [pt, ph, d + 0.5] }
+          { geo: p.box, color: light, pos: [lx - w / 2 - 0.05, top + ph / 2, lz], scale: [pt, ph, d - 0.2] },
+          { geo: p.box, color: light, pos: [lx + w / 2 + 0.05, top + ph / 2, lz], scale: [pt, ph, d - 0.2] }
         );
         // corner pilasters (stone quoins) give the box a structural frame
         if (h > 9) {
@@ -1577,7 +1578,7 @@ export class ChunkManager {
       group.add(instancedBuildings);
     }
 
-    const lampConfigs = [
+    const lampConfigsAll = [
       { x: -24, z: -16, rotY: -Math.PI / 2, lightX: -26.5, lightZ: -16 },
       { x: -24, z:  16, rotY: -Math.PI / 2, lightX: -26.5, lightZ:  16 },
       { x:  24, z: -16, rotY:  Math.PI / 2, lightX:  26.5, lightZ: -16 },
@@ -1588,38 +1589,20 @@ export class ChunkManager {
       { x:  16, z: -24, rotY: Math.PI,      lightX:  16,   lightZ: -26.5 },
     ];
 
-    const lightPools = new THREE.InstancedMesh(this.lightPoolGeo, this.lightPoolMat, lampConfigs.length);
-    const lightCones = new THREE.InstancedMesh(this.lightConeGeo, this.lightConeMat, lampConfigs.length);
+    // roads carry their own lamp posts now (RoadNetwork.addRoadsideUtilities); the old chunk-grid lamps only remain
+    // in towns, whose streets are not part of the road network
+    const lampConfigs = ["town", "alptown", "meerut"].includes(district) ? lampConfigsAll : [];
+    const lightPools = new THREE.InstancedMesh(this.lightPoolGeo, this.lightPoolMat, Math.max(1, lampConfigs.length));
+    const lightCones = new THREE.InstancedMesh(this.lightConeGeo, this.lightConeMat, Math.max(1, lampConfigs.length));
+    lightPools.count = lampConfigs.length;
+    lightCones.count = lampConfigs.length;
     lightPools.visible = this.nightGlowVisible;
     lightCones.visible = this.nightGlowVisible;
     this.nightGlowMeshes.push(lightPools, lightCones);
 
     const worldLampList = [];
-    const WIRE = 0x15181d;
     const poleOK = (wx, wz) =>
       getTerrainHeight(wx, wz) > WORLD_BOUNDS.waterLevel + 0.6 && !this.roadNetwork.isNearCurvedRoad(wx, wz, 2.2);
-    // one drooping wire (parabolic sag) made of short boxes; t0..t1 lets a chunk draw just its half of a span
-    const addWire = (A, B, alongX, off, t0, t1) => {
-      const L = Math.hypot(B[0] - A[0], B[2] - A[2]);
-      const sag = L * 0.028;
-      const N = Math.max(2, Math.round((t1 - t0) * 8));
-      const at = (t) => [
-        A[0] + (B[0] - A[0]) * t + (alongX ? 0 : off),
-        A[1] + (B[1] - A[1]) * t - sag * 4 * t * (1 - t),
-        A[2] + (B[2] - A[2]) * t + (alongX ? off : 0),
-      ];
-      for (let k = 0; k < N; k++) {
-        const P = at(t0 + ((t1 - t0) * k) / N), Q = at(t0 + ((t1 - t0) * (k + 1)) / N);
-        const dx = Q[0] - P[0], dy = Q[1] - P[1], dz = Q[2] - P[2];
-        const len = Math.hypot(dx, dy, dz);
-        const mid = [(P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2, (P[2] + Q[2]) / 2];
-        if (alongX) {
-          archParts.push({ geo: p.box, color: WIRE, pos: mid, rot: [0, 0, Math.asin(Math.max(-1, Math.min(1, dy / len)))], scale: [len, 0.04, 0.04] });
-        } else {
-          archParts.push({ geo: p.box, color: WIRE, pos: mid, rot: [-Math.asin(Math.max(-1, Math.min(1, dy / len))), 0, 0], scale: [0.04, 0.04, len] });
-        }
-      }
-    };
 
     lampConfigs.forEach((cfg, i) => {
       const py = getTerrainHeight(worldX + cfg.x, worldZ + cfg.z);
@@ -1632,41 +1615,6 @@ export class ChunkManager {
         archParts.push({ geo: p.pole, color: 0x2c323b, pos: [cfg.x, py + 3.4, cfg.z] });
         archParts.push({ geo: p.arm, color: 0x2c323b, pos: [cfg.x + sin * 1.2, py + 6.75, cfg.z + cos * 1.2], rot: [0, cfg.rotY, 0] });
         emissiveParts.push({ geo: p.lampHead, color: 0xfff3c4, pos: [cfg.x + sin * 2.3, py + 6.66, cfg.z + cos * 2.3], rot: [0, cfg.rotY, 0] });
-        // utility cross-arm, insulators and a concrete base ring
-        const alongX = Math.abs(cfg.z) === 24; // x-direction line (poles at z = +-24)
-        archParts.push(
-          { geo: p.box, color: 0x4b5563, pos: [cfg.x, py + 6.1, cfg.z], scale: alongX ? [0.12, 0.12, 2.2] : [2.2, 0.12, 0.12] },
-          { geo: p.cyl, color: 0x3a2a22, pos: [cfg.x, py + 0.3, cfg.z], scale: [0.5, 0.6, 0.5] }
-        );
-        const offs = [-0.9, 0, 0.9];
-        for (const o of offs) {
-          archParts.push({ geo: p.cyl, color: 0x9ca3af, pos: [cfg.x + (alongX ? 0 : o), py + 6.3, cfg.z + (alongX ? o : 0)], scale: [0.1, 0.22, 0.1] });
-        }
-        const A = [cfg.x, py + 6.35, cfg.z];
-        if (alongX) {
-          // internal span drawn once (from the -x pole), half spans toward each neighbouring chunk
-          if (cfg.x < 0) {
-            const q = lampConfigs.find((c) => c.z === cfg.z && c.x > 0);
-            const qy = getTerrainHeight(worldX + q.x, worldZ + q.z);
-            if (poleOK(worldX + q.x, worldZ + q.z)) for (const o of offs) addWire(A, [q.x, qy + 6.35, q.z], true, o, 0, 1);
-          }
-          const dir = cfg.x < 0 ? -1 : 1, nx = cfg.x + dir * 40;
-          if (poleOK(worldX + nx, worldZ + cfg.z)) {
-            const ny = getTerrainHeight(worldX + nx, worldZ + cfg.z);
-            for (const o of offs) addWire(A, [nx, ny + 6.35, cfg.z], true, o, 0, 0.5);
-          }
-        } else {
-          if (cfg.z < 0) {
-            const q = lampConfigs.find((c) => c.x === cfg.x && c.z > 0);
-            const qy = getTerrainHeight(worldX + q.x, worldZ + q.z);
-            if (poleOK(worldX + q.x, worldZ + q.z)) for (const o of offs) addWire(A, [q.x, qy + 6.35, q.z], false, o, 0, 1);
-          }
-          const dir = cfg.z < 0 ? -1 : 1, nz = cfg.z + dir * 40;
-          if (poleOK(worldX + cfg.x, worldZ + nz)) {
-            const ny = getTerrainHeight(worldX + cfg.x, worldZ + nz);
-            for (const o of offs) addWire(A, [cfg.x, ny + 6.35, nz], false, o, 0, 0.5);
-          }
-        }
       }
 
       // no pole -> no glow pool / cone / real light floating in mid-air
@@ -1740,8 +1688,57 @@ export class ChunkManager {
       }
     }
 
+    // lamp posts that follow the roads (bucketed lazily by 36 m cells)
+    const rl = this.roadNetwork?.roadLamps;
+    if (rl && rl.length) {
+      if (!this._rlGrid) {
+        this._rlGrid = new Map();
+        for (const l of rl) {
+          const k = `${Math.floor(l.x / 36)},${Math.floor(l.z / 36)}`;
+          let a = this._rlGrid.get(k);
+          if (!a) this._rlGrid.set(k, (a = []));
+          a.push(l);
+        }
+      }
+      const gx = Math.floor(px / 36), gz = Math.floor(pz / 36);
+      for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+        const a = this._rlGrid.get(`${gx + dx},${gz + dz}`);
+        if (!a) continue;
+        for (const l of a) {
+          const ddx = l.x - px, ddz = l.z - pz;
+          candidates.push({ x: l.x, y: l.y, z: l.z, distSq: ddx * ddx + ddz * ddz });
+        }
+      }
+    }
+
     candidates.sort((a, b) => a.distSq - b.distSq);
     return candidates.slice(0, maxCount);
+  }
+
+  // one instanced glow pool + light cone per road lamp (shares the night-fade materials with the chunk lamps)
+  buildRoadLampGlow() {
+    const rl = this.roadNetwork?.roadLamps;
+    if (!rl || !rl.length || this._roadGlow) return;
+    const pools = new THREE.InstancedMesh(this.lightPoolGeo, this.lightPoolMat, rl.length);
+    const cones = new THREE.InstancedMesh(this.lightConeGeo, this.lightConeMat, rl.length);
+    for (let i = 0; i < rl.length; i++) {
+      this.dummy.position.set(rl[i].x, rl[i].y + 0.1, rl[i].z);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.set(0.8, 1, 0.8);
+      this.dummy.updateMatrix();
+      pools.setMatrixAt(i, this.dummy.matrix);
+      this.dummy.position.set(rl[i].x, rl[i].y, rl[i].z);
+      this.dummy.scale.set(1, 1, 1);
+      this.dummy.updateMatrix();
+      cones.setMatrixAt(i, this.dummy.matrix);
+    }
+    pools.frustumCulled = false;
+    cones.frustumCulled = false;
+    pools.visible = this.nightGlowVisible;
+    cones.visible = this.nightGlowVisible;
+    this.nightGlowMeshes.push(pools, cones);
+    this.scene.add(pools, cones);
+    this._roadGlow = [pools, cones];
   }
 
   // Highest walkable top (roof / crate / wall / platform) under (x,z) that the feet can reach this frame

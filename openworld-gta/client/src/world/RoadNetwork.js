@@ -295,6 +295,8 @@ export class RoadNetwork {
     this.dirtMat = new THREE.MeshStandardMaterial({ map: this.dirtTex, roughness: 1.0, metalness: 0.0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     this.neonMat = new THREE.MeshStandardMaterial({ map: this.neonTex, roughness: 0.55, metalness: 0.25, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     this.signalJunctions = [];
+    this.roadLamps = [];
+    this._utilTiles = new Map();
     this.boostPads = [];
     this._sampleGrid = new Map();
     this.plazaMat = new THREE.MeshStandardMaterial({
@@ -335,6 +337,15 @@ export class RoadNetwork {
     if (glowMesh) {
       this.group.add(glowMesh);
     }
+
+    // roadside lamp posts, cross-arms and drooping power lines, tiled so far ones are frustum-culled
+    for (const t of this._utilTiles.values()) {
+      const m = mergeFlatParts(t.parts, this.structMat);
+      if (m) { m.castShadow = false; m.receiveShadow = false; this.group.add(m); }
+      const g = mergeFlatParts(t.glow, this.glowMat);
+      if (g) this.group.add(g);
+    }
+    this._utilTiles.clear();
 
     this.structParts.length = 0;
     this.glowParts.length = 0;
@@ -918,6 +929,10 @@ export class RoadNetwork {
       }
     }
 
+    if (!isFlyover && (variant === 'avenue' || variant === 'highway' || variant === 'neon')) {
+      this.addRoadsideUtilities(stations, { halfW, totalHalfW, junctions, bridgeFlags, closed, count });
+    }
+
     const roadGeo = new THREE.BufferGeometry();
     roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(roadPos, 3));
     roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(roadUv, 2));
@@ -996,6 +1011,72 @@ export class RoadNetwork {
 
   lineRoad(x0, z0, x1, z1, opts) {
     this.buildRoadFromStations(buildStraightStations(x0, z0, x1, z1, 6.0), opts);
+  }
+
+  // Lamp posts every ~36 m alternating sides along the outer kerb, an arm reaching over the carriageway, and two
+  // power lines sagging between same-side poles. Everything follows the road centre-line, so nothing floats or
+  // cuts through blocks (the old chunk-grid lamps ignored where the roads really are).
+  addRoadsideUtilities(stations, { halfW, totalHalfW, junctions, bridgeFlags, closed, count }) {
+    const gBox = this.prims.box;
+    const gCyl = this.prims.cyl;
+    const tileOf = (x, z) => {
+      const k = `${Math.floor(x / 120)},${Math.floor(z / 120)}`;
+      let t = this._utilTiles.get(k);
+      if (!t) this._utilTiles.set(k, (t = { parts: [], glow: [] }));
+      return t;
+    };
+    const WIRE = 0x14171c, POLE = 0x2c323b;
+    let nextDist = 14, side = 1;
+    const last = { '-1': null, '1': null };
+    const wire = (tile, A, B, off) => {
+      const L = Math.hypot(B[0] - A[0], B[2] - A[2]);
+      const sag = L * 0.022;
+      const N = 5;
+      const at = (t) => [A[0] + (B[0] - A[0]) * t + off[0], A[1] + (B[1] - A[1]) * t - sag * 4 * t * (1 - t), A[2] + (B[2] - A[2]) * t + off[1]];
+      for (let k = 0; k < N; k++) {
+        const P = at(k / N), Q = at((k + 1) / N);
+        const dx = Q[0] - P[0], dy = Q[1] - P[1], dz = Q[2] - P[2];
+        const hl = Math.hypot(dx, dz), len = Math.hypot(hl, dy);
+        tile.parts.push({ geo: gBox, color: WIRE, pos: [(P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2, (P[2] + Q[2]) / 2], rot: [-Math.atan2(dy, hl), Math.atan2(dx, dz), 0], scale: [0.035, 0.035, len + 0.02] });
+      }
+    };
+    for (let i = 4; i < stations.length - 4; i++) {
+      const s = stations[i];
+      if (s.dist < nextDist) continue;
+      nextDist = s.dist + 36;
+      side = -side;
+      if (s.elev > 0.4 || bridgeFlags[i]) continue;
+      if (!closed && (i < 4 || i > count - 6)) continue;
+      if (this.isNearJunction(junctions, s.x, s.z, 14)) continue;
+      const off = totalHalfW + 0.5;
+      const px = s.x + s.nx * side * off, pz = s.z + s.nz * side * off;
+      const gy = getTerrainHeight(px, pz) + 0.12;
+      const inx = -s.nx * side, inz = -s.nz * side;
+      const yaw = Math.atan2(inx, inz);
+      const armL = Math.min(5.2, halfW * 0.7 + 1.4);
+      const topY = gy + 7.3;
+      const tile = tileOf(px, pz);
+      tile.parts.push(
+        { geo: gCyl, color: 0x3a2a22, pos: [px, gy + 0.3, pz], scale: [0.5, 0.6, 0.5] },
+        { geo: gCyl, color: POLE, pos: [px, gy + 3.65, pz], scale: [0.2, 7.3, 0.2] },
+        { geo: gBox, color: POLE, pos: [px + inx * armL * 0.5, gy + 7.0, pz + inz * armL * 0.5], rot: [0, yaw, 0], scale: [0.14, 0.14, armL] },
+        { geo: gBox, color: 0x4b5563, pos: [px, gy + 6.5, pz], rot: [0, Math.atan2(s.nx, s.nz), 0], scale: [0.12, 0.12, 1.2] },
+        { geo: gCyl, color: 0x9ca3af, pos: [px + s.nx * 0.5, gy + 6.68, pz + s.nz * 0.5], scale: [0.1, 0.2, 0.1] },
+        { geo: gCyl, color: 0x9ca3af, pos: [px - s.nx * 0.5, gy + 6.68, pz - s.nz * 0.5], scale: [0.1, 0.2, 0.1] }
+      );
+      tile.glow.push({ geo: gBox, color: 0xfff3c4, pos: [px + inx * (armL - 0.3), gy + 6.88, pz + inz * (armL - 0.3)], rot: [0, yaw, 0], scale: [0.5, 0.12, 0.8] });
+      this.addWallCollider(px, pz, 0, 0.22, 0.22, gy - 0.2, gy + 6.5);
+      const hx = px + inx * (armL - 0.3), hz = pz + inz * (armL - 0.3);
+      this.roadLamps.push({ x: hx, y: getTerrainHeight(hx, hz), z: hz });
+      const cur = { x: px, z: pz, y: topY - 0.7, tx: s.nx, tz: s.nz };
+      const prev = last[side];
+      if (prev && Math.hypot(prev.x - cur.x, prev.z - cur.z) < 95) {
+        for (const o of [-0.5, 0.5]) {
+          wire(tile, [prev.x + prev.tx * o, prev.y, prev.z + prev.tz * o], [cur.x + cur.tx * o, cur.y, cur.z + cur.tz * o], [0, 0]);
+        }
+      }
+      last[side] = cur;
+    }
   }
 
   addBoostPad(x, z, yaw) {

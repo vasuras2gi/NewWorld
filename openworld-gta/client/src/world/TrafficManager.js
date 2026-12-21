@@ -401,7 +401,104 @@ export class TrafficManager {
     return false;
   }
 
+  // ---------- traffic signals at the planned-city grid junctions ----------
+  // 24 s cycle: z-axis green 0-10 / yellow 10-12, x-axis green 12-22 / yellow 22-24 (the other axis is red meanwhile)
+  signalState(axis) {
+    const t = this.signalClock % 24;
+    if (axis === 'z') return t < 10 ? 'g' : t < 12 ? 'y' : 'r';
+    return t >= 12 && t < 22 ? 'g' : t >= 22 ? 'y' : 'r';
+  }
+
+  buildSignals() {
+    const net = window.__ROAD_NETWORK__;
+    if (!net?.signalJunctions?.length) return;
+    this.signalsBuilt = true;
+    this.signalJunctions = net.signalJunctions;
+    const J = this.signalJunctions.length;
+    const poleGeo = new THREE.CylinderGeometry(0.11, 0.15, 5.2, 7);
+    const housingGeo = new THREE.BoxGeometry(0.46, 1.3, 0.3);
+    const lampGeo = new THREE.BoxGeometry(0.3, 0.3, 0.1);
+    const armGeo = new THREE.BoxGeometry(0.1, 0.1, 1.0);
+    const poleMesh = new THREE.InstancedMesh(poleGeo, new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.6, metalness: 0.3 }), J * 4);
+    const housingMesh = new THREE.InstancedMesh(housingGeo, new THREE.MeshStandardMaterial({ color: 0x111418, roughness: 0.5 }), J * 8);
+    const armMesh = new THREE.InstancedMesh(armGeo, new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.6 }), J * 8);
+    const lampMesh = new THREE.InstancedMesh(lampGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), J * 24);
+    lampMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(J * 24 * 3), 3);
+    const o = new THREE.Object3D();
+    this.signalHeads = [];
+    let pi = 0, hi = 0, li = 0;
+    for (const j of this.signalJunctions) {
+      for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const px = j.x + sx * 9.8, pz = j.z + sz * 9.8;
+        const y = getTerrainHeight(px, pz);
+        o.position.set(px, y + 2.6, pz); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1); o.updateMatrix();
+        poleMesh.setMatrixAt(pi++, o.matrix);
+        net.addWallCollider?.(px, pz, 0, 0.2, 0.2, y - 0.2, y + 5);
+        for (const face of [0, 1]) {
+          // head faces the traffic arriving from outside the junction along this axis
+          const nx = face === 0 ? sx : 0, nz = face === 1 ? sz : 0;
+          const yaw = Math.atan2(nx, nz);
+          const hx = px + nx * 0.32, hz = pz + nz * 0.32, hy = y + 4.5;
+          // arm from the pole out to the head
+          o.position.set(px + nx * 0.16, hy, pz + nz * 0.16); o.rotation.set(0, yaw, 0); o.scale.set(1, 1, 0.34); o.updateMatrix();
+          armMesh.setMatrixAt(hi, o.matrix);
+          o.position.set(hx, hy, hz); o.rotation.set(0, yaw, 0); o.scale.set(1, 1, 1); o.updateMatrix();
+          housingMesh.setMatrixAt(hi, o.matrix);
+          hi++;
+          const base = li;
+          for (let k = 0; k < 3; k++) { // red, yellow, green (top to bottom)
+            o.position.set(hx + nx * 0.17, hy + 0.42 - k * 0.42, hz + nz * 0.17);
+            o.updateMatrix();
+            lampMesh.setMatrixAt(li++, o.matrix);
+          }
+          this.signalHeads.push({ axis: face === 0 ? 'x' : 'z', base });
+        }
+      }
+    }
+    for (const m of [poleMesh, housingMesh, armMesh, lampMesh]) { m.frustumCulled = false; this.scene.add(m); }
+    this.signalLamps = lampMesh;
+    this.signalPhaseKey = '';
+    this.refreshSignalColors(true);
+  }
+
+  refreshSignalColors(force = false) {
+    if (!this.signalLamps) return;
+    const key = this.signalState('x') + this.signalState('z');
+    if (!force && key === this.signalPhaseKey) return;
+    this.signalPhaseKey = key;
+    const on = [new THREE.Color(0xff2a1f).multiplyScalar(1.8), new THREE.Color(0xffc21a).multiplyScalar(1.8), new THREE.Color(0x22ff6a).multiplyScalar(1.8)];
+    const off = new THREE.Color(0x1c1111), offY = new THREE.Color(0x1c1708), offG = new THREE.Color(0x0d1a11);
+    for (const h of this.signalHeads) {
+      const st = this.signalState(h.axis);
+      this.signalLamps.setColorAt(h.base, st === 'r' ? on[0] : off);
+      this.signalLamps.setColorAt(h.base + 1, st === 'y' ? on[1] : offY);
+      this.signalLamps.setColorAt(h.base + 2, st === 'g' ? on[2] : offG);
+    }
+    this.signalLamps.instanceColor.needsUpdate = true;
+  }
+
+  // true when this car must stop for a red/yellow light just ahead of it
+  mustStopForSignal(car, fwdX, fwdZ) {
+    if (!this.signalJunctions || car.mesh.position.y > 2.8) return false;
+    const p = car.mesh.position;
+    const axis = Math.abs(fwdX) > Math.abs(fwdZ) ? 'x' : 'z';
+    const st = this.signalState(axis);
+    if (st === 'g') return false;
+    for (let i = 0; i < this.signalJunctions.length; i++) {
+      const j = this.signalJunctions[i];
+      const dx = j.x - p.x, dz = j.z - p.z;
+      if (dx > 26 || dx < -26 || dz > 26 || dz < -26) continue;
+      const along = dx * fwdX + dz * fwdZ;
+      const lat = Math.abs(dx * fwdZ - dz * fwdX);
+      if (lat < 9 && along > 9.5 && along < (st === 'y' ? 13 : 22)) return true;
+    }
+    return false;
+  }
+
   update(delta, playerPos, playerCar, vehicleFX, onExplode, onPlayerCrash) {
+    this.signalClock = (this.signalClock || 0) + delta;
+    if (!this.signalsBuilt && window.__ROAD_NETWORK__?.signalJunctions?.length) this.buildSignals();
+    else this.refreshSignalColors();
     if (!this.seededRoutes && window.__ROAD_NETWORK__?.routes?.length) {
       this.seededRoutes = true;
       for (let i = 0; i < this.cars.length; i++) {
@@ -528,11 +625,12 @@ export class TrafficManager {
         }
       }
 
-      const shouldStop = c.isHijackFrozen || blockedByPlayer || blockedByCar;
+      const signalStop = this.signalsBuilt && this.mustStopForSignal(c, fwdX, fwdZ);
+      const shouldStop = c.isHijackFrozen || blockedByPlayer || blockedByCar || signalStop;
 
       // anti-jam: a car that has been stuck bumper-to-bumper for a while phases through the car ahead,
       // and one that stays stuck for long is simply re-spawned somewhere free
-      if (c.currentSpeed < 0.5 && !c.isHijackFrozen && !blockedByPlayer) {
+      if (c.currentSpeed < 0.5 && !c.isHijackFrozen && !blockedByPlayer && !signalStop) {
         c.stuckT = (c.stuckT || 0) + delta;
         if (c.stuckT > 3.2 && !(c.ghostT > 0)) c.ghostT = 4.5;
         if (c.stuckT > 11 && distP > 45) {
