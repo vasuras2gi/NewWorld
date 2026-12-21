@@ -17,7 +17,11 @@ export class PostFX {
       magFilter: THREE.LinearFilter,
     };
 
-    this.sceneRT = new THREE.WebGLRenderTarget(w, h, rtOpts);
+    // MSAA + depth texture: canvas antialias does not apply to render targets, so without
+    // `samples` every edge is jagged on HIGH. Depth feeds the screen-space AO below.
+    this.sceneRT = new THREE.WebGLRenderTarget(w, h, { ...rtOpts, samples: 4 });
+    this.sceneRT.depthTexture = new THREE.DepthTexture(w, h);
+    this.sceneRT.depthTexture.type = THREE.UnsignedIntType;
     this.bloomRT1 = new THREE.WebGLRenderTarget(Math.max(1, w >> 1), Math.max(1, h >> 1), rtOpts);
     this.bloomRT2 = new THREE.WebGLRenderTarget(Math.max(1, w >> 1), Math.max(1, h >> 1), rtOpts);
 
@@ -95,9 +99,21 @@ export class PostFX {
         uNight: { value: 0.0 },
         uSpeed: { value: 0.0 },
         uTime: { value: 0.0 },
+        tDepth: { value: this.sceneRT.depthTexture },
+        uNear: { value: 0.08 },
+        uFar: { value: 420.0 },
+        uAspect: { value: w / h },
+        uAO: { value: 0.75 },
+        uSunScreen: { value: new THREE.Vector2(0.5, 0.5) },
+        uSunAmt: { value: 0.0 },
+        uSunTint: { value: new THREE.Color(1.0, 0.86, 0.6) },
       },
       vertexShader: baseVert,
       fragmentShader: `
+        uniform sampler2D tDepth;
+        uniform float uNear, uFar, uAspect, uAO, uSunAmt;
+        uniform vec2 uSunScreen;
+        uniform vec3 uSunTint;
         uniform sampler2D tScene;
         uniform sampler2D tBloom;
         uniform vec2 uTexel;
@@ -112,6 +128,30 @@ export class PostFX {
         vec3 acesFilm(vec3 x) {
           float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
           return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+        }
+
+        float linZ(float d) { return uNear * uFar / (uFar - d * (uFar - uNear)); }
+
+        // depth-only SSAO: 8 spiral taps, radius shrinks with distance, range-checked against halos
+        float ssao(vec2 uv) {
+          float d0 = texture2D(tDepth, uv).r;
+          if (d0 > 0.99999) return 1.0;
+          float z0 = linZ(d0);
+          if (z0 > 70.0) return 1.0;
+          float rad = clamp(0.75 / z0, 0.003, 0.035);
+          float ang = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831;
+          float occ = 0.0;
+          for (int i = 0; i < 8; i++) {
+            float fi = float(i);
+            float a = ang + fi * 2.399;
+            vec2 o = vec2(cos(a), sin(a)) * ((fi + 1.0) / 8.0) * rad;
+            o.x /= uAspect;
+            float zs = linZ(texture2D(tDepth, uv + o).r);
+            float diff = z0 - zs;
+            occ += step(0.05 + z0 * 0.004, diff) * smoothstep(1.8, 0.5, diff);
+          }
+          float fade = smoothstep(70.0, 25.0, z0);
+          return 1.0 - (occ / 8.0) * uAO * fade;
         }
 
         void main() {
@@ -139,6 +179,9 @@ export class PostFX {
             col = acc * 0.25;
           }
 
+          // contact shadows in corners / under cars / where walls meet the ground
+          if (uAO > 0.01) col *= ssao(vUv);
+
           // Subtle Unsharp Mask for crisp road/building textures
           vec3 blur = (
             texture2D(tScene, vUv + vec2(uTexel.x, 0.0)).rgb +
@@ -151,6 +194,20 @@ export class PostFX {
           // Add HDR Selective Bloom (Sirens, Neon, Headlights, Muzzle Flashes!)
           vec3 bloom = texture2D(tBloom, vUv).rgb;
           col += bloom * (uBloomStrength + uNight * 0.32);
+
+          // Sun shafts: march the bright-pass buffer toward the sun (buildings / trees cut rays)
+          if (uSunAmt > 0.01) {
+            vec2 stp = (uSunScreen - vUv) * (0.9 / 14.0);
+            vec2 p = vUv;
+            vec3 acc = vec3(0.0);
+            float w = 1.0;
+            for (int i = 0; i < 14; i++) {
+              p += stp;
+              acc += texture2D(tBloom, p).rgb * w;
+              w *= 0.94;
+            }
+            col += acc * (1.0 / 14.0) * uSunAmt * uSunTint * 0.85;
+          }
 
           // Exposure + ACES Filmic Tone Mapping
           col = acesFilm(col * uExposure);
@@ -203,9 +260,10 @@ export class PostFX {
     this.bloomHMat.uniforms.uTexel.value.set(1 / bw, 1 / bh);
     this.bloomVMat.uniforms.uTexel.value.set(1 / bw, 1 / bh);
     this.finalMat.uniforms.uTexel.value.set(1 / rw, 1 / rh);
+    this.finalMat.uniforms.uAspect.value = rw / rh;
   }
 
-  render({ damageFlash = 0, speedRatio = 0, nightFactor = 0 } = {}) {
+  render({ damageFlash = 0, speedRatio = 0, nightFactor = 0, sunDir = null, sunStrength = 0 } = {}) {
     const r = this.renderer;
     const prevTM = r.toneMapping;
     r.toneMapping = THREE.NoToneMapping;
@@ -224,6 +282,24 @@ export class PostFX {
     this.finalMat.uniforms.uChroma.value = damageFlash * 0.018 + Math.max(0, speedRatio - 0.75) * 0.004;
     this.finalMat.uniforms.uNight.value = nightFactor;
     this.finalMat.uniforms.uSpeed.value = Math.max(0, speedRatio - 0.7) * 0.9;
+    const U = this.finalMat.uniforms;
+    U.uNear.value = this.camera.near;
+    U.uFar.value = this.camera.far;
+    let sunAmt = 0;
+    if (sunDir && sunStrength > 0.02) {
+      this._sv = this._sv || new THREE.Vector3();
+      this._sv.copy(sunDir).normalize().multiplyScalar(500).add(this.camera.position).project(this.camera);
+      // behind the camera -> project() flips; reject via view-space dot
+      this._cd = this._cd || new THREE.Vector3();
+      this.camera.getWorldDirection(this._cd);
+      const facing = this._cd.dot(sunDir) / sunDir.length();
+      if (facing > 0.05) {
+        const off = Math.max(Math.abs(this._sv.x), Math.abs(this._sv.y));
+        sunAmt = sunStrength * Math.min(1, facing * 3) * (1 - THREE.MathUtils.smoothstep(off, 1.0, 1.8));
+        U.uSunScreen.value.set(this._sv.x * 0.5 + 0.5, this._sv.y * 0.5 + 0.5);
+      }
+    }
+    U.uSunAmt.value = sunAmt;
     this.finalMat.uniforms.uTime.value = (performance.now() % 10000) * 0.001;
 
     r.setRenderTarget(null);

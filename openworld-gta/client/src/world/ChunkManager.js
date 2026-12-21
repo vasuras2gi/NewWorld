@@ -367,8 +367,12 @@ export class ChunkManager {
       for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) g.fillRect(x + ox, y + oy, w, h);
     };
     for (let i = 0; i < 90; i++) { // soft mottled patches
-      const v = 170 + Math.floor(rnd() * 70);
-      wrapDot(rnd() * S, rnd() * S, 18 + rnd() * 40, 18 + rnd() * 40, `rgba(${v},${v},${v},0.22)`);
+      const v = 150 + Math.floor(rnd() * 100);
+      wrapDot(rnd() * S, rnd() * S, 18 + rnd() * 50, 18 + rnd() * 50, `rgba(${v},${v},${v},0.3)`);
+    }
+    for (let i = 0; i < 34; i++) { // faint wear lines / scuffs so big flat areas don't read as plastic
+      wrapDot(rnd() * S, rnd() * S, 6 + rnd() * 26, 1, 'rgba(90,90,90,0.28)');
+      wrapDot(rnd() * S, rnd() * S, 1, 5 + rnd() * 20, 'rgba(90,90,90,0.22)');
     }
     for (let i = 0; i < 2600; i++) { // grass blades / specks
       const v = 120 + Math.floor(rnd() * 135);
@@ -722,39 +726,104 @@ export class ChunkManager {
       }
     };
 
+    // seeded per-tree variation so a street never shows the same tree twice
+    const treeRand = (lx, lz) => {
+      let sd = Math.abs(Math.sin((worldX + lx) * 91.7 + (worldZ + lz) * 47.3) * 9631.123);
+      return () => ((sd = (sd * 16807 + 7) % 2147483647) / 2147483647);
+    };
+    const shadeHex = (hex, m) => {
+      const c = new THREE.Color(hex);
+      return c.setRGB(Math.min(1, c.r * m), Math.min(1, c.g * m), Math.min(1, c.b * m)).getHex();
+    };
+
     const addTree = (lx, lz, isPine) => {
       if (this.roadNetwork.isNearCurvedRoad(worldX + lx, worldZ + lz, 4.5)) return;
       const y = getTerrainHeight(worldX + lx, worldZ + lz);
+      const rr = treeRand(lx, lz);
+      const sc = 0.82 + rr() * 0.5;          // overall size
+      const lean = (rr() - 0.5) * 0.1;
+      const tone = 0.88 + rr() * 0.26;       // leaf brightness
+      const bark = shadeHex(0x5c3d2e, 0.8 + rr() * 0.4);
       archParts.push(
         { geo: p.box, color: 0x475569, pos: [lx, y + 0.12, lz], scale: [1.5, 0.24, 1.5] },
-        { geo: p.trunk, color: 0x5c3d2e, pos: [lx, y + 1.3, lz] }
+        // root flare + tapered trunk
+        { geo: p.cyl, color: shadeHex(bark, 0.85), pos: [lx, y + 0.45, lz], scale: [0.78 * sc, 0.5, 0.78 * sc] },
+        { geo: p.trunk, color: bark, pos: [lx, y + 1.3 * sc, lz], rot: [lean, 0, -lean], scale: [sc, sc, sc] }
       );
       if (isPine) {
-        archParts.push(
-          { geo: p.pineCone, color: 0x1b4d34, pos: [lx, y + 3.2, lz] },
-          { geo: p.pineCone, color: 0x246342, pos: [lx, y + 4.6, lz], scale: [0.78, 0.8, 0.78] },
-          { geo: p.pineCone, color: 0x2d7a52, pos: [lx, y + 5.7, lz], scale: [0.54, 0.62, 0.54] }
-        );
+        const tiers = 4 + Math.floor(rr() * 2);
+        for (let i = 0; i < tiers; i++) {
+          const t = i / (tiers - 1);
+          const k = (1 - t * 0.72) * sc;
+          archParts.push({
+            geo: p.pineCone,
+            color: shadeHex(0x1b4d34, (0.85 + t * 0.5) * tone),
+            pos: [lx + (rr() - 0.5) * 0.12, y + (2.7 + i * 1.05) * sc, lz + (rr() - 0.5) * 0.12],
+            rot: [0, rr() * 3, 0],
+            scale: [k, 0.9 * sc, k],
+          });
+        }
+        archParts.push({ geo: p.pineCone, color: shadeHex(0x2f8a5c, tone), pos: [lx, y + (2.9 + tiers * 1.05) * sc, lz], scale: [0.22 * sc, 0.55 * sc, 0.22 * sc] });
       } else {
+        // broadleaf: a branchy crown of 6 leaf lumps, dark underneath, light on top
+        const cy = y + 3.1 * sc;
         archParts.push(
-          { geo: p.leafCluster, color: 0x2d6a4f, pos: [lx - 0.42, y + 3.15, lz + 0.28], scale: [1.12, 0.92, 1.12] },
-          { geo: p.leafCluster, color: 0x3b8463, pos: [lx + 0.46, y + 3.45, lz - 0.30], scale: [1.0, 0.88, 1.0] },
-          { geo: p.leafCluster, color: 0x4ca179, pos: [lx, y + 4.25, lz], scale: [0.88, 0.76, 0.88] }
+          { geo: p.box, color: bark, pos: [lx + 0.5 * sc, cy - 0.2, lz], rot: [0, 0, -0.7], scale: [0.09, 1.3 * sc, 0.09] },
+          { geo: p.box, color: bark, pos: [lx - 0.45 * sc, cy - 0.15, lz + 0.2], rot: [0.5, 0, 0.6], scale: [0.09, 1.2 * sc, 0.09] }
         );
+        const lumps = [
+          [-0.55, -0.1, 0.35, 1.18, 0.62], [0.6, 0.05, -0.3, 1.05, 0.7], [0.1, -0.15, -0.7, 0.95, 0.66],
+          [-0.2, 0.7, 0.1, 1.05, 0.95], [0.45, 0.55, 0.45, 0.85, 1.0], [-0.55, 0.5, -0.4, 0.8, 1.05],
+        ];
+        for (const [ox, oy, oz, ls, br] of lumps) {
+          const j = 0.9 + rr() * 0.25;
+          archParts.push({
+            geo: p.leafCluster,
+            color: shadeHex(0x3b8463, br * tone * (0.95 + rr() * 0.1)),
+            pos: [lx + ox * sc * 1.2, cy + oy * sc * 1.3 + 0.6, lz + oz * sc * 1.2],
+            rot: [rr() * 3, rr() * 3, 0],
+            scale: [ls * sc * j, ls * 0.8 * sc, ls * sc * j],
+          });
+        }
       }
+      // undergrowth tuft at the foot
+      archParts.push({ geo: p.bush, color: shadeHex(0x2d6a4f, 0.7 * tone), pos: [lx + 0.9 * sc, y + 0.3, lz - 0.7 * sc], scale: [0.8, 0.55, 0.8] });
     };
 
     const addPalmTree = (lx, lz) => {
       if (this.roadNetwork.isNearCurvedRoad(worldX + lx, worldZ + lz, 3.8)) return;
       const y = getTerrainHeight(worldX + lx, worldZ + lz);
       if (y < WORLD_BOUNDS.waterLevel + 0.5) return;
-      archParts.push(
-        { geo: p.cyl, color: 0x7c5836, pos: [lx, y + 2.8, lz], rot: [0.08, 0, 0.06], scale: [0.32, 5.6, 0.32] },
-        { geo: p.box, color: 0x22c55e, pos: [lx + 1.1, y + 5.6, lz], rot: [0, 0, -0.35], scale: [2.4, 0.16, 0.75] },
-        { geo: p.box, color: 0x16a34a, pos: [lx - 1.1, y + 5.6, lz], rot: [0, 0,  0.35], scale: [2.4, 0.16, 0.75] },
-        { geo: p.box, color: 0x22c55e, pos: [lx, y + 5.6, lz + 1.1], rot: [ 0.35, 0, 0], scale: [0.75, 0.16, 2.4] },
-        { geo: p.box, color: 0x16a34a, pos: [lx, y + 5.6, lz - 1.1], rot: [-0.35, 0, 0], scale: [0.75, 0.16, 2.4] }
-      );
+      const rr = treeRand(lx, lz);
+      const sc = 0.85 + rr() * 0.4;
+      const bend = (rr() - 0.5) * 0.5;
+      const frond = shadeHex(0x22c55e, 0.85 + rr() * 0.3);
+      const frondD = shadeHex(0x15803d, 0.9 + rr() * 0.25);
+      // segmented, gently curved trunk with ring marks
+      const segs = 4;
+      let tx = lx, tz = lz, ty = y;
+      for (let i = 0; i < segs; i++) {
+        const hh = 1.45 * sc;
+        archParts.push({ geo: p.cyl, color: i % 2 ? 0x7c5836 : 0x8a6540, pos: [tx + bend * 0.5, ty + hh / 2, tz], rot: [0, 0, -bend * 0.5], scale: [(0.42 - i * 0.04) * sc, hh, (0.42 - i * 0.04) * sc] });
+        tx += bend * 0.5; ty += hh;
+      }
+      const topY = ty;
+      // coconuts
+      for (let i = 0; i < 3; i++) {
+        const a = i * 2.1 + rr();
+        archParts.push({ geo: p.leafCluster, color: 0x5b3a1e, pos: [tx + Math.cos(a) * 0.3, topY - 0.15, tz + Math.sin(a) * 0.3], scale: [0.2, 0.2, 0.2] });
+      }
+      // 8 drooping fronds, each = rachis + two leaf blades
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + rr() * 0.3;
+        const dx = Math.cos(a), dz = Math.sin(a);
+        const L = (2.3 + rr() * 0.8) * sc;
+        const col = i % 2 ? frond : frondD;
+        archParts.push(
+          { geo: p.box, color: col, pos: [tx + dx * L * 0.42, topY + 0.28 - L * 0.05, tz + dz * L * 0.42], rot: [0, -a, 0.22], scale: [L * 0.95, 0.07, 0.62 * sc] },
+          { geo: p.box, color: col, pos: [tx + dx * L * 0.88, topY - 0.05, tz + dz * L * 0.88], rot: [0, -a, -0.75], scale: [L * 0.55, 0.06, 0.5 * sc] }
+        );
+      }
     };
 
     const addBoulder = (lx, lz, scale = 1.6, snowTop = false) => {
@@ -1172,7 +1241,7 @@ export class ChunkManager {
           const h = r1 > 0.55 ? 36 + r2 * 44 : 18 + r1 * 22;
           const cyberNeon = [0x00f5ff, 0xff007f, 0xbc13fe, 0x39ff14, 0xffbe0b][Math.floor(r2 * 5)];
 
-          buildingSlots.push({ lx, lz, baseY, w, h, d, r: 0.14, g: 0.16, b: 0.24 });
+          buildingSlots.push({ lx, lz, baseY, w, h, d, r: 0.14, g: 0.16, b: 0.24, dress: true });
           colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9, top: baseY + h });
 
           addBuildingPortal({
@@ -1293,7 +1362,7 @@ export class ChunkManager {
           const h = isMegaTower ? 28 + r2 * 34 : 12 + r1 * 18;
           const shade = 0.68 + r2 * 0.36;
 
-          buildingSlots.push({ lx, lz, baseY, w, h, d, r: shade * 0.88, g: shade * 0.96, b: shade * 1.10 });
+          buildingSlots.push({ lx, lz, baseY, w, h, d, r: shade * 0.88, g: shade * 0.96, b: shade * 1.10, dress: true });
           colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9, top: baseY + h });
 
           addBuildingPortal({
@@ -1388,7 +1457,7 @@ export class ChunkManager {
             [0.88, 0.74, 0.66],
           ];
           const bt = brickTints[Math.floor(r2 * brickTints.length)];
-          buildingSlots.push({ lx, lz, baseY, w, h, d, r: bt[0], g: bt[1], b: bt[2] });
+          buildingSlots.push({ lx, lz, baseY, w, h, d, r: bt[0], g: bt[1], b: bt[2], dress: true });
           colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9, top: baseY + h });
           addBuildingPortal({
             lx, lz, baseY, w, h, d, side: streetSide, style: "apartment",
@@ -1408,6 +1477,72 @@ export class ChunkManager {
     }
 
     parkourExtras(lifeCtx, district, cx, cz, buildingSlots);
+
+    // ---- architectural dressing: every box building gets trim, pilasters and rooftop clutter ----
+    {
+      const tc = new THREE.Color();
+      const hexOf = (r, g, b, mul, mix) => tc.setRGB(Math.min(1, r * mul + mix), Math.min(1, g * mul + mix), Math.min(1, b * mul + mix)).getHex();
+      for (let i = 0; i < buildingSlots.length; i++) {
+        const b = buildingSlots[i];
+        const { lx, lz, baseY, w, h, d } = b;
+        if (!b.dress || h < 6 || w < 5 || d < 5) continue;
+        let seed = Math.abs(Math.sin((worldX + lx) * 12.9898 + (worldZ + lz) * 78.233) * 43758.5453);
+        const rr = () => ((seed = (seed * 16807 + 11) % 2147483647) / 2147483647);
+        const light = hexOf(b.r, b.g, b.b, 0.85, 0.2);
+        const dark = hexOf(b.r, b.g, b.b, 0.5, 0.0);
+        const top = baseY + h;
+        const tall = h > 22;
+        // ground plinth + cornice band + parapet rim
+        archParts.push({ geo: p.box, color: dark, pos: [lx, baseY + 0.3, lz], scale: [w + 0.34, 0.6, d + 0.34] });
+        archParts.push({ geo: p.box, color: light, pos: [lx, top - 0.35, lz], scale: [w + 0.6, 0.5, d + 0.6] });
+        const pt = 0.3, ph = 0.95;
+        archParts.push(
+          { geo: p.box, color: light, pos: [lx, top + ph / 2, lz - d / 2 - 0.05], scale: [w + 0.5, ph, pt] },
+          { geo: p.box, color: light, pos: [lx, top + ph / 2, lz + d / 2 + 0.05], scale: [w + 0.5, ph, pt] },
+          { geo: p.box, color: light, pos: [lx - w / 2 - 0.05, top + ph / 2, lz], scale: [pt, ph, d + 0.5] },
+          { geo: p.box, color: light, pos: [lx + w / 2 + 0.05, top + ph / 2, lz], scale: [pt, ph, d + 0.5] }
+        );
+        // corner pilasters (stone quoins) give the box a structural frame
+        if (h > 9) {
+          for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+            archParts.push({ geo: p.box, color: dark, pos: [lx + sx * (w / 2 + 0.02), baseY + (h - 0.6) / 2 + 0.6, lz + sz * (d / 2 + 0.02)], scale: [0.7, h - 0.9, 0.7] });
+          }
+        }
+        // mid-height setback ledge on tall towers
+        if (tall) archParts.push({ geo: p.box, color: light, pos: [lx, baseY + h * 0.55, lz], scale: [w + 0.45, 0.35, d + 0.45] });
+        // rooftop clutter (kept clear of the edges so it reads from the street too)
+        const mx = Math.max(1.2, w / 2 - 1.8), mz = Math.max(1.2, d / 2 - 1.8);
+        const nAC = 1 + Math.floor(rr() * 3);
+        for (let k = 0; k < nAC; k++) {
+          const ax = lx + (rr() * 2 - 1) * mx, az = lz + (rr() * 2 - 1) * mz;
+          archParts.push(
+            { geo: p.box, color: 0x9ca3af, pos: [ax, top + 1.35, az], scale: [1.7, 0.75, 1.2] },
+            { geo: p.cyl, color: 0x374151, pos: [ax - 0.3, top + 1.82, az], scale: [0.7, 0.16, 0.7] }
+          );
+        }
+        if (rr() < 0.55) { // stair / elevator bulkhead
+          const bx = lx + (rr() * 2 - 1) * mx * 0.7, bz = lz + (rr() * 2 - 1) * mz * 0.7;
+          archParts.push(
+            { geo: p.box, color: light, pos: [bx, top + 2.0, bz], scale: [2.6, 2.2, 2.4] },
+            { geo: p.box, color: 0x1f2937, pos: [bx, top + 1.5, bz + 1.22], scale: [0.9, 1.5, 0.06] }
+          );
+        }
+        if (h > 14 && rr() < 0.6) { // water tank on legs
+          const tx = lx + (rr() * 2 - 1) * mx, tz = lz + (rr() * 2 - 1) * mz;
+          for (const lx2 of [-0.6, 0.6]) for (const lz2 of [-0.6, 0.6])
+            archParts.push({ geo: p.box, color: 0x4b5563, pos: [tx + lx2, top + 1.3, tz + lz2], scale: [0.14, 1.9, 0.14] });
+          archParts.push(
+            { geo: p.cyl, color: 0x7c4a2a, pos: [tx, top + 3.0, tz], scale: [1.9, 1.7, 1.9] },
+            { geo: p.roofPyramid, color: 0x5b3320, pos: [tx, top + 4.2, tz], scale: [2.1, 0.8, 2.1] }
+          );
+        }
+        if (tall) { // antenna mast with a red beacon
+          const mx2 = lx + (rr() * 2 - 1) * (w / 4), mz2 = lz + (rr() * 2 - 1) * (d / 4);
+          archParts.push({ geo: p.cyl, color: 0x6b7280, pos: [mx2, top + 5.2, mz2], scale: [0.18, 8.5, 0.18] });
+          emissiveParts.push({ geo: p.box, color: 0xff2a2a, pos: [mx2, top + 9.6, mz2], scale: [0.45, 0.45, 0.45] });
+        }
+      }
+    }
 
     if (buildingSlots.length > 0) {
       const instancedBuildings = new THREE.InstancedMesh(

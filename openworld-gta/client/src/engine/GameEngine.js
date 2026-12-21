@@ -2208,6 +2208,8 @@ export class GameEngine {
       damageFlash: Math.max(this.damageFlash, slowMoChroma),
       speedRatio: this.mode === "car" ? (this.cameraMode === "first" ? 0 : Math.abs(this.car.speed) / maxVSpd) : (this.player.flyMode ? Math.min(1.2, this.player.flySpeedRatio * 1.15) : 0),
       nightFactor: this.dayNight.nightFactor,
+      sunDir: this.dayNight.sunDir,
+      sunStrength: this.dayNight.sunStrength || 0,
     });
     this.lastDrawCalls = this.renderer.info.render.calls;
     this.trackPerformance();

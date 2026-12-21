@@ -25,7 +25,7 @@ export class TextureFactory {
     const bCtx = bmpC.getContext('2d');
 
     // 1. Base Asphalt Albedo, Roughness (~0.72 -> value 184) & Bump (mid-low 100)
-    ctx.fillStyle = '#2c313b';
+    ctx.fillStyle = '#383d47';
     ctx.fillRect(0, 0, S, S);
     rCtx.fillStyle = '#b8b8b8';
     rCtx.fillRect(0, 0, S, S);
@@ -58,6 +58,44 @@ export class TextureFactory {
       drawTireTrack(0, off, S, 14);
       drawTireTrack(off, 0, 14, S);
     });
+
+    // Lived-in asphalt: repair patches, hairline cracks, oil drips, faint wear blotches
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    for (let i = 0; i < 26; i++) { // big soft blotches of different tarmac age
+      const x = rnd(0, S), y = rnd(0, S), r = rnd(40, 140);
+      const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
+      const light = Math.random() < 0.5;
+      gr.addColorStop(0, light ? 'rgba(88,92,100,0.22)' : 'rgba(10,12,16,0.26)');
+      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = gr; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    for (let i = 0; i < 9; i++) { // rectangular patch repairs (darker, slightly smoother)
+      const w = rnd(60, 190), h = rnd(30, 90), x = rnd(0, S - w), y = rnd(0, S - h);
+      ctx.fillStyle = 'rgba(20,23,29,0.45)'; ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = 'rgba(8,9,12,0.55)'; ctx.lineWidth = 1.5; ctx.strokeRect(x, y, w, h);
+      rCtx.fillStyle = '#a0a0a0'; rCtx.fillRect(x, y, w, h);
+      bCtx.fillStyle = '#707070'; bCtx.fillRect(x, y, w, h);
+    }
+    for (let i = 0; i < 16; i++) { // hairline cracks
+      let x = rnd(0, S), y = rnd(0, S), a = rnd(0, 6.28);
+      ctx.strokeStyle = 'rgba(6,7,9,0.65)'; ctx.lineWidth = rnd(0.8, 1.8);
+      bCtx.strokeStyle = 'rgb(30,30,30)'; bCtx.lineWidth = 1.6;
+      ctx.beginPath(); bCtx.beginPath(); ctx.moveTo(x, y); bCtx.moveTo(x, y);
+      for (let k = 0; k < 14; k++) {
+        a += rnd(-0.7, 0.7); x += Math.cos(a) * rnd(10, 26); y += Math.sin(a) * rnd(10, 26);
+        ctx.lineTo(x, y); bCtx.lineTo(x, y);
+      }
+      ctx.stroke(); bCtx.stroke();
+    }
+    for (let i = 0; i < 14; i++) { // oil / fluid stains: dark and glossier
+      const x = rnd(0, S), y = rnd(0, S), r = rnd(6, 20);
+      const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, 'rgba(4,5,8,0.7)'); gr.addColorStop(1, 'rgba(4,5,8,0)');
+      ctx.fillStyle = gr; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      const rg = rCtx.createRadialGradient(x, y, 0, x, y, r);
+      rg.addColorStop(0, 'rgba(70,70,70,0.9)'); rg.addColorStop(1, 'rgba(70,70,70,0)');
+      rCtx.fillStyle = rg; rCtx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
 
     // Subtle Asphalt Tar Cracks & Street Manholes
     ctx.strokeStyle = 'rgba(15, 18, 24, 0.42)';
@@ -371,6 +409,37 @@ export class TextureFactory {
     tex.repeat.set(3, 3);
     this.detailBump = tex;
     return tex;
+  }
+
+  // paving slabs: 2x2 tiles per texture, tone variation, grout lines, chips and stains
+  static getPavingTexture() {
+    if (this._paving) return this._paving;
+    const S = 256, c = document.createElement('canvas');
+    c.width = c.height = S;
+    const x = c.getContext('2d');
+    x.fillStyle = '#6f7580'; x.fillRect(0, 0, S, S); // grout
+    for (let ty = 0; ty < 2; ty++) for (let tx = 0; tx < 2; tx++) {
+      const v = 176 + Math.floor(Math.random() * 40);
+      x.fillStyle = `rgb(${v},${v + 3},${v + 8})`;
+      x.fillRect(tx * 128 + 3, ty * 128 + 3, 122, 122);
+    }
+    for (let i = 0; i < 2600; i++) { // grain
+      const v = 120 + Math.floor(Math.random() * 110);
+      x.fillStyle = `rgba(${v},${v},${v + 4},0.35)`;
+      x.fillRect(Math.random() * S, Math.random() * S, 1.4, 1.4);
+    }
+    for (let i = 0; i < 5; i++) { // stains
+      const px = Math.random() * S, py = Math.random() * S, r = 14 + Math.random() * 26;
+      const g = x.createRadialGradient(px, py, 0, px, py, r);
+      g.addColorStop(0, 'rgba(60,56,50,0.22)'); g.addColorStop(1, 'rgba(60,56,50,0)');
+      x.fillStyle = g; x.fillRect(px - r, py - r, r * 2, r * 2);
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    this._paving = t;
+    return t;
   }
 
   static getRoadTexture() { return this._initRoadMaps().map; }

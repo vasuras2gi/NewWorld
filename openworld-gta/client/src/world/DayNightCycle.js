@@ -115,6 +115,7 @@ export class DayNightCycle {
 
     // Sync Procedural Sky Dome (Zenith gradient + Sun disc + Night stars)
     this.sunDir.set(Math.cos(angle), Math.max(-0.2, sunHeight), 0.42);
+    this.sunStrength = dayFactor * sunMult * (sunHeight > 0 ? 1 : 0);
     this.skyDome.update(
       { x: playerX, y: 0, z: playerZ },
       {

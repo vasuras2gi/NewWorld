@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { CharacterFactory } from './CharacterFactory';
 import { seatSpec, applySeatPose } from './SeatPose';
 
@@ -39,8 +41,8 @@ function createSideExtrude(pointsZY, width, bevel = 0.07) {
     bevelEnabled: bevel > 0,
     bevelThickness: bevel,
     bevelSize: bevel * 0.72,
-    bevelSegments: 1,
-    curveSegments: 4,
+    bevelSegments: 3,
+    curveSegments: 6,
   });
   geo.translate(0, 0, -innerW * 0.5);
   // Rotate -90 deg around Y -> shapeX maps to +Z (front=-Z, rear=+Z), depth maps to X!
@@ -57,7 +59,24 @@ const _v = new THREE.Vector3();
 const _col = new THREE.Color();
 
 // Self-contained high-speed non-indexed merger -> crisp faceted normals + zero draw-call bloat!
-function mergeVehicleParts(parts) {
+const _rbCache = new Map();
+function roundedPanel(sx, sy, sz) {
+  const r = Math.min(0.1, Math.min(sx, sy, sz) * 0.32);
+  const key = sx.toFixed(2) + ',' + sy.toFixed(2) + ',' + sz.toFixed(2);
+  let geo = _rbCache.get(key);
+  if (!geo) { geo = new RoundedBoxGeometry(sx, sy, sz, 2, r); _rbCache.set(key, geo); }
+  return geo;
+}
+
+function mergeVehicleParts(inParts) {
+  // big box panels get softly rounded edges instead of razor-sharp cube corners
+  const parts = inParts.map((p) => {
+    if (!p.geo || !p.geo.userData?.unitBox || !p.scale) return p;
+    const [sx, sy, sz] = p.scale;
+    const mn = Math.min(sx, sy, sz);
+    if (mn < 0.16 || Math.max(sx, sy, sz) < 0.55) return p;
+    return { ...p, geo: roundedPanel(sx, sy, sz), scale: null };
+  });
   let totalVerts = 0;
   for (let i = 0; i < parts.length; i++) {
     const g = parts[i].geo;
@@ -104,9 +123,10 @@ function mergeVehicleParts(parts) {
   const merged = new THREE.BufferGeometry();
   merged.setAttribute('position', new THREE.BufferAttribute(outPos, 3));
   merged.setAttribute('color', new THREE.BufferAttribute(outCol, 3));
-  merged.computeVertexNormals();
-  merged.computeBoundingSphere();
-  return merged;
+  // smooth across shallow angles (rounded bevels / curved panels), keep hard edges on sharp creases
+  const out = toCreasedNormals(merged, 0.72);
+  out.computeBoundingSphere();
+  return out;
 }
 
 // Detailed Multi-Spoke Low-Poly Wheel with Deep Rim, Tire Sidewall & Red Brake Caliper!
@@ -215,7 +235,7 @@ export class VehicleFactory {
       wheelRing: new THREE.TorusGeometry(0.5, 0.075, 6, 16),
       taxiSign: new THREE.BoxGeometry(0.68, 0.22, 0.24),
       siren: new THREE.BoxGeometry(0.52, 0.14, 0.22),
-      box: new THREE.BoxGeometry(1, 1, 1),
+      box: (() => { const b = new THREE.BoxGeometry(1, 1, 1); b.userData.unitBox = true; return b; })(),
       cyl: new THREE.CylinderGeometry(0.5, 0.5, 1, 10),
       cone: new THREE.ConeGeometry(0.5, 1, 10),
       rotorBlade: new THREE.BoxGeometry(8.2, 0.05, 0.28),
@@ -232,7 +252,7 @@ export class VehicleFactory {
     this.mats = {
       bodyStandard: new THREE.MeshPhysicalMaterial({
         vertexColors: true,
-        flatShading: true,
+        flatShading: false,
         roughness: 0.32,
         metalness: 0.38,
         clearcoat: 0.72,
@@ -240,7 +260,7 @@ export class VehicleFactory {
       }),
       bodySports: new THREE.MeshPhysicalMaterial({
         vertexColors: true,
-        flatShading: true,
+        flatShading: false,
         roughness: 0.20,
         metalness: 0.58,
         clearcoat: 1.0,
@@ -248,13 +268,13 @@ export class VehicleFactory {
       }),
       wheel: new THREE.MeshStandardMaterial({
         vertexColors: true,
-        flatShading: true,
+        flatShading: false,
         roughness: 0.52,
         metalness: 0.55,
       }),
       glass: new THREE.MeshPhysicalMaterial({
         color: 0x6f8fb0,
-        flatShading: true,
+        flatShading: false,
         roughness: 0.05,
         metalness: 0.1,
         clearcoat: 1.0,
@@ -264,13 +284,13 @@ export class VehicleFactory {
       }),
       rotor: new THREE.MeshStandardMaterial({
         color: 0x1e242c,
-        flatShading: true,
+        flatShading: false,
         roughness: 0.35,
         metalness: 0.7,
       }),
       wreck: new THREE.MeshStandardMaterial({
         color: 0x1b1b1d,
-        flatShading: true,
+        flatShading: false,
         roughness: 0.96,
         metalness: 0.1,
       }),

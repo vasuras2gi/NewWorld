@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getTerrainHeight, registerBridgeZone, riverInfluence, registerRoadCorridor, enableCorridors, MOUNTAIN_TOWNS } from './Terrain';
+import { TextureFactory } from './TextureFactory';
 
 function createAsphaltTexture(variant = 'avenue') {
   const isWide = variant === 'highway';
@@ -305,7 +306,8 @@ export class RoadNetwork {
       polygonOffsetUnits: -3,
     });
     this.sidewalkMat = new THREE.MeshStandardMaterial({
-      color: 0x9aa5b4,
+      color: 0xc6ccd6,
+      map: TextureFactory.getPavingTexture(),
       flatShading: true,
       roughness: 0.90,
     });
@@ -940,6 +942,15 @@ export class RoadNetwork {
       walkGeo.setAttribute('position', new THREE.Float32BufferAttribute(walkPos, 3));
       walkGeo.setIndex(walkIdx);
       walkGeo.computeVertexNormals();
+      {
+        // world-space UVs: slabs on top faces, vertical kerb faces by horizontal run x height
+        const P = walkGeo.attributes.position, N = walkGeo.attributes.normal, uvs = new Float32Array(P.count * 2);
+        for (let i = 0; i < P.count; i++) {
+          if (N.getY(i) > 0.6) { uvs[i * 2] = P.getX(i) / 2; uvs[i * 2 + 1] = P.getZ(i) / 2; }
+          else { uvs[i * 2] = (P.getX(i) + P.getZ(i)) / 2; uvs[i * 2 + 1] = P.getY(i) / 2; }
+        }
+        walkGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+      }
       const walkMesh = new THREE.Mesh(walkGeo, this.sidewalkMat);
       walkMesh.receiveShadow = true;
       this.group.add(walkMesh);
