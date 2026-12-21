@@ -52,9 +52,41 @@ function meerutMask(x, z) {
   return 1 - smoothstep(0, 50, d);
 }
 
+// ---- themed towns (3x3 chunks each, centred on a chunk centre) ----
+export const TOWNS = [
+  { id: "santorini", name: "SANTORINI CLIFFS", theme: "santorini", x: 1116, z: 1116, hx: 108, hz: 108, ground: [0.74, 0.70, 0.60] },
+  { id: "westgulch", name: "DUSTY GULCH", theme: "westgulch", x: -468, z: 1188, hx: 108, hz: 108, ground: [0.85, 0.70, 0.46] },
+  { id: "tuscan", name: "TOSCANA VILLAGE", theme: "tuscan", x: 36, z: -684, hx: 108, hz: 108, ground: [0.60, 0.70, 0.36] },
+  { id: "nordic", name: "VALHALLA HARBOR", theme: "nordic", x: -1278, z: -108, hx: 108, hz: 108, ground: [0.40, 0.55, 0.30] },
+  { id: "sakura", name: "SAKURA TOWN", theme: "sakura", x: 1188, z: 252, hx: 108, hz: 108, ground: [0.62, 0.66, 0.50] },
+  { id: "souk", name: "MARRAKESH SOUK", theme: "souk", x: 612, z: 1260, hx: 108, hz: 108, ground: [0.86, 0.72, 0.50] },
+];
+export function getTown(x, z, pad = 0) {
+  for (let i = 0; i < TOWNS.length; i++) {
+    const t = TOWNS[i];
+    if (Math.abs(x - t.x) < t.hx + pad && Math.abs(z - t.z) < t.hz + pad) return t;
+  }
+  return null;
+}
+const townLevel = new Map();
+function applyTowns(x, z, h) {
+  for (let i = 0; i < TOWNS.length; i++) {
+    const t = TOWNS[i];
+    const d = Math.max(Math.abs(x - t.x) - t.hx, Math.abs(z - t.z) - t.hz);
+    if (d >= 40) continue;
+    let y = townLevel.get(t.id);
+    if (y === undefined) { y = Math.max(1.2, baseTerrain(t.x, t.z)); townLevel.set(t.id, y); }
+    const m = 1 - smoothstep(0, 40, d);
+    h = h + (y - h) * m;
+  }
+  return h;
+}
+
 export function getAreaName(x, z) {
   const t = getMountainTown(x, z, 18);
   if (t) return t.name;
+  const tw = getTown(x, z, 10);
+  if (tw) return tw.name;
   if (inMeerut(x, z)) {
     if (Math.hypot(x + 1115, z - 1040) < 40) return "GHANTAGHAR CHOWK";
     if (Math.hypot(x + 1030, z - 1115) < 30) return "SURYA SAROVAR";
@@ -68,6 +100,7 @@ export function getAreaName(x, z) {
 
 export const DISTRICT_NAMES = {
   meerut: "RANGPUR - SADAR BAZAAR",
+  town: "TOWN",
   alptown: "MOUNTAIN TOWN",
   downtown: "METRO CENTRAL",
   cyberpunk: "NEO-VICE CYBER DISTRICT",
@@ -104,6 +137,7 @@ export function getDistrict(cx, cz) {
   // 0. MOUNTAIN TOWNS (levelled plateaus up in the ranges)
   if (getMountainTown(wx, wz, 22)) return "alptown";
   if (inMeerut(wx, wz, -20)) return "meerut";
+  if (getTown(wx, wz, 1)) return "town";
 
   // 1. ALPINE MOUNTAINS (far north strip + north-east range)
   if (wz < -820 || (wx > 920 && wz < -220)) return "mountains";
@@ -363,6 +397,7 @@ export function getTerrainHeight(x, z) {
   let h = baseTerrain(x, z);
   if (z > 850 && x < -900) { const mm = meerutMask(x, z); if (mm > 0) h = h * (1 - mm) + MEERUT_Y * mm; }
   if (z < -520) h = applyPlateaus(x, z, h);
+  h = applyTowns(x, z, h);
   if (corrAny) h = corridorHeight(x, z, h);
   const carve = riverCarve(x, z);
   if (carve > 0.001) {

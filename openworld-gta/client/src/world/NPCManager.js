@@ -5,7 +5,7 @@ import {
   AnimationController,
   createEmptyPose,
 } from "../animation/AnimationController";
-import { getTerrainHeight, ROAD_CONFIG } from "./Terrain";
+import { getTerrainHeight, getTown, ROAD_CONFIG } from "./Terrain";
 import { BloodFX } from "../entities/BloodFX";
 
 const ENEMY_MELEE_MOVES = [
@@ -1079,6 +1079,15 @@ export class NPCManager {
         (cx + chunkOffset) * this.chunkSize + (Math.random() - 0.5) * 50;
       npc.mesh.position.set(x, getWalkY(x, z, 0), z);
       npc.mesh.rotation.y = npc.dir === 1 ? -Math.PI / 2 : Math.PI / 2;
+    }
+    // themed towns have their streets through the chunk centres: put pedestrians on those instead of the chunk edge
+    const pp = npc.mesh.position;
+    if (getTown(pp.x, pp.z, 0)) {
+      const cs = this.chunkSize;
+      const off = (Math.random() > 0.5 ? 1 : -1) * 3.2;
+      if (npc.axis === "z") pp.x = (Math.floor(pp.x / cs) + 0.5) * cs + off;
+      else pp.z = (Math.floor(pp.z / cs) + 0.5) * cs + off;
+      pp.y = getWalkY(pp.x, pp.z, 0);
     }
   }
 

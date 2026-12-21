@@ -2,10 +2,11 @@ import { DestructionSystem } from "./DestructionSystem";
 import * as THREE from "three";
 import { TextureFactory } from "./TextureFactory";
 import { mergeColoredParts } from "../utils/GeometryMerger";
-import { getDistrict, getTerrainHeight, ROAD_CONFIG, WORLD_BOUNDS, riverInfluence, getMountainTown, MOUNTAIN_TOWNS } from "./Terrain";
+import { getDistrict, getTown, getTerrainHeight, ROAD_CONFIG, WORLD_BOUNDS, riverInfluence, getMountainTown, MOUNTAIN_TOWNS } from "./Terrain";
 import { slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutBlock, meerutLandmarks, cityClutter, realismDetails, boundaryWalls, parkourExtras } from "./DistrictBuilders";
 import { RoadNetwork } from "./RoadNetwork";
 import { compoundKind, buildCompound } from "./Compounds";
+import { themedTownChunk } from "./Towns";
 import { InteriorBuilder } from "./InteriorBuilder";
 
 const INTERIOR_LABELS = {
@@ -418,6 +419,8 @@ export class ChunkManager {
       frost: [0.92, 0.95, 0.99],
       monument: [0.80, 0.78, 0.72],
     }[district] || [0.62, 0.65, 0.70];
+    const townHere = district === "town" ? getTown(worldX, worldZ, 2) : null;
+    if (townHere) { districtPalette[0] = townHere.ground[0]; districtPalette[1] = townHere.ground[1]; districtPalette[2] = townHere.ground[2]; }
 
     for (let i = 0; i < pos.count; i++) {
       const lx = pos.getX(i);
@@ -1085,6 +1088,7 @@ export class ChunkManager {
     };
 
     let compoundBuilt = false;
+    if (district === "town") compoundBuilt = themedTownChunk(lifeCtx, cx, cz);
     if (!hasCenterLandmark) {
       const ck = compoundKind(district, cx, cz);
       if (ck) {

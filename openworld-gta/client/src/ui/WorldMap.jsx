@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { getTerrainHeight, getDistrict, DISTRICT_NAMES, MOUNTAIN_TOWNS, WORLD_BOUNDS, ROAD_CONFIG } from "../world/Terrain";
+import { getTerrainHeight, getDistrict, DISTRICT_NAMES, MOUNTAIN_TOWNS, TOWNS, WORLD_BOUNDS, ROAD_CONFIG } from "../world/Terrain";
 
 const HALF = WORLD_BOUNDS.halfSize;
 const DIST_COLORS = {
@@ -49,7 +49,7 @@ function buildLabels() {
   for (let cz = -n; cz < n; cz++) {
     for (let cx = -n; cx < n; cx++) {
       const d = getDistrict(cx, cz);
-      if (d === "ocean" || d === "coast" || d === "alptown") continue;
+      if (d === "ocean" || d === "coast" || d === "alptown" || d === "town") continue;
       const a = acc.get(d) || { x: 0, z: 0, c: 0 };
       a.x += (cx + 0.5) * cs; a.z += (cz + 0.5) * cs; a.c++;
       acc.set(d, a);
@@ -150,6 +150,16 @@ export default function WorldMap() {
         if (view.current.s > 0.22) {
           ctx.strokeStyle = "rgba(0,0,0,0.8)"; ctx.lineWidth = 3;
           ctx.strokeText(t.name, lx, ly - 9); ctx.fillStyle = "#e0f2fe"; ctx.fillText(t.name, lx, ly - 9);
+        }
+      }
+
+      for (const t of TOWNS) {
+        const [lx, ly] = toScreen(t.x, t.z);
+        ctx.fillStyle = "#f59e0b"; ctx.strokeStyle = "#000"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(lx, ly - 7); ctx.lineTo(lx + 6, ly + 4); ctx.lineTo(lx - 6, ly + 4); ctx.closePath(); ctx.fill(); ctx.stroke();
+        if (view.current.s > 0.12) {
+          ctx.strokeStyle = "rgba(0,0,0,0.8)"; ctx.lineWidth = 3;
+          ctx.strokeText(t.name, lx, ly - 11); ctx.fillStyle = "#fef3c7"; ctx.fillText(t.name, lx, ly - 11);
         }
       }
 

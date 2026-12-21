@@ -5,6 +5,7 @@
 //  so rooftops / battlements / watch-towers are part of the parkour playground.
 // =====================================================================================
 import { makeRng } from "./DistrictBuilders";
+import { getDistrict } from "./Terrain";
 
 // a few guaranteed showpieces close to the start, the rest is scattered by hash
 // candidate chunks near the start (the ones whose footprint is free of roads / steep ground get built)
@@ -24,6 +25,9 @@ const RATES = {
   cyberpunk: [["police", 0.12], ["government", 0.12]],
 };
 
+const hashOf = (cx, cz) => makeRng((cx * 374761393) ^ (cz * 668265263) ^ 0x51ed27)();
+const rateSum = (district) => (RATES[district] || []).reduce((a, [, r]) => a + r, 0);
+
 export function compoundKind(district, cx, cz) {
   if (Math.abs(cx) + Math.abs(cz) < 3) return null; // keep the spawn area as it was
   if (import.meta.env?.DEV && globalThis.__FORCE_CK && (district === "downtown" || district === "grove")) return globalThis.__FORCE_CK;
@@ -31,7 +35,14 @@ export function compoundKind(district, cx, cz) {
   if (f && (district === "downtown" || district === "grove" || district === "hills" || district === "cyberpunk")) return f;
   const table = RATES[district];
   if (!table) return null;
-  const h = makeRng((cx * 374761393) ^ (cz * 668265263) ^ 0x51ed27)();
+  const h = hashOf(cx, cz);
+  // spacing: if a neighbouring chunk is also a candidate with a lower roll, it wins and this one stays a normal block
+  // (stops castles / bases from fusing into one giant tangle)
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+    if (!dx && !dz) continue;
+    const nh = hashOf(cx + dx, cz + dz);
+    if (nh < h && nh < rateSum(getDistrict(cx + dx, cz + dz))) return null;
+  }
   let acc = 0;
   for (const [kind, rate] of table) {
     acc += rate;
@@ -112,7 +123,7 @@ export function buildCompound(kind, ctx, spawnEnterable, cx, cz) {
     // drawbridge + torches + banners
     B(0x78350f, 0, cy + 0.12, E + 5, 8.6, 0.26, 10);
     for (const s of [-1, 1]) {
-      G(0xfb923c, s * 4.6, cy + 3.6, E + 1.4, 0.4, 0.7, 0.4);
+      G(0xc2410c, s * 4.6, cy + 3.6, E + 1.4, 0.3, 0.5, 0.3);
       B(0x57534e, s * 4.6, cy + 2.6, E + 1.4, 0.2, 2.6, 0.2);
       B(0x991b1b, s * 7.4, cy + 7.2, E + 1.35, 1.4, 3.2, 0.12);
     }
@@ -122,8 +133,8 @@ export function buildCompound(kind, ctx, spawnEnterable, cx, cz) {
       solid(sx * E, sz * E, 4.1, 4.1, cy + 16);
       Cy(0x4b5563, sx * E, cy + 16.3, sz * E, 9.4, 0.8);
       arch.push({ geo: p.roofPyramid, color: 0x7f1d1d, pos: [sx * E, cy + 19.6, sz * E], scale: [10.0, 6.0, 10.0] });
-      G(0xfbbf24, sx * E + sx * 0.0, cy + 11, sz * E + sz * 4.35, 0.9, 1.6, 0.14);
-      G(0xfbbf24, sx * E + sx * 4.35, cy + 11, sz * E, 0.14, 1.6, 0.9);
+      G(0xb7791f, sx * E, cy + 11, sz * E + sz * 4.35, 0.5, 1.1, 0.1);
+      G(0xb7791f, sx * E + sx * 4.35, cy + 11, sz * E, 0.1, 1.1, 0.5);
     }
     // great keep
     block(0x8b8f98, 0, -8, 20, 18, 21);
@@ -133,7 +144,7 @@ export function buildCompound(kind, ctx, spawnEnterable, cx, cz) {
       arch.push({ geo: p.roofPyramid, color: 0x1e3a8a, pos: [sx * 10, cy + 28.2, -8 + sz * 9], scale: [5.2, 6.4, 5.2] });
     }
     for (let t = -9; t <= 9; t += 2.4) for (const zz of [-17, 1]) D(0xb6bcc6, t, cy + 21.6, zz + (zz < -8 ? 0.3 : -0.3), 1.1, 1.2, 1.1);
-    for (let f = 0; f < 3; f++) for (let k = -6; k <= 6; k += 4) G(0xfde68a, k, cy + 5 + f * 6, 1.07, 1.1, 2.0, 0.12);
+    for (let f = 0; f < 3; f++) for (let k = -6; k <= 6; k += 4) G(0xb7791f, k, cy + 5 + f * 6, 1.07, 0.7, 1.3, 0.1);
     B(0x44403c, 0, cy + 2.2, 1.3, 4.0, 4.4, 0.3); // keep door
     // keep steps (climbable)
     for (let i = 0; i < 4; i++) { block(0x9ca3af, 0, 2.6 + i * 0.0 + (3 - i) * 0.9, 9 - i * 1.2, 1.2, 0.5 * (i + 1)); }
