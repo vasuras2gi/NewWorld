@@ -393,9 +393,9 @@ export class VehicleFactory {
   // rider for AI-controlled bikes: the same rig as the car drivers, leaning forward over the tank
   static addBikeRider(bikeRoot) {
     const d = VehicleFactory.makeDriver('sports', false, 0);
-    d.position.set(0, 0.5, 0.25);
+    d.position.set(0, 0.86, 0.5);
     d.scale.setScalar(0.78);
-    d.rotation.x = -0.28;
+    d.rotation.x = -0.5;
     bikeRoot.add(d);
     bikeRoot.userData.driver = d;
     return d;

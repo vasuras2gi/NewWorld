@@ -144,6 +144,8 @@ export class GameEngine {
       30
     );
     this.ragdolls = new RagdollSystem(this.scene, 14);
+    this.traffic.onPlayerBikeHit = (closing) => this.crashPlayerBike(this.car.vx || 0, this.car.vz || 0, closing);
+    this.traffic.onBikerDown = (c, vx, vz, killed) => this.spawnBikerRagdoll(c, vx, vz, killed);
 
     // Calibrated Slow-Mo: Returns ragdoll ref cleanly & only fires on brutal lethal kills
     const origRagdollSpawn = this.ragdolls.spawn.bind(this.ragdolls);
@@ -1803,6 +1805,55 @@ export class GameEngine {
     this.fKeyWasPressed = fPressed;
   }
 
+  // player on a bike hits something hard: thrown off in a ragdoll, the bike drops and slides on its side
+  crashPlayerBike(vx, vz, impact = 10) {
+    const car = this.car;
+    if (this.mode !== "car" || !car.isBike() || car.bikeDown || this.carjackSeq || this.isWasted) return;
+    const sp = Math.hypot(vx, vz);
+    const cp = car.mesh.position;
+    const P = this.player;
+    this.mode = "foot";
+    car.setFirstPersonView(false);
+    P.mesh.position.set(cp.x, cp.y + 0.8, cp.z);
+    P.heading = car.heading;
+    P.mesh.rotation.set(0, car.heading, 0);
+    P.mesh.visible = true;
+    P.isGrounded = false;
+    if (P.rig?.head) P.rig.head.visible = true;
+    car.crashBike(Math.random() < 0.5 ? -1 : 1);
+    car.speed = Math.min(22, Math.max(5, sp * 0.55)) * (Math.sign(car.speed) || 1);
+    car.runawayT = 4;
+    this.weapons.spawnBurst(cp.x, cp.y + 0.4, cp.z, 12);
+    this.showToast("BIKE CRASH!");
+    this.startPlayerRagdoll(vx * 0.8, vz * 0.8, 4.2 + Math.min(3, impact * 0.12), Math.min(32, 6 + impact * 1.2));
+  }
+
+  // AI biker thrown from a traffic bike (crash or gunshot): real ragdoll, the bike keeps sliding on its side
+  spawnBikerRagdoll(c, vx, vz, killed) {
+    const m = c.mesh;
+    m.updateMatrixWorld(true);
+    const pos = new THREE.Vector3(0, 0.95, 0.35);
+    m.localToWorld(pos);
+    const pick = (a) => a[Math.floor(Math.random() * a.length)];
+    this.ragdolls.spawn(
+      pos,
+      m.rotation.y,
+      { x: vx * 0.9, y: 4.5, z: vz * 0.9 },
+      {
+        shirt: pick([0x2563eb, 0x16a34a, 0xdc2626, 0xf59e0b, 0x0f766e, 0x111827]),
+        pants: pick([0x1b2028, 0x1e3a8a, 0x3f3f46]),
+        skin: pick([0xf1c29b, 0xe0ac82, 0xc6865c, 0x8d5524]),
+        hair: pick([0x1c1614, 0x4a3222, 0x222222]),
+        hasGlasses: false,
+      },
+      "torso",
+      null,
+      { sourceType: killed ? "pistol" : "car", isUnconscious: !killed }
+    );
+    this.weapons.spawnBurst(m.position.x, m.position.y + 0.5, m.position.z, 8);
+    this.police.reportCrime(m.position, killed ? 38 : 14, killed ? "kill" : "minor");
+  }
+
   // Player ragdoll: thrown from a moving car / landing a big fall. Real joints, then a blended get-up.
   startPlayerRagdoll(vx, vz, vy = 3.2, dmg = 0) {
     const P = this.player;
@@ -1943,6 +1994,7 @@ export class GameEngine {
         this.car.swapVehicle(info.type, info.colorHex, info.hp);
       }
       this.car.setDoorOpen(false);
+      if (seq.kind === "own" && this.car.bikeDown) this.car.standBike();
       this.mode = "car";
       this.player.mesh.visible = this.car.isBike();
       this.fpLookYaw = 0;
@@ -2466,6 +2518,9 @@ export class GameEngine {
           );
           if (hitRes.camShake > 0) {
             this.camShake = Math.max(this.camShake, hitRes.camShake);
+          }
+          if (this.car.isBike() && this.car.lastVn > 10) {
+            this.crashPlayerBike(this.car.vx || 0, this.car.vz || 0, this.car.lastVn);
           }
         }
       }

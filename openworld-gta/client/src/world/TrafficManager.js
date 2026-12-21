@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { VehicleFactory, VEHICLE_SPECS } from '../entities/VehicleFactory';
 import { getTerrainHeight, ROAD_CONFIG } from './Terrain';
 
+const CAR_SHAPE = { r: 1.05, o: [1.3, 0, -1.3] };
+const TRUCK_SHAPE = { r: 1.25, o: [2.6, 1.0, -1.0, -2.6] };
+const BIKE_SHAPE = { r: 0.6, o: [0.55, -0.55] };
 const TRAFFIC_TYPES = ['sedan', 'bike', 'suv', 'truck', 'taxi', 'sedan', 'bike', 'truck', 'sports', 'suv', 'bike', 'sedan'];
 const PAINT_COLORS = [
   0x3b82f6, 0x10b981, 0xf97316, 0x8b5cf6,
@@ -117,7 +120,12 @@ export class TrafficManager {
 
   // a bullet through the driver's window: the car loses control, veers and crashes
   shootDriver(car) {
-    if (!car || car.destroyed || car.driverDead) return false;
+    if (!car || car.destroyed || car.driverDead || car.fallen) return false;
+    if (car.type === 'bike') {
+      // shot off the bike: the rider tumbles, the machine drops and skids to a halt
+      const f = -Math.sin(car.mesh.rotation.y), g = -Math.cos(car.mesh.rotation.y);
+      return this.dropBike(car, f * car.currentSpeed * 0.9, g * car.currentSpeed * 0.9, true);
+    }
     car.driverDead = true;
     car.crashT = 0;
     car.veer = (Math.random() < 0.5 ? -1 : 1) * (0.25 + Math.random() * 0.35);
@@ -128,6 +136,17 @@ export class TrafficManager {
       car.driver.rotation.x = 0.5;
       car.driver.children.forEach((c) => c.material && c.material.color && c.material.color.offsetHSL(0, -0.2, -0.15));
     }
+    return true;
+  }
+
+  // a traffic bike goes down: rider is handed to the engine as a ragdoll, the bike slides on its side
+  dropBike(c, vx, vz, killed = false) {
+    if (!c || c.fallen || c.destroyed) return false;
+    c.fallen = { t: 0, side: Math.random() < 0.5 ? -1 : 1, vx, vz, smoke: 0 };
+    c.isHijackFrozen = false;
+    c.currentSpeed = 0;
+    if (c.driver) c.driver.visible = false;
+    if (this.onBikerDown) this.onBikerDown(c, vx, vz, killed);
     return true;
   }
 
@@ -197,6 +216,8 @@ export class TrafficManager {
     VehicleFactory.resetGlass(car.mesh);
     car.destroyed = false;
     car.driverDead = false;
+    car.fallen = null;
+    car.knock = null;
     car.crashT = 0;
     if (car.driver) { car.driver.rotation.set(0, 0, 0); car.driver.visible = true; car.driver.children.forEach((c) => c.material && c.material.color && c.material.color.offsetHSL(0, 0.2, 0.15)); }
     car.mesh.rotation.z = 0;
@@ -419,6 +440,29 @@ export class TrafficManager {
         continue;
       }
 
+      if (c.fallen) {
+        const f = c.fallen;
+        f.t += delta;
+        const sp = Math.hypot(f.vx, f.vz);
+        const ns = Math.max(0, sp - 8.0 * delta);
+        if (sp > 0.01) { f.vx *= ns / sp; f.vz *= ns / sp; }
+        const m = c.mesh;
+        m.position.x += f.vx * delta;
+        m.position.z += f.vz * delta;
+        m.rotation.y += f.side * Math.min(1, ns / 6) * 0.9 * delta;
+        const kk = 1 - Math.exp(-7 * delta);
+        m.rotation.z = THREE.MathUtils.lerp(m.rotation.z, f.side * 1.42, kk);
+        m.rotation.x = THREE.MathUtils.lerp(m.rotation.x, 0, kk);
+        m.position.y = THREE.MathUtils.lerp(m.position.y, getDriveY(m.position.x, m.position.z, m.position.y) + 0.3, 1 - Math.exp(-12 * delta));
+        if (ud?.wheels) for (let w = 0; w < ud.wheels.length; w++) ud.wheels[w].rotation.x -= ns * delta * 2.8;
+        f.smoke -= delta;
+        if (f.smoke <= 0 && ns > 2.5 && vehicleFX) { f.smoke = 0.09; vehicleFX.emitEngineSmoke(m, false, false); }
+        if (f.t > 24 && Math.hypot(playerPos.x - m.position.x, playerPos.z - m.position.z) > 40) {
+          this.placeNearPlayer(c, playerPos.x, playerPos.z, false, i);
+        }
+        continue;
+      }
+
       if (c.driverDead) {
         // dead hands on the wheel: the car veers and ploughs on until it hits something
         c.crashT += delta;
@@ -609,6 +653,17 @@ export class TrafficManager {
         );
       }
 
+      if (c.knock) {
+        const k = c.knock;
+        k.t -= delta;
+        c.mesh.position.x += k.vx * delta;
+        c.mesh.position.z += k.vz * delta;
+        const dec = Math.exp(-2.6 * delta);
+        k.vx *= dec; k.vz *= dec;
+        c.mesh.rotation.y += k.spin * Math.min(1, k.t * 2) * delta;
+        if (k.t <= 0) c.knock = null;
+      }
+
       const targetPitch = getDrivePitch(
         c.mesh.position.x,
         c.mesh.position.z,
@@ -624,38 +679,63 @@ export class TrafficManager {
       if (
         playerCar &&
         !playerCar.isDestroyed &&
-        Math.abs(playerCar.mesh.position.y - c.mesh.position.y) < 2.4
+        Math.abs(playerCar.mesh.position.y - c.mesh.position.y) < 2.4 &&
+        !(playerCar.isAirVehicle && playerCar.isAirVehicle())
       ) {
-        const cdx = playerCar.mesh.position.x - c.mesh.position.x;
-        const cdz = playerCar.mesh.position.z - c.mesh.position.z;
-        const minDist = playerCar.isBike() ? 2.0 : 2.65;
-        const dSq = cdx * cdx + cdz * cdz;
+        const cdx0 = playerCar.mesh.position.x - c.mesh.position.x;
+        const cdz0 = playerCar.mesh.position.z - c.mesh.position.z;
+        if (cdx0 * cdx0 + cdz0 * cdz0 < 64) {
+          // body shapes: rows of circles along each vehicle's length -> noses / tails / sides touch for real
+          const ps = playerCar.getCollisionShape();
+          const cs = c.type === 'bike' ? BIKE_SHAPE : c.type === 'truck' ? TRUCK_SHAPE : CAR_SHAPE;
+          const pfx = -Math.sin(playerCar.heading), pfz = -Math.cos(playerCar.heading);
+          const cfx = -Math.sin(c.mesh.rotation.y), cfz = -Math.cos(c.mesh.rotation.y);
+          let best = 0, bnx = 0, bnz = 0;
+          for (let a = 0; a < ps.offsets.length; a++) {
+            const ax = playerCar.mesh.position.x + pfx * ps.offsets[a];
+            const az = playerCar.mesh.position.z + pfz * ps.offsets[a];
+            for (let b = 0; b < cs.o.length; b++) {
+              const bx = c.mesh.position.x + cfx * cs.o[b];
+              const bz = c.mesh.position.z + cfz * cs.o[b];
+              const ddx = ax - bx, ddz = az - bz;
+              const d = Math.hypot(ddx, ddz) || 0.01;
+              const pen = ps.r + cs.r - d;
+              if (pen > best) { best = pen; bnx = ddx / d; bnz = ddz / d; }
+            }
+          }
+          if (best > 0) {
+            const nx = bnx, nz = bnz; // from the traffic vehicle towards the player
+            const overlap = best + 0.04;
+            const wp = playerCar.isBike() ? 0.7 : 0.3;
+            playerCar.mesh.position.x += nx * overlap * wp;
+            playerCar.mesh.position.z += nz * overlap * wp;
+            c.mesh.position.x -= nx * overlap * (1 - wp);
+            c.mesh.position.z -= nz * overlap * (1 - wp);
 
-        if (dSq < minDist * minDist) {
-          const dist = Math.sqrt(dSq) || 0.01;
-          const nx = cdx / dist;
-          const nz = cdz / dist;
-          const overlap = minDist - dist + 0.06;
+            const pvx = playerCar.vx || pfx * playerCar.speed, pvz = playerCar.vz || pfz * playerCar.speed;
+            const cvx = cfx * c.currentSpeed, cvz = cfz * c.currentSpeed;
+            const closing = Math.max(0, (cvx - pvx) * nx + (cvz - pvz) * nz);
 
-          playerCar.mesh.position.x += nx * overlap * 0.25;
-          playerCar.mesh.position.z += nz * overlap * 0.25;
-          c.mesh.position.x -= nx * overlap * 0.75;
-          c.mesh.position.z -= nz * overlap * 0.75;
+            if (closing > 1.2) {
+              const headOnDot = Math.abs(pfx * nx + pfz * nz);
+              playerCar.speed *= headOnDot > 0.65 ? 0.58 : 0.88;
+              c.currentSpeed *= 0.35;
+              const heavy = c.type === 'truck' ? 0.4 : c.type === 'bike' ? 1.3 : 0.85;
+              const push = closing * 0.62 * heavy;
+              c.knock = { vx: -nx * push, vz: -nz * push, spin: (Math.random() < 0.5 ? -1 : 1) * closing * 0.07, t: 0.9 };
 
-          const pFwdX = -Math.sin(playerCar.heading);
-          const pFwdZ = -Math.cos(playerCar.heading);
-          const headOnDot = Math.abs(pFwdX * nx + pFwdZ * nz);
-          const impactSpd =
-            Math.abs(playerCar.speed) * (0.35 + 0.65 * headOnDot);
+              if (c.type === 'bike' && closing > 4.5 && !c.fallen) {
+                this.dropBike(c, -nx * closing * 0.8 + pvx * 0.35, -nz * closing * 0.8 + pvz * 0.35, false);
+              }
+              if (playerCar.isBike() && closing > 8 && this.onPlayerBikeHit) this.onPlayerBikeHit(closing, -nx, -nz);
 
-          playerCar.speed *= headOnDot > 0.65 ? 0.58 : 0.88;
-          c.currentSpeed *= 0.35;
-
-          if (c.bumpCooldown <= 0 && impactSpd > 6.5) {
-            c.bumpCooldown = 0.38;
-            const dmg = impactSpd * 1.15;
-            this.damageCar(c, dmg, onExplode);
-            if (onPlayerCrash) onPlayerCrash(dmg * 0.55, c.mesh.position);
+              if (c.bumpCooldown <= 0 && closing > 6.5) {
+                c.bumpCooldown = 0.38;
+                const dmg = closing * 1.15;
+                this.damageCar(c, dmg, onExplode);
+                if (onPlayerCrash) onPlayerCrash(dmg * 0.55, c.mesh.position);
+              }
+            }
           }
         }
       }

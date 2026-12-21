@@ -293,7 +293,9 @@ function baseTerrain(x, z) {
     const sBlend = smoothstep(440, 560, z) * smoothstep(600, 700, x);
     const dd = Math.hypot(x - 1030, z - 930);
     const hill = 30 * Math.exp(-(dd * dd) / (2 * 300 * 300));
-    const terr = Math.floor(hill / 2.4) * 2.4 * 0.65 + hill * 0.35; // terraces
+    // soft terraces: each step is a long smooth ramp (a hard floor() made 1.5 m vertical cliffs that cars got stuck on)
+    const tq = hill / 2.4, tf = Math.floor(tq);
+    const terr = (tf + smoothstep(0.1, 1.0, tq - tf)) * 2.4 * 0.45 + hill * 0.55;
     h = Math.max(h, terr * sBlend * coastFade + 2.0 * sBlend * Math.sin(x * 0.03) * Math.cos(z * 0.03) * 0.3);
   }
 

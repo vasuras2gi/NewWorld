@@ -76,6 +76,9 @@ export class Car {
     this.isDrifting = false;
     this.steerAngle = 0;
     this.bikeLean = 0;
+    this.bikeDown = 0; // >0 while the bike lies on its side after a crash
+    this.bikeSide = 1;
+    this.lastVn = 0;
     this.wheeliePitch = 0;
     this.rotorSpeed = 0;
     this.flipDamageTimer = 0;
@@ -210,6 +213,7 @@ export class Car {
   }
 
   swapVehicle(type = 'sports', colorHex = 0xe63946, hp = null) {
+    this.bikeDown = 0;
     if (this.modelRoot) {
       this.mesh.remove(this.modelRoot);
     }
@@ -322,6 +326,41 @@ export class Car {
     this.setFirstPersonView(this.firstPersonActive);
   }
 
+  // bike crash: the machine drops onto its side and slides to a stop (the rider is thrown off by the caller)
+  crashBike(side = 1) {
+    this.bikeDown = 0.001;
+    this.bikeSide = side;
+    this.angVelX = this.angVelY = this.angVelZ = 0;
+    this.isAirborne = false;
+  }
+
+  standBike() {
+    this.bikeDown = 0;
+    this.startAutoRight();
+  }
+
+  updateBikeDown(dt) {
+    this.bikeDown += dt;
+    const fwdX = -Math.sin(this.heading);
+    const fwdZ = -Math.cos(this.heading);
+    const sp = Math.abs(this.speed);
+    const ns = Math.max(0, sp - 8.5 * dt) * Math.sign(this.speed || 1);
+    this.speed = ns;
+    this.vx = fwdX * ns;
+    this.vz = fwdZ * ns;
+    this.mesh.position.x += this.vx * dt;
+    this.mesh.position.z += this.vz * dt;
+    this.heading += this.bikeSide * Math.min(1, Math.abs(ns) / 7) * 0.9 * dt; // swings round as it scrapes along
+    const k = 1 - Math.exp(-7 * dt);
+    this.roll = THREE.MathUtils.lerp(this.roll, this.bikeSide * 1.42, k);
+    this.pitch = THREE.MathUtils.lerp(this.pitch, 0, k);
+    const gy = getDriveY(this.mesh.position.x, this.mesh.position.z, this.mesh.position.y);
+    this.mesh.position.y = THREE.MathUtils.lerp(this.mesh.position.y, gy + 0.3, 1 - Math.exp(-12 * dt));
+    this.mesh.rotation.set(this.pitch, this.heading, this.roll);
+    const wheels = this.mesh.userData?.wheels;
+    if (wheels) for (let i = 0; i < wheels.length; i++) wheels[i].rotation.x -= ns * dt * 2.8;
+  }
+
   startAutoRight() {
     if (this.isDestroyed) return;
     this.autoRightTimer = 0.55;
@@ -401,6 +440,7 @@ export class Car {
     const dx = resolvedX - pos.x;
     const dz = resolvedZ - pos.z;
     const pen = Math.hypot(dx, dz);
+    this.lastVn = 0;
     if (pen < 0.0001) return { camShake: 0 };
 
     const nx = dx / pen;
@@ -411,6 +451,7 @@ export class Car {
     pos.z = resolvedZ + nz * 0.03;
 
     const vn = -(this.vx * nx + this.vz * nz);
+    this.lastVn = vn;
     const tx = -nz;
     const tz = nx;
     const vt = this.vx * tx + this.vz * tz;
@@ -889,6 +930,11 @@ export class Car {
     }
     if (this.vehicleType === 'heli') {
       this.updateHelicopter(dt, input, onHardCrash);
+      return;
+    }
+
+    if (this.bikeDown > 0 && this.isBike()) {
+      this.updateBikeDown(dt);
       return;
     }
 
