@@ -109,11 +109,11 @@ const JOB_PROFILES = [
 const JOB_PREF_ACTIVITIES = {
   gang_red: ["gang_gather", "gang_spar", "crowd_gather"],
   gang_green: ["gang_gather", "gang_spar", "crowd_gather"],
-  office: ["work_desk", "police_duty", "cafe_sit", "shop_browse", "bus_wait"],
-  worker: ["work_desk", "park_workout", "crowd_gather", "cafe_sit", "bus_wait"],
-  doctor: ["work_desk", "cafe_sit", "shop_browse", "social_chat", "home_chill"],
-  jogger: ["park_workout", "crowd_gather", "cafe_sit", "shop_browse"],
-  citizen: ["shop_browse", "cafe_sit", "home_chill", "crowd_gather", "social_chat", "bus_wait", "work_desk"],
+  office: ["work_desk", "police_duty", "cafe_sit", "shop_browse", "market_buy", "bus_wait"],
+  worker: ["work_desk", "market_sell", "park_workout", "crowd_gather", "cafe_sit", "street_phone", "bus_wait"],
+  doctor: ["work_desk", "cafe_sit", "shop_browse", "market_buy", "social_chat", "home_chill"],
+  jogger: ["park_workout", "crowd_gather", "market_buy", "cafe_sit", "shop_browse"],
+  citizen: ["market_sell", "market_buy", "shop_browse", "street_sweep", "cafe_sit", "street_phone", "home_chill", "crowd_gather", "social_chat", "bus_wait", "work_desk"],
 };
 
 function createHitSpring() {
@@ -548,6 +548,49 @@ export class NPCManager {
       r.lElbow.rotation.x = 0.55 - lift * 0.35;
       r.rightArm.rotation.set(0.4 + lift * 2.1, 0.12, 0.25 + lift * 0.35);
       r.rElbow.rotation.x = 0.55 - lift * 0.35;
+    } else if (mode === "vend_sell") {
+      // street vendor: arranges the goods, weighs them, and every few seconds calls out to the passers-by
+      const call = (t % 6.5) > 4.9 ? Math.min(1, ((t % 6.5) - 4.9) * 4, (6.5 - (t % 6.5)) * 4) : 0;
+      r.spine.rotation.x += -0.08 + Math.sin(t * 1.3) * 0.04;
+      r.head.rotation.y += Math.sin(t * 0.7) * 0.3;
+      r.head.rotation.x += -0.1 * call;
+      const sw = Math.sin(t * 2.1) * 0.12;
+      r.leftArm.rotation.set(0.95 + sw, -0.15, -0.1);
+      r.lElbow.rotation.x = 0.9 + sw;
+      r.rightArm.rotation.set(0.95 + (2.5 - 0.95) * call - sw, 0.12, 0.1 + 0.35 * call);
+      r.rElbow.rotation.x = 0.9 - 0.35 * call + sw * (1 - call);
+    } else if (mode === "vend_buy") {
+      // customer: leans over the stall, picks something up, inspects it, nods / haggles
+      const ph = (t % 7) / 7;
+      const reach = ph < 0.35 ? Math.sin(ph / 0.35 * Math.PI) : 0;
+      const inspect = ph >= 0.35 && ph < 0.7 ? Math.sin((ph - 0.35) / 0.35 * Math.PI) : 0;
+      r.spine.rotation.x += -0.16 - 0.1 * reach;
+      r.head.rotation.x += 0.18 + 0.12 * inspect;
+      r.head.rotation.y += Math.sin(t * 1.5) * 0.12 * (1 - reach);
+      r.rightArm.rotation.set(0.6 + reach * 0.9 + inspect * 0.9, 0.1, 0.12);
+      r.rElbow.rotation.x = 0.9 + inspect * 0.6 - reach * 0.4;
+      r.leftArm.rotation.set(0.25 + Math.sin(t * 2.2) * 0.05, -0.1, -0.08);
+      r.lElbow.rotation.x = 0.5;
+    } else if (mode === "phone") {
+      // talking on the phone: one hand at the ear, other on the hip, slow pacing sway
+      r.pelvis.rotation.y += Math.sin(t * 0.8) * 0.12;
+      r.spine.rotation.y += Math.sin(t * 0.8) * 0.1;
+      r.head.rotation.z += 0.12;
+      r.head.rotation.y += Math.sin(t * 1.4) * 0.12;
+      r.rightArm.rotation.set(2.05, 0.35, 0.5);
+      r.rElbow.rotation.x = 2.1;
+      r.leftArm.rotation.set(0.15, -0.3, -0.45);
+      r.lElbow.rotation.x = 1.4;
+    } else if (mode === "sweep") {
+      // sweeping the shop front with a broom
+      const sw = Math.sin(t * 3.0);
+      r.spine.rotation.x += -0.2;
+      r.spine.rotation.y += sw * 0.18;
+      r.head.rotation.x += 0.22;
+      r.leftArm.rotation.set(0.85 + sw * 0.18, 0.1, -0.1);
+      r.lElbow.rotation.x = 0.7;
+      r.rightArm.rotation.set(0.8 - sw * 0.18, -0.1, 0.1);
+      r.rElbow.rotation.x = 0.7;
     } else if (mode === "idle_guard" && spot.type === "gang_spar") {
       // Gang Colony Courtyard Shadowboxing Training!
       n.sparCooldown -= delta;

@@ -8,6 +8,7 @@ export const VEHICLE_SPECS = {
   suv:     { name: 'HEAVY SUV',      category: 'car',   maxSpeed: 32, accel: 15, handling: 2.3, maxHp: 175, radius: 2.0 },
   taxi:    { name: 'CITY TAXI',      category: 'car',   maxSpeed: 37, accel: 18, handling: 2.8, maxHp: 125, radius: 1.9 },
   police:  { name: 'POLICE CRUISER', category: 'car',   maxSpeed: 46, accel: 23, handling: 3.0, maxHp: 165, radius: 1.9 },
+  truck:   { name: 'BOX TRUCK',      category: 'car',   maxSpeed: 26, accel: 9,  handling: 1.7, maxHp: 240, radius: 2.5 },
   monster: { name: 'MONSTER TRUCK',  category: 'car',   maxSpeed: 42, accel: 22, handling: 2.4, maxHp: 260, radius: 2.3 },
   bike:    { name: 'SUPERBIKE',      category: 'bike',  maxSpeed: 58, accel: 34, handling: 3.9, maxHp: 75,  radius: 1.0 },
   plane:   { name: 'STUNT PLANE',    category: 'plane', maxSpeed: 82, accel: 30, handling: 2.6, maxHp: 140, radius: 3.2 },
@@ -388,6 +389,126 @@ export class VehicleFactory {
     return root;
   }
 
+  // delivery box truck: cab at the front (-z), cargo box behind, three axles. Same userData contract as the cars.
+  // rider for AI-controlled bikes: the same rig as the car drivers, leaning forward over the tank
+  static addBikeRider(bikeRoot) {
+    const d = VehicleFactory.makeDriver('sports', false, 0);
+    d.position.set(0, 0.5, 0.25);
+    d.scale.setScalar(0.78);
+    d.rotation.x = -0.28;
+    bikeRoot.add(d);
+    bikeRoot.userData.driver = d;
+    return d;
+  }
+
+  static createTruck(colorHex, sharedLights) {
+    const g = this.geos;
+    const m = this.mats;
+    const root = new THREE.Group();
+    const bodyGroup = new THREE.Group();
+    root.add(bodyGroup);
+    const trim = 0x14181f, chrome = 0xcbd5e1;
+    const cargoCol = [0xf1f5f9, 0xe2e8f0, 0xfef3c7, 0xdbeafe][Math.floor(Math.random() * 4)];
+    const stripe = colorHex;
+    const parts = [
+      // chassis rails + fuel tank + cross members
+      { geo: g.box, color: trim, pos: [0, 0.72, 0.4], scale: [1.5, 0.26, 7.0] },
+      { geo: g.cyl, color: 0x6b7280, pos: [-0.98, 0.7, 0.2], rot: [Math.PI / 2, 0, 0], scale: [0.34, 0.9, 0.34] },
+      // cab: lower body, roof, hood-less cab-over shape, visor
+      { geo: g.box, color: colorHex, pos: [0, 1.28, -2.55], scale: [2.3, 1.1, 1.9] },
+      { geo: g.box, color: colorHex, pos: [0, 2.1, -2.35], scale: [2.3, 0.7, 1.5] },
+      { geo: g.box, color: colorHex, pos: [0, 2.52, -2.3], scale: [2.34, 0.1, 1.7] },
+      { geo: g.box, color: trim, pos: [0, 2.46, -3.18], scale: [2.3, 0.1, 0.34] },
+      // tinted cab glass painted onto the body so it always reads (the transparent glass mesh sits on top)
+      { geo: g.box, color: 0x1e3a5f, pos: [0, 2.12, -3.12], scale: [2.0, 0.55, 0.06] },
+      { geo: g.box, color: 0x1e3a5f, pos: [-1.17, 2.12, -2.45], scale: [0.05, 0.5, 0.95] },
+      { geo: g.box, color: 0x1e3a5f, pos: [1.17, 2.12, -2.45], scale: [0.05, 0.5, 0.95] },
+      // grille, bumper, plate, step
+      { geo: g.box, color: 0x0b0f16, pos: [0, 1.0, -3.52], scale: [1.5, 0.62, 0.1] },
+      { geo: g.box, color: chrome, pos: [0, 1.0, -3.58], scale: [1.3, 0.05, 0.05] },
+      { geo: g.box, color: chrome, pos: [0, 1.18, -3.58], scale: [1.3, 0.05, 0.05] },
+      { geo: g.box, color: trim, pos: [0, 0.52, -3.62], scale: [2.4, 0.3, 0.34] },
+      { geo: g.box, color: 0xe2e8f0, pos: [0, 0.82, -3.58], scale: [0.5, 0.14, 0.03] },
+      // cargo box with a colour stripe, roof rim, roll-up rear door ribs
+      { geo: g.box, color: cargoCol, pos: [0, 2.35, 1.5], scale: [2.45, 2.9, 5.0] },
+      { geo: g.box, color: stripe, pos: [0, 1.6, 1.5], scale: [2.5, 0.28, 5.04] },
+      { geo: g.box, color: trim, pos: [0, 3.82, 1.5], scale: [2.5, 0.08, 5.05] },
+      { geo: g.box, color: 0x9ca3af, pos: [0, 2.2, 4.02], scale: [2.1, 2.5, 0.06] },
+      ...[0, 1, 2, 3, 4].map((i) => ({ geo: g.box, color: 0x6b7280, pos: [0, 1.2 + i * 0.5, 4.06], scale: [2.1, 0.05, 0.03] })),
+      { geo: g.box, color: trim, pos: [0, 0.6, 4.1], scale: [2.4, 0.3, 0.3] },
+      // mirrors on arms, exhaust stack
+      ...[-1, 1].flatMap((sx) => [
+        { geo: g.box, color: trim, pos: [sx * 1.4, 2.1, -3.0], scale: [0.5, 0.06, 0.06] },
+        { geo: g.box, color: trim, pos: [sx * 1.62, 2.1, -3.0], scale: [0.1, 0.55, 0.22] },
+      ]),
+      { geo: g.cyl, color: chrome, pos: [1.28, 2.2, -1.5], scale: [0.18, 2.0, 0.18] },
+      // mud flaps + side skirts
+      { geo: g.box, color: trim, pos: [-1.1, 0.5, 2.2], scale: [0.04, 0.4, 0.5] },
+      { geo: g.box, color: trim, pos: [1.1, 0.5, 2.2], scale: [0.04, 0.4, 0.5] },
+    ];
+    const bodyMesh = new THREE.Mesh(mergeVehicleParts(parts), m.bodyStandard);
+    bodyMesh.castShadow = true;
+    bodyMesh.receiveShadow = true;
+    bodyGroup.add(bodyMesh);
+
+    const glassMesh = new THREE.Mesh(
+      mergeVehicleParts([
+        { geo: g.box, color: 0xffffff, pos: [0, 2.0, -3.17], rot: [0.12, 0, 0], scale: [2.0, 0.78, 0.06] },
+        { geo: g.box, color: 0xffffff, pos: [-1.19, 2.0, -2.45], scale: [0.05, 0.66, 1.0] },
+        { geo: g.box, color: 0xffffff, pos: [1.19, 2.0, -2.45], scale: [0.05, 0.66, 1.0] },
+      ]),
+      m.glass
+    );
+    glassMesh.userData.isGlass = true;
+    bodyGroup.add(glassMesh);
+
+    const headLightMat = sharedLights ? m.sharedHead : new THREE.MeshStandardMaterial({ color: 0xfff8d6, emissive: 0xfff4c2, emissiveIntensity: 0.9 });
+    const brakeLightMat = sharedLights ? m.sharedTailDim : new THREE.MeshStandardMaterial({ color: 0x991111, emissive: 0xff1111, emissiveIntensity: 0.4 });
+    const headLightMesh = new THREE.Mesh(
+      mergeVehicleParts([
+        { geo: g.box, color: 0xffffff, pos: [-0.85, 1.0, -3.56], scale: [0.4, 0.2, 0.08] },
+        { geo: g.box, color: 0xffffff, pos: [0.85, 1.0, -3.56], scale: [0.4, 0.2, 0.08] },
+      ]),
+      headLightMat
+    );
+    const tailLightMesh = new THREE.Mesh(
+      mergeVehicleParts([
+        { geo: g.box, color: 0xffffff, pos: [-1.0, 0.95, 4.05], scale: [0.3, 0.5, 0.08] },
+        { geo: g.box, color: 0xffffff, pos: [1.0, 0.95, 4.05], scale: [0.3, 0.5, 0.08] },
+      ]),
+      brakeLightMat
+    );
+    bodyGroup.add(headLightMesh, tailLightMesh);
+
+    const wheels = [];
+    const frontWheelPivots = [];
+    [[-2.5, true], [1.9, false], [3.1, false]].forEach(([wz, isFront]) => {
+      for (const sx of [-1, 1]) {
+        const pivot = new THREE.Group();
+        pivot.position.set(sx * 1.2, 0.5, wz);
+        pivot.scale.setScalar(1.38);
+        const wheelMesh = new THREE.Mesh(this.policeWheelGeo, m.wheel);
+        pivot.add(wheelMesh);
+        root.add(pivot);
+        wheels.push(wheelMesh);
+        if (isFront) frontWheelPivots.push(pivot);
+      }
+    });
+
+    const driver = VehicleFactory.makeDriver('suv', false, 0);
+    driver.position.set(-0.55, 1.35, -2.0);
+    driver.scale.setScalar(0.88);
+    root.add(driver);
+
+    root.userData = {
+      driver, glassMesh, glassHits: 0, glassDecals: [], liftY: 0, type: 'truck', colorHex,
+      bodyGroup, bodyMesh, hoodMesh: null, doorMesh: null, baseBodyMat: m.bodyStandard,
+      hoodPivot: null, driverDoorPivot: null, headLightMesh, tailLightMesh, headLightMat, brakeLightMat, sharedLights,
+      wheels, frontWheelPivots, propeller: null, mainRotor: null, tailRotor: null, afterburner: null,
+    };
+    return root;
+  }
+
   static createPlane(colorHex, sharedLights) {
     const g = this.geos;
     const m = this.mats;
@@ -703,6 +824,7 @@ export class VehicleFactory {
   ) {
     this.initAssets();
     if (type === 'bike') return this.createBike(colorHex, sharedLights);
+    if (type === 'truck') return this.createTruck(colorHex, sharedLights);
     if (type === 'plane') return this.createPlane(colorHex, sharedLights);
     if (type === 'heli') return this.createHelicopter(colorHex, sharedLights);
 

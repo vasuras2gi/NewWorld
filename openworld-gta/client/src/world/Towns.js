@@ -333,6 +333,56 @@ const THEMES = {
 };
 
 // ---------------------------------------------------------------------------------------------------------
+//  MARKET STALLS + STREET LIFE  (every stall has a vendor spot behind the counter and two buyer spots in front)
+// ---------------------------------------------------------------------------------------------------------
+const GOODS = [
+  [0x16a34a, 0xdc2626, 0xea580c, 0x7c3aed],   // vegetables: greens, tomato, carrot, aubergine
+  [0xdc2626, 0xfacc15, 0xf97316, 0x84cc16],   // fruit
+  [0x94a3b8, 0x64748b, 0xcbd5e1, 0x38bdf8],   // fish
+  [0xb45309, 0xd6a35c, 0xfde68a, 0x92400e],   // bread / spices
+];
+function marketStall(ctx, x, z, y, rnd, kind, face = 1) {
+  const { arch, detail, colliders, worldX, worldZ, p, activity } = ctx;
+  const B = (c, ox, oy, oz, sx, sy, sz, tilt = 0) => arch.push({ geo: p.box, color: c, pos: [x + ox, y + oy, z + oz], scale: [sx, sy, sz], rot: [tilt, 0, 0] });
+  const D = (c, ox, oy, oz, sx, sy, sz) => detail.push({ geo: p.box, color: c, pos: [x + ox, y + oy, z + oz], scale: [sx, sy, sz] });
+  const goods = GOODS[kind % GOODS.length];
+  const cloth = pick(rnd, [0xdc2626, 0x2563eb, 0xf59e0b, 0x16a34a, 0x7c3aed, 0xdb2777, 0x0f766e]);
+  // counter + posts + striped awning (tilted towards the customers)
+  B(0x92400e, 0, 0.5, 0, 3.4, 1.0, 1.1);
+  B(0xb45309, 0, 1.04, 0, 3.6, 0.1, 1.3);
+  for (const sx of [-1, 1]) { B(0x57534e, sx * 1.75, 1.35, -0.55 * face, 0.12, 2.7, 0.12); B(0x57534e, sx * 1.75, 1.0, 0.7 * face, 0.12, 2.0, 0.12); }
+  for (let i = 0; i < 6; i++) B(i % 2 ? 0xf8fafc : cloth, -1.55 + i * 0.62, 2.55, 0.1 * face, 0.62, 0.08, 2.0, 0.14 * face);
+  B(0x1f2937, 0, 2.3, -0.62 * face, 3.4, 0.5, 0.06); // back cloth
+  // goods: crates with produce heaped in them + a hanging scale + a price board
+  for (let i = 0; i < 4; i++) {
+    const cx = -1.3 + i * 0.86;
+    D(0x78350f, cx, 1.2, 0.05, 0.74, 0.22, 0.7);
+    D(goods[i], cx, 1.38, 0.05, 0.62, 0.2, 0.58);
+    D(goods[(i + 1) % 4], cx - 0.12, 1.52, 0.1, 0.22, 0.14, 0.22);
+  }
+  D(0x0f172a, 1.0, 2.0, 0.66 * face, 0.7, 0.4, 0.05); D(0xfde68a, 1.0, 2.0, 0.69 * face, 0.5, 0.06, 0.02);
+  D(0x9ca3af, -0.2, 1.95, 0.2, 0.05, 0.5, 0.05); D(0x9ca3af, -0.2, 1.7, 0.2, 0.5, 0.04, 0.2);
+  D(0x78350f, 2.3, 0.3, 0.9 * face, 0.7, 0.6, 0.7); D(goods[0], 2.3, 0.68, 0.9 * face, 0.6, 0.18, 0.6); // spare crate on the ground
+  colliders.push({ minX: worldX + x - 1.8, maxX: worldX + x + 1.8, minZ: worldZ + z - 0.65, maxZ: worldZ + z + 0.65, maxY: y + 1.1, top: y + 1.1 });
+  if (activity) {
+    const toward = face > 0 ? 0 : Math.PI; // vendor behind the counter faces the street side
+    activity("market_sell", x, z - 1.3 * face, face > 0 ? Math.PI : 0, "vend_sell");
+    activity("market_buy", x - 0.9, z + 1.5 * face, toward, "vend_buy");
+    activity("market_buy", x + 1.0, z + 1.6 * face, toward, "vend_buy");
+  }
+}
+
+function streetLife(ctx) {
+  const { activity } = ctx;
+  if (!activity) return;
+  activity("street_phone", 4.6, -12, Math.PI / 2, "phone");
+  activity("street_sweep", -4.6, 13, -Math.PI / 2, "sweep");
+  activity("street_chat", -12, 4.6, -Math.PI / 2, "social_talk");
+  activity("street_chat", -10.4, 4.6, Math.PI / 2, "social_talk");
+  activity("street_phone", 11, -4.6, 0, "phone");
+}
+
+// ---------------------------------------------------------------------------------------------------------
 //  CHUNK BUILDER
 // ---------------------------------------------------------------------------------------------------------
 export function themedTownChunk(ctx, cx, cz) {
@@ -359,6 +409,15 @@ export function themedTownChunk(ctx, cx, cz) {
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) { B(0x374151, sx * 12.4, y + 2.4, sz * 12.4, 0.2, 4.8, 0.2); ctx.glow.push({ geo: p.box, color: 0xffe8b0, pos: [sx * 12.4, y + 4.9, sz * 12.4], scale: [0.6, 0.35, 0.6] }); }
   }
 
+  streetLife(ctx);
+  if (role === "center") {
+    marketStall(ctx, -9, -9, y + 0.14, rnd, 0, 1);
+    marketStall(ctx, 9, -9, y + 0.14, rnd, 1, 1);
+    marketStall(ctx, -9, 9, y + 0.14, rnd, 2, -1);
+    marketStall(ctx, 0, -2.5, y + 0.14, rnd, 3, 1);
+    for (let i = 0; i < 4; i++) ctx.activity?.("crowd_gather", Math.cos(i * 1.57) * 3, 5 + Math.sin(i * 1.57) * 2, i * 1.57 + 1.5, "social_talk");
+  }
+
   const plots = [[-18, -18], [18, -18], [-18, 18], [18, 18]];
   plots.forEach(([ox, oz], i) => {
     const wx = worldX + ox, wz = worldZ + oz;
@@ -370,7 +429,7 @@ export function themedTownChunk(ctx, cx, cz) {
     if (role === "center") {
       // plaza quadrant: landmark in the north-east quadrant, props elsewhere
       if (i === 3) { const QL = makeQ(ctx, ox - 2, oz - 2, y, 2); th.landmark(QL, rnd); }
-      else { th.prop(makeQ(ctx, ox, oz, y, yaw), rnd); if (rnd() < 0.6) th.prop(makeQ(ctx, ox + (ox > 0 ? 5 : -5), oz + 4, y, yaw), rnd); }
+      else if (rnd() < 0.5) th.prop(makeQ(ctx, ox * 1.2, oz * 1.2, y, yaw), rnd);
       return;
     }
     if (role === "corner" && (i + (cx & 1)) % 2 === 0) { th.outskirt(Q, rnd); return; }

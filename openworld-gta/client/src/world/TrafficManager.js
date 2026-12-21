@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { VehicleFactory, VEHICLE_SPECS } from '../entities/VehicleFactory';
 import { getTerrainHeight, ROAD_CONFIG } from './Terrain';
 
-const TRAFFIC_TYPES = ['sedan', 'sports', 'suv', 'taxi', 'sedan', 'suv'];
+const TRAFFIC_TYPES = ['sedan', 'bike', 'suv', 'truck', 'taxi', 'sedan', 'bike', 'truck', 'sports', 'suv', 'bike', 'sedan'];
 const PAINT_COLORS = [
   0x3b82f6, 0x10b981, 0xf97316, 0x8b5cf6,
   0xec4899, 0xe2e8f0, 0x334155, 0xef4444,
@@ -56,6 +56,7 @@ export class TrafficManager {
     const mesh = VehicleFactory.createVehicle(type, colorHex, {
       sharedLights: false,
     });
+    if (type === 'bike') VehicleFactory.addBikeRider(mesh);
     this.scene.add(mesh);
     mesh.rotation.order = 'YXZ';
 
@@ -82,7 +83,7 @@ export class TrafficManager {
       route: null,
       routeIdx: 0,
       routeDir: 1, // Always +1 forward progression along route stations
-      baseSpeed: 12 + Math.random() * 8.5,
+      baseSpeed: (12 + Math.random() * 8.5) * (type === 'truck' ? 0.8 : type === 'bike' ? 1.12 : 1),
       currentSpeed: 13,
       driverHostile: index % 3 === 0,
       isHijackFrozen: false,

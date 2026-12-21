@@ -148,11 +148,13 @@ export class Car {
     if (this.isAirVehicle()) return { r: 1.55, offsets: [0] };
     if (this.isBike()) return { r: 0.6, offsets: [0.55, -0.55] };
     if (this.vehicleType === 'monster') return { r: 1.7, offsets: [1.0, 0, -1.0] };
+    if (this.vehicleType === 'truck') return { r: 1.2, offsets: [2.6, 1.0, -1.0, -2.6] };
     return { r: 1.08, offsets: [1.3, 0, -1.3] };
   }
 
   getCockpitBaseY() {
     if (this.vehicleType === 'monster') return 1.24;
+    if (this.vehicleType === 'truck') return 1.35;
     if (this.vehicleType === 'suv') return 0.78;
     if (this.vehicleType === 'sports') return 0.58;
     if (this.vehicleType === 'plane') return 1.18;

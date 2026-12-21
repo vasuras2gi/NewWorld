@@ -1082,6 +1082,7 @@ export class ChunkManager {
       worldZ,
       clear: (wx, wz, w, d, pad) => isFootprintClearOfRoads(wx, wz, w, d, pad),
       height: getTerrainHeight,
+      activity: addOutdoorActivity,
       palm: addPalmTree,
       tree: addTree,
       slot: (sl) => buildingSlots.push(sl),
