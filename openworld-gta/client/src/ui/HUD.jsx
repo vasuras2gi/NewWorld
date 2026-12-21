@@ -86,7 +86,7 @@ export default function HUD() {
       }}>
         <div>FPS: {fps} | Calls: {drawCalls} | {clockText} | {weatherLabel}</div>
         <div style={{ color: "#bbb", marginTop: 2 }}>
-          F: Car | Space: Jump | V: Melee | Z: Guard | X: Roll | C: Crouch | Q: Cover | E: Pickup | 1-4: Guns | H: Sword | PARKOUR: run into walls/crates (vault, climb) • jump at ledge = grab • jump twice = flip • sprint-jump beside wall = wall-run • Jump+Back on wall = kick • C = drop | M: Map | J: Business | P: Empire | Y: Rob | /: Cheats
+          F: Car | Space: Jump | V: Melee | Z: Guard | X: Roll | C: Crouch | Q: Cover | E: Pickup | 1-4: Guns | H: Sword | PARKOUR: run into walls/crates (vault, climb) • jump at ledge = grab • jump twice = flip • sprint + C = slide • Jump while climbing = leap (A/D = sideways) • sprint-jump beside wall = wall-run • Jump+Back on wall = kick • C = drop | M: Map | J: Business | P: Empire | Y: Rob | /: Cheats
         </div>
         <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
           {!IS_TOUCH && <button

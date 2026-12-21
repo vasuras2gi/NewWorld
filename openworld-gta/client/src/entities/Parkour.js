@@ -111,6 +111,7 @@ export class Parkour {
     }
 
     switch (this.state) {
+      case "slide": return this.runSlide(delta, input, cm);
       case "vault": return this.runVault(delta);
       case "mantle": return this.runMantle(delta);
       case "climb": return this.runClimb(delta, input, cm, W, S, A, D, spaceJust);
@@ -122,6 +123,19 @@ export class Parkour {
     const hs = Math.hypot(p.vx, p.vz);
     let fx = -Math.sin(p.heading), fz = -Math.cos(p.heading);
     if (hs > 1.6) { fx = p.vx / hs; fz = p.vz / hs; }
+
+    // slide: sprint + crouch
+    const cDown = input.isPressed("KeyC") || input.isPressed("ControlLeft");
+    const cEdge = cDown && !this.cWas;
+    this.cWas = cDown;
+    if (p.isGrounded && hs > 5.2 && this.cool <= 0 && cEdge) {
+      this.state = "slide";
+      this.t = 0;
+      this.m = { fx, fz, sp: Math.min(10.5, hs * 1.12) };
+      p.heading = Math.atan2(-fx, -fz);
+      p.isCrouching = false;
+      return this.runSlide(delta, input, cm);
+    }
 
     // air flip (double jump)
     if (!p.isGrounded && spaceJust && !this.flipUsed && p.airTime > 0.12 && this.cool <= 0) {
@@ -237,6 +251,33 @@ export class Parkour {
     return true;
   }
 
+  // ------------------------------------------ SLIDE ------------------------------------------
+  runSlide(delta, input, cm) {
+    const p = this.p, m = this.m, pos = p.mesh.position;
+    this.t += delta;
+    const dur = 0.85, u = Math.min(1, this.t / dur);
+    const sp = m.sp * Math.pow(1 - u, 0.8) + 1.5;
+    const nx = pos.x + m.fx * sp * delta, nz = pos.z + m.fz * sp * delta;
+    const gy = this.ground(nx, nz, pos.y);
+    if (gy < pos.y - 0.7) { this.endMove(true); return false; } // slid off an edge
+    pos.x = nx; pos.z = nz; pos.y = gy;
+    p.isGrounded = true;
+    p.vx = m.fx * sp; p.vz = m.fz * sp;
+    this.prompt = "";
+    const w = smooth(0, 0.18, u) * (1 - smooth(0.78, 1, u));
+    this.drive(delta, { clip: "pk_slide", speed: 1, rotX: 0, ik: [] });
+    p.isGrounded = true;
+    p.airTime = 0;
+    if (u >= 1 || p.justPressed(input, "Space")) {
+      p.vx = m.fx * 5.5; p.vz = m.fz * 5.5;
+      this.state = "none"; this.m = null; this.t = 0;
+      p.isGrounded = true;
+      this.cool = 0.25;
+      if (w < 0) return false;
+    }
+    return true;
+  }
+
   // ------------------------------------------ MANTLE (ledge pull-up) ------------------------------------------
   startMantle(hit, fx, fz) {
     const p = this.p, pos = p.mesh.position;
@@ -313,7 +354,7 @@ export class Parkour {
       this.cool = 0.3;
       return false;
     }
-    this.prompt = "CLIMBING — W / hold Jump: up  •  Jump + Back: wall kick  •  C: drop";
+    this.prompt = "CLIMBING — W: up  •  A/D: shimmy  •  Jump: leap to next hold  •  Jump + Back: wall kick  •  C: drop";
     // reached the top? pull up
     if (hit.top - pos.y < 1.75) {
       this.startMantle(hit, dirx, dirz);
@@ -340,10 +381,35 @@ export class Parkour {
       this.cool = 0.45;
       return false;
     }
-    const up = W || input.isPressed("Space");
-    const vyT = up ? 2.5 : S ? -3.0 : 0;
     const rx = m.nz, rz = -m.nx;
-    const sh = (D ? 1 : 0) - (A ? 1 : 0);
+    if (spaceJust && !S && !(m.leap > 0)) {
+      // ledge leap: spring up (or across with A / D) to the next handhold
+      const lat = (D ? 1 : 0) - (A ? 1 : 0);
+      m.leap = 0.0001;
+      m.lx = lat * 1.9;
+      m.ly = lat ? 0.35 : 1.7;
+      m.lx0 = 0; m.ly0 = 0;
+    }
+    let sh = (D ? 1 : 0) - (A ? 1 : 0);
+    let vyT = (W || input.isPressed("Space")) ? 2.5 : S ? -3.0 : 0;
+    let leapW = 1;
+    if (m.leap > 0) {
+      m.leap += delta;
+      const lu = Math.min(1, m.leap / 0.42), e = lu * lu * (3 - 2 * lu);
+      const nxl = m.lx * e, nyl = m.ly * e + Math.sin(Math.PI * lu) * 0.28;
+      const dxl = nxl - m.lx0, dyl = nyl - m.ly0;
+      m.lx0 = nxl; m.ly0 = nyl;
+      const px = pos.x + rx * dxl, pz = pos.z + rz * dxl;
+      const chk = cm.rayBox(px, pz, dirx, dirz, 1.4, pos.y + dyl);
+      if (chk && (chk.nx || chk.nz)) { pos.x = px; pos.z = pz; pos.y += dyl; }
+      vyT = 0; sh = 0;
+      leapW = 1 - Math.sin(Math.PI * Math.min(1, lu * 1.15)) * 0.85;
+      if (lu >= 1) {
+        m.leap = 0;
+        const Cc = this.contacts; // regrip fresh holds
+        Cc.hl = pos.y + 1.8; Cc.hr = pos.y + 2.0; Cc.fl = pos.y + 0.25; Cc.fr = pos.y + 0.5;
+      }
+    }
     if (sh) {
       const nx = pos.x + rx * sh * 1.7 * delta, nz = pos.z + rz * sh * 1.7 * delta;
       const chk = cm.rayBox(nx, nz, dirx, dirz, 1.4, pos.y);
@@ -375,16 +441,16 @@ export class Parkour {
     const k = 1 - Math.exp(-16 * delta);
     for (const key in C) Dd[key] += (C[key] - Dd[key]) * k;
 
-    const moving = Math.abs(vyT) > 0.1 || sh;
+    const moving = Math.abs(vyT) > 0.1 || sh || m.leap > 0;
     this.cphase += delta * (moving ? 1.0 : 0);
     const wx = pos.x + dirx * 0.55, wz = pos.z + dirz * 0.55; // wall face
     const lat = (s, o) => [wx + rx * o * s, wz + rz * o * s];
     const [hlx, hlz] = lat(-1, 0.22), [hrx, hrz] = lat(1, 0.22), [flx, flz] = lat(-1, 0.14), [frx, frz] = lat(1, 0.14);
     const ik = [
-      { arm: true, side: -1, x: hlx, y: Dd.hl, z: hlz, w: 1 },
-      { arm: true, side: 1, x: hrx, y: Dd.hr, z: hrz, w: 1 },
-      { arm: false, side: -1, x: flx + dirx * 0.04, y: Dd.fl, z: flz + dirz * 0.04, w: 0.95 },
-      { arm: false, side: 1, x: frx + dirx * 0.04, y: Dd.fr, z: frz + dirz * 0.04, w: 0.95 },
+      { arm: true, side: -1, x: hlx, y: Dd.hl, z: hlz, w: leapW },
+      { arm: true, side: 1, x: hrx, y: Dd.hr, z: hrz, w: leapW },
+      { arm: false, side: -1, x: flx + dirx * 0.04, y: Dd.fl, z: flz + dirz * 0.04, w: 0.95 * leapW },
+      { arm: false, side: 1, x: frx + dirx * 0.04, y: Dd.fr, z: frz + dirz * 0.04, w: 0.95 * leapW },
     ];
     // torso sway follows whichever limb just re-gripped (clip phase advances with progress)
     const spd = moving ? (Math.abs(vyT) / 2.5) * 0.9 + (sh ? 0.4 : 0) : 0;
@@ -425,7 +491,18 @@ export class Parkour {
     const vy = m.vy - 2.9 * this.t;
     pos.y += vy * delta;
     p.heading = Math.atan2(-m.tx, -m.tz);
-    this.drive(delta, { clip: m.side > 0 ? "pk_wallrun_r" : "pk_wallrun_l", speed: 1, rotZ: -m.side * 0.2, rigZ: 0, ik: [] });
+    // feet run up the wall surface (treadmill strides in body space), inner hand skims the wall
+    const dx = -m.nx, dz = -m.nz, ph = this.t * 2.0;
+    const ik = [];
+    for (let f = 0; f < 2; f++) {
+      const u = (ph + f * 0.5) % 1;
+      let sOff, lift;
+      if (u < 0.55) { sOff = 0.42 - 0.84 * (u / 0.55); lift = 0; }
+      else { const v = (u - 0.55) / 0.45; sOff = -0.42 + 0.84 * v; lift = Math.sin(Math.PI * v); }
+      ik.push({ arm: false, side: f === 0 ? -1 : 1, x: pos.x + dx * (0.6 - 0.14 * lift) + m.tx * sOff, y: pos.y + 0.16 + 0.3 * lift, z: pos.z + dz * (0.6 - 0.14 * lift) + m.tz * sOff, w: 0.97 });
+    }
+    ik.push({ arm: true, side: m.side, x: pos.x + dx * 0.75 + m.tx * 0.3, y: pos.y + 1.0, z: pos.z + dz * 0.75 + m.tz * 0.3, w: 0.85 });
+    this.drive(delta, { clip: m.side > 0 ? "pk_wallrun_r" : "pk_wallrun_l", speed: 1, rotZ: m.side * 0.22, rigX: m.side * 0.03, ik });
     return true;
   }
 

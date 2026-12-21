@@ -116,6 +116,22 @@ export function buildParkourClips(C) {
     keys: wrKeys.map((k) => ({ ...k, pose: mirror(k.pose) })),
   };
 
+  // ---------------------------------------------------------------- SLIDE (loop-held) ----
+  const slideP = P({
+    pelvisY: 0.34, pelvisZ: 0.1, pelvis: [0.95, 0, 0.0], spine: [-0.15, 0, 0], head: [-0.35, 0, 0],
+    leftArm: [-0.7, 0, -0.5], lElbow: [0.5, 0, 0], rightArm: [-0.2, 0, 0.9], rElbow: [0.4, 0, 0],
+    leftLeg: [0.55, 0, -0.05], lKnee: [-0.1, 0, 0], rightLeg: [0.95, 0, 0.1], rKnee: [-2.0, 0, 0],
+  });
+  clips.pk_slide = {
+    id: "pk_slide", name: "Parkour Slide", category: "parkour", mask: "full", duration: 0.85, loop: false,
+    keys: [
+      K(0, P({ pelvisY: 0.62, pelvis: [0.4, 0, 0], spine: [-0.3, 0, 0], leftLeg: [0.9, 0, 0], lKnee: [-0.8, 0, 0], rightLeg: [-0.4, 0, 0], rKnee: [-0.9, 0, 0] }), FO),
+      K(0.2, slideP),
+      K(0.78, slideP),
+      K(1, P({ pelvisY: 0.7, pelvis: [0.3, 0, 0], spine: [-0.25, 0, 0], leftLeg: [0.8, 0, 0], lKnee: [-1.2, 0, 0], rightLeg: [0.3, 0, 0], rKnee: [-1.4, 0, 0] })),
+    ],
+  };
+
   // ---------------------------------------------------------------- FLIP (non-loop) ----
   // the whole-body rotation is applied by the controller about the centre of mass; this is the tuck
   clips.pk_flip = {
