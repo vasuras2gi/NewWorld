@@ -2105,8 +2105,8 @@ export class GameEngine {
     this.sunLight.position.set(50, 80, 40);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
-    this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.shadow.normalBias = 0.04;
+    this.sunLight.shadow.bias = -0.0008;
+    this.sunLight.shadow.normalBias = 0.09;
     this.sunLight.shadow.camera.near = 10;
     this.sunLight.shadow.camera.far = 220;
     const d = 42;

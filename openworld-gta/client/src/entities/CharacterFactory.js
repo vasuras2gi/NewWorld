@@ -454,6 +454,15 @@ export class CharacterFactory {
       },
     ];
 
+    if (!isFemale) {
+      for (const bx of [-0.10, 0.10, -0.17, 0.17])
+        pelvisParts.push({ geo: g.box, color: beltLeather, pos: [bx, 0.072, -0.098], scale: [0.014, 0.050, 0.012] });
+    }
+    pelvisParts.push(
+      { geo: g.box, color: tintHex(finalPants, 0.82), pos: [-0.092, 0.012, -0.099], rot: [0, 0, -0.35], scale: [0.070, 0.012, 0.012] },
+      { geo: g.box, color: tintHex(finalPants, 0.82), pos: [0.092, 0.012, -0.099], rot: [0, 0, 0.35], scale: [0.070, 0.012, 0.012] }
+    );
+
     if (isPolice) {
       pelvisParts.push(
         { geo: g.box, color: 0x11151d, pos: [0.154, 0.025, -0.02], scale: [0.050, 0.12, 0.078] },
@@ -586,6 +595,29 @@ export class CharacterFactory {
         geo: g.octa, color: tintHex(finalShirt, 0.78),
         pos: [0, 0.415, 0.092], scale: [0.21, 0.13, 0.14],
       });
+    }
+
+    if (!isSuit && !isAdventurer) {
+      // everyday-wear detail: folded collar, button placket, chest pocket with flap, hem band
+      const collarCol = isPolice ? 0x0a0f1a : isDoctor ? 0xffffff : tintHex(finalShirt, isWorker ? 0.9 : 1.12);
+      const lineCol = tintHex(finalShirt, 0.72);
+      torsoParts.push(
+        { geo: g.box, color: collarCol, pos: [-0.046, 0.455, -0.050], rot: [0.26, 0.36, -0.22], scale: [0.060, 0.040, 0.070] },
+        { geo: g.box, color: collarCol, pos: [0.046, 0.455, -0.050], rot: [0.26, -0.36, 0.22], scale: [0.060, 0.040, 0.070] }
+      );
+      if (!isWorker && !isGang) {
+        torsoParts.push(
+          { geo: g.box, color: lineCol, pos: [0, 0.27, -0.110], scale: [0.010, 0.30, 0.010] },
+          { geo: g.box, color: tintHex(finalShirt, 0.88), pos: [0.085, 0.31, -0.109], scale: [0.062, 0.062, 0.010] },
+          { geo: g.box, color: lineCol, pos: [0.085, 0.343, -0.1105], scale: [0.066, 0.008, 0.010] }
+        );
+      } else {
+        torsoParts.push(
+          { geo: g.box, color: tintHex(finalShirt, 0.82), pos: [-0.085, 0.29, -0.109], scale: [0.066, 0.070, 0.010] },
+          { geo: g.box, color: tintHex(finalShirt, 0.82), pos: [0.085, 0.29, -0.109], scale: [0.066, 0.070, 0.010] }
+        );
+      }
+      torsoParts.push({ geo: g.box, color: tintHex(finalShirt, 0.8), pos: [0, 0.052, -0.004], scale: [0.30, 0.026, 0.222] }); // hem band
     }
 
     const torsoMesh = mergeStylizedParts(torsoParts, this.bodyMat);

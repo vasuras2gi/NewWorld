@@ -141,13 +141,17 @@ export class PostFX {
           float rad = clamp(0.75 / z0, 0.003, 0.035);
           float ang = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831;
           float occ = 0.0;
+          // depth slope per pixel: oblique flat surfaces (roofs, roads seen from above) must not self-occlude
+          vec2 gz = vec2(dFdx(z0), dFdy(z0));
+          if (length(gz) > 0.3 + 0.03 * z0) return 1.0; // silhouette / steep edge: no AO here
+          vec2 pxs = vec2(abs(dFdx(uv.x)), abs(dFdy(uv.y)));
           for (int i = 0; i < 8; i++) {
             float fi = float(i);
             float a = ang + fi * 2.399;
             vec2 o = vec2(cos(a), sin(a)) * ((fi + 1.0) / 8.0) * rad;
             o.x /= uAspect;
             float zs = linZ(texture2D(tDepth, uv + o).r);
-            float diff = z0 - zs;
+            float diff = z0 + dot(gz, o / pxs) - zs;
             occ += step(0.05 + z0 * 0.004, diff) * smoothstep(1.8, 0.5, diff);
           }
           float fade = smoothstep(70.0, 25.0, z0);
