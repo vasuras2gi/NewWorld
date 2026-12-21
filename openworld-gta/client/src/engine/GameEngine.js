@@ -2033,13 +2033,13 @@ export class GameEngine {
       antialias: !this.isTouch,
       powerPreference: "high-performance",
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.35));
     this.renderer.setSize(
       this.container.clientWidth,
       this.container.clientHeight
     );
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.info.autoReset = false;
@@ -2065,7 +2065,7 @@ export class GameEngine {
     this._highT = 0;
     this._drs = 1;
     const dpr = window.devicePixelRatio || 1;
-    this.renderer.setPixelRatio(q === 0 ? Math.min(dpr, 0.85) : q === 1 ? Math.min(dpr, 1) : Math.min(dpr, 1.6));
+    this.renderer.setPixelRatio(q === 0 ? Math.min(dpr, 0.85) : q === 1 ? Math.min(dpr, 1) : Math.min(dpr, 1.35));
     this.usePostFX = q >= 2; // bloom / grading passes only on HIGH (or desktop)
     if (this.scene?.fog) {
       this.scene.fog.near = q === 0 ? 45 : 90;
@@ -2080,9 +2080,8 @@ export class GameEngine {
       this.chunkManager.sliceMs = q === 0 ? 3 : 5;
     }
     // fewer per-pixel lights on lighter presets (every light costs on every lit pixel)
-    const sl = this.dayNight?.streetLights;
-    if (sl) for (let i = 0; i < sl.length; i++) sl[i].visible = q >= 2 || i < 2;
-    if (this.renderer.shadowMap) this.renderer.shadowMap.type = q >= 2 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    if (this.dayNight) this.dayNight.lightCap = q >= 2 ? 4 : 2;
+    if (this.renderer.shadowMap) this.renderer.shadowMap.type = THREE.PCFShadowMap;
     if (this.sunLight) {
       this.sunLight.castShadow = q > 0;
       const sz = q === 1 ? 1024 : 2048;
@@ -2240,12 +2239,12 @@ export class GameEngine {
     const dx = cam.x - px, dy = cam.y - py, dz = cam.z - pz;
     const len = Math.hypot(dx, dy, dz);
     if (len < 0.5) return;
-    const steps = Math.ceil(len / 0.35);
+    const steps = Math.ceil(len / 0.6);
     let last = 0;
     for (let i = 1; i <= steps; i++) {
       const f = i / steps;
       const x = px + dx * f, y = py + dy * f, z = pz + dz * f;
-      if (cm.resolveCollision(x, z, 0.28, y - 0.9).hit) break;
+      if (cm.resolveCollision(x, z, 0.4, y - 0.9).hit) break;
       last = f;
     }
     if (last < 1) {
@@ -3210,7 +3209,7 @@ export class GameEngine {
   _applyRatio() {
     const dpr = window.devicePixelRatio || 1;
     const q = this.quality;
-    const base = q === 0 ? Math.min(dpr, 0.85) : q === 1 ? Math.min(dpr, 1) : Math.min(dpr, 1.6);
+    const base = q === 0 ? Math.min(dpr, 0.85) : q === 1 ? Math.min(dpr, 1) : Math.min(dpr, 1.35);
     this.renderer.setPixelRatio(base * (this._drs ?? 1));
     const w = this.container.clientWidth, h = this.container.clientHeight;
     this.renderer.setSize(w, h);

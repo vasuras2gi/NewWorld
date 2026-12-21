@@ -826,7 +826,7 @@ export class TrafficManager {
 
       if (this.world && (c.knock || c.mode === 'grid') && !c.destroyed && !c.fallen) {
         const wdx = c.mesh.position.x - playerPos.x, wdz = c.mesh.position.z - playerPos.z;
-        if (wdx * wdx + wdz * wdz < 6400) this.collideWorld(c, delta);
+        if (wdx * wdx + wdz * wdz < 3600) this.collideWorld(c, delta);
       }
 
       const targetPitch = getDrivePitch(

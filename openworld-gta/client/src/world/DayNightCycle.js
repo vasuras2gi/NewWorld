@@ -149,6 +149,12 @@ export class DayNightCycle {
 
     this.car.setHeadlights(lampFactor > 0.32);
 
+    const lampsOn = lampFactor > 0.05;
+    const cap = this.lightCap ?? this.streetLights.length;
+    for (let i = 0; i < this.streetLights.length; i++) {
+      const vis = lampsOn && i < cap;
+      if (this.streetLights[i].visible !== vis) this.streetLights[i].visible = vis; // off by day: shaders drop the point-light loop
+    }
     if (lampFactor > 0.05) {
       const nearest = this.chunkManager.getNearestStreetlights(playerX, playerZ, this.streetLights.length);
       const intensity = lampFactor * 95;

@@ -19,7 +19,7 @@ export class PostFX {
 
     // MSAA + depth texture: canvas antialias does not apply to render targets, so without
     // `samples` every edge is jagged on HIGH. Depth feeds the screen-space AO below.
-    this.sceneRT = new THREE.WebGLRenderTarget(w, h, { ...rtOpts, samples: 4 });
+    this.sceneRT = new THREE.WebGLRenderTarget(w, h, { ...rtOpts, samples: 2 });
     this.sceneRT.depthTexture = new THREE.DepthTexture(w, h);
     this.sceneRT.depthTexture.type = THREE.UnsignedIntType;
     this.bloomRT1 = new THREE.WebGLRenderTarget(Math.max(1, w >> 1), Math.max(1, h >> 1), rtOpts);
@@ -137,7 +137,7 @@ export class PostFX {
           float d0 = texture2D(tDepth, uv).r;
           if (d0 > 0.99999) return 1.0;
           float z0 = linZ(d0);
-          if (z0 > 70.0) return 1.0;
+          if (z0 > 48.0) return 1.0;
           float rad = clamp(0.75 / z0, 0.003, 0.035);
           float ang = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831;
           float occ = 0.0;
@@ -145,17 +145,17 @@ export class PostFX {
           vec2 gz = vec2(dFdx(z0), dFdy(z0));
           if (length(gz) > 0.3 + 0.03 * z0) return 1.0; // silhouette / steep edge: no AO here
           vec2 pxs = vec2(abs(dFdx(uv.x)), abs(dFdy(uv.y)));
-          for (int i = 0; i < 8; i++) {
+          for (int i = 0; i < 6; i++) {
             float fi = float(i);
             float a = ang + fi * 2.399;
-            vec2 o = vec2(cos(a), sin(a)) * ((fi + 1.0) / 8.0) * rad;
+            vec2 o = vec2(cos(a), sin(a)) * ((fi + 1.0) / 6.0) * rad;
             o.x /= uAspect;
             float zs = linZ(texture2D(tDepth, uv + o).r);
             float diff = z0 + dot(gz, o / pxs) - zs;
             occ += step(0.05 + z0 * 0.004, diff) * smoothstep(1.8, 0.5, diff);
           }
-          float fade = smoothstep(70.0, 25.0, z0);
-          return 1.0 - (occ / 8.0) * uAO * fade;
+          float fade = smoothstep(48.0, 18.0, z0);
+          return 1.0 - (occ / 6.0) * uAO * fade;
         }
 
         void main() {

@@ -811,7 +811,8 @@ export class NPCManager {
   }
 
   snapToGround(npc, chunkManager = null) {
-    if (chunkManager) {
+    // wall collision every other tick per NPC (walkers move < 0.1 m per tick): halves the broad-phase cost with 100+ pedestrians
+    if (chunkManager && ((npc._snapTick = (npc._snapTick | 0) + 1) & 1) === 0) {
       const col = chunkManager.resolveCollision(
         npc.mesh.position.x,
         npc.mesh.position.z,

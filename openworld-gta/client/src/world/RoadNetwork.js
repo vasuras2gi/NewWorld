@@ -344,7 +344,7 @@ export class RoadNetwork {
       this.group.add(glowMesh);
     }
 
-    // roadside lamp posts + power lines: one instanced mesh per 120 m tile (frustum-culled) so each pole can break
+    // roadside lamp posts + power lines: one instanced mesh per 360 m tile (frustum-culled) so each pole can break
     this._buildUtilityMeshes();
 
     this.structParts.length = 0;
@@ -1019,7 +1019,7 @@ export class RoadNetwork {
   // wire segments are kept as per-tile instance data so a car can knock a single post (and its wires) down.
   addRoadsideUtilities(stations, { halfW, totalHalfW, junctions, bridgeFlags, closed, count }) {
     const tileOf = (x, z) => {
-      const k = `${Math.floor(x / 120)},${Math.floor(z / 120)}`;
+      const k = `${Math.floor(x / 360)},${Math.floor(z / 360)}`;
       let t = this._utilTiles.get(k);
       if (!t) this._utilTiles.set(k, (t = { posts: [], heads: [], wires: [], post: [], head: [], wire: [] }));
       return t;
