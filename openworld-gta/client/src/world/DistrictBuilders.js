@@ -25,8 +25,8 @@ function helpers(ctx) {
     D: (color, x, y, z, sx, sy, sz, rot) => detail.push({ geo: p.box, color, pos: [x, y, z], scale: [sx, sy, sz], rot }),
     G: (color, x, y, z, sx, sy, sz, rot) => glow.push({ geo: p.box, color, pos: [x, y, z], scale: [sx, sy, sz], rot }),
     C: (geo, color, x, y, z, sx, sy, sz, rot, bucket = arch) => bucket.push({ geo, color, pos: [x, y, z], scale: [sx, sy, sz], rot }),
-    solid: (x, z, hx, hz, topY) =>
-      colliders.push({ minX: worldX + x - hx, maxX: worldX + x + hx, minZ: worldZ + z - hz, maxZ: worldZ + z + hz, maxY: topY }),
+    solid: (x, z, hx, hz, topY, minY) =>
+      colliders.push({ minX: worldX + x - hx, maxX: worldX + x + hx, minZ: worldZ + z - hz, maxZ: worldZ + z + hz, maxY: topY, top: topY, minY: minY }),
   };
 }
 
@@ -297,7 +297,7 @@ export function desertBlock(ctx, lx, lz, seed, r) {
     G(rnd() > 0.5 ? 0xfacc15 : 0xf43f5e, lx, y + h + 1.0, lz, w + 0.8, 0.3, d + 0.8);
     C(p.roofPyramid, 0xfacc15, lx, y + h + 3.0, lz, w * 0.7, 4.6, d * 0.7);
     G(0xffffff, lx, y + h + 9, lz, 0.4, 7, 0.4);
-    ctx.colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: y + h + 0.9 });
+    ctx.colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: y + h + 0.9, top: y + h });
   } else if (r < 0.86) {
     // NEON SIGN PYLONS
     for (let i = 0; i < 3; i++) {
@@ -1095,6 +1095,242 @@ export function realismDetails(ctx, lx, lz, seed, district) {
           D(pick(rnd, [0x15803d, 0x111827]), x, y + 0.4, z, 0.7, 0.8, 0.6);
           D(0x111827, x + 0.7, y + 0.35, z + 0.1, 0.6, 0.7, 0.55);
           G(pick(rnd, [0xf43f5e, 0x22d3ee, 0xfacc15]), x, y + 1.6, z + 0.5, 1.6, 0.5, 0.03);
+      }
+    }
+  }
+}
+
+// ------------------------------------------------------------------------------------
+//  BOUNDARY WALLS / FENCES - compound walls, chain-link, picket fences, hedges with gates.
+//  Solid (collidable) and kept clear of roads; every side has gate gaps so lanes stay walkable.
+// ------------------------------------------------------------------------------------
+const WALL_STYLE = {
+  meerut: { h: 1.9, col: 0xe7d9b8, cap: 0x9a3412, pillar: 0xd6c39a, p: 0.55 },
+  slums: { h: 2.2, col: 0x0ea5a5, cap: 0x475569, pillar: 0x64748b, p: 0.5, vary: [0x0ea5a5, 0xe11d74, 0xd97706, 0x94a3b8, 0x7c3aed] },
+  industrial: { h: 2.4, col: 0x6b7280, cap: 0x1f2937, pillar: 0x4b5563, p: 0.6, mesh: true },
+  cyberpunk: { h: 1.15, col: 0x1e293b, cap: 0x22d3ee, pillar: 0x0f172a, p: 0.4, glow: true },
+  desert: { h: 1.6, col: 0xd9b382, cap: 0xb98f5f, pillar: 0xc9a06c, p: 0.5 },
+  grove: { h: 1.1, col: 0xf8fafc, cap: 0xe2e8f0, pillar: 0xe2e8f0, p: 0.6, picket: true },
+  downtown: { h: 0.95, col: 0x166534, cap: 0x14532d, pillar: 0x14532d, p: 0.3, hedge: true },
+  civic: { h: 0.95, col: 0x166534, cap: 0x14532d, pillar: 0x14532d, p: 0.35, hedge: true },
+};
+
+export function boundaryWalls(ctx, lx, lz, seed, district) {
+  const st = WALL_STYLE[district];
+  if (!st) return;
+  const rnd = makeRng(seed ^ 0x51ed27);
+  const { worldX, worldZ, clear, height } = ctx;
+  const { B, G, solid } = helpers(ctx);
+  const OFF = 7.7, SEG = 3.4;
+  for (let side = 0; side < 4; side++) {
+    if (rnd() > st.p) continue;
+    const alongX = side < 2; // side 0/1: wall runs along X at z = lz -/+ OFF ; 2/3: runs along Z
+    const sgn = side % 2 === 0 ? -1 : 1;
+    const gate = Math.floor(rnd() * 4);
+    for (let i = 0; i < 4; i++) {
+      if (i === gate || (rnd() < 0.12)) continue; // gate / broken section
+      const t = -SEG * 1.5 + i * SEG;
+      const x = alongX ? lx + t : lx + sgn * OFF;
+      const z = alongX ? lz + sgn * OFF : lz + t;
+      if (Math.abs(x) > 33 || Math.abs(z) > 33) continue;
+      const wx = worldX + x, wz = worldZ + z;
+      const hw = alongX ? SEG * 0.5 : 0.35, hd = alongX ? 0.35 : SEG * 0.5;
+      if (!clear(wx, wz, hw * 2 + 0.6, hd * 2 + 0.6, 0.5)) continue;
+      const y = height(wx, wz);
+      const col = st.vary ? st.vary[Math.floor(rnd() * st.vary.length)] : st.col;
+      const sx = alongX ? SEG : 0.28, sz = alongX ? 0.28 : SEG;
+      if (st.mesh) { // chain-link: thin low plinth + posts + fine wire panel
+        B(st.pillar, x, y + 0.25, z, sx, 0.5, sz);
+        B(col, x, y + st.h * 0.5 + 0.25, z, alongX ? SEG : 0.05, st.h - 0.5, alongX ? 0.05 : SEG);
+        B(st.cap, x, y + st.h, z, sx, 0.1, sz);
+      } else if (st.picket) {
+        B(col, x, y + 0.75, z, alongX ? SEG : 0.06, 0.08, alongX ? 0.06 : SEG);
+        B(col, x, y + 0.45, z, alongX ? SEG : 0.06, 0.08, alongX ? 0.06 : SEG);
+        for (let k = 0; k < 6; k++) {
+          const o = -SEG / 2 + (k + 0.5) * (SEG / 6);
+          B(col, alongX ? x + o : x, y + 0.55, alongX ? z : z + o, 0.09, 1.1, 0.09);
+        }
+      } else if (st.hedge) {
+        B(st.col, x, y + st.h / 2, z, sx + 0.5, st.h, sz + 0.5);
+        B(0x22c55e, x, y + st.h, z, sx + 0.3, 0.2, sz + 0.3);
+      } else {
+        B(col, x, y + st.h / 2, z, sx, st.h, sz);
+        B(st.cap, x, y + st.h + 0.06, z, sx + 0.14, 0.12, sz + 0.14);
+        if (st.glow) G(st.cap, x, y + st.h - 0.12, z, sx + 0.02, 0.08, sz + 0.02);
+      }
+      // pillar at the start of each segment
+      const px = alongX ? x - SEG / 2 : x, pz = alongX ? z : z - SEG / 2;
+      B(st.pillar, px, y + st.h / 2 + 0.1, pz, 0.42, st.h + 0.2, 0.42);
+      solid(x, z, hw, hd, y + st.h);
+    }
+  }
+}
+
+// ------------------------------------------------------------------------------------
+//  PARKOUR PLAYGROUND - rooftop bridges / gaps / floating platforms, roof props, scaffold towers,
+//  concrete obstacle courses and climbable rock towers + cliff faces.
+//  Everything here is built from walkable-top colliders ("top" / "minY") the Parkour system reads.
+// ------------------------------------------------------------------------------------
+const ROOF_DISTRICTS = new Set(["downtown", "cyberpunk", "industrial", "meerut", "civic", "mall", "grove", "desert", "frost"]);
+const ROCK_DISTRICTS = new Set(["mountains", "hills", "forest", "frost", "jungle", "alptown"]);
+
+export function parkourExtras(ctx, district, cx, cz, slots) {
+  const rnd = makeRng((cx * 73856093) ^ (cz * 19349663) ^ 0x7a3c19);
+  const { worldX, worldZ, clear, height, colliders } = ctx;
+  const { B, G, solid } = helpers(ctx);
+  const slab = (x, z, hx, hz, top, thick = 0.3) => {
+    colliders.push({ minX: worldX + x - hx, maxX: worldX + x + hx, minZ: worldZ + z - hz, maxZ: worldZ + z + hz, maxY: top + 0.9, top, minY: top - thick - 0.05 });
+  };
+
+  // ---------- rooftops: props, bridges, gaps, floating hop platforms ----------
+  if (ROOF_DISTRICTS.has(district) && slots.length) {
+    const roofs = slots.filter((s) => s.h >= 5);
+    for (const s of roofs) {
+      const y = s.baseY + s.h;
+      const n = rnd() < 0.55 ? 1 + Math.floor(rnd() * 2) : 0;
+      for (let i = 0; i < n; i++) {
+        const x = s.lx + (rnd() - 0.5) * (s.w - 3.4), z = s.lz + (rnd() - 0.5) * (s.d - 3.4);
+        const k = rnd();
+        if (k < 0.5) { // AC unit
+          B(0x9ca3af, x, y + 0.6, z, 1.8, 1.2, 1.5); B(0x374151, x, y + 1.22, z, 1.5, 0.08, 1.2);
+          solid(x, z, 0.9, 0.75, y + 1.2);
+        } else if (k < 0.8) { // stacked crates (vault + step)
+          B(0xb45309, x, y + 0.65, z, 1.4, 1.3, 1.4); B(0x92400e, x + 1.5, y + 0.4, z + 0.3, 1.2, 0.8, 1.2);
+          solid(x, z, 0.7, 0.7, y + 1.3); solid(x + 1.5, z + 0.3, 0.6, 0.6, y + 0.8);
+        } else { // water tank on legs: a high perch
+          B(0x57534e, x, y + 1.1, z, 2.4, 2.2, 2.4); B(0x7c2d12, x, y + 2.3, z, 2.6, 0.2, 2.6);
+          solid(x, z, 1.3, 1.3, y + 2.4);
+        }
+      }
+    }
+    let made = 0;
+    for (let i = 0; i < roofs.length && made < 6; i++) {
+      for (let j = i + 1; j < roofs.length && made < 6; j++) {
+        const a = roofs[i], b = roofs[j];
+        const ya = a.baseY + a.h, yb = b.baseY + b.h;
+        const lo = Math.min(ya, yb), dH = Math.abs(ya - yb);
+        if (lo < 5) continue;
+        const ax0 = a.lx - a.w / 2, ax1 = a.lx + a.w / 2, az0 = a.lz - a.d / 2, az1 = a.lz + a.d / 2;
+        const bx0 = b.lx - b.w / 2, bx1 = b.lx + b.w / 2, bz0 = b.lz - b.d / 2, bz1 = b.lz + b.d / 2;
+        const gapX = Math.max(ax0, bx0) - Math.min(ax1, bx1);
+        const gapZ = Math.max(az0, bz0) - Math.min(az1, bz1);
+        const ovZ = Math.min(az1, bz1) - Math.max(az0, bz0);
+        const ovX = Math.min(ax1, bx1) - Math.max(ax0, bx0);
+        let axis = null, gap = 0, xC = 0, zC = 0;
+        if (gapX > 0.8 && gapX <= 6.5 && ovZ >= 3.5) { axis = "x"; gap = gapX; xC = (Math.min(ax1, bx1) + Math.max(ax0, bx0)) / 2; zC = (Math.max(az0, bz0) + Math.min(az1, bz1)) / 2; }
+        else if (gapZ > 0.8 && gapZ <= 6.5 && ovX >= 3.5) { axis = "z"; gap = gapZ; zC = (Math.min(az1, bz1) + Math.max(az0, bz0)) / 2; xC = (Math.max(ax0, bx0) + Math.min(ax1, bx1)) / 2; }
+        if (!axis) continue;
+        const r = rnd();
+        const len = gap + 1.4;
+        const sx = axis === "x" ? len : 1.7, sz = axis === "x" ? 1.7 : len;
+        if (dH <= 2.2 && r < 0.5) { // plank / pipe bridge
+          B(0x6b4f2a, xC, lo - 0.15, zC, sx, 0.3, sz);
+          B(0x374151, xC + (axis === "x" ? 0 : 0.85), lo + 0.45, zC + (axis === "x" ? 0.85 : 0), axis === "x" ? len : 0.06, 0.9, axis === "x" ? 0.06 : len);
+          B(0x374151, xC - (axis === "x" ? 0 : 0.85), lo + 0.45, zC - (axis === "x" ? 0.85 : 0), axis === "x" ? len : 0.06, 0.9, axis === "x" ? 0.06 : len);
+          slab(xC, zC, sx / 2, sz / 2, lo);
+          made++;
+        } else if (dH > 2.2 && dH <= 7 && gap <= 5.2 && r < 0.75) { // floating hop platform half-way up
+          const ym = lo + dH * 0.5;
+          B(0x9a3412, xC, ym - 0.15, zC, 2.4, 0.3, 2.4);
+          B(0xfacc15, xC, ym + 0.02, zC, 2.5, 0.05, 0.2);
+          slab(xC, zC, 1.2, 1.2, ym);
+          made++;
+        } else if (r < 0.9) { // plain jump gap: mark the take-off edges with hazard stripes
+          const ex = axis === "x" ? Math.min(ax1, bx1) - 0.2 : xC, ez = axis === "x" ? zC : Math.min(az1, bz1) - 0.2;
+          G(0xfacc15, ex, lo + 0.04, ez, axis === "x" ? 0.35 : 3, 0.06, axis === "x" ? 3 : 0.35);
+          made++;
+        }
+      }
+    }
+  }
+
+  // ---------- ground level: scaffold towers + obstacle courses ----------
+  const urbanLike = ROOF_DISTRICTS.has(district) || district === "park";
+  const tryPlace = (w, d) => {
+    for (let k = 0; k < 8; k++) {
+      const x = (rnd() - 0.5) * 50, z = (rnd() - 0.5) * 50;
+      if (Math.abs(x) + w / 2 > 33 || Math.abs(z) + d / 2 > 33) continue;
+      if (slots.some((s) => Math.abs(x - s.lx) < s.w / 2 + w / 2 + 1 && Math.abs(z - s.lz) < s.d / 2 + d / 2 + 1)) continue;
+      if (!clear(worldX + x, worldZ + z, w + 2, d + 2, 1.2)) continue;
+      return { x, z, y: height(worldX + x, worldZ + z) };
+    }
+    return null;
+  };
+
+  if (urbanLike && rnd() < (district === "park" ? 1 : 0.42)) {
+    const at = tryPlace(6.4, 6.4);
+    if (at) { // spiral scaffold tower: slabs at 2.8 / 5.4 / 8.0 / 10.6 m, a crate to start the climb
+      const levels = [[0, 0, 2.8], [1, 0, 5.4], [1, 1, 8.0], [0, 1, 10.6]];
+      const y0 = at.y, cell = 3.0;
+      for (const [gx, gz, hgt] of levels) {
+        const x = at.x + (gx - 0.5) * cell, z = at.z + (gz - 0.5) * cell;
+        B(0x8b6b3d, x, y0 + hgt - 0.15, z, 2.7, 0.3, 2.7);
+        B(0xfacc15, x, y0 + hgt + 0.02, z, 2.75, 0.05, 0.14);
+        for (const [px, pz] of [[-1.25, -1.25], [1.25, -1.25], [-1.25, 1.25], [1.25, 1.25]]) B(0x4b5563, x + px, y0 + hgt / 2 - 0.2, z + pz, 0.16, hgt + 0.4, 0.16);
+        B(0x4b5563, x, y0 + hgt - 0.6, z - 1.25, 2.5, 0.1, 0.1);
+        slab(x, z, 1.35, 1.35, y0 + hgt);
+      }
+      const cxp = at.x - cell * 0.5 - 1.9, czp = at.z - cell * 0.5;
+      B(0xb45309, cxp, y0 + 0.65, czp, 1.5, 1.3, 1.5);
+      solid(cxp, czp, 0.75, 0.75, y0 + 1.3);
+    }
+  }
+
+  const courseChance = district === "park" ? 1 : district === "grove" || district === "mall" || district === "civic" ? 0.8 : urbanLike ? 0.3 : 0;
+  if (rnd() < courseChance) {
+    const reps = district === "park" ? 2 : 1;
+    for (let rep = 0; rep < reps; rep++) {
+      const at = tryPlace(16, 5);
+      if (!at) continue;
+      // a line of concrete blocks with different sizes / heights and jump gaps between them
+      let x = at.x - 7;
+      const hs = [0.7, 1.2, 1.8, 2.5, 3.2, 2.2, 1.4];
+      for (let i = 0; i < hs.length; i++) {
+        const w = 1.8 + rnd() * 1.6, d = 1.8 + rnd() * 2.4, h = hs[i];
+        const z = at.z + (rnd() - 0.5) * 1.2;
+        x += w / 2;
+        B(0x9ca3af, x, at.y + h / 2 - 0.1, z, w, h + 0.2, d);
+        B(0xe5e7eb, x, at.y + h + 0.03, z, w + 0.1, 0.1, d + 0.1);
+        solid(x, z, w / 2, d / 2, at.y + h);
+        x += w / 2 + 1.2 + rnd() * 1.6;
+      }
+      // long low wall + a tall slab for wall-runs / climbs
+      B(0x78716c, at.x, at.y + 0.5, at.z + 4.0, 9, 1.0, 0.5); solid(at.x, at.z + 4.0, 4.5, 0.25, at.y + 1.0);
+      if (rnd() < 0.7) { B(0x6b7280, at.x + 3, at.y + 2.2, at.z - 4.2, 7, 4.4, 0.6); solid(at.x + 3, at.z - 4.2, 3.5, 0.3, at.y + 4.4); }
+    }
+  }
+
+  // ---------- mountains & forests: rock towers and climbable cliff faces ----------
+  if (ROCK_DISTRICTS.has(district)) {
+    if (rnd() < 0.6) {
+      const at = tryPlace(8, 8);
+      if (at) {
+        const dir = rnd() * Math.PI * 2;
+        let x = at.x, z = at.z, top = at.y;
+        const rock = [0x6b7280, 0x78716c, 0x57534e, 0x8b8178];
+        for (let i = 0; i < 5; i++) {
+          const w = 4.4 - i * 0.45, d = 3.8 - i * 0.3;
+          top += 2.2 + rnd() * 0.5;
+          const ground = height(worldX + x, worldZ + z);
+          B(pick(rnd, rock), x, (ground - 3 + top) / 2, z, w, top - ground + 3, d, [0, rnd() * 0.4, 0]);
+          B(0xa8a29e, x, top + 0.04, z, w * 0.9, 0.12, d * 0.9);
+          solid(x, z, w / 2, d / 2, top);
+          x += Math.cos(dir) * 2.6; z += Math.sin(dir) * 2.6;
+        }
+      }
+    }
+    if (rnd() < 0.5) {
+      const at = tryPlace(8, 4);
+      if (at) { // cliff slab with two jutting ledges
+        const H = 11 + rnd() * 8;
+        B(0x6b6258, at.x, at.y + H / 2 - 1.5, at.z, 8, H + 3, 3.4);
+        B(0x8b8178, at.x, at.y + H + 0.04, at.z, 7.4, 0.12, 2.8);
+        solid(at.x, at.z, 4, 1.7, at.y + H);
+        for (const f of [0.38, 0.68]) {
+          const yy = at.y + H * f;
+          B(0x7a7065, at.x + (f < 0.5 ? -2 : 2), yy - 0.2, at.z + 2.5, 2.6, 0.4, 2.2);
+          slab(at.x + (f < 0.5 ? -2 : 2), at.z + 2.5, 1.3, 1.1, yy, 0.4);
+        }
       }
     }
   }

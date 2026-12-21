@@ -12,6 +12,7 @@ import { CoverSystem } from "../physics/CoverSystem";
 import { AnimationController } from "../animation/AnimationController";
 import { animLibrary } from "../animation/AnimationClips";
 import { getTerrainHeight } from "../world/Terrain";
+import { Parkour } from "./Parkour";
 
 const getWalkSurfaceY = (x, z, refY = 0) =>
   window.__SURFACE_HEIGHT__
@@ -36,6 +37,7 @@ export class Player {
     this.crouchSpeed = 3.2;
 
     this.vy = 0;
+    this.parkour = new Parkour(this);
     this.isGrounded = true;
     this.airTime = 0;
     this.isCrouching = false;
@@ -1369,11 +1371,30 @@ export class Player {
       }
     }
 
-    const groundY = getWalkSurfaceY(
+    // ---- parkour: vault / ledge mantle / wall climb / wall run (takes over the frame while active) ----
+    if (this.parkour.update(delta, input, camYaw, chunkManager, spaceJust)) return;
+
+    let groundY = getWalkSurfaceY(
       this.mesh.position.x,
       this.mesh.position.z,
       this.mesh.position.y,
     );
+    if (chunkManager) {
+      // stand on roofs, crates, walls and platforms (anything with a walkable top)
+      const sup = chunkManager.getSupportY(
+        this.mesh.position.x,
+        this.mesh.position.z,
+        this.mesh.position.y,
+        0.7 + Math.max(0, -this.vy * delta),
+      );
+      if (sup > groundY) groundY = sup;
+    }
+    if (this.isGrounded && this.mesh.position.y - groundY > 0.6 && this.rollTimer <= 0) {
+      // walked off an edge: start falling instead of snapping down
+      this.isGrounded = false;
+      this.vy = 0;
+      this.airTime = 0.05;
+    }
     if (!this.isGrounded) {
       this.airTime += delta;
       const grav = (this.superJump ? 10.5 : 22.5) * (this.activeStrike ? 0.3 : 1); // hang in the air through air strikes
@@ -1385,6 +1406,19 @@ export class Player {
         this.lastLandImpact = Math.max(0, -this.vy);
         this.vy = 0;
         this.isGrounded = true;
+        this.parkour.onLand();
+        // parkour roll: soak up a hard landing when moving
+        if (this.lastLandImpact > 9.5 && this.lastLandImpact < 26 && Math.hypot(this.vx, this.vz) > 2.5 && !this.superJump && this.rollTimer <= 0) {
+          const sp = Math.hypot(this.vx, this.vz);
+          this.rollDirX = this.vx / sp;
+          this.rollDirZ = this.vz / sp;
+          this.heading = Math.atan2(-this.rollDirX, -this.rollDirZ);
+          this.mesh.rotation.y = this.heading;
+          this.rollTimer = 0.54;
+          this.rollCooldown = 0.3;
+          this.anim.playAction("combat_roll");
+          this.lastLandImpact = 0;
+        }
         if (this.airTime > 0.25 && !this.anim.isActionPlaying()) {
           const landClip = animLibrary.bindings?.events?.onLand || "jump_land";
           this.anim.playAction(landClip);
@@ -1680,6 +1714,7 @@ export class Player {
     }
 
     this.anim.update(delta);
+    this.parkour.applyAirPose(delta);
     if (this.flyBlend > 0.01) this.applyFlightPose(delta, 0);
 
     // Guard (hold Z): hands up, chin tucked. GameEngine.damagePlayer reduces incoming damage.

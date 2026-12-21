@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { TextureFactory } from "./TextureFactory";
 import { mergeColoredParts } from "../utils/GeometryMerger";
 import { getDistrict, getTerrainHeight, ROAD_CONFIG, WORLD_BOUNDS, riverInfluence, getMountainTown, MOUNTAIN_TOWNS } from "./Terrain";
-import { slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutBlock, meerutLandmarks, cityClutter, realismDetails } from "./DistrictBuilders";
+import { slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutBlock, meerutLandmarks, cityClutter, realismDetails, boundaryWalls, parkourExtras } from "./DistrictBuilders";
 import { RoadNetwork } from "./RoadNetwork";
 import { InteriorBuilder } from "./InteriorBuilder";
 
@@ -1117,6 +1117,7 @@ export class ChunkManager {
         const streetSide = bz === 0 ? "N" : bz === 3 ? "S" : bx === 0 ? "W" : "E";
 
         if (district !== "jungle") realismDetails(lifeCtx, lx, lz, seed, district);
+        boundaryWalls(lifeCtx, lx, lz, seed, district);
         if (furnitureDistricts.has(district)) {
           addStreetFurniture(lx, lz, r1, r2, r3, district === "cyberpunk");
         }
@@ -1149,7 +1150,7 @@ export class ChunkManager {
           const cyberNeon = [0x00f5ff, 0xff007f, 0xbc13fe, 0x39ff14, 0xffbe0b][Math.floor(r2 * 5)];
 
           buildingSlots.push({ lx, lz, baseY, w, h, d, r: 0.14, g: 0.16, b: 0.24 });
-          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9 });
+          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9, top: baseY + h });
 
           addBuildingPortal({
             lx, lz, baseY, w, h, d, side: streetSide,
@@ -1218,7 +1219,7 @@ export class ChunkManager {
           const h = 5.5 + r1 * 6.5;
           const wood = r2 > 0.5 ? [0.74, 0.55, 0.40] : [0.88, 0.80, 0.70];
           buildingSlots.push({ lx, lz, baseY, w, h, d, r: wood[0], g: wood[1], b: wood[2] });
-          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9 });
+          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9, top: baseY + h });
           addBuildingPortal({ lx, lz, baseY, w, h, d, side: streetSide, style: "villa" });
           archParts.push(
             { geo: p.roofPyramid, color: 0xf8fafc, pos: [lx, baseY + h + 1.9, lz], scale: [w * 1.18, 3.8, d * 1.18] },
@@ -1270,7 +1271,7 @@ export class ChunkManager {
           const shade = 0.68 + r2 * 0.36;
 
           buildingSlots.push({ lx, lz, baseY, w, h, d, r: shade * 0.88, g: shade * 0.96, b: shade * 1.10 });
-          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9 });
+          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9, top: baseY + h });
 
           addBuildingPortal({
             lx, lz, baseY, w, h, d, side: streetSide,
@@ -1310,7 +1311,7 @@ export class ChunkManager {
           const stucco = [0xf5ebe0, 0xede0d4, 0xe2e8f0, 0xfef3c7, 0xdbeafe][Math.floor(r2 * 5)];
           const colObj = new THREE.Color(stucco);
           buildingSlots.push({ lx, lz, baseY, w, h, d, r: colObj.r, g: colObj.g, b: colObj.b });
-          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9 });
+          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9, top: baseY + h });
           addBuildingPortal({ lx, lz, baseY, w, h, d, side: streetSide, style: "villa" });
           archParts.push({
             geo: p.roofPyramid,
@@ -1340,7 +1341,7 @@ export class ChunkManager {
           const d = 10.8;
           const h = 7.6 + r1 * 5.2;
           buildingSlots.push({ lx, lz, baseY, w, h, d, r: 0.60, g: 0.64, b: 0.68 });
-          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9 });
+          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9, top: baseY + h });
           addBuildingPortal({ lx, lz, baseY, w, h, d, side: streetSide, style: "warehouse" });
           archParts.push({ geo: p.roofPyramid, color: 0x475569, pos: [lx, baseY + h + 1.5, lz], scale: [w * 1.03, 3.0, d * 1.03] });
           addDumpster(lx + 4.4, lz - 5.6, 0);
@@ -1364,7 +1365,7 @@ export class ChunkManager {
           ];
           const bt = brickTints[Math.floor(r2 * brickTints.length)];
           buildingSlots.push({ lx, lz, baseY, w, h, d, r: bt[0], g: bt[1], b: bt[2] });
-          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9 });
+          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9, top: baseY + h });
           addBuildingPortal({
             lx, lz, baseY, w, h, d, side: streetSide, style: "apartment",
             accentColor: awningColors[Math.floor(r3 * awningColors.length)],
@@ -1380,6 +1381,8 @@ export class ChunkManager {
         }
       }
     }
+
+    parkourExtras(lifeCtx, district, cx, cz, buildingSlots);
 
     if (buildingSlots.length > 0) {
       const instancedBuildings = new THREE.InstancedMesh(
@@ -1510,6 +1513,68 @@ export class ChunkManager {
     return candidates.slice(0, maxCount);
   }
 
+  // Highest walkable top (roof / crate / wall / platform) under (x,z) that the feet can reach this frame
+  getSupportY(x, z, refY, step = 0.7, r = 0.2) {
+    let best = -Infinity;
+    const cx = Math.floor(x / this.chunkSize);
+    const cz = Math.floor(z / this.chunkSize);
+    const lim = refY + step;
+    const test = (b) => {
+      const t = b.top;
+      if (t === undefined || t > lim || t <= best) return;
+      if (b.minY !== undefined && b.minY > refY + 1.8) return;
+      if (x < b.minX - r || x > b.maxX + r || z < b.minZ - r || z > b.maxZ + r) return;
+      best = t;
+    };
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const boxes = this.chunkColliders.get(`${cx + dx},${cz + dz}`);
+        if (boxes) for (let i = 0; i < boxes.length; i++) test(boxes[i]);
+      }
+    }
+    for (let i = 0; i < this.extraColliders.length; i++) test(this.extraColliders[i]);
+    return best;
+  }
+
+  // 2D ray vs. the walkable-top colliders: nearest solid face ahead (for vault / mantle / climb / wall-run)
+  rayBox(x, z, dx, dz, maxD, feetY) {
+    const cx = Math.floor(x / this.chunkSize);
+    const cz = Math.floor(z / this.chunkSize);
+    let best = null;
+    const test = (b) => {
+      if (b.top === undefined || b.top <= feetY + 0.35) return;
+      if (b.minY !== undefined && b.minY > feetY + 1.9) return;
+      let tmin = 0, tmax = maxD, nx = 0, nz = 0;
+      // X slab
+      if (Math.abs(dx) < 1e-6) { if (x < b.minX || x > b.maxX) return; }
+      else {
+        let t1 = (b.minX - x) / dx, t2 = (b.maxX - x) / dx, n = -Math.sign(dx);
+        if (t1 > t2) { const tt = t1; t1 = t2; t2 = tt; }
+        if (t1 > tmin) { tmin = t1; nx = n; nz = 0; }
+        if (t2 < tmax) tmax = t2;
+        if (tmin > tmax) return;
+      }
+      if (Math.abs(dz) < 1e-6) { if (z < b.minZ || z > b.maxZ) return; }
+      else {
+        let t1 = (b.minZ - z) / dz, t2 = (b.maxZ - z) / dz, n = -Math.sign(dz);
+        if (t1 > t2) { const tt = t1; t1 = t2; t2 = tt; }
+        if (t1 > tmin) { tmin = t1; nz = n; nx = 0; }
+        if (t2 < tmax) tmax = t2;
+        if (tmin > tmax) return;
+      }
+      if (tmin > maxD) return;
+      if (!best || tmin < best.dist) best = { dist: tmin, out: tmax, nx, nz, top: b.top, box: b };
+    };
+    for (let ddx = -1; ddx <= 1; ddx++) {
+      for (let ddz = -1; ddz <= 1; ddz++) {
+        const boxes = this.chunkColliders.get(`${cx + ddx},${cz + ddz}`);
+        if (boxes) for (let i = 0; i < boxes.length; i++) test(boxes[i]);
+      }
+    }
+    for (let i = 0; i < this.extraColliders.length; i++) test(this.extraColliders[i]);
+    return best;
+  }
+
   resolveCollision(x, z, radius = 1.55, refY = 0) {
     let newX = x;
     let newZ = z;
@@ -1526,7 +1591,8 @@ export class ChunkManager {
 
           for (let i = 0; i < boxes.length; i++) {
             const b = boxes[i];
-            if (b.maxY !== undefined && refY > b.maxY - 0.2) continue;
+            if (b.maxY !== undefined && refY > (b.top !== undefined ? b.top - 0.12 : b.maxY - 0.2)) continue;
+            if (b.minY !== undefined && refY + 1.8 < b.minY) continue;
             const closestX = Math.max(b.minX, Math.min(newX, b.maxX));
             const closestZ = Math.max(b.minZ, Math.min(newZ, b.maxZ));
             const distX = newX - closestX;
@@ -1546,7 +1612,8 @@ export class ChunkManager {
 
       for (let i = 0; i < this.extraColliders.length; i++) {
         const b = this.extraColliders[i];
-        if (refY > b.maxY - 0.2) continue;
+        if (refY > (b.top !== undefined ? b.top - 0.12 : b.maxY - 0.2)) continue;
+        if (b.minY !== undefined && refY + 1.8 < b.minY) continue;
         const ex = Math.max(b.minX, Math.min(newX, b.maxX));
         const ez = Math.max(b.minZ, Math.min(newZ, b.maxZ));
         const ddx = newX - ex, ddz = newZ - ez;

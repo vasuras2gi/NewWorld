@@ -334,6 +334,10 @@ export class GameEngine {
     this.prevLmb = false;
     this.prevRmb = false;
     this.camYaw = 0;
+    this.camZoom = 1;
+    this.camCine = false;
+    this._lastFootPos = new THREE.Vector3();
+    this._camT = 0;
     this.camPitch = 0.32;
 
     // Scratch Vectors / Quaternions for zero-GC FP Camera & Mirror math
@@ -2066,9 +2070,20 @@ export class GameEngine {
       if (e.code === "Tab") {
         e.preventDefault();
         this.toggleCameraView();
-      }
+      } else if (e.code === "BracketLeft") this.adjustCamZoom(-0.12);
+      else if (e.code === "BracketRight") this.adjustCamZoom(0.12);
+      else if (e.code === "KeyO") this.toggleCinematic();
     };
     window.addEventListener("keydown", this.onKeyDown);
+    this.onWheelZoom = (e) => {
+      if (this.studioOpen || this.mapOpen || document.pointerLockElement !== this.renderer.domElement) return;
+      this.adjustCamZoom(Math.sign(e.deltaY) * 0.1);
+    };
+    window.addEventListener("wheel", this.onWheelZoom, { passive: true });
+    window.__CAM__ = {
+      zoom: (d) => this.adjustCamZoom(d),
+      cine: () => this.toggleCinematic(),
+    };
 
     this.onCanvasClick = () => {
       if (this.studioOpen) return;
@@ -2133,6 +2148,16 @@ export class GameEngine {
   };
 
   // keep the 3rd-person camera from poking through walls: march pivot -> camera and stop at the first solid
+  adjustCamZoom(d) {
+    this.camZoom = THREE.MathUtils.clamp((this.camZoom || 1) + d, 0.55, 1.9);
+    this.showToast?.(`Camera distance ${Math.round(this.camZoom * 100)}%`);
+  }
+
+  toggleCinematic() {
+    this.camCine = !this.camCine;
+    this.showToast?.(this.camCine ? "Cinematic camera ON (follow + sway)" : "Cinematic camera OFF");
+  }
+
   clipCamera(px, py, pz, cam) {
     const cm = this.chunkManager;
     const dx = cam.x - px, dy = cam.y - py, dz = cam.z - pz;
@@ -2484,7 +2509,9 @@ export class GameEngine {
           .copy(this.car.mesh.quaternion)
           .multiply(this._fpLookQuat);
       } else {
-        const autoAlignDelay = this.car.isAirVehicle() ? 900 : 2000;
+        this._camT += rawDelta;
+        const spdR = Math.min(1, Math.abs(this.car.speed) / (this.car.specs?.maxSpeed || 48));
+        const autoAlignDelay = this.camCine ? 250 : 900;
         if (
           dx === 0 &&
           dy === 0 &&
@@ -2495,8 +2522,8 @@ export class GameEngine {
             Math.sin(activeHeading - this.camYaw),
             Math.cos(activeHeading - this.camYaw)
           );
-          this.camYaw += diff * (1 - Math.exp(-3.8 * rawDelta));
-          const restPitch = this.car.isAirVehicle() ? 0.22 : 0.32;
+          this.camYaw += diff * (1 - Math.exp(-(this.camCine ? 2.2 + spdR * 2.4 : 2.8 + spdR * 3.2) * rawDelta));
+          const restPitch = this.car.isAirVehicle() ? 0.22 : this.camCine ? 0.2 : 0.3;
           this.camPitch = THREE.MathUtils.lerp(
             this.camPitch,
             restPitch,
@@ -2504,7 +2531,7 @@ export class GameEngine {
           );
         }
 
-        const dist =
+        const baseDist =
           this.car.vehicleType === "plane"
             ? 16.5
             : this.car.vehicleType === "heli"
@@ -2514,30 +2541,40 @@ export class GameEngine {
                 : this.car.isBike()
                   ? 7.8
                   : 11.5;
+        const dist = baseDist * this.camZoom * (this.camCine ? 0.92 : 1) + spdR * (this.camCine ? 3.2 : 1.6);
         const lookYOff = this.car.isAirVehicle()
           ? 2.1
           : this.car.isBike()
             ? 1.3
             : 1.8;
 
+        const sway = this.camCine ? Math.sin(this._camT * 0.55) * 0.9 * (0.4 + spdR) : 0;
         const camX =
-          activePos.x + Math.sin(this.camYaw) * Math.cos(this.camPitch) * dist;
+          activePos.x + Math.sin(this.camYaw + sway * 0.05) * Math.cos(this.camPitch) * dist;
         const camZ =
-          activePos.z + Math.cos(this.camYaw) * Math.cos(this.camPitch) * dist;
+          activePos.z + Math.cos(this.camYaw + sway * 0.05) * Math.cos(this.camPitch) * dist;
         const camMinY = getSurfaceY(camX, camZ, activePos.y) + 0.65;
         this.tempCamPos.set(
           camX,
           Math.max(
             camMinY,
-            activePos.y + lookYOff + Math.sin(this.camPitch) * dist
+            activePos.y + lookYOff + Math.sin(this.camPitch) * dist + (this.camCine ? Math.sin(this._camT * 0.8) * 0.25 : 0)
           ),
           camZ
         );
+        this.clipCamera(activePos.x, activePos.y + lookYOff, activePos.z, this.tempCamPos);
         this.camera.position.lerp(
           this.tempCamPos,
-          1 - Math.exp(-10 * rawDelta)
+          1 - Math.exp(-(this.camCine ? 6.5 : 10) * rawDelta)
         );
-        this.camera.lookAt(activePos.x, activePos.y + lookYOff, activePos.z);
+        this.clipCamera(activePos.x, activePos.y + lookYOff, activePos.z, this.camera.position);
+        // look slightly ahead of the car (GTA-style), more in cinematic mode
+        const la = (this.camCine ? 1.6 : 0.7) * spdR * Math.sign(this.car.speed || 1);
+        this.camera.lookAt(
+          activePos.x - Math.sin(activeHeading) * la,
+          activePos.y + lookYOff,
+          activePos.z - Math.cos(activeHeading) * la
+        );
       }
     } else {
       // ON-FOOT MODE (Supports Third-Person, First-Person FPS & Seamless Walk-In Interiors!)
@@ -2588,9 +2625,9 @@ export class GameEngine {
         const li = this.player.lastLandImpact || 0;
         if (li > 0) {
           this.player.lastLandImpact = 0;
-          if (li > 17 && !this.player.superJump && !this.player.isFlying) {
+          if (li > 24 && !this.player.superJump && !this.player.isFlying) {
             // hard landing from height: tumble with real joints, take fall damage
-            this.startPlayerRagdoll(this.player.vx * 0.8, this.player.vz * 0.8, 2.2, Math.min(60, (li - 15) * 3.2));
+            this.startPlayerRagdoll(this.player.vx * 0.8, this.player.vz * 0.8, 2.2, Math.min(70, (li - 20) * 3.4));
           }
         }
       }
@@ -2700,6 +2737,16 @@ export class GameEngine {
             : isGun
               ? 4.1
               : 4.8;
+          if (!isAiming) dist *= this.camZoom;
+          // GTA-style follow: while running forward and not touching the camera, drift behind the character
+          const fdx = activePos.x - this._lastFootPos.x, fdz = activePos.z - this._lastFootPos.z;
+          this._lastFootPos.copy(activePos);
+          this._camT += rawDelta;
+          const runningFwd = Math.hypot(fdx, fdz) / Math.max(rawDelta, 1e-3) > 1.8 && (this.input.keys["KeyW"] || this.input.keys["ArrowUp"]) && !this.input.keys["KeyS"];
+          if (runningFwd && dx === 0 && dy === 0 && !isAiming && !this.player.inCover && !this.currentInterior && performance.now() - this.input.lastMouseMove > (this.camCine ? 600 : 1400)) {
+            const dY = Math.atan2(Math.sin(activeHeading - this.camYaw), Math.cos(activeHeading - this.camYaw));
+            this.camYaw += dY * (1 - Math.exp(-(this.camCine ? 2.0 : 1.1) * rawDelta));
+          }
           // Smoothly pull 3rd-person camera slightly closer inside open buildings for crisp indoor view
           if (this.currentInterior && !isAiming) {
             dist = Math.min(dist, 3.35);
@@ -2733,8 +2780,10 @@ export class GameEngine {
           this.clipCamera(pivotX, pivotY, pivotZ, this.tempCamPos);
           this.camera.position.lerp(
             this.tempCamPos,
-            1 - Math.exp(-16 * rawDelta)
+            1 - Math.exp(-(this.camCine ? 9 : 16) * rawDelta)
           );
+          this.clipCamera(pivotX, pivotY, pivotZ, this.camera.position);
+          if (this.camCine && !isAiming) this.camera.position.y += Math.sin(this._camT * 0.7) * 0.05;
 
           const lookX =
             pivotX - Math.sin(this.camYaw) * Math.cos(this.camPitch) * 30;
@@ -2944,7 +2993,9 @@ export class GameEngine {
     gs.vehicle = this.mode === "car" ? (this.car.isAirVehicle() ? "air" : this.car.isBike() ? "bike" : "car") : "foot";
     gs.weapon = this.player.activeWeapon;
     gs.inv = this.player.inventory;
+    if (!this.currentPrompt && this.player.parkour?.prompt) this.currentPrompt = this.player.parkour.prompt;
     gs.prompt = this.currentPrompt || "";
+    gs.cine = this.camCine;
     this._enemyT = (this._enemyT || 0) - delta;
     if (this._enemyT <= 0) {
       this._enemyT = 0.15;
@@ -3029,6 +3080,8 @@ export class GameEngine {
     delete window.__ANIM_STUDIO__;
     delete window.__CHEATS__;
     delete window.__SETQUALITY__;
+    delete window.__CAM__;
+    window.removeEventListener("wheel", this.onWheelZoom);
     delete window.__SURFACE_HEIGHT__;
 
     this.postFX?.destroy();

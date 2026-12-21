@@ -428,6 +428,12 @@ export default function TouchControls() {
             <div key={t} onPointerDown={(e) => { e.preventDefault(); f(); }} style={{ ...base, position: "relative", width: 44, height: 36, borderRadius: 8, fontSize: 9, background: "rgba(15,23,42,0.6)" }}>{t}</div>
           ))}
         </div>
+        {/* camera: distance in / out + cinematic follow */}
+        <div style={{ position: "absolute", top: 142, left: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+          <div onPointerDown={(e) => { e.preventDefault(); window.__CAM__?.zoom(-0.14); }} style={{ ...base, position: "relative", width: 40, height: 34, borderRadius: 10, fontSize: 9, background: "rgba(15,23,42,0.6)" }}>CAM<br />NEAR</div>
+          <div onPointerDown={(e) => { e.preventDefault(); window.__CAM__?.zoom(0.14); }} style={{ ...base, position: "relative", width: 40, height: 34, borderRadius: 10, fontSize: 9, background: "rgba(15,23,42,0.6)" }}>CAM<br />FAR</div>
+          <div onPointerDown={(e) => { e.preventDefault(); window.__CAM__?.cine(); }} style={{ ...base, position: "relative", width: 40, height: 34, borderRadius: 10, fontSize: 9, background: window.__GAME_STATE__?.cine ? "rgba(34,211,238,0.6)" : "rgba(15,23,42,0.6)" }}>CINE<br />{window.__GAME_STATE__?.cine ? "ON" : "OFF"}</div>
+        </div>
         <div style={{ position: "absolute", top: 8, left: 112, display: "flex", gap: 6 }}>
           <div onPointerDown={(e) => { e.preventDefault(); setInfo((v) => !v); }} style={{ ...base, position: "relative", width: 40, height: 36, borderRadius: 18, fontSize: 16, fontStyle: "italic", background: info ? "rgba(34,211,238,0.6)" : "rgba(15,23,42,0.6)" }}>i</div>
           <div onPointerDown={(e) => { e.preventDefault(); try { document.documentElement.requestFullscreen?.(); screen.orientation?.lock?.("landscape").catch(() => {}); } catch { /* ignore */ } }} style={{ ...base, position: "relative", width: 40, height: 36, borderRadius: 18, fontSize: 9, background: "rgba(15,23,42,0.6)" }}>FULL</div>
