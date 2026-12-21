@@ -249,6 +249,8 @@ export class RoadNetwork {
     this.cellSize = 20;
     this.deckGrid = new Map();
     this.wallGrid = new Map();
+    this._gridVer = 0;
+    this._wnCache = new Map();
     this._checkedIds = new Set();
     this._nextColliderId = 1;
 
@@ -338,6 +340,7 @@ export class RoadNetwork {
   }
 
   registerInGrid(grid, entry, cx, cz, radius) {
+    this._gridVer++;
     const minX = Math.floor((cx - radius) / this.cellSize);
     const maxX = Math.floor((cx + radius) / this.cellSize);
     const minZ = Math.floor((cz - radius) / this.cellSize);
@@ -1312,57 +1315,66 @@ export class RoadNetwork {
     return deckY > groundY ? deckY : groundY;
   }
 
+  // the 3x3 cells of wall lists around a cell, cached (string keys + Map lookups every call were a hot spot with many NPCs)
+  _wallNeighbors(gx, gz) {
+    const key = gx * 100003 + gz;
+    let e = this._wnCache.get(key);
+    if (e && e.ver === this._gridVer) return e.lists;
+    if (this._wnCache.size > 900) this._wnCache.clear();
+    const lists = [];
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const l = this.wallGrid.get(`${gx + dx},${gz + dz}`);
+        if (l && l.length) lists.push(l);
+      }
+    }
+    this._wnCache.set(key, { ver: this._gridVer, lists });
+    return lists;
+  }
+
   resolveRoadColliders(x, z, radius = 1.55, refY = 0) {
     let newX = x;
     let newZ = z;
     let hit = false;
+    const r2 = radius * radius;
 
     for (let pass = 0; pass < 2; pass++) {
-      const gx = Math.floor(newX / this.cellSize);
-      const gz = Math.floor(newZ / this.cellSize);
-      this._checkedIds.clear();
+      if (pass === 1 && !hit) break; // nothing pushed us in pass 1: pass 2 would find the same nothing
+      const lists = this._wallNeighbors(Math.floor(newX / this.cellSize), Math.floor(newZ / this.cellSize));
+      for (let li = 0; li < lists.length; li++) {
+        const list = lists[li];
+        for (let i = 0; i < list.length; i++) {
+          const w = list[i];
+          if (refY + 1.6 < w.minY || refY > w.maxY) continue;
 
-      for (let dx = -1; dx <= 1; dx++) {
-        for (let dz = -1; dz <= 1; dz++) {
-          const list = this.wallGrid.get(`${gx + dx},${gz + dz}`);
-          if (!list) continue;
+          const rx = newX - w.cx;
+          const rz = newZ - w.cz;
+          const lx = rx * w.cos - rz * w.sin;
+          const lz = rx * w.sin + rz * w.cos;
 
-          for (let i = 0; i < list.length; i++) {
-            const w = list[i];
-            if (this._checkedIds.has(w.id)) continue;
-            this._checkedIds.add(w.id);
+          const cx = Math.max(-w.halfW, Math.min(lx, w.halfW));
+          const cz = Math.max(-w.halfL, Math.min(lz, w.halfL));
+          const dlx = lx - cx;
+          const dlz = lz - cz;
+          const dSq = dlx * dlx + dlz * dlz;
 
-            if (refY + 1.6 < w.minY || refY > w.maxY) continue;
-
-            const rx = newX - w.cx;
-            const rz = newZ - w.cz;
-            const lx = rx * w.cos - rz * w.sin;
-            const lz = rx * w.sin + rz * w.cos;
-
-            const cx = Math.max(-w.halfW, Math.min(lx, w.halfW));
-            const cz = Math.max(-w.halfL, Math.min(lz, w.halfL));
-            const dlx = lx - cx;
-            const dlz = lz - cz;
-            const dSq = dlx * dlx + dlz * dlz;
-
-            if (dSq < radius * radius) {
-              hit = true;
-              let pushX = 0;
-              let pushZ = 0;
-              if (dSq < 1e-6) {
-                const penX = w.halfW - Math.abs(lx);
-                const penZ = w.halfL - Math.abs(lz);
-                if (penX < penZ) pushX = (lx >= 0 ? 1 : -1) * (penX + radius);
-                else pushZ = (lz >= 0 ? 1 : -1) * (penZ + radius);
-              } else {
-                const dist = Math.sqrt(dSq);
-                const overlap = radius - dist;
-                pushX = (dlx / dist) * overlap;
-                pushZ = (dlz / dist) * overlap;
-              }
-              newX += pushX * w.cos + pushZ * w.sin;
-              newZ += -pushX * w.sin + pushZ * w.cos;
+          if (dSq < r2) {
+            hit = true;
+            let pushX = 0;
+            let pushZ = 0;
+            if (dSq < 1e-6) {
+              const penX = w.halfW - Math.abs(lx);
+              const penZ = w.halfL - Math.abs(lz);
+              if (penX < penZ) pushX = (lx >= 0 ? 1 : -1) * (penX + radius);
+              else pushZ = (lz >= 0 ? 1 : -1) * (penZ + radius);
+            } else {
+              const dist = Math.sqrt(dSq);
+              const overlap = radius - dist;
+              pushX = (dlx / dist) * overlap;
+              pushZ = (dlz / dist) * overlap;
             }
+            newX += pushX * w.cos + pushZ * w.sin;
+            newZ += -pushX * w.sin + pushZ * w.cos;
           }
         }
       }

@@ -174,6 +174,31 @@ export class NPCManager {
     }
   }
 
+  // Engagement ring: only the closest few hostile NPCs actually fight at once; the rest circle at a distance
+  // and step in as soon as one of the fighters goes down (keeps fights readable and the frame rate steady).
+  rankEngaged(delta, pp) {
+    this._rankT = (this._rankT || 0) - delta;
+    if (this._rankT > 0) return;
+    this._rankT = 0.25;
+    const buf = this._rankBuf || (this._rankBuf = []);
+    buf.length = 0;
+    for (let i = 0; i < this.npcs.length; i++) {
+      const n = this.npcs[i];
+      n._wait = false;
+      if (n.state !== "aggro" || !n.mesh.visible) continue;
+      const dx = n.mesh.position.x - pp.x, dz = n.mesh.position.z - pp.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > 48 * 48) continue;
+      n._rd = d2;
+      buf.push(n);
+    }
+    const q = window.__GAME_STATE__?.gfx ?? 2;
+    const cap = q === 0 ? 3 : q === 1 ? 5 : 6;
+    if (buf.length <= cap) return;
+    buf.sort((a, b) => a._rd - b._rd);
+    for (let i = cap; i < buf.length; i++) buf[i]._wait = true;
+  }
+
   // cinematic gunfights: only a few shooters fire at once, the rest hold cover / reposition
   tryShotToken(n) {
     const now = performance.now() / 1000;
@@ -1825,6 +1850,7 @@ export class NPCManager {
     this.clock = (this.clock || 0) + delta;
     this._pp.x = playerPos.x;
     this._pp.z = playerPos.z;
+    this.rankEngaged(delta, playerPos);
     for (const g of ["red", "green"]) {
       if (this.gangHeat[g] > 0) {
         this.gangHeat[g] -= delta;
@@ -2404,7 +2430,14 @@ export class NPCManager {
           }
 
           const chaseSpd = n.legInjured ? 2.1 : 5.2;
-          if (distToPlayer > 2.25 && !n.anim.isActionPlaying()) {
+          if (n._wait && distToPlayer < 11) {
+            // waiting for a free slot: keep a ring distance, back off if too close, drift sideways
+            const sideX = -toPz / distToPlayer, sideZ = toPx / distToPlayer;
+            const away = distToPlayer < 8 ? -2.6 : 0;
+            n.mesh.position.x += (sideX * n.strafeDir * 1.5 + (toPx / distToPlayer) * away) * delta;
+            n.mesh.position.z += (sideZ * n.strafeDir * 1.5 + (toPz / distToPlayer) * away) * delta;
+            if (!n.anim.isActionPlaying()) n.anim.setBase(n.strafeDir > 0 ? "strafe_right" : "strafe_left", 0.7);
+          } else if (distToPlayer > 2.25 && !n.anim.isActionPlaying()) {
             n.mesh.position.x += (toPx / distToPlayer) * chaseSpd * delta;
             n.mesh.position.z += (toPz / distToPlayer) * chaseSpd * delta;
             n.anim.setBase(n.legInjured ? "limp_walk" : "run", 0.94);
@@ -2455,6 +2488,7 @@ export class NPCManager {
           n.attackCooldown -= delta;
           if (
             playerOnFoot &&
+            !n._wait &&
             distToPlayer <= 2.45 &&
             n.attackCooldown <= 0 &&
             !n.anim.isActionPlaying()

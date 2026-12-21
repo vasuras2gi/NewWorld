@@ -25,7 +25,15 @@ export class ChunkManager {
     this.maxChunkIdx = ROAD_CONFIG.finiteChunkRadius;
     this.renderDistance = 2;
     this.activeChunks = new Map();
-    this.chunkColliders = new Map();
+    // versioned Map: any set / delete / clear invalidates the neighbour-box cache used by resolveCollision
+    const owner = this;
+    this._colVer = 0;
+    this._nbCache = new Map();
+    this.chunkColliders = new (class extends Map {
+      set(k, v) { owner._colVer++; return super.set(k, v); }
+      delete(k) { owner._colVer++; return super.delete(k); }
+      clear() { owner._colVer++; return super.clear(); }
+    })();
     this.chunkLamps = new Map();
     this.chunkMeta = new Map();
     this.chunkInteriors = new Map();
@@ -1587,37 +1595,49 @@ export class ChunkManager {
     return best;
   }
 
+  _neighborBoxes(cx, cz) {
+    const key = cx * 100003 + cz;
+    const e = this._nbCache.get(key);
+    if (e && e.ver === this._colVer) return e.lists;
+    if (this._nbCache.size > 400) this._nbCache.clear();
+    const lists = [];
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const boxes = this.chunkColliders.get(`${cx + dx},${cz + dz}`);
+        if (boxes && boxes.length) lists.push(boxes);
+      }
+    }
+    this._nbCache.set(key, { ver: this._colVer, lists });
+    return lists;
+  }
+
   resolveCollision(x, z, radius = 1.55, refY = 0) {
     let newX = x;
     let newZ = z;
     let hit = false;
+    const r2 = radius * radius;
 
     for (let pass = 0; pass < 2; pass++) {
-      const cx = Math.floor(newX / this.chunkSize);
-      const cz = Math.floor(newZ / this.chunkSize);
+      if (pass === 1 && !hit) break; // pass 2 only re-checks after something pushed us
+      const lists = this._neighborBoxes(Math.floor(newX / this.chunkSize), Math.floor(newZ / this.chunkSize));
+      for (let li = 0; li < lists.length; li++) {
+        const boxes = lists[li];
+        for (let i = 0; i < boxes.length; i++) {
+          const b = boxes[i];
+          if (b.maxY !== undefined && refY > (b.top !== undefined ? b.top - 0.12 : b.maxY - 0.2)) continue;
+          if (b.minY !== undefined && refY + 1.8 < b.minY) continue;
+          const closestX = Math.max(b.minX, Math.min(newX, b.maxX));
+          const closestZ = Math.max(b.minZ, Math.min(newZ, b.maxZ));
+          const distX = newX - closestX;
+          const distZ = newZ - closestZ;
+          const distSq = distX * distX + distZ * distZ;
 
-      for (let dx = -1; dx <= 1; dx++) {
-        for (let dz = -1; dz <= 1; dz++) {
-          const boxes = this.chunkColliders.get(`${cx + dx},${cz + dz}`);
-          if (!boxes) continue;
-
-          for (let i = 0; i < boxes.length; i++) {
-            const b = boxes[i];
-            if (b.maxY !== undefined && refY > (b.top !== undefined ? b.top - 0.12 : b.maxY - 0.2)) continue;
-            if (b.minY !== undefined && refY + 1.8 < b.minY) continue;
-            const closestX = Math.max(b.minX, Math.min(newX, b.maxX));
-            const closestZ = Math.max(b.minZ, Math.min(newZ, b.maxZ));
-            const distX = newX - closestX;
-            const distZ = newZ - closestZ;
-            const distSq = distX * distX + distZ * distZ;
-
-            if (distSq < radius * radius) {
-              hit = true;
-              const dist = Math.sqrt(distSq) || 0.001;
-              const overlap = radius - dist;
-              newX += (distX / dist) * overlap;
-              newZ += (distZ / dist) * overlap;
-            }
+          if (distSq < r2) {
+            hit = true;
+            const dist = Math.sqrt(distSq) || 0.001;
+            const overlap = radius - dist;
+            newX += (distX / dist) * overlap;
+            newZ += (distZ / dist) * overlap;
           }
         }
       }
@@ -1630,7 +1650,7 @@ export class ChunkManager {
         const ez = Math.max(b.minZ, Math.min(newZ, b.maxZ));
         const ddx = newX - ex, ddz = newZ - ez;
         const dsq = ddx * ddx + ddz * ddz;
-        if (dsq < radius * radius) {
+        if (dsq < r2) {
           hit = true;
           const dd = Math.sqrt(dsq) || 0.001;
           newX += (ddx / dd) * (radius - dd);
@@ -1638,12 +1658,7 @@ export class ChunkManager {
         }
       }
 
-      const roadCol = this.roadNetwork.resolveRoadColliders(
-        newX,
-        newZ,
-        radius,
-        refY
-      );
+      const roadCol = this.roadNetwork.resolveRoadColliders(newX, newZ, radius, refY);
       if (roadCol.hit) {
         newX = roadCol.x;
         newZ = roadCol.z;
