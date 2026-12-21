@@ -86,6 +86,12 @@ export class ChunkManager {
 
     this.buildingGeo = new THREE.BoxGeometry(1, 1, 1);
     this.buildingGeo.translate(0, 0.5, 0);
+    {
+      // roof (+Y) face: sample one plain concrete texel instead of the window grid (no shimmering windows on roofs)
+      const uv = this.buildingGeo.attributes.uv;
+      for (let i = 8; i < 12; i++) uv.setXY(i, 82 / 512, 1 - 76 / 1024);
+      uv.needsUpdate = true;
+    }
     this.buildingMat = new THREE.MeshStandardMaterial({
       map: TextureFactory.getBuildingTexture(),
       roughnessMap: TextureFactory.getBuildingRoughnessTexture(),
@@ -1457,7 +1463,7 @@ export class ChunkManager {
             [0.88, 0.74, 0.66],
           ];
           const bt = brickTints[Math.floor(r2 * brickTints.length)];
-          buildingSlots.push({ lx, lz, baseY, w, h, d, r: bt[0], g: bt[1], b: bt[2], dress: true });
+          buildingSlots.push({ lx, lz, baseY, w, h, d, r: bt[0], g: bt[1], b: bt[2], dress: true, capped: true });
           colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9, top: baseY + h });
           addBuildingPortal({
             lx, lz, baseY, w, h, d, side: streetSide, style: "apartment",
@@ -1491,6 +1497,7 @@ export class ChunkManager {
         const light = hexOf(b.r, b.g, b.b, 0.85, 0.2);
         const dark = hexOf(b.r, b.g, b.b, 0.5, 0.0);
         const top = baseY + h;
+        const rb = b.capped ? 0.7 : 0; // roof clutter sits on the cap when the building has one
         const tall = h > 22;
         // ground plinth + cornice band + parapet rim
         archParts.push({ geo: p.box, color: dark, pos: [lx, baseY + 0.3, lz], scale: [w + 0.34, 0.6, d + 0.34] });
@@ -1516,30 +1523,30 @@ export class ChunkManager {
         for (let k = 0; k < nAC; k++) {
           const ax = lx + (rr() * 2 - 1) * mx, az = lz + (rr() * 2 - 1) * mz;
           archParts.push(
-            { geo: p.box, color: 0x9ca3af, pos: [ax, top + 1.35, az], scale: [1.7, 0.75, 1.2] },
-            { geo: p.cyl, color: 0x374151, pos: [ax - 0.3, top + 1.82, az], scale: [0.7, 0.16, 0.7] }
+            { geo: p.box, color: 0x9ca3af, pos: [ax, top + rb + 0.4, az], scale: [1.7, 0.75, 1.2] },
+            { geo: p.cyl, color: 0x374151, pos: [ax - 0.3, top + rb + 0.85, az], scale: [0.7, 0.16, 0.7] }
           );
         }
         if (rr() < 0.55) { // stair / elevator bulkhead
           const bx = lx + (rr() * 2 - 1) * mx * 0.7, bz = lz + (rr() * 2 - 1) * mz * 0.7;
           archParts.push(
-            { geo: p.box, color: light, pos: [bx, top + 2.0, bz], scale: [2.6, 2.2, 2.4] },
-            { geo: p.box, color: 0x1f2937, pos: [bx, top + 1.5, bz + 1.22], scale: [0.9, 1.5, 0.06] }
+            { geo: p.box, color: light, pos: [bx, top + rb + 1.1, bz], scale: [2.6, 2.2, 2.4] },
+            { geo: p.box, color: 0x1f2937, pos: [bx, top + rb + 0.75, bz + 1.22], scale: [0.9, 1.5, 0.06] }
           );
         }
         if (h > 14 && rr() < 0.6) { // water tank on legs
           const tx = lx + (rr() * 2 - 1) * mx, tz = lz + (rr() * 2 - 1) * mz;
           for (const lx2 of [-0.6, 0.6]) for (const lz2 of [-0.6, 0.6])
-            archParts.push({ geo: p.box, color: 0x4b5563, pos: [tx + lx2, top + 1.3, tz + lz2], scale: [0.14, 1.9, 0.14] });
+            archParts.push({ geo: p.box, color: 0x4b5563, pos: [tx + lx2, top + rb + 0.95, tz + lz2], scale: [0.14, 1.9, 0.14] });
           archParts.push(
-            { geo: p.cyl, color: 0x7c4a2a, pos: [tx, top + 3.0, tz], scale: [1.9, 1.7, 1.9] },
-            { geo: p.roofPyramid, color: 0x5b3320, pos: [tx, top + 4.2, tz], scale: [2.1, 0.8, 2.1] }
+            { geo: p.cyl, color: 0x7c4a2a, pos: [tx, top + rb + 2.6, tz], scale: [1.9, 1.7, 1.9] },
+            { geo: p.roofPyramid, color: 0x5b3320, pos: [tx, top + rb + 3.85, tz], scale: [2.1, 0.8, 2.1] }
           );
         }
         if (tall) { // antenna mast with a red beacon
           const mx2 = lx + (rr() * 2 - 1) * (w / 4), mz2 = lz + (rr() * 2 - 1) * (d / 4);
-          archParts.push({ geo: p.cyl, color: 0x6b7280, pos: [mx2, top + 5.2, mz2], scale: [0.18, 8.5, 0.18] });
-          emissiveParts.push({ geo: p.box, color: 0xff2a2a, pos: [mx2, top + 9.6, mz2], scale: [0.45, 0.45, 0.45] });
+          archParts.push({ geo: p.cyl, color: 0x6b7280, pos: [mx2, top + rb + 4.25, mz2], scale: [0.18, 8.5, 0.18] });
+          emissiveParts.push({ geo: p.box, color: 0xff2a2a, pos: [mx2, top + rb + 8.6, mz2], scale: [0.45, 0.45, 0.45] });
         }
       }
     }
@@ -1588,21 +1595,85 @@ export class ChunkManager {
     this.nightGlowMeshes.push(lightPools, lightCones);
 
     const worldLampList = [];
+    const WIRE = 0x15181d;
+    const poleOK = (wx, wz) =>
+      getTerrainHeight(wx, wz) > WORLD_BOUNDS.waterLevel + 0.6 && !this.roadNetwork.isNearCurvedRoad(wx, wz, 2.2);
+    // one drooping wire (parabolic sag) made of short boxes; t0..t1 lets a chunk draw just its half of a span
+    const addWire = (A, B, alongX, off, t0, t1) => {
+      const L = Math.hypot(B[0] - A[0], B[2] - A[2]);
+      const sag = L * 0.028;
+      const N = Math.max(2, Math.round((t1 - t0) * 8));
+      const at = (t) => [
+        A[0] + (B[0] - A[0]) * t + (alongX ? 0 : off),
+        A[1] + (B[1] - A[1]) * t - sag * 4 * t * (1 - t),
+        A[2] + (B[2] - A[2]) * t + (alongX ? off : 0),
+      ];
+      for (let k = 0; k < N; k++) {
+        const P = at(t0 + ((t1 - t0) * k) / N), Q = at(t0 + ((t1 - t0) * (k + 1)) / N);
+        const dx = Q[0] - P[0], dy = Q[1] - P[1], dz = Q[2] - P[2];
+        const len = Math.hypot(dx, dy, dz);
+        const mid = [(P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2, (P[2] + Q[2]) / 2];
+        if (alongX) {
+          archParts.push({ geo: p.box, color: WIRE, pos: mid, rot: [0, 0, Math.asin(Math.max(-1, Math.min(1, dy / len)))], scale: [len, 0.04, 0.04] });
+        } else {
+          archParts.push({ geo: p.box, color: WIRE, pos: mid, rot: [-Math.asin(Math.max(-1, Math.min(1, dy / len))), 0, 0], scale: [0.04, 0.04, len] });
+        }
+      }
+    };
+
     lampConfigs.forEach((cfg, i) => {
       const py = getTerrainHeight(worldX + cfg.x, worldZ + cfg.z);
       const ly = getTerrainHeight(worldX + cfg.lightX, worldZ + cfg.lightZ);
       const sin = Math.sin(cfg.rotY);
       const cos = Math.cos(cfg.rotY);
+      const hasPole = poleOK(worldX + cfg.x, worldZ + cfg.z);
 
-      if (!this.roadNetwork.isNearCurvedRoad(worldX + cfg.x, worldZ + cfg.z, 2.2)) {
+      if (hasPole) {
         archParts.push({ geo: p.pole, color: 0x2c323b, pos: [cfg.x, py + 3.4, cfg.z] });
         archParts.push({ geo: p.arm, color: 0x2c323b, pos: [cfg.x + sin * 1.2, py + 6.75, cfg.z + cos * 1.2], rot: [0, cfg.rotY, 0] });
         emissiveParts.push({ geo: p.lampHead, color: 0xfff3c4, pos: [cfg.x + sin * 2.3, py + 6.66, cfg.z + cos * 2.3], rot: [0, cfg.rotY, 0] });
+        // utility cross-arm, insulators and a concrete base ring
+        const alongX = Math.abs(cfg.z) === 24; // x-direction line (poles at z = +-24)
+        archParts.push(
+          { geo: p.box, color: 0x4b5563, pos: [cfg.x, py + 6.1, cfg.z], scale: alongX ? [0.12, 0.12, 2.2] : [2.2, 0.12, 0.12] },
+          { geo: p.cyl, color: 0x3a2a22, pos: [cfg.x, py + 0.3, cfg.z], scale: [0.5, 0.6, 0.5] }
+        );
+        const offs = [-0.9, 0, 0.9];
+        for (const o of offs) {
+          archParts.push({ geo: p.cyl, color: 0x9ca3af, pos: [cfg.x + (alongX ? 0 : o), py + 6.3, cfg.z + (alongX ? o : 0)], scale: [0.1, 0.22, 0.1] });
+        }
+        const A = [cfg.x, py + 6.35, cfg.z];
+        if (alongX) {
+          // internal span drawn once (from the -x pole), half spans toward each neighbouring chunk
+          if (cfg.x < 0) {
+            const q = lampConfigs.find((c) => c.z === cfg.z && c.x > 0);
+            const qy = getTerrainHeight(worldX + q.x, worldZ + q.z);
+            if (poleOK(worldX + q.x, worldZ + q.z)) for (const o of offs) addWire(A, [q.x, qy + 6.35, q.z], true, o, 0, 1);
+          }
+          const dir = cfg.x < 0 ? -1 : 1, nx = cfg.x + dir * 40;
+          if (poleOK(worldX + nx, worldZ + cfg.z)) {
+            const ny = getTerrainHeight(worldX + nx, worldZ + cfg.z);
+            for (const o of offs) addWire(A, [nx, ny + 6.35, cfg.z], true, o, 0, 0.5);
+          }
+        } else {
+          if (cfg.z < 0) {
+            const q = lampConfigs.find((c) => c.x === cfg.x && c.z > 0);
+            const qy = getTerrainHeight(worldX + q.x, worldZ + q.z);
+            if (poleOK(worldX + q.x, worldZ + q.z)) for (const o of offs) addWire(A, [q.x, qy + 6.35, q.z], false, o, 0, 1);
+          }
+          const dir = cfg.z < 0 ? -1 : 1, nz = cfg.z + dir * 40;
+          if (poleOK(worldX + cfg.x, worldZ + nz)) {
+            const ny = getTerrainHeight(worldX + cfg.x, worldZ + nz);
+            for (const o of offs) addWire(A, [cfg.x, ny + 6.35, nz], false, o, 0, 0.5);
+          }
+        }
       }
 
+      // no pole -> no glow pool / cone / real light floating in mid-air
+      const sc = hasPole ? 1 : 0;
       this.dummy.position.set(cfg.lightX, ly + 0.08, cfg.lightZ);
       this.dummy.rotation.set(0, 0, 0);
-      this.dummy.scale.set(1, 1, 1);
+      this.dummy.scale.set(sc, sc, sc);
       this.dummy.updateMatrix();
       lightPools.setMatrixAt(i, this.dummy.matrix);
 
@@ -1610,7 +1681,7 @@ export class ChunkManager {
       this.dummy.updateMatrix();
       lightCones.setMatrixAt(i, this.dummy.matrix);
 
-      worldLampList.push({ x: worldX + cfg.lightX, y: ly, z: worldZ + cfg.lightZ });
+      if (hasPole) worldLampList.push({ x: worldX + cfg.lightX, y: ly, z: worldZ + cfg.lightZ });
     });
 
     if (archParts.length > 0) {

@@ -120,11 +120,39 @@ export class BusinessSystem {
   // A real enterable shop building (with the InteriorBuilder 'store' interior: shelves, fridges, counter) is built
   // around the marker on the first free side; the marker moves just inside its door and the seller stands behind the counter.
   // returns false when no free side exists (the plain kiosk is used then); undefined while terrain/chunks are not ready.
+  // hand-placed marker coordinates sometimes land on a street: slide the marker to the nearest spot that is clear of
+  // roads (curved + chunk-grid) and solid colliders, then re-seat its beam / ring / label
+  snapOffRoad(m, cmgr, cs) {
+    if (m._roadChecked) return;
+    m._roadChecked = true;
+    const rn = cmgr.roadNetwork;
+    if (!rn) return;
+    const bad = (x, z, pad) => {
+      const lx = x - (Math.floor(x / cs) + 0.5) * cs, lz = z - (Math.floor(z / cs) + 0.5) * cs;
+      return Math.abs(lx) > 24 || Math.abs(lz) > 24 || rn.isNearCurvedRoad(x, z, pad) || cmgr.resolveCollision(x, z, 1.2, m.y + 0.5).hit;
+    };
+    if (!bad(m.x, m.z, 1.5)) return;
+    let best = null;
+    for (let r = 3; r <= 45 && !best; r += 3) {
+      for (let k = 0; k < 16; k++) {
+        const a = (k / 16) * Math.PI * 2, x = m.x + Math.cos(a) * r, z = m.z + Math.sin(a) * r;
+        if (!bad(x, z, 6)) { best = [x, z]; break; }
+      }
+    }
+    if (!best) return;
+    m.x = best[0]; m.z = best[1]; m.y = getTerrainHeight(m.x, m.z);
+    const [beam, ring, sprite] = m.group.children;
+    beam.position.set(m.x, m.y + 8, m.z);
+    ring.position.set(m.x, m.y + 0.2, m.z);
+    sprite.position.set(m.x, m.y + 5.2, m.z);
+  }
+
   makeStoreBuilding(m) {
     const cmgr = this.hooks.chunks;
     if (!cmgr) return false;
     const cs = cmgr.chunkSize || 72;
     if (!cmgr.chunkInteriors.has(`${Math.floor(m.x / cs)},${Math.floor(m.z / cs)}`)) return undefined; // chunk not loaded yet
+    this.snapOffRoad(m, cmgr, cs);
     const H = 4.3;
     const dirs = [[0, -1, 'S'], [0, 1, 'N'], [1, 0, 'W'], [-1, 0, 'E']]; // [dx,dz] marker->building, door side facing the marker
     let pick = null;

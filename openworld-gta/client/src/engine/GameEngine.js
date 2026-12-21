@@ -31,6 +31,7 @@ import { WaterSystem } from "../world/WaterSystem";
 import { isInWater, RIVER_WATER_Y } from "../world/Terrain";
 import { buildCityEnvironmentMap } from "../world/EnvironmentBuilder";
 import { PostFX } from "./PostFX";
+import { RainFX } from "../world/RainFX";
 
 const getSurfaceY = (x, z, refY = 0) =>
   window.__SURFACE_HEIGHT__
@@ -2945,6 +2946,27 @@ export class GameEngine {
       this.input.isPressed("KeyT"),
       weatherState
     );
+    // wet roads, puddles and wheel spray while it rains / after it rained
+    if (!this.rainFX) this.rainFX = new RainFX(this.scene, this.chunkManager, getSurfaceY);
+    {
+      const em = (this._rainEm = this._rainEm || []);
+      em.length = 0;
+      if (this.rainFX.wet > 0.2) {
+        const cp = this.car.mesh.position;
+        if (this.mode === "car" && !this.car.isAirVehicle() && !this.car.bikeDown) {
+          em.push({ id: "p", x: cp.x, y: cp.y, z: cp.z, yaw: this.car.mesh.rotation.y, speed: this.car.speed, type: this.car.vehicleType });
+        }
+        const tc = this.traffic.cars;
+        for (let i = 0; i < tc.length; i++) {
+          const c = tc[i];
+          if (c.destroyed || c.fallen || !c.mesh.visible) continue;
+          const dx = c.mesh.position.x - activePos.x, dz = c.mesh.position.z - activePos.z;
+          if (dx * dx + dz * dz > 2500) continue;
+          em.push({ id: i, x: c.mesh.position.x, y: c.mesh.position.y, z: c.mesh.position.z, yaw: c.mesh.rotation.y, speed: c.currentSpeed || 0, type: c.type });
+        }
+      }
+      this.rainFX.update(delta, weatherState.rain, activePos, em);
+    }
     if (weatherState.lightningFlash > 0.85) {
       this.camShake = Math.max(this.camShake, 0.12);
     }
@@ -3212,6 +3234,7 @@ export class GameEngine {
     this.envRT?.dispose();
     this.studioGizmo.destroy();
     this.weather.destroy();
+    this.rainFX?.destroy();
     this.vehicleFX.destroy();
     this.cheats.destroy();
     this.gang?.destroy();
