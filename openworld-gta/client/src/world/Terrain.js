@@ -1,16 +1,74 @@
+// =====================================================================================
+//  WORLD LAYOUT  (3000m x 3000m, origin = Metro Central)
+//
+//                         N  (-z)
+//        ┌──────────────────────────────────────────────┐
+//        │  FOREST │  FROSTPEAK  │ VINEWOOD HILLS+LAKE │  MOUNT CHILIAD (far north + NE range)
+//        │         │   (snow)    │                      │
+//        │ NEO-VICE│   METRO CENTRAL (ring hwy)         │ HARBOR & DOCKS   (R2 canal x≈760)
+//  W     │ CYBER   │   suburbs / grove                  │                   E
+//        │~~~~~~~~~~~~~~~~~~ AQUA VERDE RIVER (z≈410) ~~~~~~~~~~~~~~~~~~~~~│
+//        │ JUNGLE  │   SUNSTRIP DESERT CASINO CITY      │ FAVELA SLUMS (hill)
+//        └──────────────────────────────────────────────┘
+//                         S  (+z)
+// =====================================================================================
+
 export const WORLD_BOUNDS = {
-  halfSize: 1100,       // Mega 2200m x 2200m Open-World Island (-1100 to +1100)
-  coastStart: 990,      // Golden beach & coastal drop begins
-  waterLevel: -2.2,     // Surrounding ocean level
+  halfSize: 1500,       // 3000m x 3000m island (-1500 .. +1500)
+  coastStart: 1390,
+  waterLevel: -2.2,     // surrounding ocean level
 };
 
 export const ROAD_CONFIG = {
   chunkSize: 72,
   sidewalkCenter: 26,
-  finiteChunkRadius: 15, // Chunks -15..+15 cover full 2200m x 2200m map
+  finiteChunkRadius: 21, // chunks -21..+21 cover the whole 3000m map
 };
 
+// Alpine towns perched on levelled mountain plateaus (each gets a ring road + main street)
+export const MOUNTAIN_TOWNS = [
+  { id: "pinehaven", name: "PINEHAVEN VILLAGE", x: -430, z: -1090, r: 100 },
+  { id: "alpenglow", name: "ALPENGLOW HAMLET", x: -860, z: -1100, r: 95 },
+  { id: "summit", name: "SUMMIT LODGE", x: -20, z: -1300, r: 80 },
+  { id: "skyridge", name: "SKYRIDGE TOWN", x: 420, z: -1160, r: 100 },
+  { id: "eagle", name: "EAGLE CREST", x: 1150, z: -620, r: 95 },
+  { id: "coldwater", name: "COLDWATER FALLS", x: 1180, z: -1050, r: 95 },
+];
+export function getMountainTown(x, z, pad = 0) {
+  for (let i = 0; i < MOUNTAIN_TOWNS.length; i++) {
+    const t = MOUNTAIN_TOWNS[i];
+    if (Math.hypot(x - t.x, z - t.z) < t.r + pad) return t;
+  }
+  return null;
+}
+export const MEERUT_BOX = { x: -1150, z: 1080, hx: 140, hz: 150 };
+const MEERUT_Y = 1.6;
+export function inMeerut(x, z, pad = 0) {
+  return Math.abs(x - MEERUT_BOX.x) < MEERUT_BOX.hx + pad && Math.abs(z - MEERUT_BOX.z) < MEERUT_BOX.hz + pad;
+}
+function meerutMask(x, z) {
+  const d = Math.max(Math.abs(x - MEERUT_BOX.x) - MEERUT_BOX.hx, Math.abs(z - MEERUT_BOX.z) - MEERUT_BOX.hz);
+  if (d >= 50) return 0;
+  return 1 - smoothstep(0, 50, d);
+}
+
+export function getAreaName(x, z) {
+  const t = getMountainTown(x, z, 18);
+  if (t) return t.name;
+  if (inMeerut(x, z)) {
+    if (Math.hypot(x + 1115, z - 1040) < 40) return "GHANTAGHAR CHOWK";
+    if (Math.hypot(x + 1030, z - 1115) < 30) return "SURYA SAROVAR";
+    if (x > -1070) return "STATION ROAD";
+    if (x < -1235) return "PURANI GALI";
+    if (z < 1000) return "SADAR BAZAAR";
+    return "MANDI BAZAAR";
+  }
+  return null;
+}
+
 export const DISTRICT_NAMES = {
+  meerut: "RANGPUR - SADAR BAZAAR",
+  alptown: "MOUNTAIN TOWN",
   downtown: "METRO CENTRAL",
   cyberpunk: "NEO-VICE CYBER DISTRICT",
   monument: "GRAND MONUMENT PLAZA",
@@ -24,6 +82,8 @@ export const DISTRICT_NAMES = {
   forest: "REDWOOD PINE FOREST",
   industrial: "HARBOR & DOCKS",
   grove: "COLONY & SUBURBS",
+  desert: "SUNSTRIP CASINO CITY",
+  frost: "FROSTPEAK ALPINE TOWN",
   coast: "VICE BEACH COAST",
   ocean: "PACIFIC OCEAN",
 };
@@ -41,34 +101,257 @@ export function getDistrict(cx, cz) {
   if (maxAbs > WORLD_BOUNDS.coastStart + 40) return "ocean";
   if (maxAbs > WORLD_BOUNDS.coastStart - 50) return "coast";
 
-  // 1. ALPINE MOUNTAINS & SECRET OUTPOST (Far North & North-East)
-  if (wz < -420 || (wx > 460 && wz < -140)) return "mountains";
+  // 0. MOUNTAIN TOWNS (levelled plateaus up in the ranges)
+  if (getMountainTown(wx, wz, 22)) return "alptown";
+  if (inMeerut(wx, wz, -20)) return "meerut";
 
-  // 2. REDWOOD PINE WILDERNESS (Far North-West)
-  if (wx < -440 && wz < -110) return "forest";
+  // 1. ALPINE MOUNTAINS (far north strip + north-east range)
+  if (wz < -820 || (wx > 920 && wz < -220)) return "mountains";
+  // 2. FROSTPEAK snow town (north-west) & REDWOOD forest (far west)
+  if (wz < -400 && wx < -250 && wx > -1000) return "frost";
+  if (wx < -1000 && wz < 400) return "forest";
+  // 3. VINEWOOD HILLS + LAKE (north-centre / north-east)
+  if (wz < -400) return "hills";
+  // 4. SOUTH side of the river: jungle (SW), desert casino city (S), slums (SE)
+  if (wz > 450) {
+    if (wx < -400) return "jungle";
+    if (wx > 620) return "slums";
+    return "desert";
+  }
+  // 5. WEST: neon cyberpunk megacity | EAST: harbor & docks
+  if (wx < -400) return "cyberpunk";
+  if (wx > 400) return "industrial";
 
-  // 3. EMERALD TROPICAL JUNGLE & ANCIENT PYRAMID (South-West & Far South)
-  if ((wx < -120 && wz > 420) || (wx < -460 && wz > 240)) return "jungle";
-
-  // 4. RUST-BELT SLUMS & FAVELA (South-East Outer & East Edge)
-  if ((wx > 220 && wz > 220) || (wx > 460 && wz >= -140 && wz <= 420)) return "slums";
-
-  // 5. VINEWOOD HILLS (North Rolling Hills)
-  if (wz < -130 && wx >= -440 && wx <= 460) return "hills";
-
-  // 6. NEO-VICE CYBERPUNK MEGACITY (West)
-  if (wx < -130 && wz >= -130 && wz <= 420) return "cyberpunk";
-
-  // 7. HARBOR & INDUSTRIAL DOCKS (East)
-  if (wx > 200) return "industrial";
-
-  // 8. METRO CENTRAL LANDMARKS
+  // 6. METRO CENTRAL landmarks
   if (cx === 0 && cz === 2) return "monument";
   if (cx === 0 && cz === 1) return "park";
   if (cx === -1 && cz === 0) return "mall";
   if (cx === 1 && cz === 0) return "civic";
-  if (wz > 360) return "grove";
+  if (wz > 310) return "grove";
   return "downtown";
+}
+
+// ===================================== RIVERS & LAKE =====================================
+const RIVER_DEPTH = 3.6;
+export const RIVER_WATER_Y = -1.0;
+
+// R1: AQUA VERDE - flows west->east across the whole map and separates the northern
+//     cities from jungle / desert / slums.   z = f(x)
+const r1Center = (x) => 412 + 34 * Math.sin(x * 0.0046 + 1.0) + 18 * Math.sin(x * 0.0113);
+const r1Slope = (x) => 34 * 0.0046 * Math.cos(x * 0.0046 + 1.0) + 18 * 0.0113 * Math.cos(x * 0.0113);
+const r1Half = (x) => 17 + 4 * Math.sin(x * 0.009 + 2.0);
+
+// R2: HARBOR CANAL - flows north->south on the east side and joins R1.  x = g(z)
+const r2Center = (z) => 770 + 26 * Math.sin(z * 0.0062 + 0.4);
+const r2Slope = (z) => 26 * 0.0062 * Math.cos(z * 0.0062 + 0.4);
+const r2Half = (z) => 13 + 3 * Math.sin(z * 0.011);
+const R2_Z0 = -240;
+const R2_Z1 = 420;
+
+// LAKE (Vinewood hills)
+export const LAKES = [{ x: 360, z: -610, r: 125, level: -0.1 }];
+
+export function getRiverSamples(step = 12) {
+  const out = { r1: [], r2: [], lakes: LAKES };
+  const lim = WORLD_BOUNDS.coastStart - 20;
+  for (let x = -lim; x <= lim; x += step) out.r1.push({ x, z: r1Center(x), hw: r1Half(x) });
+  for (let z = R2_Z0; z <= R2_Z1; z += step) out.r2.push({ x: r2Center(z), z, hw: r2Half(z) });
+  return out;
+}
+
+// Returns {depth01 (0..1 carve strength), d, hw}
+function riverCarve(x, z) {
+  let best = 0;
+  // R1
+  {
+    const c = r1Center(x);
+    const s = r1Slope(x);
+    const d = Math.abs(z - c) / Math.sqrt(1 + s * s);
+    const hw = r1Half(x);
+    if (d < hw + 10) best = Math.max(best, 1 - smoothstep(hw * 0.55, hw + 9, d));
+  }
+  // R2 (fades in at its spring in the north)
+  if (z > R2_Z0 - 40 && z < R2_Z1 + 30) {
+    const c = r2Center(z);
+    const s = r2Slope(z);
+    const d = Math.abs(x - c) / Math.sqrt(1 + s * s);
+    const hw = r2Half(z);
+    if (d < hw + 10) {
+      const spring = smoothstep(R2_Z0, R2_Z0 + 90, z);
+      best = Math.max(best, (1 - smoothstep(hw * 0.55, hw + 9, d)) * spring);
+    }
+  }
+  return best;
+}
+
+export function isInWater(x, z) {
+  return getTerrainHeight(x, z) < RIVER_WATER_Y - 0.15 && riverCarve(x, z) > 0.2;
+}
+
+// ===================================== BRIDGE ZONES =====================================
+// Roads that cross a river register circular "causeway" zones so the terrain is NOT carved there.
+const BRIDGE_CELL = 32;
+const bridgeGrid = new Map();
+export function registerBridgeZone(x, z, r) {
+  const gx0 = Math.floor((x - r) / BRIDGE_CELL);
+  const gx1 = Math.floor((x + r) / BRIDGE_CELL);
+  const gz0 = Math.floor((z - r) / BRIDGE_CELL);
+  const gz1 = Math.floor((z + r) / BRIDGE_CELL);
+  for (let gx = gx0; gx <= gx1; gx++) {
+    for (let gz = gz0; gz <= gz1; gz++) {
+      const k = `${gx},${gz}`;
+      let l = bridgeGrid.get(k);
+      if (!l) bridgeGrid.set(k, (l = []));
+      l.push({ x, z, r });
+    }
+  }
+}
+function bridgeMask(x, z) {
+  const l = bridgeGrid.get(`${Math.floor(x / BRIDGE_CELL)},${Math.floor(z / BRIDGE_CELL)}`);
+  if (!l) return 0;
+  let m = 0;
+  for (let i = 0; i < l.length; i++) {
+    const b = l[i];
+    const d = Math.hypot(x - b.x, z - b.z);
+    if (d < b.r + 4) m = Math.max(m, 1 - smoothstep(b.r - 2, b.r + 4, d));
+  }
+  return m;
+}
+// quick test used by roads: is this point inside any river's carve influence?
+export function riverInfluence(x, z) {
+  return riverCarve(x, z);
+}
+
+// ===================================== TERRAIN HEIGHT =====================================
+function baseTerrain(x, z) {
+  const edgeDist = Math.max(Math.abs(x), Math.abs(z));
+  const coastFade = 1 - smoothstep(1250, WORLD_BOUNDS.coastStart, edgeDist);
+  let h = 0;
+
+  // ---- 1. MOUNT CHILIAD (far north + NE range) : up to ~75m ----
+  const nBlend = smoothstep(-820, -960, z);
+  const neBlend = smoothstep(920, 1040, x) * smoothstep(-220, -350, z);
+  const mBlend = Math.max(nBlend, neBlend);
+  if (mBlend > 0.001) {
+    const ridge1 = Math.abs(Math.sin(x * 0.008 + z * 0.005)) * 42;
+    const ridge2 = Math.abs(Math.cos(x * 0.013 - z * 0.012)) * 26;
+    const detail = Math.sin(x * 0.028) * Math.cos(z * 0.028) * 6.0;
+    h = Math.max(h, (14 + ridge1 + ridge2 + detail) * mBlend * coastFade);
+  }
+
+  // ---- 2. VINEWOOD HILLS + FROSTPEAK rolling ridges ----
+  if (z < -400) {
+    const northBlend = smoothstep(-400, -480, z);
+    const ridge =
+      6.5 + Math.sin(x * 0.014) * 3.8 + Math.cos(z * 0.016) * 2.8 + Math.sin((x + z) * 0.009) * 2.2;
+    h = Math.max(h, Math.max(0, ridge * northBlend * coastFade));
+  }
+
+  // ---- 3. EMERALD JUNGLE : undulating jungle mounds + temple plateau ----
+  if (z > 470 && x < -380) {
+    const jBlend = smoothstep(470, 570, z) * smoothstep(-380, -480, x);
+    const mounds = 6.0 + Math.sin(x * 0.016) * 4.0 + Math.cos(z * 0.019) * 3.6 + Math.sin((x - z) * 0.011) * 2.4;
+    h = Math.max(h, Math.max(0, mounds * jBlend * coastFade));
+  }
+
+  // ---- 4. FAVELA HILL (slums) : one big stepped hill ----
+  if (z > 440 && x > 600) {
+    const sBlend = smoothstep(440, 560, z) * smoothstep(600, 700, x);
+    const dd = Math.hypot(x - 1030, z - 930);
+    const hill = 30 * Math.exp(-(dd * dd) / (2 * 300 * 300));
+    const terr = Math.floor(hill / 2.4) * 2.4 * 0.65 + hill * 0.35; // terraces
+    h = Math.max(h, terr * sBlend * coastFade + 2.0 * sBlend * Math.sin(x * 0.03) * Math.cos(z * 0.03) * 0.3);
+  }
+
+  // ---- 5. SUNSTRIP DESERT DUNES ----
+  if (z > 470 && x > -400 && x < 640) {
+    const dBlend = smoothstep(470, 570, z) * smoothstep(-400, -330, x) * (1 - smoothstep(600, 660, x));
+    const dune =
+      2.4 * Math.sin(x * 0.021 + z * 0.012) +
+      1.8 * Math.sin(z * 0.031 - x * 0.011) +
+      1.0 * Math.sin(x * 0.07) * Math.cos(z * 0.06);
+    // keep the central Strip boulevard flatter (x≈120) so the casino row is drivable & readable
+    const stripFlat = 1 - 0.75 * (1 - smoothstep(0, 140, Math.abs(x - 120)));
+    h = Math.max(h, (3.8 + dune) * dBlend * stripFlat * coastFade);
+  }
+
+  // ---- 6. REDWOOD FOREST swell ----
+  if (x < -1000) {
+    h = Math.max(h, (3 + Math.sin(x * 0.02) * 2 + Math.cos(z * 0.017) * 2) * smoothstep(-1000, -1100, x) * coastFade);
+  }
+
+  // ---- 7. LAKE bowl ----
+  for (let i = 0; i < LAKES.length; i++) {
+    const L = LAKES[i];
+    const d = Math.hypot(x - L.x, z - L.z);
+    if (d < L.r + 80) {
+      h = h + (1.2 - h) * smoothstep(L.r + 80, L.r + 30, d);
+      h -= 3.2 * (1 - smoothstep(L.r * 0.4, L.r, d));
+    }
+  }
+  return h;
+}
+
+// ===================================== ROAD CORRIDORS =====================================
+// Graded roads (mountain passes, town links) level the ground across their width so the surface is
+// never tilted sideways, and blend smoothly back into the slope beside the road.
+const CORR_CELL = 24;
+const corrGrid = new Map();
+export function registerRoadCorridor(x, z, y, halfW, blend = 14) {
+  const R = halfW + blend;
+  const gx0 = Math.floor((x - R) / CORR_CELL), gx1 = Math.floor((x + R) / CORR_CELL);
+  const gz0 = Math.floor((z - R) / CORR_CELL), gz1 = Math.floor((z + R) / CORR_CELL);
+  const e = { x, z, y, hw: halfW, bl: blend };
+  for (let gx = gx0; gx <= gx1; gx++) {
+    for (let gz = gz0; gz <= gz1; gz++) {
+      const k = gx + "," + gz;
+      let l = corrGrid.get(k);
+      if (!l) corrGrid.set(k, (l = []));
+      l.push(e);
+    }
+  }
+}
+let corrAny = false;
+export function enableCorridors() {
+  corrAny = true;
+}
+function corridorHeight(x, z, h) {
+  const l = corrGrid.get(Math.floor(x / CORR_CELL) + "," + Math.floor(z / CORR_CELL));
+  if (!l) return h;
+  let sw = 0, sy = 0, best = 0;
+  for (let i = 0; i < l.length; i++) {
+    const e = l[i];
+    const d = Math.hypot(x - e.x, z - e.z);
+    if (d >= e.hw + e.bl) continue;
+    const w = 1 - smoothstep(e.hw, e.hw + e.bl, d);
+    sw += w;
+    sy += e.y * w;
+    if (w > best) best = w;
+  }
+  if (sw < 1e-4) return h;
+  return h + (sy / sw - h) * best;
+}
+
+// mountain-town plateaus: level the ground around each town centre, blend out over ~50m
+const plateauCache = new Map();
+function plateauHeight(t) {
+  let y = plateauCache.get(t.id);
+  if (y === undefined) {
+    y = baseTerrain(t.x, t.z);
+    plateauCache.set(t.id, y);
+  }
+  return y;
+}
+function applyPlateaus(x, z, h) {
+  for (let i = 0; i < MOUNTAIN_TOWNS.length; i++) {
+    const t = MOUNTAIN_TOWNS[i];
+    const d = Math.hypot(x - t.x, z - t.z);
+    if (d < t.r + 60) {
+      const m = 1 - smoothstep(t.r * 0.9, t.r + 55, d);
+      h = h + (plateauHeight(t) - h) * m;
+    }
+  }
+  return h;
 }
 
 export function getTerrainHeight(x, z) {
@@ -77,46 +360,16 @@ export function getTerrainHeight(x, z) {
     const drop = smoothstep(WORLD_BOUNDS.coastStart, WORLD_BOUNDS.halfSize, edgeDist);
     return -drop * 6.5;
   }
-
-  const coastFade = 1 - smoothstep(860, WORLD_BOUNDS.coastStart, edgeDist);
-
-  // 1. Mount Chiliad Dramatic Peaks (up to 72m high!)
-  if (z < -430 || (x > 470 && z < -140)) {
-    const nBlend = z < -430 ? smoothstep(-430, -540, z) : 0;
-    const neBlend = x > 470 && z < -140
-      ? smoothstep(470, 580, x) * smoothstep(-140, -240, z)
-      : 0;
-    const mBlend = Math.max(nBlend, neBlend);
-
-    const ridge1 = Math.abs(Math.sin(x * 0.008 + z * 0.005)) * 42;
-    const ridge2 = Math.abs(Math.cos(x * 0.013 - z * 0.012)) * 26;
-    const detail = Math.sin(x * 0.028) * Math.cos(z * 0.028) * 6.0;
-    const peak = (14 + ridge1 + ridge2 + detail) * mBlend * coastFade;
-
-    const hillBase = z < -135 ? 6.5 * smoothstep(-135, -210, z) * coastFade : 0;
-    return Math.max(hillBase, peak);
+  let h = baseTerrain(x, z);
+  if (z > 850 && x < -900) { const mm = meerutMask(x, z); if (mm > 0) h = h * (1 - mm) + MEERUT_Y * mm; }
+  if (z < -520) h = applyPlateaus(x, z, h);
+  if (corrAny) h = corridorHeight(x, z, h);
+  const carve = riverCarve(x, z);
+  if (carve > 0.001) {
+    const m = bridgeMask(x, z);
+    h -= RIVER_DEPTH * carve * (1 - m);
   }
-
-  // 2. Vinewood Hills
-  if (z < -135) {
-    const northBlend = smoothstep(-135, -210, z);
-    const ridge =
-      6.5 +
-      Math.sin(x * 0.014) * 3.8 +
-      Math.cos(z * 0.016) * 2.8 +
-      Math.sin((x + z) * 0.009) * 2.2;
-    return Math.max(0, ridge * northBlend * coastFade);
-  }
-
-  // 3. Emerald Jungle undulating hills
-  if (z > 430 && x < -100) {
-    const jBlend = smoothstep(430, 520, z) * smoothstep(-100, -180, x);
-    const mounds = 5.0 + Math.sin(x * 0.016) * 3.5 + Math.cos(z * 0.016) * 3.2;
-    return Math.max(0, mounds * jBlend * coastFade);
-  }
-
-  // 4. Flat Urban Plateaus for Metro, Cyberpunk, Harbor & Slums
-  return 0;
+  return h;
 }
 
 export function getTerrainSlope(x, z, heading = 0) {
@@ -136,88 +389,3 @@ export function getTerrainSlope(x, z, heading = 0) {
     roll: Math.atan2(hL - hR, step * 2),
   };
 }
-
-
-// // Single Source of Truth for Roads, Sidewalks, Districts & 3D Terrain (O(1), Zero RAM)
-
-// export const ROAD_CONFIG = {
-//   chunkSize: 80,
-//   roadHalfWidth: 8.0,    // 16m wide 4-lane avenues centered at every k*80 + 40
-//   laneOffset: 4.0,       // Right-hand driving lane center (4m from road center)
-//   sidewalkInner: 28.0,   // Concrete sidewalk spans local 28..32
-//   sidewalkCenter: 30.0,  // NPC walking path centerline
-//   curbEdge: 32.0,        // Road asphalt starts at local ±32
-// };
-
-// const smoothstep = (e0, e1, x) => {
-//   const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
-//   return t * t * (3 - 2 * t);
-// };
-
-// export const DISTRICT_NAMES = {
-//   downtown: 'DOWNTOWN SKYLINE',
-//   mall: 'GRAND PLAZA MALL',
-//   civic: 'CIVIC COURTHOUSE',
-//   park: 'CENTRAL PARK',
-//   hills: 'VINEWOOD HILLS',
-//   industrial: 'INDUSTRIAL DOCKS',
-//   grove: 'GROVE DISTRICT',
-// };
-
-// // Layered Mafia/GTA-style City Zoning right around spawn (0, 0)
-// export function getDistrict(cx, cz) {
-//   if (cx === 0 && cz === 0) return 'downtown';
-//   if (cx === 1 && cz === 0) return 'park';
-//   if (cx === -1 && cz === 0) return 'mall';
-//   if (cx === 0 && cz === -1) return 'civic';
-//   if (cx === 0 && cz === 1) return 'grove';
-//   if (Math.abs(cx) <= 1 && Math.abs(cz) <= 1) return 'downtown';
-
-//   if (cz <= -2 || (cx <= -2 && cz <= 1)) return 'hills';
-//   if (cx >= 2 && cz >= -1) return 'industrial';
-//   if (cz >= 2 && cx >= -1 && cx <= 1) return 'grove';
-
-//   const n = Math.sin(cx * 0.45 + 1.1) * Math.cos(cz * 0.45 - 0.7);
-//   if (n > 0.45) return 'hills';
-//   if (n > 0.22) return 'downtown';
-//   if (n > 0.05) return 'mall';
-//   if (n > -0.15) return 'grove';
-//   if (n > -0.35) return 'industrial';
-//   if (n > -0.55) return 'civic';
-//   return 'park';
-// }
-
-// // Smooth, driveable 3D elevation (Flat city core -> Rolling Vinewood Hills outside)
-// export function getTerrainHeight(x, z) {
-//   const distFromCore = Math.hypot(x, z);
-//   const coreMask = smoothstep(105, 200, distFromCore);
-//   if (coreMask <= 0.0001) return 0;
-
-//   const northWestBias = smoothstep(30, -180, z) * 0.75 + smoothstep(30, -180, x) * 0.55;
-//   const amp = 0.22 + Math.min(1.05, northWestBias);
-
-//   const wave =
-//     Math.sin(x * 0.0125) * Math.cos(z * 0.0125) * 8.5 +
-//     Math.sin(x * 0.024 + 1.3) * Math.sin(z * 0.021 + 0.6) * 3.0 +
-//     Math.cos((x - z) * 0.0085) * 2.8;
-
-//   const rawHeight = Math.max(0, (wave + 5.2) * amp);
-//   return rawHeight * coreMask;
-// }
-
-// export function getTerrainSlope(x, z, heading) {
-//   const fwdX = -Math.sin(heading);
-//   const fwdZ = -Math.cos(heading);
-//   const rightX = Math.cos(heading);
-//   const rightZ = -Math.sin(heading);
-
-//   const hF = getTerrainHeight(x + fwdX * 1.8, z + fwdZ * 1.8);
-//   const hB = getTerrainHeight(x - fwdX * 1.8, z - fwdZ * 1.8);
-//   const hR = getTerrainHeight(x + rightX * 1.0, z + rightZ * 1.0);
-//   const hL = getTerrainHeight(x - rightX * 1.0, z - rightZ * 1.0);
-
-//   return {
-//     pitch: Math.atan2(hF - hB, 3.6),
-//     roll: Math.atan2(hR - hL, 2.0),
-//   };
-// }

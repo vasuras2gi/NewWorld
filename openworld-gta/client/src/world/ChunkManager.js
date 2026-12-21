@@ -1,7 +1,9 @@
+import { DestructionSystem } from "./DestructionSystem";
 import * as THREE from "three";
 import { TextureFactory } from "./TextureFactory";
 import { mergeColoredParts } from "../utils/GeometryMerger";
-import { getDistrict, getTerrainHeight, ROAD_CONFIG, WORLD_BOUNDS } from "./Terrain";
+import { getDistrict, getTerrainHeight, ROAD_CONFIG, WORLD_BOUNDS, riverInfluence, getMountainTown, MOUNTAIN_TOWNS } from "./Terrain";
+import { slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutBlock, meerutLandmarks, cityClutter, realismDetails } from "./DistrictBuilders";
 import { RoadNetwork } from "./RoadNetwork";
 import { InteriorBuilder } from "./InteriorBuilder";
 
@@ -27,6 +29,8 @@ export class ChunkManager {
     this.chunkMeta = new Map();
     this.chunkInteriors = new Map();
     this.chunkActivities = new Map();
+    this.chunkBuildings = new Map();
+    this.destroyed = new Set();
     this._activityBuf = [];
     this.nightGlowMeshes = [];
     this.loadQueue = [];
@@ -35,6 +39,7 @@ export class ChunkManager {
     this.nightGlowVisible = false;
 
     this.roadNetwork = new RoadNetwork(scene);
+    this.destruction = new DestructionSystem(scene, this);
     window.__SURFACE_HEIGHT__ = (x, z, refY = 0) =>
       this.roadNetwork.getSurfaceHeight(x, z, refY);
     window.__ROAD_NETWORK__ = this.roadNetwork;
@@ -59,11 +64,14 @@ export class ChunkManager {
     this.scene.add(this.interiorLight);
     this.activeInterior = null;
 
+    this.extraColliders = []; // dynamic colliders (shop kiosks etc.)
     this.groundMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      flatShading: true,
-      roughness: 0.90,
-      metalness: 0.04,
+      flatShading: false,
+      roughness: 0.92,
+      metalness: 0.0,
+      map: ChunkManager.makeGroundDetailTexture(),
+      color: new THREE.Color(1.22, 1.22, 1.22),
     });
 
     this.buildingGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -202,11 +210,12 @@ export class ChunkManager {
 
     this.activeInterior = inside;
     if (inside) {
-      this.interiorLight.position.set(
-        inside.wx,
-        inside.baseY + Math.min(inside.h - 0.6, 4.4),
-        inside.wz
-      );
+      let ly = inside.baseY + Math.min(inside.h - 0.6, 4.4);
+      if (inside.floors) {
+        const fl = Math.max(0, Math.min(inside.floors - 1, Math.round((playerPos.y - inside.baseY - inside.floor0) / inside.floorH)));
+        ly = inside.baseY + inside.floor0 + fl * inside.floorH + 3.0;
+      }
+      this.interiorLight.position.set(inside.wx, ly, inside.wz);
       const lightColor =
         inside.type === "cyber_club"
           ? 0xff2a9d
@@ -215,7 +224,7 @@ export class ChunkManager {
             : 0xffe8c2;
       this.interiorLight.color.setHex(lightColor);
       this.interiorLight.intensity =
-        inside.type === "mall"
+        inside.type === "mall" || inside.type === "tower"
           ? 28
           : inside.type === "cyber_club"
             ? 24
@@ -306,6 +315,7 @@ export class ChunkManager {
           this.chunkMeta.delete(chunkKey);
           this.chunkInteriors.delete(chunkKey);
           this.chunkActivities.delete(chunkKey);
+          this.chunkBuildings.delete(chunkKey);
         }
       }
 
@@ -317,18 +327,57 @@ export class ChunkManager {
       }
     }
 
-    const budget = isInitialLoad ? 25 : 2;
-    for (let i = 0; i < budget && this.loadQueue.length > 0; i++) {
+    // time-sliced: build at most ~one chunk per frame once the first ring is in (no hitching)
+    const t0 = performance.now();
+    const maxMs = isInitialLoad ? 1e9 : this.sliceMs || 5;
+    let built = 0;
+    while (this.loadQueue.length > 0 && built < (isInitialLoad ? 25 : 2)) {
       const next = this.loadQueue.shift();
       this.queuedKeys.delete(next.key);
       if (!this.activeChunks.has(next.key)) {
         this.loadChunk(next.cx, next.cz, next.key, cx, cz);
+        built++;
+        if (performance.now() - t0 > maxMs) break;
       }
     }
   }
 
+  // seamless procedural detail (grass blades, soil specks, pebbles) multiplied over the district colours
+  static makeGroundDetailTexture() {
+    const S = 256;
+    const c = document.createElement("canvas");
+    c.width = c.height = S;
+    const g = c.getContext("2d");
+    g.fillStyle = "#cfcfcf";
+    g.fillRect(0, 0, S, S);
+    let seed = 12345;
+    const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const wrapDot = (x, y, w, h, col) => {
+      g.fillStyle = col;
+      for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) g.fillRect(x + ox, y + oy, w, h);
+    };
+    for (let i = 0; i < 90; i++) { // soft mottled patches
+      const v = 170 + Math.floor(rnd() * 70);
+      wrapDot(rnd() * S, rnd() * S, 18 + rnd() * 40, 18 + rnd() * 40, `rgba(${v},${v},${v},0.22)`);
+    }
+    for (let i = 0; i < 2600; i++) { // grass blades / specks
+      const v = 120 + Math.floor(rnd() * 135);
+      wrapDot(rnd() * S, rnd() * S, 1 + rnd() * 1.5, 2 + rnd() * 4, `rgba(${v},${v},${v},0.5)`);
+    }
+    for (let i = 0; i < 160; i++) { // pebbles
+      const v = 200 + Math.floor(rnd() * 55);
+      wrapDot(rnd() * S, rnd() * S, 2, 2, `rgba(${v},${v},${v},0.7)`);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(14, 14);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
   buildTerrainGeometry(worldX, worldZ, district) {
-    const segs = 16;
+    const segs = 24;
     const geo = new THREE.PlaneGeometry(
       this.chunkSize,
       this.chunkSize,
@@ -347,7 +396,7 @@ export class ChunkManager {
       cyberpunk: [0.16, 0.18, 0.26],
       hills: [0.42, 0.66, 0.36],
       mountains: [0.36, 0.40, 0.44],
-      jungle: [0.16, 0.48, 0.22],
+      jungle: [0.12, 0.42, 0.18],
       forest: [0.26, 0.46, 0.24],
       industrial: [0.54, 0.57, 0.62],
       grove: [0.62, 0.58, 0.50],
@@ -355,6 +404,9 @@ export class ChunkManager {
       coast: [0.86, 0.78, 0.56],
       ocean: [0.16, 0.44, 0.62],
       slums: [0.46, 0.42, 0.36],
+      desert: [0.88, 0.74, 0.48],
+      meerut: [0.66, 0.58, 0.46],
+      frost: [0.92, 0.95, 0.99],
       monument: [0.80, 0.78, 0.72],
     }[district] || [0.62, 0.65, 0.70];
 
@@ -377,10 +429,21 @@ export class ChunkManager {
       }
 
       const slopeShade = 0.90 + Math.min(0.18, Math.max(0, h) * 0.008);
+      // large soft colour patches (lush / dry / bare earth) so open ground never looks flat
+      const n1 = Math.sin(wx * 0.021 + Math.sin(wz * 0.017) * 2.0) * Math.cos(wz * 0.026 - wx * 0.011);
+      const n2 = Math.sin(wx * 0.085 + wz * 0.07) * Math.sin(wz * 0.093 - wx * 0.052);
+      const patch = 1 + n1 * 0.10 + n2 * 0.05;
+      const green = baseCol[1] > baseCol[0] * 1.15 && baseCol[1] > baseCol[2] * 1.15;
+      const dryT = green ? Math.max(0, n1) * 0.22 : 0;      // grass -> dry straw
+      const bareT = Math.max(0, n2 - 0.35) * 0.25;           // occasional bare soil
       const idx = i * 3;
-      colors[idx] = Math.min(1, baseCol[0] * slopeShade);
-      colors[idx + 1] = Math.min(1, baseCol[1] * slopeShade);
-      colors[idx + 2] = Math.min(1, baseCol[2] * slopeShade);
+      let r = baseCol[0] * patch, gg = baseCol[1] * patch, b = baseCol[2] * patch;
+      r = r + (0.62 - r) * (dryT + bareT);
+      gg = gg + (0.52 - gg) * (dryT + bareT * 1.2);
+      b = b + (0.32 - b) * (dryT + bareT);
+      colors[idx] = Math.min(1, r * slopeShade);
+      colors[idx + 1] = Math.min(1, gg * slopeShade);
+      colors[idx + 2] = Math.min(1, b * slopeShade);
     }
 
     geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
@@ -399,6 +462,7 @@ export class ChunkManager {
     const ground = new THREE.Mesh(terrainGeo, this.groundMat);
     ground.receiveShadow = true;
     ground.userData.disposeGeo = true;
+    ground.userData.isGround = true;
     group.add(ground);
 
     const colliders = [];
@@ -439,11 +503,13 @@ export class ChunkManager {
       });
     };
 
-    const spawnEnterable = ({ type, lx, lz, baseY, w, h, d, doorSide = "S" }) => {
+    const spawnEnterable = ({ type, lx, lz, baseY, w, h, d, doorSide = "S", tower = null }) => {
       if (!isFootprintClearOfRoads(worldX + lx, worldZ + lz, w, d, 1.8)) {
         return false;
       }
-      const built = InteriorBuilder.buildEnterableBuilding({
+      const built = tower
+        ? InteriorBuilder.buildEnterableTower({ worldX, worldZ, lx, lz, baseY, w, d, floors: tower.floors, seed: tower.seed, doorSide })
+        : InteriorBuilder.buildEnterableBuilding({
         type,
         worldX,
         worldZ,
@@ -455,6 +521,16 @@ export class ChunkManager {
         d,
         doorSide,
       });
+      if (built.walls) {
+        // floors / stairs / partitions live in the road network grids (permanent): register each tower once
+        this._towerKeys = this._towerKeys || new Set();
+        const tk = `${Math.round(worldX + lx)},${Math.round(worldZ + lz)}`;
+        if (!this._towerKeys.has(tk)) {
+          this._towerKeys.add(tk);
+          for (const wl of built.walls) this.roadNetwork.addWallCollider(wl.cx, wl.cz, 0, wl.halfW, wl.halfL, wl.minY, wl.maxY);
+          for (const dk of built.decks) this.roadNetwork.addDeckSegment(dk.cx, dk.cz, 0, dk.halfW, dk.halfW, dk.halfL, dk.y0, dk.y1);
+        }
+      }
       group.add(built.group);
       for (let i = 0; i < built.colliders.length; i++) {
         colliders.push(built.colliders[i]);
@@ -742,6 +818,111 @@ export class ChunkManager {
       );
     };
 
+    // Sidewalk street furniture hugging each block's edge (solid, small colliders)
+    const addStreetFurniture = (lx, lz, r1, r2, r3, glow) => {
+      const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      const edge = 7.1;
+      const used = new Set();
+      for (let n = 0; n < 3; n++) {
+        const rr = n === 0 ? r1 : n === 1 ? r3 : r2;
+        const si = Math.floor(rr * 4) % 4;
+        const sKey = `${si}`;
+        if (used.has(sKey) && n > 0) continue;
+        used.add(sKey);
+        const [sx, sz] = sides[si];
+        const kind = Math.floor(((rr * 977 + n * 0.37) % 1) * 8);
+        const along = ((rr * 53.7) % 1 - 0.5) * 7.0;
+        const px = lx + sx * edge + -sz * along;
+        const pz = lz + sz * edge + sx * along;
+        if (this.roadNetwork.isNearCurvedRoad(worldX + px, worldZ + pz, 1.6)) continue;
+        const y = getTerrainHeight(worldX + px, worldZ + pz);
+        const wxp = worldX + px;
+        const wzp = worldZ + pz;
+        const solid = (hx, hz) =>
+          colliders.push({ minX: wxp - hx, maxX: wxp + hx, minZ: wzp - hz, maxZ: wzp + hz, maxY: y + 4 });
+
+        switch (kind) {
+          case 0: // fire hydrant
+            detailParts.push(
+              { geo: p.cyl, color: 0xdc2626, pos: [px, y + 0.38, pz], scale: [0.36, 0.76, 0.36] },
+              { geo: p.cyl, color: 0xb91c1c, pos: [px, y + 0.82, pz], scale: [0.44, 0.12, 0.44] },
+              { geo: p.box, color: 0xdc2626, pos: [px, y + 0.5, pz], scale: [0.62, 0.16, 0.16] }
+            );
+            solid(0.3, 0.3);
+            break;
+          case 1: // trash can
+            detailParts.push(
+              { geo: p.cyl, color: 0x3f4a3c, pos: [px, y + 0.46, pz], scale: [0.62, 0.92, 0.62] },
+              { geo: p.cyl, color: 0x1f2937, pos: [px, y + 0.96, pz], scale: [0.68, 0.08, 0.68] }
+            );
+            solid(0.36, 0.36);
+            break;
+          case 2: // mailbox
+            detailParts.push(
+              { geo: p.box, color: 0x1d4ed8, pos: [px, y + 0.55, pz], scale: [0.55, 0.82, 0.5] },
+              { geo: p.cyl, color: 0x1e40af, pos: [px, y + 1.0, pz], scale: [0.5, 0.5, 0.52], rot: [Math.PI / 2, 0, 0] },
+              { geo: p.box, color: 0x374151, pos: [px, y + 0.13, pz], scale: [0.42, 0.26, 0.4] }
+            );
+            solid(0.3, 0.3);
+            break;
+          case 3: // bollard row
+            for (let b = -1; b <= 1; b++) {
+              const bx = px + -sz * b * 1.25;
+              const bz = pz + sx * b * 1.25;
+              detailParts.push(
+                { geo: p.cyl, color: 0x52525b, pos: [bx, y + 0.45, bz], scale: [0.22, 0.9, 0.22] },
+                { geo: p.cyl, color: 0xfacc15, pos: [bx, y + 0.72, bz], scale: [0.24, 0.16, 0.24] }
+              );
+              colliders.push({ minX: worldX + bx - 0.16, maxX: worldX + bx + 0.16, minZ: worldZ + bz - 0.16, maxZ: worldZ + bz + 0.16, maxY: y + 2 });
+            }
+            break;
+          case 4: // street-name sign pole
+            detailParts.push(
+              { geo: p.cyl, color: 0x64748b, pos: [px, y + 1.7, pz], scale: [0.1, 3.4, 0.1] },
+              { geo: p.box, color: 0x15803d, pos: [px, y + 3.25, pz], scale: [sz !== 0 ? 1.15 : 0.08, 0.32, sz !== 0 ? 0.08 : 1.15] },
+              { geo: p.box, color: 0xdc2626, pos: [px, y + 2.55, pz], rot: [0, Math.PI / 4, 0], scale: [0.62, 0.62, 0.06] }
+            );
+            solid(0.2, 0.2);
+            break;
+          case 5: // newsstand kiosk
+            detailParts.push(
+              { geo: p.box, color: 0x92400e, pos: [px, y + 0.95, pz], scale: [1.5, 1.9, 1.05] },
+              { geo: p.box, color: 0xf59e0b, pos: [px, y + 2.0, pz], scale: [1.8, 0.16, 1.35] },
+              { geo: p.box, color: 0xfde68a, pos: [px - sx * 0.54, y + 1.25, pz - sz * 0.54], scale: [sx !== 0 ? 0.04 : 1.1, 0.6, sx !== 0 ? 1.1 : 0.04] }
+            );
+            solid(0.85, 0.65);
+            break;
+          case 6: // parking meters
+            for (let m = 0; m < 2; m++) {
+              const mx = px + -sz * (m - 0.5) * 1.6;
+              const mz = pz + sx * (m - 0.5) * 1.6;
+              detailParts.push(
+                { geo: p.cyl, color: 0x6b7280, pos: [mx, y + 0.55, mz], scale: [0.07, 1.1, 0.07] },
+                { geo: p.box, color: 0x374151, pos: [mx, y + 1.2, mz], scale: [0.26, 0.34, 0.2] }
+              );
+              colliders.push({ minX: worldX + mx - 0.12, maxX: worldX + mx + 0.12, minZ: worldZ + mz - 0.12, maxZ: worldZ + mz + 0.12, maxY: y + 2 });
+            }
+            break;
+          default: // road cones (soft, drive-through)
+            for (let c = 0; c < 3; c++) {
+              detailParts.push(
+                { geo: p.roofPyramid, color: 0xf97316, pos: [px + c * 0.7 * -sz, y + 0.34, pz + c * 0.7 * sx], scale: [0.5, 0.68, 0.5] },
+                { geo: p.box, color: 0x27272a, pos: [px + c * 0.7 * -sz, y + 0.03, pz + c * 0.7 * sx], scale: [0.5, 0.06, 0.5] }
+              );
+            }
+        }
+
+        if (glow && n === 0) {
+          // Cyberpunk neon holo-sign pole
+          const nc = [0x00f5ff, 0xff007f, 0xbc13fe, 0x39ff14][Math.floor(r2 * 4) % 4];
+          detailParts.push({ geo: p.cyl, color: 0x1f2937, pos: [px + sx * 1.1, y + 2.0, pz + sz * 1.1], scale: [0.14, 4.0, 0.14] });
+          emissiveParts.push({ geo: p.box, color: nc, pos: [px + sx * 1.1, y + 4.2, pz + sz * 1.1], scale: [sz !== 0 ? 1.7 : 0.1, 0.8, sz !== 0 ? 0.1 : 1.7] });
+          colliders.push({ minX: worldX + px + sx * 1.1 - 0.15, maxX: worldX + px + sx * 1.1 + 0.15, minZ: worldZ + pz + sz * 1.1 - 0.15, maxZ: worldZ + pz + sz * 1.1 + 0.15, maxY: y + 6 });
+        }
+      }
+    };
+    const furnitureDistricts = new Set(["downtown", "cyberpunk", "mall", "civic", "industrial", "grove", "desert", "frost", "alptown"]);
+
     // ==================== OCEAN & COAST EARLY RETURNS ====================
     if (district === "ocean") {
       this.scene.add(group);
@@ -793,14 +974,14 @@ export class ChunkManager {
       );
       // Solid pillar colliders (center arch stays open & drivable!)
       colliders.push(
-        { minX: worldX - 8.1, maxX: worldX - 4.9, minZ: worldZ - 2.1, maxZ: worldZ + 2.1 },
-        { minX: worldX + 4.9, maxX: worldX + 8.1, minZ: worldZ - 2.1, maxZ: worldZ + 2.1 }
+        { minX: worldX - 8.1, maxX: worldX - 4.9, minZ: worldZ - 2.1, maxZ: worldZ + 2.1, maxY: 20 },
+        { minX: worldX + 4.9, maxX: worldX + 8.1, minZ: worldZ - 2.1, maxZ: worldZ + 2.1, maxY: 20 }
       );
       addOutdoorActivity("crowd_gather", -3.0, 10.0, -Math.PI * 0.3, "social_talk");
       addOutdoorActivity("crowd_gather",  3.0, 10.0,  Math.PI * 0.3, "social_talk");
     }
 
-    if (district === "jungle" && cx === -5 && cz === 7) {
+    if (district === "jungle" && cx === -9 && cz === 11) {
       hasCenterLandmark = true;
       const cy = getTerrainHeight(worldX, worldZ);
       [26, 20, 14, 8].forEach((sz, tier) => {
@@ -815,10 +996,10 @@ export class ChunkManager {
         { geo: p.box, color: 0x10b981, pos: [0, cy + 14.6, 0], scale: [3.2, 2.2, 3.2] },
         { geo: p.cyl, color: 0x34d399, pos: [0, cy + 42.0, 0], scale: [0.85, 56, 0.85] }
       );
-      colliders.push({ minX: worldX - 13, maxX: worldX + 13, minZ: worldZ - 13, maxZ: worldZ + 13 });
+      colliders.push({ minX: worldX - 13, maxX: worldX + 13, minZ: worldZ - 13, maxZ: worldZ + 13, maxY: 45 });
     }
 
-    if (district === "mountains" && cx === 0 && cz === -8) {
+    if (district === "mountains" && cx === 0 && cz === -14) {
       hasCenterLandmark = true;
       const cy = getTerrainHeight(worldX, worldZ);
       archParts.push(
@@ -826,10 +1007,10 @@ export class ChunkManager {
         { geo: p.dome, color: 0xf8fafc, pos: [0, cy + 6.0, 0], scale: [5.8, 5.8, 5.8] }
       );
       emissiveParts.push({ geo: p.box, color: 0xef4444, pos: [0, cy + 12.2, 0], scale: [0.8, 0.8, 0.8] });
-      colliders.push({ minX: worldX - 6.2, maxX: worldX + 6.2, minZ: worldZ - 6.2, maxZ: worldZ + 6.2 });
+      colliders.push({ minX: worldX - 6.2, maxX: worldX + 6.2, minZ: worldZ - 6.2, maxZ: worldZ + 6.2, maxY: 25 });
     }
 
-    if (district === "cyberpunk" && cx === -4 && cz === 1) {
+    if (district === "cyberpunk" && cx === -8 && cz === 0) {
       hasCenterLandmark = true;
       const cy = getTerrainHeight(worldX, worldZ);
       archParts.push({ geo: p.box, color: 0x09090b, pos: [0, cy + 26, 0], scale: [7.5, 36, 7.5] });
@@ -853,7 +1034,7 @@ export class ChunkManager {
       const cy = getTerrainHeight(worldX, worldZ);
       if (isFootprintClearOfRoads(worldX - 10, worldZ - 4, 15, 13, 2.0)) {
         buildingSlots.push({ lx: -10, lz: -4, baseY: cy, w: 15, h: 13, d: 13, r: 0.92, g: 0.9, b: 0.84 });
-        colliders.push({ minX: worldX - 17.5, maxX: worldX - 2.5, minZ: worldZ - 10.5, maxZ: worldZ + 2.5 });
+        colliders.push({ minX: worldX - 17.5, maxX: worldX - 2.5, minZ: worldZ - 10.5, maxZ: worldZ + 2.5, maxY: 22 });
         addBuildingPortal({ lx: -10, lz: -4, baseY: cy, w: 15, h: 13, d: 13, side: "S", style: "civic" });
         archParts.push(
           { geo: p.roofPyramid, color: 0xcbc6bd, pos: [-10, cy + 14.8, -4], scale: [16.5, 3.2, 14.5] },
@@ -871,13 +1052,31 @@ export class ChunkManager {
           { geo: p.waterDisc, color: 0x0ea5e9, pos: [0, cy + 0.45, 0], scale: [1.0, 1.0, 1.0] },
           { geo: p.cyl, color: 0xe2e8f0, pos: [0, cy + 2.1, 0], scale: [1.2, 3.6, 1.2] }
         );
-        colliders.push({ minX: worldX - 5.5, maxX: worldX + 5.5, minZ: worldZ - 5.5, maxZ: worldZ + 5.5 });
+        colliders.push({ minX: worldX - 5.5, maxX: worldX + 5.5, minZ: worldZ - 5.5, maxZ: worldZ + 5.5, maxY: 20 });
       }
       addOutdoorActivity("park_workout", -8.0,  0.0,  Math.PI / 2, "workout");
       addOutdoorActivity("park_workout", -8.0,  2.4,  Math.PI / 2, "workout");
       addOutdoorActivity("crowd_gather",  8.2, -1.5, -Math.PI * 0.4, "gang_hype");
       addOutdoorActivity("crowd_gather",  8.2,  1.5, -Math.PI * 0.6, "social_talk");
     }
+
+    const lifeCtx = {
+      p,
+      arch: archParts,
+      detail: detailParts,
+      glow: emissiveParts,
+      colliders,
+      worldX,
+      worldZ,
+      clear: (wx, wz, w, d, pad) => isFootprintClearOfRoads(wx, wz, w, d, pad),
+      height: getTerrainHeight,
+      palm: addPalmTree,
+      tree: addTree,
+      slot: (sl) => buildingSlots.push(sl),
+    };
+
+    if (district === "alptown") alpineTownChunk(lifeCtx, MOUNTAIN_TOWNS);
+    if (district === "meerut") meerutLandmarks(lifeCtx);
 
     // ==================== AAA DENSE 4x4 MULTI-ARCHETYPE CITY BLOCKS ====================
     const offsets = [-25.5, -8.5, 8.5, 25.5];
@@ -902,57 +1101,55 @@ export class ChunkManager {
         const wx = worldX + lx;
         const wz = worldZ + lz;
 
-        if (!isFootprintClearOfRoads(wx, wz, 11.5, 11.5, 1.4)) continue;
+        // never build on river banks / in the riverbed
+        if (
+          riverInfluence(wx, wz) > 0.005 ||
+          riverInfluence(wx - 8, wz - 8) > 0.005 ||
+          riverInfluence(wx + 8, wz - 8) > 0.005 ||
+          riverInfluence(wx - 8, wz + 8) > 0.005 ||
+          riverInfluence(wx + 8, wz + 8) > 0.005
+        ) continue;
+        if (district === "alptown" && getMountainTown(wx, wz, -22)) continue; // town core is built by alpineTownChunk
+        // slums & jungle place each prop individually (they check roads themselves)
+        if (district !== "slums" && district !== "jungle" && !isFootprintClearOfRoads(wx, wz, 11.5, 11.5, 1.4)) continue;
 
         const baseY = getTerrainHeight(wx, wz);
         const streetSide = bz === 0 ? "N" : bz === 3 ? "S" : bx === 0 ? "W" : "E";
 
-        if (district === "slums") {
-          if (bx === 1 && bz === 3) {
-            spawnEnterable({ type: "slum_shack", lx, lz, baseY, w: 8.6, h: 3.2, d: 7.8, doorSide: "S" });
-            continue;
-          }
-          const w = 5.8 + r1 * 2.8;
-          const d = 5.6 + r2 * 2.6;
-          const h = 2.8 + r3 * 3.4;
-          const shackWall = [0x78716c, 0x92400e, 0x57534e, 0x64748b, 0x7c2d12][Math.floor(r1 * 5)];
-          const tarpRoof  = [0x0284c7, 0xea580c, 0x475569, 0xca8a04, 0x334155][Math.floor(r2 * 5)];
+        if (district !== "jungle") realismDetails(lifeCtx, lx, lz, seed, district);
+        if (furnitureDistricts.has(district)) {
+          addStreetFurniture(lx, lz, r1, r2, r3, district === "cyberpunk");
+        }
+        if (furnitureDistricts.has(district) || district === "meerut" || district === "slums") cityClutter(lifeCtx, lx, lz, seed);
 
-          archParts.push(
-            { geo: p.box, color: shackWall, pos: [lx, baseY + h * 0.5, lz], scale: [w, h, d] },
-            { geo: p.box, color: tarpRoof,  pos: [lx, baseY + h + 0.14, lz], rot: [0.08, 0, 0.06], scale: [w + 0.6, 0.22, d + 0.6] }
-          );
-          if (r3 > 0.55) {
-            archParts.push({
-              geo: p.box,
-              color: 0x52525b,
-              pos: [lx + 0.6, baseY + h + 1.5, lz - 0.5],
-              scale: [w * 0.65, 2.6, d * 0.65],
-            });
-          } else if (r2 > 0.72) {
-            emissiveParts.push({
-              geo: p.cyl,
-              color: 0xf97316,
-              pos: [lx + w * 0.5 + 1.1, baseY + 0.7, lz],
-              scale: [0.55, 0.9, 0.55],
-            });
-          }
-          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2 });
+        if (district === "meerut") {
+          meerutBlock(lifeCtx, lx, lz, seed, r1);
+          continue;
+        }
+
+        if (district === "slums") {
+          slumBlock(lifeCtx, lx, lz, seed);
           continue;
         }
 
         if (district === "cyberpunk") {
+          if (bx === 2 && bz === 3 && (Math.abs(cx + cz * 2) % 2) === 0) {
+            const sd = Math.abs(cx * 83492791 ^ cz * 2654435761) + 5;
+            if (spawnEnterable({ type: "tower", lx, lz, baseY, w: 14.5, h: 0, d: 14, doorSide: "S", tower: { floors: 4 + (sd % 4), seed: sd } })) continue;
+          }
           if (bx === 0 && bz === 3) {
             spawnEnterable({ type: "cyber_club", lx, lz, baseY, w: 12.6, h: 4.8, d: 11.4, doorSide: "S" });
             continue;
           }
+          if (r3 < 0.14 && bx !== 0 && cyberPlaza(lifeCtx, lx, lz, seed)) continue;
+          cyberExtras(lifeCtx, lx, lz, seed + 7, streetSide);
           const w = 10.8 + r2 * 2.8;
           const d = 10.8 + r1 * 2.8;
           const h = r1 > 0.55 ? 36 + r2 * 44 : 18 + r1 * 22;
           const cyberNeon = [0x00f5ff, 0xff007f, 0xbc13fe, 0x39ff14, 0xffbe0b][Math.floor(r2 * 5)];
 
           buildingSlots.push({ lx, lz, baseY, w, h, d, r: 0.14, g: 0.16, b: 0.24 });
-          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2 });
+          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9 });
 
           addBuildingPortal({
             lx, lz, baseY, w, h, d, side: streetSide,
@@ -988,14 +1185,7 @@ export class ChunkManager {
         }
 
         if (district === "jungle") {
-          if (r1 < 0.58) {
-            addJungleCanopy(lx, lz, r2);
-          } else if (r1 < 0.85) {
-            addPalmTree(lx, lz);
-            addPalmTree(lx + 3.0, lz - 2.5);
-          } else {
-            addBoulder(lx, lz, 1.8 + r2, false);
-          }
+          jungleBlock(lifeCtx, lx, lz, seed);
           continue;
         }
 
@@ -1010,6 +1200,43 @@ export class ChunkManager {
           continue;
         }
 
+        if (district === "desert") {
+          desertBlock(lifeCtx, lx, lz, seed, r1);
+          continue;
+        }
+
+        if (district === "frost" || district === "alptown") {
+          if (frostBlock(lifeCtx, lx, lz, seed, r1)) continue;
+          if (r3 < 0.3) {
+            addTree(lx - 2.2, lz - 1.8, true);
+            addTree(lx + 2.4, lz + 2.0, true);
+            addTree(lx + 0.4, lz - 3.4, true);
+            continue;
+          }
+          const w = 9.0 + r2 * 2.4;
+          const d = 9.0 + r1 * 2.4;
+          const h = 5.5 + r1 * 6.5;
+          const wood = r2 > 0.5 ? [0.74, 0.55, 0.40] : [0.88, 0.80, 0.70];
+          buildingSlots.push({ lx, lz, baseY, w, h, d, r: wood[0], g: wood[1], b: wood[2] });
+          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9 });
+          addBuildingPortal({ lx, lz, baseY, w, h, d, side: streetSide, style: "villa" });
+          archParts.push(
+            { geo: p.roofPyramid, color: 0xf8fafc, pos: [lx, baseY + h + 1.9, lz], scale: [w * 1.18, 3.8, d * 1.18] },
+            { geo: p.box, color: 0x57534e, pos: [lx + w * 0.25, baseY + h + 2.6, lz - d * 0.2], scale: [0.9, 2.4, 0.9] }
+          );
+          emissiveParts.push({ geo: p.box, color: 0xfbbf24, pos: [lx + w * 0.25, baseY + h + 3.9, lz - d * 0.2], scale: [0.5, 0.25, 0.5] });
+          if (r3 > 0.55) {
+            const sx = lx + w * 0.5 + 1.6;
+            archParts.push(
+              { geo: p.bush, color: 0xf8fafc, pos: [sx, baseY + 0.7, lz + d * 0.4], scale: [1.5, 1.5, 1.5] },
+              { geo: p.bush, color: 0xf8fafc, pos: [sx, baseY + 1.7, lz + d * 0.4], scale: [1.0, 1.0, 1.0] },
+              { geo: p.box, color: 0xf97316, pos: [sx, baseY + 1.7, lz + d * 0.4 - 0.55], scale: [0.14, 0.14, 0.3] }
+            );
+          }
+          addTree(lx - w * 0.5 - 1.8, lz - d * 0.4, true);
+          continue;
+        }
+
         if (
           district === "downtown" ||
           district === "civic" ||
@@ -1019,6 +1246,10 @@ export class ChunkManager {
           if (district === "downtown" && bx === 0 && bz === 3) {
             spawnEnterable({ type: "office", lx, lz, baseY, w: 12.2, h: 5.2, d: 11.4, doorSide: "S" });
             continue;
+          }
+          if (district === "downtown" && bx === 1 && bz === 3 && (((cx * 7 + cz * 3) % 3) + 3) % 3 === 0) {
+            const sd = Math.abs(cx * 73856093 ^ cz * 19349663) + 11;
+            if (spawnEnterable({ type: "tower", lx, lz, baseY, w: 14.5, h: 0, d: 14, doorSide: "S", tower: { floors: 4 + (sd % 4), seed: sd } })) continue;
           }
           if (district === "downtown" && bx === 3 && bz === 3 && Math.abs(cx + cz) % 2 === 0) {
             spawnEnterable({ type: "police_station", lx, lz, baseY, w: 12.2, h: 5.2, d: 11.4, doorSide: "S" });
@@ -1039,7 +1270,7 @@ export class ChunkManager {
           const shade = 0.68 + r2 * 0.36;
 
           buildingSlots.push({ lx, lz, baseY, w, h, d, r: shade * 0.88, g: shade * 0.96, b: shade * 1.10 });
-          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2 });
+          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9 });
 
           addBuildingPortal({
             lx, lz, baseY, w, h, d, side: streetSide,
@@ -1079,7 +1310,7 @@ export class ChunkManager {
           const stucco = [0xf5ebe0, 0xede0d4, 0xe2e8f0, 0xfef3c7, 0xdbeafe][Math.floor(r2 * 5)];
           const colObj = new THREE.Color(stucco);
           buildingSlots.push({ lx, lz, baseY, w, h, d, r: colObj.r, g: colObj.g, b: colObj.b });
-          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2 });
+          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9 });
           addBuildingPortal({ lx, lz, baseY, w, h, d, side: streetSide, style: "villa" });
           archParts.push({
             geo: p.roofPyramid,
@@ -1092,6 +1323,7 @@ export class ChunkManager {
             spawnEnterable({ type: "gang_colony", lx, lz, baseY, w: 12.4, h: 3.4, d: 11.4, doorSide: "S" });
             continue;
           }
+          if (harborBlock(lifeCtx, lx, lz, seed, r1)) continue;
           if (r3 < 0.32) {
             const cColors = [0xb91c1c, 0x1d4ed8, 0xd97706, 0x15803d, 0x475569];
             archParts.push(
@@ -1101,14 +1333,14 @@ export class ChunkManager {
             if (r2 > 0.45) {
               archParts.push({ geo: p.box, color: cColors[Math.floor(r3 * 5)], pos: [lx - 2.2, baseY + 4.2, lz], scale: [3.2, 2.8, 8.2] });
             }
-            colliders.push({ minX: wx - 4.2, maxX: wx + 4.2, minZ: wz - 4.2, maxZ: wz + 4.2 });
+            colliders.push({ minX: wx - 4.2, maxX: wx + 4.2, minZ: wz - 4.2, maxZ: wz + 4.2, maxY: baseY + 7 });
             continue;
           }
           const w = 11.6;
           const d = 10.8;
           const h = 7.6 + r1 * 5.2;
           buildingSlots.push({ lx, lz, baseY, w, h, d, r: 0.60, g: 0.64, b: 0.68 });
-          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2 });
+          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9 });
           addBuildingPortal({ lx, lz, baseY, w, h, d, side: streetSide, style: "warehouse" });
           archParts.push({ geo: p.roofPyramid, color: 0x475569, pos: [lx, baseY + h + 1.5, lz], scale: [w * 1.03, 3.0, d * 1.03] });
           addDumpster(lx + 4.4, lz - 5.6, 0);
@@ -1132,7 +1364,7 @@ export class ChunkManager {
           ];
           const bt = brickTints[Math.floor(r2 * brickTints.length)];
           buildingSlots.push({ lx, lz, baseY, w, h, d, r: bt[0], g: bt[1], b: bt[2] });
-          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2 });
+          colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9 });
           addBuildingPortal({
             lx, lz, baseY, w, h, d, side: streetSide, style: "apartment",
             accentColor: awningColors[Math.floor(r3 * awningColors.length)],
@@ -1247,6 +1479,13 @@ export class ChunkManager {
     this.chunkMeta.set(key, { cx, cz, detailMesh });
     this.chunkInteriors.set(key, interiors);
     this.chunkActivities.set(key, activitySpots);
+    if (buildingSlots.length > 0) {
+      const binfo = { mesh: group.children.find((c) => c.isInstancedMesh && c.count === buildingSlots.length && c.geometry === this.buildingGeo), slots: buildingSlots, group, worldX, worldZ };
+      if (binfo.mesh) {
+        this.chunkBuildings.set(key, binfo);
+        this.destruction.restoreChunk(binfo, colliders);
+      }
+    }
   }
 
   getNearestStreetlights(px, pz, maxCount = 4) {
@@ -1287,6 +1526,7 @@ export class ChunkManager {
 
           for (let i = 0; i < boxes.length; i++) {
             const b = boxes[i];
+            if (b.maxY !== undefined && refY > b.maxY - 0.2) continue;
             const closestX = Math.max(b.minX, Math.min(newX, b.maxX));
             const closestZ = Math.max(b.minZ, Math.min(newZ, b.maxZ));
             const distX = newX - closestX;
@@ -1301,6 +1541,21 @@ export class ChunkManager {
               newZ += (distZ / dist) * overlap;
             }
           }
+        }
+      }
+
+      for (let i = 0; i < this.extraColliders.length; i++) {
+        const b = this.extraColliders[i];
+        if (refY > b.maxY - 0.2) continue;
+        const ex = Math.max(b.minX, Math.min(newX, b.maxX));
+        const ez = Math.max(b.minZ, Math.min(newZ, b.maxZ));
+        const ddx = newX - ex, ddz = newZ - ez;
+        const dsq = ddx * ddx + ddz * ddz;
+        if (dsq < radius * radius) {
+          hit = true;
+          const dd = Math.sqrt(dsq) || 0.001;
+          newX += (ddx / dd) * (radius - dd);
+          newZ += (ddz / dd) * (radius - dd);
         }
       }
 
@@ -1327,11 +1582,33 @@ export class ChunkManager {
     return { x: newX, z: newZ, hit };
   }
 
+  // Highest rooftop / top surface under (x,z) that an airborne player is currently above (for flight landing)
+  getRoofY(x, z, refY) {
+    const cx = Math.floor(x / this.chunkSize);
+    const cz = Math.floor(z / this.chunkSize);
+    let best = -Infinity;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const boxes = this.chunkColliders.get(`${cx + dx},${cz + dz}`);
+        if (!boxes) continue;
+        for (let i = 0; i < boxes.length; i++) {
+          const b = boxes[i];
+          if (b.maxY === undefined) continue;
+          if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) continue;
+          const top = b.maxY - 0.1;
+          if (refY >= top - 2.5 && top > best) best = top;
+        }
+      }
+    }
+    return best;
+  }
+
   getActiveColliders() {
     return this.chunkColliders;
   }
 
   destroy() {
+    this.destruction?.destroy();
     this.roadNetwork?.destroy();
     delete window.__SURFACE_HEIGHT__;
     delete window.__ROAD_NETWORK__;

@@ -1,6 +1,13 @@
+import { seatSpec, applySeatPose } from './SeatPose';
 import * as THREE from "three";
 import { CharacterFactory } from "./CharacterFactory";
 import { WEAPON_DEFS, WEAPON_SLOTS, buildWeaponMesh } from "./WeaponDefs";
+
+const _flyPivot = new THREE.Vector3();
+const _flyPivotRot = new THREE.Vector3();
+const WEAPON_KEYS = ["Digit1","Digit2","Digit3","Digit4","Digit5","Digit6","Digit7","Digit8","Digit9","Digit0","Minus","Equal"];
+import { SwordTrail } from "./SwordTrail";
+import { twoHandIK } from "./TwoHandIK";
 import { CoverSystem } from "../physics/CoverSystem";
 import { AnimationController } from "../animation/AnimationController";
 import { animLibrary } from "../animation/AnimationClips";
@@ -10,6 +17,12 @@ const getWalkSurfaceY = (x, z, refY = 0) =>
   window.__SURFACE_HEIGHT__
     ? window.__SURFACE_HEIGHT__(x, z, refY)
     : getTerrainHeight(x, z);
+
+// [magazine size, reload seconds]
+const MAG_SPECS = {
+  pistol: [12, 1.55], smg: [30, 1.95], rifle: [30, 2.3], shotgun: [6, 2.6], sniper: [5, 2.9],
+  rpg: [1, 3.3], flamethrower: [120, 2.6], minigun: [150, 3.6], grenade: [1, 1.3], plasma: [25, 2.2], railgun: [4, 3.0],
+};
 
 export class Player {
   constructor(scene) {
@@ -28,6 +41,9 @@ export class Player {
     this.isCrouching = false;
     this.inCover = false;
     this.coverData = null;
+    this.mag = {};
+    this.reloadT = 0;
+    this.reloadDur = 1;
     this.isPeeking = false;
 
     // Momentum Locomotion & Combat Roll
@@ -42,7 +58,7 @@ export class Player {
 
     // 8-Weapon Arsenal State
     this.activeWeapon = "fists";
-    this.inventory = { fists: Infinity };
+    this.inventory = { fists: Infinity, katana: Infinity, broadsword: Infinity };
     this.weaponMeshes = {};
     this.recoil = 0;
     this.pumpTimer = 0;
@@ -55,12 +71,38 @@ export class Player {
     this.superJump = false;
     this.superSpeed = false;
     this.superPunch = false;
+    this.flyMode = false;
+    this.flyUnlocked = false;
+    this.flyState = "none"; // charge | climb | cruise
+    this.flyTimer = 0;
+    this.flyBlend = 0;
+    this.flySpeedRatio = 0;
+    this.flyVel = new THREE.Vector3();
+    this.flyPitch = 0;
+    this.flyBank = 0;
+    this.flyYawPrev = 0;
+    this.lastSpaceTap = -10;
+    this._prevSpaceFly = false;
+    this._prevCFly = false;
+    this.onFlightEvent = null; // (type, pos, power) => void  (set by GameEngine for VFX)
 
     // Input-Buffered Arkham Free-Flow Combat
     this.comboCount = 0;
     this.comboResetTimer = 0;
     this.attackTrackTimer = 0;
     this.lockedTarget = null;
+    this.intentX = 0;
+    this.intentZ = 0;
+    this.intentT = 0;
+    this.parryT = 0;
+    this.critNext = false;
+    this.lungeBurst = 0;
+    this.chainStep = 0;
+    this.lastMove = "";
+    this.chainTimer = 0;
+    this.comboSeed = 0;
+    this.sprintingNow = false;
+    this.lungeGap = 1.08;
     this.activeStrike = null;
     this.queuedAttack = null;
     this.fallbackGetTargets = null;
@@ -69,6 +111,9 @@ export class Player {
 
     this.buildMesh();
     this.anim = new AnimationController(this.rig);
+    this.trail = new SwordTrail(this.scene);
+    this._tb = new THREE.Vector3();
+    this._tt = new THREE.Vector3();
     this.equipWeapon("fists");
     this.mesh.visible = false;
     this.scene.add(this.mesh);
@@ -199,12 +244,20 @@ export class Player {
     this.activeWeapon = weaponId;
     this.pumpTimer = 0;
     this.boltTimer = 0;
+    this.reloadT = 0;
 
     if (weaponId !== "fists") {
       this.ensureWeaponMesh(weaponId);
     }
 
     this.gunSocket.visible = weaponId !== "fists";
+    const wd = WEAPON_DEFS[weaponId];
+    if (wd.isSword) {
+      this.trail.setColor(wd.trail);
+      this.gunSocket.rotation.x = -Math.PI / 2 + 0.38;
+    } else {
+      this.gunSocket.rotation.x = -Math.PI / 2;
+    }
     Object.entries(this.weaponMeshes).forEach(([id, mesh]) => {
       mesh.visible = id === weaponId;
       if (id === weaponId) {
@@ -220,20 +273,73 @@ export class Player {
     return WEAPON_DEFS[this.activeWeapon] || WEAPON_DEFS.fists;
   }
 
+  getMagSpec(id = this.activeWeapon) {
+    return MAG_SPECS[id] || [20, 2.0];
+  }
+
+  getMagLoaded(id = this.activeWeapon) {
+    const total = this.inventory[id] || 0;
+    if (this.mag[id] === undefined) this.mag[id] = Math.min(this.getMagSpec(id)[0], total);
+    return Math.min(this.mag[id], total);
+  }
+
   getAmmo() {
-    return this.infiniteAmmo && this.activeWeapon !== "fists"
-      ? "∞"
-      : this.inventory[this.activeWeapon] || 0;
+    const id = this.activeWeapon;
+    if (id === "fists") return "∞";
+    if (this.infiniteAmmo) return `${this.mag[id] ?? this.getMagSpec(id)[0]} / ∞`;
+    const total = this.inventory[id];
+    if (!Number.isFinite(total)) return "∞";
+    const loaded = this.getMagLoaded(id);
+    return `${loaded} / ${Math.max(0, total - loaded)}`;
+  }
+
+  startReload(force = false) {
+    const id = this.activeWeapon;
+    const def = WEAPON_DEFS[id];
+    if (!def || !def.isGun || this.reloadT > 0 || this.rollTimer > 0) return false;
+    const [size, dur] = this.getMagSpec(id);
+    const total = this.inventory[id] || 0;
+    const loaded = this.infiniteAmmo ? (this.mag[id] ?? size) : this.getMagLoaded(id);
+    if (!this.infiniteAmmo && total - loaded <= 0) return false;
+    if (loaded >= size && !force) return false;
+    const missing = size - loaded;
+    this.reloadDur = id === "shotgun" ? 0.9 + 0.4 * Math.min(missing, 6) : dur;
+    this.reloadT = this.reloadDur;
+    this.pumpTimer = 0;
+    this.boltTimer = 0;
+    return true;
+  }
+
+  finishReload() {
+    const id = this.activeWeapon;
+    const [size] = this.getMagSpec(id);
+    this.mag[id] = this.infiniteAmmo ? size : Math.min(size, this.inventory[id] || 0);
   }
 
   consumeAmmo() {
-    if (this.activeWeapon === "fists" || this.infiniteAmmo) return true;
-    if ((this.inventory[this.activeWeapon] || 0) <= 0) {
+    const id = this.activeWeapon;
+    if (id === "fists") return true;
+    if (this.reloadT > 0) return false;
+    const [size] = this.getMagSpec(id);
+    if (this.infiniteAmmo) {
+      if (this.mag[id] === undefined) this.mag[id] = size;
+      if (this.mag[id] <= 0) { this.startReload(true); return false; }
+      this.mag[id]--;
+      if (this.mag[id] <= 0) this.startReload(true);
+      return true;
+    }
+    if ((this.inventory[id] || 0) <= 0) {
       this.equipWeapon("fists");
       return false;
     }
-    this.inventory[this.activeWeapon]--;
-    if (this.inventory[this.activeWeapon] <= 0) this.equipWeapon("fists");
+    if (this.getMagLoaded(id) <= 0) {
+      this.startReload(true);
+      return false;
+    }
+    this.mag[id]--;
+    this.inventory[id]--;
+    if (this.inventory[id] <= 0) { this.equipWeapon("fists"); return true; }
+    if (this.mag[id] <= 0) this.startReload(true);
     return true;
   }
 
@@ -305,30 +411,98 @@ export class Player {
     return true;
   }
 
+  // Combo tree: next move depends on the last move, the stick direction, air/sprint state and a
+  // per-chain seed, so no two combos play out the same way.
+  chooseMove(isHeavy) {
+    const wd = this.getActiveWeaponDef();
+    const step = this.chainStep;
+    const last = this.lastMove;
+    const pick = (arr) => arr[(this.comboSeed + step) % arr.length];
+    const hasI = this.intentT > 0;
+    const fx = -Math.sin(this.heading), fz = -Math.cos(this.heading);
+    const rel = hasI ? this.intentX * fx + this.intentZ * fz : 0;
+    const side = hasI ? this.intentX * Math.cos(this.heading) - this.intentZ * Math.sin(this.heading) : 0;
+    const fwd = rel > 0.5, back = rel < -0.5, lateral = Math.abs(side) > 0.6 && Math.abs(rel) < 0.6;
+
+    // finisher beat: every 5th landed hit in a long chain
+    if (this.isGrounded && step >= 3 && this.comboCount > 0 && this.comboCount % 5 === 4) {
+      const fin = wd.isSword ? ["sword_rising", "sword_overhead", "sword_spin"] : ["kick_spin", "punch_uppercut", "kick_axe", "punch_hammer", "kick_side"];
+      return { id: fin[(this.comboSeed + this.comboCount) % fin.length], heavy: true };
+    }
+    if (wd.isSword) {
+      if (!this.isGrounded) return { id: "sword_overhead" };
+      if (isHeavy) return { id: step % 2 === 0 ? "sword_overhead" : "sword_spin" };
+      const T = {
+        "": back ? ["sword_thrust"] : lateral ? ["sword_slash_l", "sword_slash_r"] : ["sword_slash_r", "sword_slash_l"],
+        sword_slash_r: ["sword_slash_l", "sword_thrust", "sword_rising"],
+        sword_slash_l: ["sword_slash_r", "sword_thrust", "sword_spin"],
+        sword_thrust: ["sword_slash_l", "sword_rising", "sword_slash_r"],
+        sword_rising: ["sword_slash_r", "sword_slash_l"],
+        sword_spin: ["sword_slash_r", "sword_thrust"],
+        sword_overhead: ["sword_slash_l", "sword_thrust"],
+        sword_dash: ["sword_slash_r", "sword_slash_l"],
+      };
+      return { id: pick(T[last] || T[""]) };
+    }
+    // ---- unarmed
+    if (!this.isGrounded) {
+      const air = isHeavy ? ["kick_jump", "kick_air_spin"] : ["jump_punch", "punch_air_cross"];
+      return { id: air[(this.comboSeed + step) % air.length] };
+    }
+    if (this.sprintingNow) return { id: isHeavy ? "knee_flying" : "punch_overhand" };
+    if (isHeavy) {
+      if (step === 0) return { id: lateral ? "kick_side" : back ? "kick_sweep" : fwd ? "kick_roundhouse" : pick(["kick_front", "kick_push"]) };
+      const K = {
+        kick_front: ["kick_roundhouse", "kick_side", "punch_cross"],
+        kick_push: ["kick_roundhouse", "punch_cross"],
+        kick_roundhouse: ["kick_axe", "kick_side", "punch_backfist"],
+        kick_side: ["kick_roundhouse", "kick_sweep", "punch_backfist"],
+        kick_sweep: ["kick_front", "punch_hammer"],
+        kick_axe: ["punch_cross", "kick_side"],
+        knee_strike: ["kick_roundhouse", "elbow_smash"],
+        kick_spin: ["punch_cross", "kick_front"],
+      };
+      return { id: pick(K[last] || ["kick_roundhouse", "kick_front", "knee_strike", "kick_side"]) };
+    }
+    if (step === 0) return { id: back ? "punch_backfist" : fwd ? "punch_cross" : lateral ? "punch_hook" : "punch_jab" };
+    const L = {
+      punch_jab: ["punch_cross", "punch_cross", "punch_hook"],
+      punch_cross: ["punch_hook", "punch_uppercut", "elbow_smash", "punch_hammer"],
+      punch_hook: ["punch_cross", "punch_uppercut", "palm_strike", "punch_backfist"],
+      punch_uppercut: ["punch_overhand", "knee_strike", "punch_cross"],
+      elbow_smash: ["punch_cross", "punch_hook", "palm_strike"],
+      palm_strike: ["punch_cross", "kick_front"],
+      punch_overhand: ["punch_jab", "punch_cross"],
+      punch_hammer: ["punch_jab", "kick_front", "punch_cross"],
+      punch_backfist: ["punch_cross", "kick_roundhouse"],
+      knee_strike: ["punch_cross", "punch_hook"],
+    };
+    return { id: pick(L[last] || ["punch_jab", "punch_cross", "punch_hook"]) };
+  }
+
+  strikeLocked() {
+    const s = this.activeStrike;
+    if (!s) return false;
+    const free = s.hitRefs.size > 0 ? Math.max(s.duration * 0.42, s.hitStart + 0.08) : s.duration * 0.6;
+    return s.elapsed < free;
+  }
+
   tryFreeFlowAttack(isHeavy, camYaw, targetsOrFn, onMeleeImpact) {
     if (this.rollTimer > 0) return false;
 
     if (
       this.activeStrike &&
-      this.activeStrike.elapsed < this.activeStrike.duration * 0.6
+      this.strikeLocked()
     ) {
-      if (this.activeStrike.elapsed > this.activeStrike.duration * 0.22) {
+      if (this.activeStrike.elapsed > this.activeStrike.duration * 0.15) {
         this.queuedAttack = { isHeavy, camYaw, targetsOrFn, onMeleeImpact };
       }
       return false;
     }
 
-    const b = animLibrary.bindings || animLibrary.combos || {};
-    let clipId = "";
-    if (!this.isGrounded) {
-      clipId = b.air || (b.lmb && b.lmb[0]) || "jump_punch";
-    } else if (isHeavy) {
-      const list = b.rmb || [];
-      clipId = list.length ? list[this.comboCount % list.length] : "kick_front";
-    } else {
-      const list = b.lmb || [];
-      clipId = list.length ? list[this.comboCount % list.length] : "punch_jab";
-    }
+    const clipId0 = this.chooseMove(isHeavy);
+    if (clipId0.heavy) isHeavy = true;
+    const clipId = clipId0.id;
 
     return this.executeCombatClip(
       clipId,
@@ -342,7 +516,7 @@ export class Player {
   executeCombatClip(clipId, isHeavy, camYaw, targetsOrFn, onMeleeImpact) {
     if (
       this.activeStrike &&
-      this.activeStrike.elapsed < this.activeStrike.duration * 0.6
+      this.strikeLocked()
     )
       return false;
 
@@ -351,10 +525,13 @@ export class Player {
     this.isCrouching = false;
     this.queuedAttack = null;
 
-    const clipObj = animLibrary.getClip(clipId);
+    let clipObj = animLibrary.getClip(clipId);
     const targets = this.resolveTargetList(targetsOrFn);
-    const fwdX = -Math.sin(camYaw);
-    const fwdZ = -Math.cos(camYaw);
+    // Arkham-style: aim at the enemy in the direction the stick/WASD points; else camera forward
+    const hasIntent = this.intentT > 0;
+    const fwdX = hasIntent ? this.intentX : -Math.sin(camYaw);
+    const fwdZ = hasIntent ? this.intentZ : -Math.cos(camYaw);
+    const dirW = hasIntent ? 5.5 : 3.6;
 
     let bestTarget = null;
     let bestScore = Infinity;
@@ -364,8 +541,10 @@ export class Player {
       const dz = t.pos.z - this.mesh.position.z;
       const dist = Math.hypot(dx, dz);
       if (dist > 8.5 || dist < 0.01) continue;
+      if (t.ref && (t.ref.dead || (t.ref.hp !== undefined && t.ref.hp <= 0))) continue;
       const dot = (dx / dist) * fwdX + (dz / dist) * fwdZ;
-      const score = dist - dot * 3.6;
+      if (hasIntent && dot < -0.2) continue;
+      const score = dist - dot * dirW;
       if (score < bestScore) {
         bestScore = score;
         bestTarget = t;
@@ -373,6 +552,21 @@ export class Player {
     }
 
     this.lockedTarget = bestTarget;
+    // gap-closer: far target -> dash attack instead of whiffing
+    const wDef = this.getActiveWeaponDef();
+    if (bestTarget && this.isGrounded && !wDef.isGun) {
+      const bd = Math.hypot(bestTarget.pos.x - this.mesh.position.x, bestTarget.pos.z - this.mesh.position.z);
+      if (bd > 4.4 && clipObj.id !== "sword_dash") {
+        const dashId = wDef.isSword ? "sword_dash" : "superman_punch";
+        const dc = animLibrary.getClip(dashId);
+        if (dc) {
+          clipId = dashId;
+          clipObj = dc;
+        }
+      }
+      if (bd > 3.2) this.lungeBurst = 1;
+    }
+    this.lungeGap = wDef.isSword ? 1.75 : 1.08;
     const duration = Math.max(0.24, clipObj.duration || 0.36);
     const hitRatio = clipObj.hitTime ?? 0.42;
     this.attackTrackTimer = Math.max(0.18, duration * hitRatio + 0.05);
@@ -383,12 +577,15 @@ export class Player {
       this.heading = Math.atan2(-dx, -dz);
       this.mesh.rotation.y = this.heading;
     } else {
-      this.heading = camYaw;
+      this.heading = hasIntent ? Math.atan2(-this.intentX, -this.intentZ) : camYaw;
       this.mesh.rotation.y = this.heading;
     }
 
     this.anim.playAction(clipId);
 
+    this.lastMove = clipObj.id;
+    this.chainStep++;
+    this.chainTimer = 1.9;
     this.activeStrike = {
       clip: clipObj,
       elapsed: 0,
@@ -416,7 +613,30 @@ export class Player {
       const strikeFwdZ = -Math.cos(this.heading);
       const impactCb = s.onMeleeImpact || this.fallbackOnMeleeImpact;
 
+      // a punch / kick connects with ONE person; only blades (and super-punch) sweep through a crowd
+      const multi = !!this.superPunch || String(s.clip.id || "").startsWith("sword") || !!s.clip.multi;
+      let soleIdx = -1;
+      if (!multi) {
+        if (s.hitRefs.size > 0) soleIdx = -2; // this swing already landed
+        else {
+          let best = -1e9;
+          const reach0 = s.clip.reach || 3.1;
+          const arc0 = s.clip.arc ?? -0.25;
+          for (let i = 0; i < liveTargets.length; i++) {
+            const t = liveTargets[i];
+            if (!t || !t.pos) continue;
+            const dx = t.pos.x - this.mesh.position.x, dz = t.pos.z - this.mesh.position.z;
+            const dist = Math.hypot(dx, dz);
+            const dot = dist > 0.01 ? (dx / dist) * strikeFwdX + (dz / dist) * strikeFwdZ : 1;
+            const locked = this.lockedTarget && this.lockedTarget.ref === t.ref;
+            if (!((locked && dist < reach0 + 0.5) || (dist < reach0 && dot > arc0) || dist < 1.85)) continue;
+            const score = dot * 2 - dist * 0.5 + (locked ? 6 : 0);
+            if (score > best) { best = score; soleIdx = i; }
+          }
+        }
+      }
       for (let i = 0; i < liveTargets.length; i++) {
+        if (!multi && i !== soleIdx) continue;
         const t = liveTargets[i];
         if (!t || !t.pos || s.hitRefs.has(t.ref)) continue;
 
@@ -428,19 +648,23 @@ export class Player {
         const dot =
           dist > 0.01 ? (dx / dist) * strikeFwdX + (dz / dist) * strikeFwdZ : 1;
 
+        const reach = s.clip.reach || 3.1;
+        const arc = s.clip.arc ?? -0.25;
         if (
-          (isLocked && dist < 3.6) ||
-          (dist < 3.1 && dot > -0.25) ||
+          (isLocked && dist < reach + 0.5) ||
+          (dist < reach && dot > arc) ||
           dist < 1.85
         ) {
           s.hitRefs.add(t.ref);
           this.comboCount++;
-          this.comboResetTimer = 4.5;
+          this.comboResetTimer = 3.2;
 
           const dirX = dist > 0.05 ? dx / dist : strikeFwdX;
           const dirZ = dist > 0.05 ? dz / dist : strikeFwdZ;
           const hitDir = new THREE.Vector3(dirX, 0.18, dirZ).normalize();
-          const mult = this.superPunch ? 3.5 : 1.0;
+          const comboBonus = 1 + Math.min(this.comboCount, 20) * 0.035; // longer combos hit harder
+          const mult = (this.superPunch ? 3.5 : 1.0) * (this.critNext ? 2.4 : 1.0) * comboBonus;
+          this.critNext = false;
           const dmg = (s.clip.damage || (s.isHeavy ? 42 : 30)) * mult;
           const kb =
             (s.clip.knockback || (s.isHeavy ? 16 : 9)) *
@@ -467,7 +691,9 @@ export class Player {
       }
     }
 
-    if (this.queuedAttack && s.elapsed >= s.duration * 0.62) {
+    // hit-confirm cancel: once a blow has landed the next one may follow early, for fluid combos
+    const chainAt = s.hitRefs.size > 0 ? Math.max(s.duration * 0.42, s.hitStart + 0.08) : s.duration * 0.6;
+    if (this.queuedAttack && s.elapsed >= chainAt) {
       const q = this.queuedAttack;
       this.queuedAttack = null;
       this.activeStrike = null;
@@ -481,6 +707,208 @@ export class Player {
     }
 
     if (s.elapsed >= s.duration) this.activeStrike = null;
+  }
+
+  startFlight(instant = false) {
+    if (this.flyMode) return;
+    this.flyMode = true;
+    this.inCover = false;
+    this.coverData = null;
+    this.isCrouching = false;
+    this.rollTimer = 0;
+    this.flyVel.set(0, 0, 0);
+    this.flyPitch = 0;
+    this.flyBank = 0;
+    if (instant || !this.isGrounded) {
+      this.flyState = "climb";
+      this.flyTimer = 0;
+      this.flyVel.set(this.vx, Math.max(this.vy, 6), this.vz);
+      this.isGrounded = false;
+      this.onFlightEvent?.("launch", this.mesh.position, 0.5);
+    } else {
+      this.flyState = "charge"; // brief power-up crouch, then blast off
+      this.flyTimer = 0;
+    }
+  }
+
+  stopFlight() {
+    if (!this.flyMode) return;
+    this.flyMode = false;
+    this.flyState = "none";
+    this.vy = 0;
+    this.vx = this.flyVel.x * 0.25;
+    this.vz = this.flyVel.z * 0.25;
+    this.isGrounded = false;
+    this.airTime = 0;
+  }
+
+  // Direction-follows-camera flight: W = thrust, S = brake, A/D = strafe, Space/C = rise/descend, Shift = boost
+  updateFlight(delta, input, camYaw, camPitch, chunkManager) {
+    const pos = this.mesh.position;
+    const getFloor = () => {
+      const g = getWalkSurfaceY(pos.x, pos.z, pos.y);
+      const roof = chunkManager?.getRoofY ? chunkManager.getRoofY(pos.x, pos.z, pos.y) : -Infinity;
+      return Math.max(g, roof);
+    };
+    const kW = input.isPressed("KeyW") || input.isPressed("ArrowUp");
+    const kS = input.isPressed("KeyS") || input.isPressed("ArrowDown");
+    const kD = input.isPressed("KeyD") || input.isPressed("ArrowRight");
+    const kA = input.isPressed("KeyA") || input.isPressed("ArrowLeft");
+    const kUp = input.isPressed("Space");
+    const kDn = input.isPressed("KeyC");
+    const boost = input.isPressed("ShiftLeft") || input.isPressed("ShiftRight");
+
+    this.flyTimer += delta;
+    const v = this.flyVel;
+    const floorY = getFloor();
+
+    // ---- Phase 1: power-up crouch ----
+    if (this.flyState === "charge") {
+      this.heading = camYaw;
+      this.mesh.rotation.y = camYaw;
+      this.anim.setBase("crouch", 1.0);
+      this.anim.update(delta);
+      this.rigGroup.rotation.set(0.18 * Math.min(1, this.flyTimer / 0.3), 0, 0);
+      this.rigGroup.position.set(0, 0, 0);
+      pos.y = floorY;
+      if (this.flyTimer > 0.1 && this.flyTimer - delta <= 0.1) {
+        this.onFlightEvent?.("charge", pos, 0.6);
+      }
+      if (this.flyTimer >= 0.34) {
+        this.flyState = "climb";
+        this.flyTimer = 0;
+        v.set(-Math.sin(camYaw) * 6, 24, -Math.cos(camYaw) * 6);
+        this.isGrounded = false;
+        this.onFlightEvent?.("launch", pos, 1.0);
+      }
+      return;
+    }
+
+    // ---- Phase 2: free flight ----
+    const cp = THREE.MathUtils.clamp(camPitch - 0.3, -1.25, 1.25); // default chase-cam angle = level flight
+    const cosP = Math.cos(cp);
+    const dirX = -Math.sin(camYaw) * cosP;
+    const dirY = -Math.sin(cp);
+    const dirZ = -Math.cos(camYaw) * cosP;
+    const rightX = Math.cos(camYaw);
+    const rightZ = -Math.sin(camYaw);
+
+    const cruise = boost ? 58 : 30;
+    let tx = 0;
+    let ty = 0;
+    let tz = 0;
+    if (kW) { tx += dirX * cruise; ty += dirY * cruise; tz += dirZ * cruise; }
+    if (kS) { tx -= dirX * cruise * 0.35; ty -= dirY * cruise * 0.2; tz -= dirZ * cruise * 0.35; }
+    if (kD) { tx += rightX * 16; tz += rightZ * 16; }
+    if (kA) { tx -= rightX * 16; tz -= rightZ * 16; }
+    if (kUp) ty += boost ? 30 : 17;
+    if (kDn) ty -= boost ? 34 : 19;
+
+    const hasInput = kW || kS || kA || kD || kUp || kDn;
+    const accel = hasInput ? (kW ? 1.9 : 3.2) : 1.5; // gentle build-up, quick-ish brake, floaty glide
+    const k = 1 - Math.exp(-accel * delta);
+    v.x += (tx - v.x) * k;
+    v.y += (ty - v.y) * k;
+    v.z += (tz - v.z) * k;
+
+    // idle hover bob
+    const hoverBob = !hasInput ? Math.sin(performance.now() * 0.0032) * 0.35 : 0;
+
+    if (this.flyState === "climb" && this.flyTimer < 0.5) {
+      v.y = Math.max(v.y, 12 * (1 - this.flyTimer / 0.5));
+    } else if (this.flyState === "climb") {
+      this.flyState = "cruise";
+    }
+
+    pos.x += v.x * delta;
+    pos.z += v.z * delta;
+    pos.y += (v.y + hoverBob) * delta;
+    pos.y = Math.min(pos.y, 420);
+
+    const hSpeed = Math.hypot(v.x, v.z);
+    const speed = Math.hypot(hSpeed, v.y);
+    this.flySpeedRatio += (Math.min(1.4, speed / 58) - this.flySpeedRatio) * Math.min(1, delta * 5);
+
+    // ---- Landing / floor handling ----
+    const floor2 = getFloor();
+    const nearGround = pos.y - floor2;
+    if (nearGround <= 0.05) {
+      const impact = Math.max(0, -v.y);
+      if ((kDn || impact > 9 || speed < 7) && hSpeed < 20) {
+        pos.y = floor2;
+        this.stopFlight();
+        this.isGrounded = true;
+        this.rigGroup.rotation.set(0, 0, 0);
+        this.rigGroup.position.set(0, 0, 0);
+        this.flyBlend = Math.min(this.flyBlend, 0.55);
+        this.anim.playAction(animLibrary.bindings?.events?.onLand || "jump_land");
+        this.onFlightEvent?.("land", pos, Math.min(1, impact / 24 + 0.35));
+        return;
+      }
+      pos.y = floor2 + 0.05;
+      if (v.y < 0) v.y *= 0.2; // skim along the ground instead of sticking
+    }
+
+    // ---- Facing / body attitude (Superman horizontal <-> Iron Man upright) ----
+    const wantYaw = hSpeed > 3.5 ? Math.atan2(-v.x, -v.z) : camYaw;
+    let dYaw = Math.atan2(Math.sin(wantYaw - this.heading), Math.cos(wantYaw - this.heading));
+    const turn = THREE.MathUtils.clamp(dYaw * Math.min(1, delta * 7), -0.35, 0.35);
+    this.heading += turn;
+    this.mesh.rotation.y = this.heading;
+    const turnRate = delta > 0 ? turn / delta : 0;
+
+    const speedF = THREE.MathUtils.smoothstep(speed, 4, 24);
+    const elev = Math.atan2(v.y, Math.max(0.001, hSpeed)); // + climbing / - diving
+    const wantPitch = -speedF * (Math.PI / 2 - THREE.MathUtils.clamp(elev, -1.2, 1.5) * 0.92);
+    this.flyPitch += (wantPitch - this.flyPitch) * (1 - Math.exp(-5 * delta));
+    const strafeBank = (kD ? 1 : 0) - (kA ? 1 : 0);
+    const wantBank = THREE.MathUtils.clamp(-turnRate * 0.12 - strafeBank * 0.22, -0.9, 0.9) * (0.35 + 0.65 * speedF);
+    this.flyBank += (wantBank - this.flyBank) * (1 - Math.exp(-6 * delta));
+
+    this.rigGroup.rotation.set(this.flyPitch, 0, this.flyBank);
+    // rotate about the pelvis (not the feet) so the body stays centred on the flight path
+    const pv = _flyPivot.set(0, 0.95, 0);
+    pv.sub(_flyPivotRot.set(0, 0.95, 0).applyEuler(this.rigGroup.rotation));
+    this.rigGroup.position.copy(pv);
+
+    this.anim.setBase("jump", 1.0);
+    this.anim.update(delta);
+    this.applyFlightPose(delta, speedF);
+    this.isGrounded = false;
+    this.vy = v.y;
+    this.vx = v.x;
+    this.vz = v.z;
+  }
+
+  // Overrides limbs after the animation pass: arms forward (Superman) when fast, fists-at-sides when hovering
+  applyFlightPose(delta, speedF = 0) {
+    const r = this.rig;
+    const w = Math.max(this.flyBlend, 0);
+    if (w < 0.01) return;
+    const k = 1 - Math.exp(-14 * delta);
+    const t = performance.now() * 0.004;
+    const flutter = Math.sin(t) * 0.04 * speedF;
+    const L = (j, x, y, z) => {
+      j.rotation.x += (THREE.MathUtils.lerp(j.rotation.x, x, w) - j.rotation.x) * k;
+      j.rotation.y += (THREE.MathUtils.lerp(j.rotation.y, y, w) - j.rotation.y) * k;
+      j.rotation.z += (THREE.MathUtils.lerp(j.rotation.z, z, w) - j.rotation.z) * k;
+    };
+    // fast: right fist stretched overhead-forward, left arm back along the body; slow: Iron-Man palms-down thrusters
+    const rX = THREE.MathUtils.lerp(0.55, Math.PI - 0.12, speedF);
+    const rZ = THREE.MathUtils.lerp(0.55, 0.06, speedF);
+    const lX = THREE.MathUtils.lerp(0.4, 0.12, speedF);
+    const lZ = THREE.MathUtils.lerp(-0.6, -0.08, speedF);
+    L(r.rightArm, rX + flutter, 0, rZ);
+    L(r.leftArm, lX - flutter, 0, lZ);
+    L(r.rElbow, THREE.MathUtils.lerp(0.25, 0.04, speedF), 0, 0);
+    L(r.lElbow, THREE.MathUtils.lerp(0.25, 0.1, speedF), 0, 0);
+    L(r.leftLeg, THREE.MathUtils.lerp(0.12, -0.12, speedF) + flutter, 0, -0.04);
+    L(r.rightLeg, THREE.MathUtils.lerp(0.06, -0.22, speedF) - flutter, 0, 0.04);
+    L(r.lKnee, THREE.MathUtils.lerp(0.25, 0.08, speedF), 0, 0);
+    L(r.rKnee, THREE.MathUtils.lerp(0.45, 0.14, speedF), 0, 0);
+    L(r.head, THREE.MathUtils.lerp(0, -this.flyPitch * 0.85, speedF), 0, 0);
+    L(r.spine, THREE.MathUtils.lerp(0, 0.08, speedF), 0, 0);
+    this.gunSocket.visible = false;
   }
 
   applyWeaponUpperBodyPose(delta, camPitch, isAiming) {
@@ -530,6 +958,11 @@ export class Player {
       }
     }
 
+    if (this.reloadT > 0) {
+      this.reloadT = Math.max(0, this.reloadT - delta);
+      if (this.reloadT <= 0) this.finishReload();
+    }
+
     if (this.inCover && !this.isPeeking) {
       r.spine.rotation.y = -0.15 - pelvisYaw;
       r.rightArm.rotation.set(0.45, 0.18, 0.05);
@@ -538,6 +971,7 @@ export class Player {
       r.lElbow.rotation.x = 1.35;
       this.gunSocket.rotation.set(-Math.PI / 2, 0, 0);
       this.gunSocket.position.set(0, 0, 0);
+      if (this.reloadT > 0) this.applyReloadPose(weapon, 1 - this.reloadT / this.reloadDur, r);
       return;
     }
 
@@ -666,6 +1100,67 @@ export class Player {
         boltWave * 0.12,
       );
     }
+    if (this.reloadT > 0) this.applyReloadPose(weapon, 1 - this.reloadT / this.reloadDur, r);
+  }
+
+  // Per-weapon reload choreography (p = 0..1). Layers on top of the held pose.
+  applyReloadPose(weapon, p, r) {
+    const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const lerp = THREE.MathUtils.lerp;
+    const gs = this.gunSocket;
+    const out = sm(0.08, 0.3, p) * (1 - sm(0.62, 0.88, p)); // hand away from the gun / at the pouch
+    const slap = sm(0.6, 0.72, p) * (1 - sm(0.72, 0.84, p)); // seat the magazine
+    if (weapon === "pistol" || weapon === "smg") {
+      // tilt the gun up, drop the mag with the left hand, pull a fresh one, slap it in, rack the slide
+      gs.rotation.x += -0.5 * sm(0.05, 0.25, p) * (1 - sm(0.8, 0.95, p));
+      gs.rotation.z += 0.35 * sm(0.05, 0.25, p) * (1 - sm(0.8, 0.95, p));
+      r.leftArm.rotation.x = lerp(r.leftArm.rotation.x, 0.25, out);
+      r.leftArm.rotation.y = lerp(r.leftArm.rotation.y, 0.2, out);
+      r.lElbow.rotation.x = lerp(r.lElbow.rotation.x, 1.7, out) - slap * 0.5;
+      const rack = sm(0.84, 0.9, p) * (1 - sm(0.9, 0.97, p));
+      r.leftArm.rotation.x += rack * 0.45;
+      gs.position.z += -rack * 0.05;
+    } else if (weapon === "shotgun") {
+      const missing = Math.max(1, Math.round(this.reloadDur / 0.4));
+      const cyc = Math.sin(p * Math.PI * 2 * Math.min(6, missing));
+      const w = sm(0.04, 0.15, p) * (1 - sm(0.88, 0.98, p));
+      gs.rotation.x += -0.55 * w; // belly-up gun
+      r.leftArm.rotation.x = lerp(r.leftArm.rotation.x, 0.45 + 0.35 * cyc, w);
+      r.lElbow.rotation.x = lerp(r.lElbow.rotation.x, 1.2 + 0.4 * cyc, w);
+      const pump = sm(0.9, 0.95, p) * (1 - sm(0.95, 1.0, p));
+      r.leftArm.rotation.x += pump * 0.25;
+    } else if (weapon === "sniper") {
+      gs.rotation.x += -0.25 * sm(0.05, 0.2, p) * (1 - sm(0.85, 0.95, p));
+      const bolt = sm(0.1, 0.25, p) * (1 - sm(0.3, 0.4, p)) + sm(0.78, 0.84, p) * (1 - sm(0.84, 0.9, p));
+      r.rightArm.rotation.z += bolt * 0.35;
+      r.rElbow.rotation.x += bolt * 0.4;
+      r.leftArm.rotation.x = lerp(r.leftArm.rotation.x, 0.3, out);
+      r.lElbow.rotation.x = lerp(r.lElbow.rotation.x, 1.6, out);
+    } else if (weapon === "rpg") {
+      // pull the next rocket over the shoulder and slide it in the front
+      const back = sm(0.1, 0.38, p) * (1 - sm(0.45, 0.62, p));
+      const ins = sm(0.55, 0.8, p) * (1 - sm(0.82, 0.95, p));
+      gs.rotation.x += -0.35 * sm(0.05, 0.2, p) * (1 - sm(0.85, 0.95, p));
+      r.leftArm.rotation.x = lerp(r.leftArm.rotation.x, -0.9, back);
+      r.lElbow.rotation.x = lerp(r.lElbow.rotation.x, 1.9, back);
+      r.leftArm.rotation.x = lerp(r.leftArm.rotation.x, 1.1, ins);
+      r.lElbow.rotation.x = lerp(r.lElbow.rotation.x, 0.4, ins);
+    } else if (weapon === "flamethrower") {
+      const pumpC = Math.sin(p * Math.PI * 6) * sm(0.1, 0.2, p) * (1 - sm(0.85, 0.95, p));
+      r.leftArm.rotation.x += pumpC * 0.3;
+      r.lElbow.rotation.x += 0.4 * Math.abs(pumpC);
+      gs.rotation.x += -0.2 * sm(0.05, 0.2, p) * (1 - sm(0.85, 0.95, p));
+    } else {
+      // rifle / minigun / plasma / railgun: mag swap with a tilted gun and a charging-handle pull
+      gs.rotation.x += -0.4 * sm(0.05, 0.25, p) * (1 - sm(0.8, 0.95, p));
+      gs.rotation.z += 0.25 * sm(0.05, 0.25, p) * (1 - sm(0.8, 0.95, p));
+      r.leftArm.rotation.x = lerp(r.leftArm.rotation.x, 0.2, out);
+      r.leftArm.rotation.y = lerp(r.leftArm.rotation.y, 0.1, out);
+      r.lElbow.rotation.x = lerp(r.lElbow.rotation.x, 1.75, out) - slap * 0.5;
+      const charge = sm(0.86, 0.92, p) * (1 - sm(0.92, 0.98, p));
+      r.leftArm.rotation.x += charge * 0.3;
+    }
+    r.spine.rotation.x += 0.05 * sm(0.05, 0.3, p) * (1 - sm(0.8, 0.95, p));
   }
 
   getEyeHeight() {
@@ -685,6 +1180,23 @@ export class Player {
   }
 
   // Visible Animated Rider Pose on the Superbike Seat
+  // the real player rig sits in the driver's seat of cars / SUVs / sports cars
+  syncToCar(car, delta) {
+    this.mesh.visible = true;
+    this.gunSocket.visible = false;
+    this.muzzleFlash.visible = false;
+    this.muzzleLight.intensity = 0;
+    this.rigGroup.rotation.set(0, 0, 0);
+    const spec = seatSpec(car.vehicleType, car.vehicleType === 'monster' ? 0.56 : 0);
+    const off = this._seatV || (this._seatV = new THREE.Vector3());
+    off.set(spec.x, spec.y - 0.46 * spec.s, spec.z).applyQuaternion(car.mesh.quaternion).add(car.mesh.position);
+    this.mesh.position.copy(off);
+    this.mesh.quaternion.copy(car.mesh.quaternion);
+    this.mesh.scale.setScalar(spec.s);
+    this.heading = car.heading;
+    applySeatPose(this.rig, THREE.MathUtils.clamp(car.steerAngle || 0, -1, 1), 0);
+  }
+
   syncToBike(car, delta) {
     this.mesh.visible = true;
     this.gunSocket.visible = false;
@@ -751,17 +1263,48 @@ export class Player {
 
     // Keys 1-8 Equip All 8 Weapons
     for (let s = 0; s < WEAPON_SLOTS.length; s++) {
-      if (this.justPressed(input, `Digit${s + 1}`)) {
+      if (this.justPressed(input, WEAPON_KEYS[s])) {
         this.equipWeapon(WEAPON_SLOTS[s]);
       }
+    }
+
+    // H: cycle sword stance  fists -> katana -> blade of the gods -> fists
+    if (this.justPressed(input, "KeyH") && this.isGrounded && !this.anim.isActionPlaying()) {
+      const order = ["fists", "katana", "broadsword"];
+      const i = order.indexOf(this.activeWeapon);
+      this.equipWeapon(order[i < 0 ? 1 : (i + 1) % order.length]);
+    }
+
+    // ==================== SUPERHERO FLIGHT ====================
+    {
+      const spaceDown = input.isPressed("Space");
+      const spaceEdge = spaceDown && !this._prevSpaceFly;
+      this._prevSpaceFly = spaceDown;
+      const nowS = performance.now() / 1000;
+      if (spaceEdge && this.flyUnlocked && !this.flyMode) {
+        if (nowS - this.lastSpaceTap < 0.34) this.startFlight(false);
+        this.lastSpaceTap = nowS;
+      }
+      const tgtBlend = this.flyMode ? 1 : 0;
+      this.flyBlend += (tgtBlend - this.flyBlend) * Math.min(1, delta * (this.flyMode ? 6 : 9));
+      if (this.flyBlend < 0.01 && !this.flyMode) {
+        this.flyBlend = 0;
+        if (this.rigGroup.position.y !== 0) this.rigGroup.position.set(0, 0, 0);
+      }
+      if (this.flyMode) {
+        this.updateFlight(delta, input, camYaw, camPitch, chunkManager);
+        return;
+      }
+      this.flySpeedRatio += (0 - this.flySpeedRatio) * Math.min(1, delta * 4);
     }
 
     const isGun = this.getActiveWeaponDef().isGun;
     const isAiming = input.isMouseDown(2) && isGun;
 
     // Guarantee gunSocket & active weapon mesh stay visible on foot (even after riding bike / cheats!)
-    this.gunSocket.visible = isGun;
-    if (isGun) {
+    const isSword = !!this.getActiveWeaponDef().isSword;
+    this.gunSocket.visible = isGun || isSword;
+    if (isGun || isSword) {
       const activeMesh = this.ensureWeaponMesh(this.activeWeapon);
       if (activeMesh && !activeMesh.visible) activeMesh.visible = true;
     }
@@ -797,6 +1340,7 @@ export class Player {
       }
     }
 
+    if (this.justPressed(input, "KeyR") && this.getActiveWeaponDef().isGun) this.startReload(false);
     if (this.rollCooldown > 0) this.rollCooldown -= delta;
     const spaceJust = this.justPressed(input, "Space");
     const rollKeyJust =
@@ -832,11 +1376,13 @@ export class Player {
     );
     if (!this.isGrounded) {
       this.airTime += delta;
-      const grav = this.superJump ? 10.5 : 22.5;
+      const grav = (this.superJump ? 10.5 : 22.5) * (this.activeStrike ? 0.3 : 1); // hang in the air through air strikes
       this.vy -= grav * delta;
+      if (this.activeStrike && this.vy < -2.5) this.vy = -2.5;
       this.mesh.position.y += this.vy * delta;
       if (this.mesh.position.y <= groundY) {
         this.mesh.position.y = groundY;
+        this.lastLandImpact = Math.max(0, -this.vy);
         this.vy = 0;
         this.isGrounded = true;
         if (this.airTime > 0.25 && !this.anim.isActionPlaying()) {
@@ -849,6 +1395,14 @@ export class Player {
       this.mesh.position.y = groundY;
     }
 
+    if (this.chainTimer > 0) {
+      this.chainTimer -= delta;
+      if (this.chainTimer <= 0) {
+        this.chainStep = 0;
+        this.lastMove = "";
+        this.comboSeed = Math.floor(Math.random() * 8);
+      }
+    }
     if (this.comboResetTimer > 0) {
       this.comboResetTimer -= delta;
       if (this.comboResetTimer <= 0) this.comboCount = 0;
@@ -863,12 +1417,20 @@ export class Player {
         if (dist > 0.05 && dist < 8.5) {
           this.heading = Math.atan2(-dx, -dz);
           this.mesh.rotation.y = this.heading;
-          if (dist > 1.15) {
-            const step = Math.min(dist - 1.08, 22 * delta);
+          const gap = this.lungeGap;
+          if (dist > gap + 0.07) {
+            // eased approach: fast launch, soft landing in front of the enemy
+            const left = dist - gap;
+            const step = Math.min(left, Math.max(5, left * 9.5) * delta * (this.activeStrike?.clip?.id === "sword_dash" ? 1.5 : 1));
             this.mesh.position.x += (dx / dist) * step;
             this.mesh.position.z += (dz / dist) * step;
           }
         }
+      } else if (this.activeStrike && this.attackTrackTimer > 0.05) {
+        // no target: still step into the swing for momentum
+        const sp = 3.4 * Math.min(1, this.attackTrackTimer * 4);
+        this.mesh.position.x += -Math.sin(this.heading) * sp * delta;
+        this.mesh.position.z += -Math.cos(this.heading) * sp * delta;
       }
     }
 
@@ -882,13 +1444,56 @@ export class Player {
       moveRight += 1;
     if (input.isPressed("KeyA") || input.isPressed("ArrowLeft")) moveRight -= 1;
 
+    if (moveFwd !== 0 || moveRight !== 0) {
+      const ix = -Math.sin(camYaw) * moveFwd + Math.cos(camYaw) * moveRight;
+      const iz = -Math.cos(camYaw) * moveFwd - Math.sin(camYaw) * moveRight;
+      const il = Math.hypot(ix, iz) || 1;
+      this.intentX = ix / il;
+      this.intentZ = iz / il;
+      this.intentT = 0.3;
+    } else if (this.intentT > 0) {
+      this.intentT -= delta;
+    }
+    if (this.parryT > 0) this.parryT -= delta;
+    if (
+      this.justPressed(input, "KeyZ") &&
+      this.isGrounded &&
+      this.rollTimer <= 0 &&
+      this.flyBlend < 0.1 &&
+      !isGun &&
+      !this.isCrouching
+    ) {
+      this.parryT = 0.32;
+      this.activeStrike = null;
+      this.anim.playAction(this.getActiveWeaponDef().isSword ? "sword_parry" : "parry");
+    }
+
     this.isPeeking = this.inCover && isAiming;
 
-    if (this.inCover && (moveFwd !== 0 || moveRight !== 0)) {
-      this.inCover = false;
-      this.coverData = null;
-      this.isCrouching = false;
-    }
+    if (this.inCover && this.coverData && (moveFwd !== 0 || moveRight !== 0)) {
+      const sprintHeld = input.isPressed("ShiftLeft") || input.isPressed("ShiftRight");
+      if (moveFwd === 0 && !this.isPeeking && !sprintHeld) {
+        // GTA-style: A/D slides along the cover face; corners stop you, W/S/Shift leaves cover
+        const cd = this.coverData;
+        const tx = -cd.nz, tz = cd.nx;
+        const rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
+        const sgn = Math.sign(tx * rx + tz * rz) || 1;
+        const step = moveRight * sgn * 2.3 * delta;
+        const cov = CoverSystem.findNearestCover(
+          { x: cd.x + tx * step, z: cd.z + tz * step },
+          chunkManager,
+          carMeshes,
+        );
+        if (cov && cov.type === cd.type && Math.hypot(cov.nx - cd.nx, cov.nz - cd.nz) < 0.9) {
+          this.coverData = cov;
+          this.coverSlide = moveRight;
+        } else this.coverSlide = 0;
+      } else {
+        this.inCover = false;
+        this.coverData = null;
+        this.isCrouching = false;
+      }
+    } else if (this.inCover) this.coverSlide = 0;
 
     const isHeavyGun =
       this.activeWeapon === "rpg" || this.activeWeapon === "flamethrower";
@@ -898,6 +1503,7 @@ export class Player {
       !isHeavyGun &&
       (input.isPressed("ShiftLeft") || input.isPressed("ShiftRight")) &&
       (moveFwd !== 0 || moveRight !== 0);
+    this.sprintingNow = isSprinting;
     const hasInput =
       !this.inCover &&
       this.attackTrackTimer <= 0 &&
@@ -928,7 +1534,7 @@ export class Player {
       );
       this.heading = this.isPeeking
         ? camYaw
-        : Math.atan2(-this.coverData.nx, -this.coverData.nz);
+        : Math.atan2(-this.coverData.nx, -this.coverData.nz); // back against the wall (normal points wall -> player)
       this.mesh.rotation.y = this.heading;
     } else if (this.attackTrackTimer <= 0) {
       const isPureStrafe =
@@ -1021,12 +1627,14 @@ export class Player {
     const isMoving = horizSpd > 0.35;
     if (!this.isGrounded) {
       this.anim.setBase("jump", 1.0);
-    } else if (this.isLowProfile()) {
+    } else if (this.inCover && this.coverData && !this.isPeeking) {
+      const low = this.coverData.type === "low";
+      const sliding = Math.abs(this.coverSlide || 0) > 0.1;
       this.anim.setBase(
-        isMoving ? "crouch_walk" : "crouch",
-        isMoving ? THREE.MathUtils.clamp(horizSpd / 2.6, 0.75, 1.5) : 1.0,
+        low ? (sliding ? "cover_low_shuffle" : "cover_low") : sliding ? "cover_high_shuffle" : "cover_high",
+        sliding ? 1.0 : 1.0,
       );
-    } else if (isMoving) {
+    } else if (isMoving || this.isLowProfile()) {
       const cFwdX = -Math.sin(this.heading);
       const cFwdZ = -Math.cos(this.heading);
       const cRightX = Math.cos(this.heading);
@@ -1034,16 +1642,28 @@ export class Player {
       const localFwd = this.vx * cFwdX + this.vz * cFwdZ;
       const localRight = this.vx * cRightX + this.vz * cRightZ;
 
-      if (Math.abs(localRight) > Math.abs(localFwd) * 0.9 && !isSprinting) {
+      // 8-way direction sector with hysteresis: 0 F, 1 FR, 2 R, 3 BR, 4 B, 5 BL, 6 L, 7 FL
+      if (isMoving) {
+        const ang = Math.atan2(localRight, localFwd);
+        const cur = this.locoDir ?? 0;
+        const curAng = cur * (Math.PI / 4);
+        const dA = Math.abs(Math.atan2(Math.sin(ang - curAng), Math.cos(ang - curAng)));
+        if (this.locoDir === undefined || dA > Math.PI / 8 + 0.14) {
+          this.locoDir = ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8;
+        }
+      }
+      const DIR = ["f", "fr", "r", "br", "b", "bl", "l", "fl"];
+      const dir = DIR[this.locoDir ?? 0];
+      const STAND = { f: "walk", fr: "walk_fr", r: "strafe_right", br: "walk_br", b: "walk_back", bl: "walk_bl", l: "strafe_left", fl: "walk_fl" };
+      const CROUCH = { f: "crouch_walk", fr: "crouch_walk_fr", r: "crouch_walk_r", br: "crouch_walk_br", b: "crouch_walk_b", bl: "crouch_walk_bl", l: "crouch_walk_l", fl: "crouch_walk_fl" };
+
+      if (this.isLowProfile()) {
         this.anim.setBase(
-          localRight > 0 ? "strafe_right" : "strafe_left",
-          THREE.MathUtils.clamp(horizSpd / 3.3, 0.85, 1.55),
+          isMoving ? CROUCH[dir] : "crouch",
+          isMoving ? THREE.MathUtils.clamp(horizSpd / 2.6, 0.75, 1.5) : 1.0,
         );
-      } else if (localFwd < -0.5) {
-        this.anim.setBase(
-          "walk_back",
-          THREE.MathUtils.clamp(horizSpd / 3.5, 0.8, 1.45),
-        );
+      } else if (!isSprinting && dir !== "f" && horizSpd <= 8.0) {
+        this.anim.setBase(STAND[dir], THREE.MathUtils.clamp(horizSpd / 3.4, 0.85, 1.55));
       } else if (isSprinting || horizSpd > 8.0) {
         this.anim.setBase(
           "run",
@@ -1056,12 +1676,57 @@ export class Player {
         );
       }
     } else {
-      this.anim.setBase(isGun ? "idle" : "idle_guard", 1.0);
+      this.anim.setBase(isGun ? "idle" : isSword ? "idle_sword" : "idle_fight", 1.0);
     }
 
     this.anim.update(delta);
+    if (this.flyBlend > 0.01) this.applyFlightPose(delta, 0);
 
-    if (isGun && !this.anim.isActionPlaying() && this.rollTimer <= 0) {
+    // Guard (hold Z): hands up, chin tucked. GameEngine.damagePlayer reduces incoming damage.
+    this.blocking =
+      input.isPressed("KeyZ") &&
+      this.isGrounded &&
+      this.rollTimer <= 0 &&
+      this.flyBlend < 0.1 &&
+      !this.anim.isActionPlaying() &&
+      !isGun;
+    if (this.blocking) {
+      const r = this.rig;
+      r.leftArm.rotation.set(1.15, 0.35, -0.05);
+      r.lElbow.rotation.x = 1.9;
+      r.rightArm.rotation.set(1.15, -0.35, 0.05);
+      r.rElbow.rotation.x = 1.9;
+      r.spine.rotation.x += 0.16;
+      r.head.rotation.x += 0.22;
+      if (isSword) {
+        // blade held vertically across the body
+        r.rightArm.rotation.set(1.7, 0.25, 0.7);
+        r.rElbow.rotation.x = 1.1;
+        r.leftArm.rotation.set(1.45, -0.1, -0.2);
+        r.lElbow.rotation.x = 1.3;
+      }
+    }
+
+    // blade trail: sample base/tip while a sword cut is live
+    if (isSword) {
+      const s = this.activeStrike;
+      const live = !!s && s.elapsed > s.hitStart - 0.16 && s.elapsed < s.hitEnd + 0.12;
+      this.mesh.updateMatrixWorld(true);
+      const wm = this.weaponMeshes[this.activeWeapon];
+      if (wm && this.rollTimer <= 0 && this.flyBlend < 0.1 && this.isGrounded) {
+        twoHandIK(this.rig, wm, 1);
+        this.mesh.updateMatrixWorld(true);
+      }
+      this._tb.set(0, 0, -0.2);
+      this._tt.set(0, 0, wm ? wm.userData.muzzleZ : -1);
+      this.gunSocket.localToWorld(this._tb);
+      this.gunSocket.localToWorld(this._tt);
+      this.trail.update(delta, this._tb, this._tt, live);
+    } else if (this.trail.mesh.visible) {
+      this.trail.update(delta, null, null, false);
+    }
+
+    if (isGun && !this.anim.isActionPlaying() && this.rollTimer <= 0 && this.flyBlend < 0.2) {
       this.applyWeaponUpperBodyPose(delta, camPitch, isAiming);
     }
 

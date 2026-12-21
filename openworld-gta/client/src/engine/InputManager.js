@@ -34,7 +34,9 @@ export class InputManager {
       this.lastMouseMove = performance.now();
     };
 
+    this.touchMode = false; // phone / tablet: on-screen controls drive the keys, no pointer lock needed
     this.onPointerLockChange = () => {
+      if (this.touchMode) { this.isPointerLocked = true; return; }
       this.isPointerLocked = !!document.pointerLockElement;
       if (!this.isPointerLocked) {
         this.mouseButtons[0] = false;
@@ -42,6 +44,7 @@ export class InputManager {
       }
     };
 
+    window.__INPUT__ = this;
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('mousedown', this.onMouseDown);
@@ -49,6 +52,17 @@ export class InputManager {
     window.addEventListener('contextmenu', this.onContextMenu);
     window.addEventListener('mousemove', this.onMouseMove);
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
+  }
+
+  setTouchMode(v) {
+    this.touchMode = v;
+    if (v) this.isPointerLocked = true;
+  }
+
+  addLook(dx, dy) {
+    this.mouseDX += dx;
+    this.mouseDY += dy;
+    this.lastMouseMove = performance.now();
   }
 
   consumeMouseDelta() {

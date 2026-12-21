@@ -88,8 +88,56 @@ export class TrafficManager {
       isHijackFrozen: false,
     };
 
+    car.driverDead = false;
+    car.crashT = 0;
+    car.veer = 0;
+    car.driver = mesh.userData.driver;
     this.placeNearPlayer(car, 0, 35, true, index);
     this.cars.push(car);
+  }
+
+  // visible driver behind the glass (low-poly torso + head + hands on the wheel)
+  makeDriverFigure(type) {
+    const g = new THREE.Group();
+    const shirt = [0x2563eb, 0x16a34a, 0xdc2626, 0xf59e0b, 0x7c3aed, 0x0f766e][Math.floor(Math.random() * 6)];
+    const skin = [0xf1c29b, 0xe0ac82, 0xc6865c, 0x8d5524][Math.floor(Math.random() * 4)];
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.55, 0.28), new THREE.MeshStandardMaterial({ color: shirt, roughness: 0.8 }));
+    torso.position.set(0, 0, 0);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.28, 0.26), new THREE.MeshStandardMaterial({ color: skin, roughness: 0.8 }));
+    head.position.set(0, 0.46, 0);
+    const arms = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.12, 0.4), new THREE.MeshStandardMaterial({ color: shirt, roughness: 0.8 }));
+    arms.position.set(0, 0.08, -0.3);
+    g.add(torso, head, arms);
+    const y = type === 'suv' ? 1.1 : type === 'sports' ? 0.72 : 0.86;
+    g.position.set(-0.45, y, 0.2);
+    g.userData.head = head;
+    return g;
+  }
+
+  // a bullet through the driver's window: the car loses control, veers and crashes
+  shootDriver(car) {
+    if (!car || car.destroyed || car.driverDead) return false;
+    car.driverDead = true;
+    car.crashT = 0;
+    car.veer = (Math.random() < 0.5 ? -1 : 1) * (0.25 + Math.random() * 0.35);
+    car.currentSpeed = Math.max(car.currentSpeed, 7 + Math.random() * 4); // coasts on with momentum, never spins in place
+    car.isHijackFrozen = false;
+    if (car.driver) {
+      car.driver.rotation.z = 0.7 * Math.sign(car.veer);
+      car.driver.rotation.x = 0.5;
+      car.driver.children.forEach((c) => c.material && c.material.color && c.material.color.offsetHSL(0, -0.2, -0.15));
+    }
+    return true;
+  }
+
+  crashDriverlessCar(car, onExplode) {
+    this.damageCar(car, car.maxHp * 0.78, onExplode);
+    if (!car.destroyed) {
+      car.destroyed = true;
+      car.wreckTimer = 12;
+    }
+    car.currentSpeed = 0;
+    car.mesh.rotation.z = (Math.random() - 0.5) * 0.25;
   }
 
   pickNearestRouteSpawn(car, px, pz, initial = false) {
@@ -145,7 +193,12 @@ export class TrafficManager {
 
   placeNearPlayer(car, px, pz, initial = false, slotIdx = 0) {
     car.hp = car.maxHp;
+    VehicleFactory.resetGlass(car.mesh);
     car.destroyed = false;
+    car.driverDead = false;
+    car.crashT = 0;
+    if (car.driver) { car.driver.rotation.set(0, 0, 0); car.driver.visible = true; car.driver.children.forEach((c) => c.material && c.material.color && c.material.color.offsetHSL(0, 0.2, 0.15)); }
+    car.mesh.rotation.z = 0;
     car.wreckTimer = 0;
     car.doorTarget = 0;
     car.bumpCooldown = 0;
@@ -361,6 +414,27 @@ export class TrafficManager {
         }
         if (c.wreckTimer <= 0) {
           this.placeNearPlayer(c, playerPos.x, playerPos.z, false, i);
+        }
+        continue;
+      }
+
+      if (c.driverDead) {
+        // dead hands on the wheel: the car veers and ploughs on until it hits something
+        c.crashT += delta;
+        const k = Math.min(1, c.crashT * 1.2);
+        // slow drift toward the kerb, steering angle only turns the car while it is actually rolling
+        c.currentSpeed = Math.max(0, c.currentSpeed - 1.6 * delta);
+        c.mesh.rotation.y += c.veer * k * Math.min(1, c.currentSpeed / 8) * delta;
+        const fx = -Math.sin(c.mesh.rotation.y), fz = -Math.cos(c.mesh.rotation.y);
+        c.mesh.position.x += fx * c.currentSpeed * delta;
+        c.mesh.position.z += fz * c.currentSpeed * delta;
+        c.mesh.position.y = THREE.MathUtils.lerp(c.mesh.position.y, getDriveY(c.mesh.position.x, c.mesh.position.z, c.mesh.position.y), 1 - Math.exp(-16 * delta));
+        if (ud?.wheels) for (let w = 0; w < ud.wheels.length; w++) ud.wheels[w].rotation.x -= c.currentSpeed * delta * 2.8;
+        c.smokeTimer -= delta;
+        if (c.smokeTimer <= 0 && vehicleFX) { c.smokeTimer = 0.2; vehicleFX.emitEngineSmoke(c.mesh, false, false); }
+        if (c.currentSpeed < 0.6 || c.crashT > 6) {
+          this.crashDriverlessCar(c, onExplode);
+          if (onPlayerCrash && Math.hypot(playerPos.x - c.mesh.position.x, playerPos.z - c.mesh.position.z) < 30) onPlayerCrash(0, c.mesh.position);
         }
         continue;
       }

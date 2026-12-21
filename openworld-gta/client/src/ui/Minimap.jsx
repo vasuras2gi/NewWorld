@@ -11,8 +11,12 @@ export default function Minimap() {
     const scale = 1.1; // Zoom level
     let rafId;
 
-    const render = () => {
+    const touch = document.body.classList.contains('touch');
+    let lastDraw = 0;
+    const render = (now) => {
       rafId = requestAnimationFrame(render);
+      if (touch && now - lastDraw < 66) return; // ~15 fps radar on phones
+      lastDraw = now;
       const state = window.__GAME_STATE__;
       if (!state) return;
 
@@ -49,6 +53,51 @@ export default function Minimap() {
         }
       }
 
+      // navigation route + waypoint (world space, rotated with the radar)
+      if (state.route && state.route.length > 1) {
+        ctx.strokeStyle = '#f0abfc';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (let i = 0; i < state.route.length; i++) {
+          const p = state.route[i];
+          const rx = (p.x - state.x) * scale;
+          const rz = (p.z - state.z) * scale;
+          if (i === 0) ctx.moveTo(rx, rz); else ctx.lineTo(rx, rz);
+        }
+        ctx.stroke();
+      }
+      if (state.waypoint) {
+        let rx = (state.waypoint.x - state.x) * scale;
+        let rz = (state.waypoint.z - state.z) * scale;
+        const m = Math.hypot(rx, rz), lim = half - 8;
+        if (m > lim) { rx = (rx / m) * lim; rz = (rz / m) * lim; }
+        ctx.fillStyle = '#f43f5e';
+        ctx.beginPath();
+        ctx.arc(rx, rz, 5, 0, 7);
+        ctx.fill();
+      }
+
+      // gang crew + turfs
+      const gg = window.__GANG__;
+      if (gg) {
+        for (const t of gg.turfs) {
+          const rx = (t.x - state.x) * scale, rz = (t.z - state.z) * scale, rad = t.r * scale;
+          if (Math.hypot(rx, rz) > size + rad) continue;
+          ctx.strokeStyle = t.owner === 'player' ? '#22d3ee' : ({ crimson: '#ef4444', azure: '#3b82f6', viper: '#22c55e', violet: '#a855f7', gold: '#facc15' }[t.gang] || '#f87171');
+          ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
+          ctx.beginPath(); ctx.arc(rx, rz, rad, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+        }
+        for (const m of gg.crew) {
+          const pos = m.inCar && m.inCar !== 'player' ? m.inCar.mesh.position : m.group.position;
+          let rx = (pos.x - state.x) * scale, rz = (pos.z - state.z) * scale;
+          const mm = Math.hypot(rx, rz), lim = half - 6;
+          if (mm > lim) { rx = (rx / mm) * lim; rz = (rz / mm) * lim; }
+          ctx.fillStyle = m.dead ? '#64748b' : '#22d3ee';
+          ctx.strokeStyle = '#04141a'; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(rx, rz, 4, 0, 7); ctx.fill(); ctx.stroke();
+        }
+      }
+
       ctx.restore();
 
       // Player directional arrow (always pointing UP)
@@ -70,7 +119,7 @@ export default function Minimap() {
   }, []);
 
   return (
-    <div style={{
+    <div className="hud-minimap" style={{
       position: 'fixed',
       bottom: 20,
       left: 20,

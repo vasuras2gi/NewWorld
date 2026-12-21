@@ -1,3 +1,4 @@
+import { BloodFX } from "./BloodFX";
 import * as THREE from 'three';
 import { CoverSystem } from '../physics/CoverSystem';
 import { getTerrainHeight } from '../world/Terrain';
@@ -59,6 +60,7 @@ export class WeaponSystem {
     // 3. Pooled Fine Velocity-Stretched Blood Spray & Mist (Zero Big Balls!)
     this.maxBlood = 160;
     this.bloodIdx = 0;
+    BloodFX.init(scene);
     const bloodDropGeo = new THREE.ConeGeometry(0.018, 0.14, 4);
     bloodDropGeo.rotateX(Math.PI / 2);
     this.bloodMesh = new THREE.InstancedMesh(
@@ -233,6 +235,7 @@ export class WeaponSystem {
   }
 
   spawnBlood(x, y, z, dir = { x: 0, z: 0 }, count = 14) {
+    BloodFX.groundBlood(x, y, z, dir, count > 14 ? 3 : 1 + (count > 8 ? 1 : 0), count > 14 ? 1.5 : 1.0);
     const total = Math.round(count * 1.6);
     const shades = [0x6e0606, 0x990b0b, 0xb91c1c, 0xdc143c];
     for (let i = 0; i < total; i++) {
@@ -262,6 +265,25 @@ export class WeaponSystem {
       this.bloodMesh.setColorAt(idx, this.color);
     }
     if (this.bloodMesh.instanceColor) this.bloodMesh.instanceColor.needsUpdate = true;
+  }
+
+  // Ray vs. stacked spheres (legs/torso/head) for generic shootable entities (monsters, crime-scene actors)
+  rayTestExtra(origin, dir, maxDist, e) {
+    const levels = [0.22, 0.52, 0.86];
+    const rad = Math.max(e.radius * 0.95, e.height * 0.15);
+    let best = null;
+    for (let i = 0; i < 3; i++) {
+      const ox = e.pos.x - origin.x;
+      const oy = e.pos.y + e.height * levels[i] - origin.y;
+      const oz = e.pos.z - origin.z;
+      const t = ox * dir.x + oy * dir.y + oz * dir.z;
+      if (t < 0.3 || t > maxDist) continue;
+      const d2 = ox * ox + oy * oy + oz * oz - t * t;
+      if (d2 > rad * rad) continue;
+      const tt = t - Math.sqrt(rad * rad - d2);
+      if (!best || tt < best.dist) best = { dist: Math.max(0.3, tt), zone: i === 2 ? 'head' : 'torso' };
+    }
+    return best;
   }
 
   rayTestCharacter(origin, dir, maxDist, charPos, charHeading, isDowned) {
@@ -341,7 +363,7 @@ export class WeaponSystem {
       const r = this.rockets.find((item) => !item.active) || this.rockets[0];
       r.active = true;
       r.pos.copy(this.muzzlePos).addScaledVector(this.baseDir, 0.35);
-      r.vel.copy(this.baseDir).multiplyScalar(42);
+      r.vel.copy(this.baseDir).multiplyScalar(def.rocketSpeed || 42);
       r.life = 4.2;
       r.trailTimer = 0;
       r.onExplode = onExplosion;
@@ -433,6 +455,22 @@ export class WeaponSystem {
         }
       }
 
+      let hitExtra = null;
+      if (this.lifeTargets) {
+        const list = this.lifeTargets();
+        for (let i = 0; i < list.length; i++) {
+          const res = this.rayTestExtra(this.rayOrigin, this.rayDir, hitDist, list[i]);
+          if (res) {
+            hitDist = res.dist;
+            hitZone = res.zone;
+            hitExtra = list[i];
+            hitNpc = null;
+            hitOfficerUnit = null;
+            hitType = 'extra';
+          }
+        }
+      }
+
       this.hitPoint.copy(this.rayOrigin).addScaledVector(this.rayDir, hitDist);
       this.bulletDir.subVectors(this.hitPoint, this.muzzlePos);
       const travelDist = this.bulletDir.length() || 1;
@@ -451,7 +489,7 @@ export class WeaponSystem {
         b.life = 0.42;
         b.scaleX = 0.85;
         b.scaleZ = travelDist / 1.35;
-        this.color.setHex(0xe0f2fe);
+        this.color.setHex(def.tracerColor || 0xe0f2fe);
       } else {
         b.pos.copy(this.muzzlePos);
         b.vel.copy(this.bulletDir).multiplyScalar(170);
@@ -459,7 +497,7 @@ export class WeaponSystem {
         b.life = b.maxLife;
         b.scaleX = def.id === 'shotgun' ? 0.75 : 1.0;
         b.scaleZ = def.id === 'shotgun' ? 0.65 : 1.0;
-        this.color.setHex(def.id === 'smg' ? 0xfde047 : 0xffee66);
+        this.color.setHex(def.tracerColor || (def.id === 'smg' ? 0xfde047 : 0xffee66));
       }
       this.bulletMesh.setColorAt(slot, this.color);
       if (this.bulletMesh.instanceColor) this.bulletMesh.instanceColor.needsUpdate = true;
@@ -476,6 +514,9 @@ export class WeaponSystem {
       if (hitType === 'npc' && hitNpc) {
         this.spawnBlood(this.hitPoint.x, this.hitPoint.y, this.hitPoint.z, this.rayDir, isSniper || hitZone === 'head' ? 18 : 9);
         const wasAlive = hitNpc.hp > 0;
+        BloodFX.woundAt(hitNpc.rig, this.hitPoint, this.rayDir, finalDamage);
+        hitNpc._woundHandled = true;
+        npcManager.markPlayerHit(hitNpc);
         npcManager.damageNPC(
           hitNpc, finalDamage, this.rayDir, knockback, pickupManager, hitZone, null, isSniper ? 0.02 : 0.2, false, goreOpts
         );
@@ -491,10 +532,14 @@ export class WeaponSystem {
         const killed = wasAlive && hitOfficerUnit.hp <= 0;
         shotCrimeSev = Math.max(shotCrimeSev, killed ? 55 : 22);
         shotCrimeType = 'cop';
+      } else if (hitType === 'extra' && hitExtra) {
+        this.spawnBlood(this.hitPoint.x, this.hitPoint.y, this.hitPoint.z, this.rayDir, hitExtra.kind === 'monster' ? 6 : (hitZone === 'head' ? 16 : 9));
+        hitExtra.onHit(finalDamage, this.rayDir, hitZone);
+        shotCrimeSev = Math.max(shotCrimeSev, hitExtra.kind === 'human' ? 10 : 0);
       } else if (hitType === 'surface') {
         this.spawnBurst(this.hitPoint.x, this.hitPoint.y, this.hitPoint.z, isSniper ? 14 : (p === 0 ? 8 : 3));
         if (coverHit.type === 'car' && coverHit.hitCar && onCarHit) {
-          onCarHit(coverHit.hitCar, def.damage * (isSniper ? 0.75 : 0.45));
+          onCarHit(coverHit.hitCar, def.damage * (isSniper ? 0.75 : 0.45), this.hitPoint);
         }
       }
     }

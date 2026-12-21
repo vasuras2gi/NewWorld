@@ -1,4 +1,9 @@
+import { Navigation } from "../world/Navigation";
+import { BusinessSystem } from "../world/BusinessSystem";
+import { GangSystem } from "../world/GangSystem";
+import { executeMonster, canExecute } from "../world/MonsterBrain";
 import * as THREE from "three";
+import { BloodFX } from "../entities/BloodFX";
 import { useGameStore } from "../entities/store/useGameStore";
 import { ChunkManager } from "../world/ChunkManager";
 import { InputManager } from "./InputManager";
@@ -15,12 +20,15 @@ import { RagdollSystem } from "../physics/RagdollSystem";
 import { PickupManager } from "../world/PickupManager";
 import { StudioGizmo } from "../animation/StudioGizmo";
 import { CharacterFactory } from "../entities/CharacterFactory";
-import { AnimationController } from "../animation/AnimationController";
+import { AnimationController, createEmptyPose } from "../animation/AnimationController";
 import { animLibrary } from "../animation/AnimationClips";
 import { WeatherSystem } from "../world/WeatherSystem";
 import { CheatManager } from "./CheatManager";
-import { VehicleFX } from "../entities/VehicleFactory";
-import { getDistrict, DISTRICT_NAMES, getTerrainHeight } from "../world/Terrain";
+import { VehicleFX, VehicleFactory } from "../entities/VehicleFactory";
+import { getDistrict, DISTRICT_NAMES, getTerrainHeight, getAreaName } from "../world/Terrain";
+import { WorldLifeManager } from "../world/WorldLifeManager";
+import { WaterSystem } from "../world/WaterSystem";
+import { isInWater, RIVER_WATER_Y } from "../world/Terrain";
 import { buildCityEnvironmentMap } from "../world/EnvironmentBuilder";
 import { PostFX } from "./PostFX";
 
@@ -50,6 +58,7 @@ export class GameEngine {
     // Cinematic Slow-Motion & 6-Move Brutal Finisher State
     this.timeScale = 1.0;
     this.slowMoTimer = 0;
+    this.bulletTime = false;
     this.slowMoTargetScale = 1.0;
     this.finisherSeq = null;
     this.finisherStandIdx = 0;
@@ -66,6 +75,7 @@ export class GameEngine {
     this.initScene();
     this.initRenderer();
     this.initLights();
+    if (this.isTouch) this.setQuality(1);
     this.initRearviewMirror();
 
     this.input = new InputManager();
@@ -93,6 +103,11 @@ export class GameEngine {
     this.scene.add(this.dummyRig.group);
     this.dummyAnim = new AnimationController(this.dummyRig);
     this.dummyRagdollTimer = 0;
+    this.rage = 0;
+    this.rageT = 0;
+    this.hitFov = 0;
+    this.rmbHold = 0;
+    this.timers = [];
     this.dummyResetTimer = 0;
     this.dummyPendingHit = null;
     this.studioEditTarget = "player";
@@ -119,12 +134,13 @@ export class GameEngine {
       }, 3200);
     };
     this.cheats = new CheatManager(this, this.showToast);
+    if (import.meta.env?.DEV) window.__ENGINE__ = this;
     window.__CHEATS__ = { execute: (code) => this.cheats.execute(code) };
 
     this.traffic = new TrafficManager(
       this.scene,
       this.chunkManager.chunkSize,
-      14
+      30
     );
     this.ragdolls = new RagdollSystem(this.scene, 14);
 
@@ -195,16 +211,100 @@ export class GameEngine {
       }
     };
 
+    this.nav = new Navigation(this.chunkManager.roadNetwork);
+    window.__NAV__ = this.nav;
+    this.mapOpen = false;
+    const eng = this;
+    this.biz = new BusinessSystem(this.scene, {
+      get player() { return eng.player; },
+      get chunks() { return eng.chunkManager; },
+      get car() { return eng.car; },
+      get police() { return eng.police; },
+      get input() { return eng.input; },
+      toast: (m) => this.showToast(m),
+      getMode: () => this.mode,
+      getPos: () => (this.mode === "car" ? this.car.mesh.position : this.player.mesh.position),
+      heal: (n) => { this.playerHealth = Math.min(100, this.playerHealth + n); this.syncCombatHUD(); },
+    });
+    this.gang = new GangSystem(this.scene, {
+      get chunks() { return eng.chunkManager; },
+      get car() { return eng.car; },
+      get npcs() { return eng.npcs; },
+      get pickups() { return eng.pickups; },
+      get biz() { return eng.biz; },
+      toast: (m) => this.showToast(m),
+      getMode: () => this.mode,
+      getPos: () => (this.mode === "car" ? this.car.mesh.position : this.player.mesh.position),
+      waypoint: () => this.nav.waypoint,
+      carMeshes: () => this.getAllCarMeshes(),
+      get ragdolls() { return eng.ragdolls; },
+      damagePlayer: (d) => this.damagePlayer(d),
+      blood: (x, y, z, dir, n) => this.weapons?.spawnBlood(x, y, z, dir, n),
+      burst: (x, y, z, n) => this.weapons?.spawnBurst(x, y, z, n),
+      crime: (pos, sev, type) => this.police?.reportCrime(pos, sev, type),
+    });
+    window.__MAP__ = {
+      setOpen: (v) => {
+        this.mapOpen = !!v;
+        if (v) document.exitPointerLock?.();
+      },
+    };
     this.pickups = new PickupManager(this.scene);
     this.npcs = new NPCManager(
       this.scene,
       this.chunkManager.chunkSize,
-      20,
+      32,
       this.ragdolls
     );
+    this.npcs.onEvent = (kind, payload) => {
+      if (kind === "gang_war") this.showToast(`GANG WAR! ${String(payload).toUpperCase()} GANG IS COMING FOR YOU`);
+      else if (kind === "family_revenge") this.showToast(payload > 0 ? "FAMILY SEEKS REVENGE!" : "THEY'LL REMEMBER THIS...");
+      else if (kind === "friends_coming") this.showToast("THEIR FRIENDS HEARD - MORE ARE COMING!");
+      else if (kind === "gang_peace") this.showToast("GANG WAR COOLED DOWN");
+    };
+    this.npcs.onGangAlert = (gang) => {
+      const hs = this.life && this.life.humans;
+      if (!hs) return;
+      for (const h of hs) if (h.active && !h.dead && h.gang === gang) { h.hostile = true; h.hostileTimer = 60; }
+    };
     this.police = new PoliceManager(this.scene, this.ragdolls);
     this.skidMarks = new SkidMarkManager(this.scene);
     this.weapons = new WeaponSystem(this.scene, this.camera);
+    this.player.onFlightEvent = (type, pos, power) => {
+      const y = pos.y + 0.2;
+      if (type === "charge") {
+        this.weapons.spawnBurst(pos.x, y, pos.z, 10);
+        this.camShake = Math.max(this.camShake, 0.08);
+      } else if (type === "launch") {
+        this.weapons.spawnBurst(pos.x, y, pos.z, Math.round(26 * power) + 6);
+        this.camShake = Math.max(this.camShake, 0.3 * power);
+        this.flightFovKick = 1;
+      } else if (type === "land") {
+        this.weapons.spawnBurst(pos.x, y, pos.z, Math.round(30 * power) + 6);
+        this.camShake = Math.max(this.camShake, 0.4 * power);
+        if (power > 0.7) this.npcs.applyExplosion(pos, 6 + 6 * power, this.pickups);
+      }
+    };
+    this.flightFovKick = 0;
+    this.water = new WaterSystem(this.scene);
+    this.waterTimer = 0;
+    this.wetTime = 0;
+    this.chunkManager.destruction.shakeCb = (v) => {
+      this.camShake = Math.max(this.camShake, v);
+    };
+    this.life = new WorldLifeManager(this.scene, {
+      ragdolls: this.ragdolls,
+      playerAttacking: () => this.mode === "foot" && this.player.anim.isActionPlaying(),
+      damagePlayer: (d) => this.damagePlayer(d),
+      burst: (x, y, z, n) => this.weapons.spawnBurst(x, y, z, n),
+      blood: (x, y, z, dir, n) => this.weapons.spawnBlood(x, y, z, dir, n),
+      explosionFX: (p) => this.vehicleFX.spawnExplosion(new THREE.Vector3(p.x, p.y, p.z)),
+      toast: (m) => this.showToast(m),
+      shake: (v) => {
+        this.camShake = Math.max(this.camShake, v);
+      },
+    });
+    this.weapons.lifeTargets = () => this.getLifeTargets();
     this.network = new NetworkManager(this.scene);
 
     // Starter Weapon Arsenal Pickups right outside spawn
@@ -212,6 +312,8 @@ export class GameEngine {
     this.pickups.spawn({ x: 3.5, z: 33 }, "shotgun");
     this.pickups.spawn({ x: -6.5, z: 31 }, "smg");
     this.pickups.spawn({ x: 6.5, z: 31 }, "rifle");
+    this.pickups.spawn({ x: -9.5, z: 29 }, "plasma");
+    this.pickups.spawn({ x: 9.5, z: 29 }, "grenade");
     this.pickups.spawn({ x: -6.5, z: 27 }, "sniper");
     this.pickups.spawn({ x: 6.5, z: 27 }, "rpg");
     this.pickups.spawn({ x: 0, z: 25 }, "flamethrower");
@@ -808,6 +910,9 @@ export class GameEngine {
     const blastRad = isRocketShockwave ? 13.5 : 11;
     this.npcs.applyExplosion(pos, blastRad, this.pickups);
     this.police.applyExplosion(pos, blastRad, this.pickups);
+    this.life?.applyExplosion(pos, blastRad);
+    this.chunkManager.destruction.damageBuildings(pos.x, pos.z, pos.y, blastRad + 2, isRocketShockwave ? 520 : 220);
+    if (this.traffic) this.traffic.threat = { x: pos.x, z: pos.z, t: this.traffic.time };
 
     const carDist = Math.hypot(
       this.car.mesh.position.x - pos.x,
@@ -869,12 +974,33 @@ export class GameEngine {
     this.police.reportCrime(pos, 45, "kill");
   }
 
-  damageCarByMesh(carMesh, amount) {
+  damageCarByMesh(carMesh, amount, hitPoint = null) {
+    if (hitPoint) {
+      const gh = VehicleFactory.glassHit(carMesh, hitPoint);
+      if (gh) {
+        this.weapons.spawnBurst(hitPoint.x, hitPoint.y, hitPoint.z, gh === 2 ? 22 : 5); // glass chips / shards
+        if (gh === 2) this.showToast("WINDOW SHATTERED");
+      }
+    }
     if (carMesh === this.car.mesh) {
       this.car.damage(amount, (p) => this.triggerExplosion(p, false));
       return;
     }
     const tCar = this.traffic.findByMesh(carMesh);
+    if (tCar && hitPoint && !tCar.driverDead && !tCar.destroyed) {
+      // window-height hit near the driver's seat -> driver is shot, car loses control
+      const h = carMesh.rotation.y;
+      const rx = hitPoint.x - carMesh.position.x, rz = hitPoint.z - carMesh.position.z;
+      const lx = rx * Math.cos(h) - rz * Math.sin(h);
+      const ly = hitPoint.y - carMesh.position.y;
+      if (ly > 0.7 && ly < 1.9 && Math.abs(lx) < 1.25) {
+        if (this.traffic.shootDriver(tCar)) {
+          this.weapons.spawnBlood(hitPoint.x, hitPoint.y, hitPoint.z, { x: 0, y: 0, z: 0 }, 10);
+          this.police.reportCrime(carMesh.position, 38, "kill");
+          this.showToast("DRIVER SHOT - CAR OUT OF CONTROL");
+        }
+      }
+    }
     if (tCar) {
       this.traffic.damageCar(tCar, amount, (p) =>
         this.triggerExplosion(p, false)
@@ -895,16 +1021,122 @@ export class GameEngine {
       .setCombatState(this.playerHealth, this.isWasted, this.damageFlash);
   }
 
+  // Rivers / lake: vehicles bog down & eventually sink, swimmers float at the surface
+  updateWaterPhysics(delta, activePos) {
+    const wet = isInWater(activePos.x, activePos.z);
+    if (this.mode === "car" && !this.car.isAirVehicle()) {
+      if (wet && !this.car.isAirborne && activePos.y < RIVER_WATER_Y + 0.9) {
+        this.wetTime += delta;
+        this.car.speed *= Math.exp(-1.7 * delta);
+        this.car.vx *= Math.exp(-1.7 * delta);
+        this.car.vz *= Math.exp(-1.7 * delta);
+        this.waterTimer -= delta;
+        if (this.waterTimer <= 0) {
+          this.waterTimer = 0.22;
+          this.weapons.spawnBurst(activePos.x, RIVER_WATER_Y + 0.2, activePos.z, 7);
+        }
+        if (this.wetTime > 3.5) this.car.damage(14 * delta, (p) => this.triggerExplosion(p, false));
+        if (this.wetTime > 3.4 && this.wetTime - delta <= 3.4) this.showToast("YOUR VEHICLE IS SINKING! Get out of the water!");
+      } else {
+        this.wetTime = Math.max(0, this.wetTime - delta * 2);
+      }
+    } else if (this.mode === "foot" && !this.player.flyMode) {
+      if (wet) {
+        const p = this.player.mesh.position;
+        p.y = RIVER_WATER_Y - 0.75;
+        this.player.vx *= 0.88;
+        this.player.vz *= 0.88;
+        this.player.isGrounded = true;
+        this.player.vy = 0;
+        this.waterTimer -= delta;
+        if (this.waterTimer <= 0 && Math.hypot(this.player.vx, this.player.vz) > 0.8) {
+          this.waterTimer = 0.3;
+          this.weapons.spawnBurst(p.x, RIVER_WATER_Y + 0.15, p.z, 4);
+        }
+      }
+    }
+  }
+
+  // Nitro pads painted on the interstates
+  updateBoostPads(delta) {
+    if (this.mode !== "car" || this.car.isAirVehicle() || this.car.isAirborne) return;
+    const pads = this.chunkManager.roadNetwork.boostPads;
+    const p = this.car.mesh.position;
+    for (let i = 0; i < pads.length; i++) {
+      const b = pads[i];
+      const dx = p.x - b.x;
+      const dz = p.z - b.z;
+      if (dx * dx + dz * dz < b.r * b.r) {
+        const max = (this.car.specs?.maxSpeed || 48) * 1.55;
+        this.car.speed = Math.min(max, this.car.speed + 70 * delta);
+        this.camShake = Math.max(this.camShake, 0.05);
+        if (!this._padToastT || performance.now() - this._padToastT > 6000) {
+          this._padToastT = performance.now();
+          this.showToast("NITRO BOOST!");
+        }
+        return;
+      }
+    }
+  }
+
   damagePlayer(amount) {
+    if (this.mode === "foot" && this.player.isRolling() && !this.isWasted && !this.finisherSeq) {
+      // perfect dodge: rolled right into an incoming hit -> brief bullet-time
+      if (performance.now() / 1000 - (this._lastPerfectDodge || -9) > 2.5 && amount >= 5) {
+        this._lastPerfectDodge = performance.now() / 1000;
+        this.triggerSlowMo(0.35, 0.45);
+        this.player.critNext = true; // next strike after a perfect dodge is a counter-crit
+        this.showToast("PERFECT DODGE! (counter ready)");
+      }
+      return;
+    }
     if (
       this.isWasted ||
       this.cheats?.godMode ||
-      this.finisherSeq ||
-      (this.mode === "foot" && this.player.isRolling())
+      this.finisherSeq
     ) {
       return;
     }
+    if (this.mode === "foot" && this.player.parryT > 0 && amount < 70) {
+      // PERFECT PARRY: negate the blow, spark, bullet-time, then an automatic critical riposte
+      const P = this.player;
+      P.parryT = 0;
+      this.camShake = Math.max(this.camShake, 0.3);
+      this.hitFov = Math.max(this.hitFov, 6);
+      this.hitStopTimer = Math.max(this.hitStopTimer, 0.09);
+      this.weapons.spawnBurst(P.mesh.position.x - Math.sin(P.heading) * 0.9, P.mesh.position.y + 1.3, P.mesh.position.z - Math.cos(P.heading) * 0.9, 18);
+      this.triggerSlowMo(0.3, 0.4);
+      this.showToast("PARRY!");
+      this.addRage(8);
+      this.timers.push({
+        t: 0.2,
+        fn: () => {
+          if (this.mode !== "foot" || this.isWasted || !this._onMeleeHit) return;
+          P.critNext = true;
+          P.activeStrike = null;
+          const sw = P.getActiveWeaponDef().isSword;
+          P.triggerCustomClip(sw ? "sword_thrust" : "punch_cross", this.camYaw, () => this.getMeleeTargets(), this._onMeleeHit);
+        },
+      });
+      return;
+    }
+    if (this.mode === "foot" && this.player.blocking && amount < 40) {
+      // guarded: soak 80% of the hit, spark + tiny shake
+      amount = Math.max(1, Math.round(amount * 0.2));
+      this.camShake = Math.max(this.camShake, 0.06);
+      this.weapons.spawnBurst(
+        this.player.mesh.position.x,
+        this.player.mesh.position.y + 1.3,
+        this.player.mesh.position.z,
+        6
+      );
+    }
     this.playerHealth = Math.max(0, this.playerHealth - amount);
+    this.gang?.playerHurt();
+    if (amount > 2) {
+      BloodFX.wound(this.player.rig, ["torso", "torso", "arm", "leg", "head"][Math.floor(Math.random() * 5)], amount);
+      if (this.mode === "foot") BloodFX.groundBlood(this.player.mesh.position.x, this.player.mesh.position.y, this.player.mesh.position.z, { x: 0, z: 0 }, amount > 20 ? 2 : 1, 0.9);
+    }
     this.damageFlash = 1.0;
     this.camShake = Math.max(this.camShake, 0.14);
     if (this.mode === "foot") this.player.anim.playImpact("impact_head_snap");
@@ -955,6 +1187,17 @@ export class GameEngine {
     return list;
   }
 
+  getLifeTargets() {
+    const a = this.life.getTargets();
+    const b = this.gang ? this.gang.targets : null;
+    if (!b || !b.length) return a;
+    const out = this._lifeBuf || (this._lifeBuf = []);
+    out.length = 0;
+    for (let i = 0; i < a.length; i++) out.push(a[i]);
+    for (let i = 0; i < b.length; i++) out.push(b[i]);
+    return out;
+  }
+
   getMeleeTargets() {
     const targets = this._meleeTargetBuf;
     const pool = this._meleeTargetPool;
@@ -986,6 +1229,9 @@ export class GameEngine {
         pushTarget("npc", n, n.mesh.position);
       }
     }
+
+    const lifeT = this.getLifeTargets();
+    for (let i = 0; i < lifeT.length; i++) pushTarget("extra", lifeT[i], lifeT[i].pos);
 
     const units = this.police.units;
     for (let i = 0; i < units.length; i++) {
@@ -1188,6 +1434,127 @@ export class GameEngine {
     }
   }
 
+  addRage(v) {
+    if (this.rageT > 0) return;
+    const before = this.rage;
+    this.rage = Math.min(100, this.rage + v);
+    if (before < 100 && this.rage >= 100) this.showToast("RAGE READY - PRESS T");
+  }
+
+  runTimers(dt) {
+    for (let i = this.timers.length - 1; i >= 0; i--) {
+      const t = this.timers[i];
+      t.t -= dt;
+      if (t.t <= 0) {
+        this.timers.splice(i, 1);
+        t.fn();
+      }
+    }
+    if (this.rageT > 0) {
+      this.rageT -= dt;
+      if (this.rageT <= 0) {
+        this.player.superPunch = false;
+        this.showToast("RAGE FADES");
+      }
+    }
+  }
+
+  // radial knock-back of everything near (x,z): used by slam & rage
+  shockwave(cx, cz, y, radius, power, dmg, bldg) {
+    this.camShake = Math.max(this.camShake, 0.85);
+    this.hitFov = Math.max(this.hitFov, 9);
+    this.hitStopTimer = Math.max(this.hitStopTimer, 0.09);
+    const ds = this.chunkManager.destruction;
+    ds.spawnDust(cx, y + 0.3, cz, 12, radius * 0.7, 2);
+    ds.spawnDebris(cx, y + 0.2, cz, 26, [0.5, 0.48, 0.45], 9, 0, 0, 0.35);
+    ds.damageBuildings(cx, cz, y, radius * 0.8, bldg);
+    this.weapons.spawnBurst(cx, y + 0.6, cz, 22);
+    const ts = this.getLifeTargets();
+    for (let i = 0; i < ts.length; i++) {
+      const t = ts[i];
+      const dx = t.pos.x - cx;
+      const dz = t.pos.z - cz;
+      const d = Math.hypot(dx, dz);
+      if (d > radius + (t.radius || 0)) continue;
+      const f = 1 - Math.min(1, d / (radius + 0.001));
+      t.onHit(dmg * f + 20, { x: dx / (d || 1), z: dz / (d || 1) }, "torso", true, { kb: power * (0.4 + f), heavy: true, up: f > 0.55 });
+    }
+    this.npcs.applyExplosion({ x: cx, y, z: cz }, radius * 0.9, this.pickups);
+  }
+
+  doChargedSlam(onMeleeHit) {
+    const ok = this.player.triggerCustomClip("heavy_slam", this.camYaw, () => this.getMeleeTargets(), onMeleeHit);
+    if (!ok) return;
+    this.showToast("TITAN SLAM!");
+    this.timers.push({
+      t: 0.46,
+      fn: () => {
+        const p = this.player.mesh.position;
+        const h = this.player.heading;
+        this.shockwave(p.x - Math.sin(h) * 1.7, p.z - Math.cos(h) * 1.7, p.y, 7.5, 24, 70, 380);
+      },
+    });
+  }
+
+  activateRage() {
+    if (this.rage < 100 || this.rageT > 0 || this.mode !== "foot" || this.isWasted) return;
+    this.rage = 0;
+    this.rageT = 10;
+    this.player.superPunch = true;
+    this.player.anim.playAction("rage_roar");
+    this.triggerSlowMo(0.3, 0.9);
+    this.hitFov = 12;
+    this.showToast("SPARTAN RAGE! (10s)");
+    this.timers.push({
+      t: 0.55,
+      fn: () => {
+        const p = this.player.mesh.position;
+        this.shockwave(p.x, p.z, p.y, 13, 22, 45, 500);
+      },
+    });
+  }
+
+  findExecutable(pos) {
+    let best = null;
+    let bd = 5.2;
+    const ms = this.life.monsters;
+    for (let i = 0; i < ms.length; i++) {
+      const m = ms[i];
+      if (!m.active || !canExecute(m)) continue;
+      const d = Math.hypot(m.pos.x - pos.x, m.pos.z - pos.z);
+      if (d < bd) {
+        bd = d;
+        best = m;
+      }
+    }
+    return best;
+  }
+
+  executeMonsterSeq(m) {
+    const p = this.player.mesh.position;
+    const dx = m.pos.x - p.x;
+    const dz = m.pos.z - p.z;
+    const d = Math.hypot(dx, dz) || 1;
+    this.player.heading = Math.atan2(-dx, -dz);
+    this.player.mesh.rotation.y = this.player.heading;
+    this.player.activeStrike = null;
+    this.player.anim.playAction("heavy_slam", { speed: 1.25 });
+    this.hitFov = 8;
+    this.timers.push({
+      t: 0.4,
+      fn: () => {
+        if (m.dead || !m.active) return;
+        executeMonster(this.life, m, dx / d, dz / d);
+        this.triggerSlowMo(0.2, 1.0);
+        this.camShake = Math.max(this.camShake, 0.95);
+        this.hitFov = 14;
+        this.hitStopTimer = 0.14;
+        this.addRage(15);
+        this.showToast("EXECUTION!");
+      },
+    });
+  }
+
   handleMeleeImpact(
     activePos,
     target,
@@ -1200,9 +1567,56 @@ export class GameEngine {
     ragdollDelay = 0.24
   ) {
     const meleeGore = { sourceType: "melee" };
+    {
+      const cc = this.player.comboCount;
+      const ranks = [[6, "BRUTAL!"], [12, "SAVAGE!"], [20, "UNSTOPPABLE!"], [30, "LEGENDARY!"]];
+      if (cc < 3) this._rankIdx = 0;
+      const nx = ranks[this._rankIdx || 0];
+      if (nx && cc >= nx[0]) {
+        this.showToast(nx[1]);
+        this._rankIdx = (this._rankIdx || 0) + 1;
+        this.addRage(6);
+      }
+    }
+    const swordDef = this.player.getActiveWeaponDef();
+    if (swordDef.isSword && target.pos) {
+      // blade impact: sparks + slash blood, heavier feel
+      const px = target.pos.x, py = target.pos.y + 1.2, pz = target.pos.z;
+      this.weapons.spawnBurst(px, py, pz, 14);
+      this.weapons.spawnBlood(px, py, pz, dir, isHeavy ? 18 : 11);
+      this.hitStopTimer = Math.max(this.hitStopTimer, isHeavy ? 0.1 : 0.06);
+      this.camShake = Math.max(this.camShake, isHeavy ? 0.4 : 0.2);
+      this.hitFov = Math.max(this.hitFov, isHeavy ? 7 : 3.5);
+      if (isHeavy) this.chunkManager.destruction.spawnDebris(px, target.pos.y + 0.2, pz, 6, [0.6, 0.55, 0.5], 6, dir.x, dir.z, 0.25);
+    }
+
+    if (target.type === "extra") {
+      const e = target.ref;
+      const clipId = this.player.activeStrike?.clip?.id || "";
+      const up = clipId === "punch_uppercut" || clipId === "knee_flying" || clipId === "sword_rising";
+      const res = e.onHit(dmg * (this.player.superPunch ? 2.5 : 1.2), dir, hitZone === "head" ? "head" : "torso", true, { kb, heavy: isHeavy, up });
+      if (res?.dodged) {
+        return;
+      }
+      if (res?.blocked) {
+        this.weapons.spawnBurst(target.pos.x, target.pos.y + 1.35, target.pos.z, 10);
+        this.hitStopTimer = 0.03;
+        this.camShake = Math.max(this.camShake, 0.08);
+        return;
+      }
+      const big = isHeavy || kb >= 16;
+      this.hitStopTimer = big ? 0.085 : 0.045;
+      this.camShake = Math.max(this.camShake, big ? 0.32 : 0.15);
+      this.hitFov = Math.max(this.hitFov, big ? 6 : 2.5);
+      this.addRage(big ? 7 : 4);
+      this.weapons.spawnBlood(target.pos.x, target.pos.y + 1.15, target.pos.z, dir, big ? 14 : 8);
+      if (up) this.triggerSlowMo(0.4, 0.25);
+      return;
+    }
 
     if (target.type === "npc") {
       const wasAlive = target.ref.hp > 0;
+      this.npcs.markPlayerHit(target.ref);
       const res = this.npcs.damageNPC(
         target.ref,
         dmg,
@@ -1227,6 +1641,8 @@ export class GameEngine {
         this.camShake = 0.08;
         return;
       }
+      this.addRage(isHeavy ? 6 : 3);
+      this.hitFov = Math.max(this.hitFov, isHeavy ? 4 : 1.5);
       this.hitStopTimer = isHeavy ? 0.055 : 0.035;
       this.camShake = isHeavy ? 0.22 : 0.11;
       this.weapons.spawnBlood(
@@ -1294,8 +1710,11 @@ export class GameEngine {
             ? 1.5
             : 2.3;
 
+        const exitSpeed = this.car.isAirVehicle() ? 0 : Math.abs(this.car.speed);
+        const exitFwd = Math.sign(this.car.speed) || 1;
         if (!this.car.isAirVehicle()) {
-          this.car.speed = 0;
+          if (exitSpeed > 9) { this.car.speed *= 0.95; this.car.runawayT = 6; }
+          else this.car.speed = this.car.speed * 0.4;
           this.car.setDoorOpen(true);
           setTimeout(() => this.car.setDoorOpen(false), 650);
         }
@@ -1309,7 +1728,7 @@ export class GameEngine {
         this.player.heading = this.car.heading;
         this.player.mesh.rotation.set(0, this.car.heading, 0);
         this.player.mesh.visible = true;
-        this.player.gunSocket.visible = this.player.getActiveWeaponDef().isGun;
+        this.player.gunSocket.visible = this.player.getActiveWeaponDef().isGun && this.player.activeWeapon !== 'fists';
         if (this.player.rig?.head) {
           this.player.rig.head.visible = this.cameraMode !== "first";
         }
@@ -1321,6 +1740,12 @@ export class GameEngine {
         this.player.vz = 0;
         this.camYaw = this.car.heading;
         this.camPitch = 0.08;
+        if (exitSpeed > 9) {
+          // bailing out of a moving car: tumble along the road
+          const h = this.car.heading;
+          const outX = -Math.cos(h), outZ = Math.sin(h); // out through the driver's door
+          this.startPlayerRagdoll(-Math.sin(h) * exitSpeed * 0.45 * exitFwd + outX * 4.5, -Math.cos(h) * exitSpeed * 0.45 * exitFwd + outZ * 4.5, 3.0, Math.min(26, exitSpeed * 0.6));
+        }
       } else {
         const pPos = this.player.mesh.position;
         const ownRange = this.car.isAirVehicle() ? 6.5 : 4.6;
@@ -1373,10 +1798,66 @@ export class GameEngine {
     this.fKeyWasPressed = fPressed;
   }
 
+  // Player ragdoll: thrown from a moving car / landing a big fall. Real joints, then a blended get-up.
+  startPlayerRagdoll(vx, vz, vy = 3.2, dmg = 0) {
+    const P = this.player;
+    if (this.carjackSeq || this.finisherSeq || this.isWasted || this.mode !== "foot") return;
+    const r = this.ragdolls.spawn(
+      P.mesh.position,
+      P.heading,
+      { x: vx, y: vy, z: vz },
+      { shirt: 0x1f7a8c, pants: 0x1b2028, skin: 0xf1c29b, hair: 0x1a1412, hasGlasses: true },
+      "torso",
+      P.rig,
+      { isLiveKnockdown: true }
+    );
+    if (!r) return;
+    P.mesh.visible = true;
+    P.inCover = false;
+    P.isCrouching = false;
+    P.activeStrike = null;
+    P.queuedAttack = null;
+    P.reloadT = 0;
+    P.vx = P.vz = P.vy = 0;
+    this._pRagBuf = this._pRagBuf || createEmptyPose();
+    this.carjackSeq = { kind: "fall", elapsed: 0, duration: 99, r, yaw: P.heading, settle: 0 };
+    this.camShake = Math.max(this.camShake, 0.3);
+    if (dmg > 0) this.damagePlayer(dmg);
+  }
+
+  updateFallSequence(delta, seq) {
+    const P = this.player;
+    const info = this.ragdolls.getRagdollPoseInfo(seq.r);
+    if (!info || this.isWasted) {
+      this.ragdolls.release(seq.r);
+      this.carjackSeq = null;
+      return false;
+    }
+    const gy = getSurfaceY(info.x, info.z, P.mesh.position.y);
+    P.mesh.position.set(info.x, gy, info.z);
+    P.mesh.rotation.set(0, seq.yaw, 0);
+    this.ragdolls.extractRigPose(seq.r, info.x, gy, info.z, seq.yaw, this._pRagBuf);
+    P.anim.applyRagdollPose(this._pRagBuf, delta);
+    if (seq.elapsed > 0.5 && info.speed < 0.8) seq.settle += delta;
+    else seq.settle = Math.max(0, seq.settle - delta * 0.5);
+    if (seq.settle > 0.45 || seq.elapsed > 3.4) {
+      this.ragdolls.extractRigPose(seq.r, info.x, gy, info.z, info.yaw, this._pRagBuf);
+      this.ragdolls.release(seq.r);
+      P.mesh.position.set(info.x, gy, info.z);
+      P.heading = info.yaw;
+      P.mesh.rotation.set(0, info.yaw, 0);
+      P.anim.beginRagdollBlendOut(this._pRagBuf, 0.55);
+      P.isGrounded = true;
+      this.carjackSeq = null;
+    }
+    return true;
+  }
+
   updateCarjackSequence(delta) {
     const seq = this.carjackSeq;
     if (!seq) return false;
     seq.elapsed += delta;
+    if (seq.kind === "fall") return this.updateFallSequence(delta, seq);
     const t = Math.min(1, seq.elapsed / seq.duration);
 
     if (t < 0.35) {
@@ -1388,23 +1869,54 @@ export class GameEngine {
       if (seq.kind === "own") seq.ref.setDoorOpen(true);
       else seq.ref.doorTarget = -1.18;
 
-      if (seq.kind !== "own" && t >= 0.45 && !seq.pulledDriver) {
+      if (seq.kind !== "own" && t >= 0.4 && !seq.pulledDriver) {
         seq.pulledDriver = true;
         this.player.anim.playAction("punch_hook");
-        const angry = seq.kind === "police" ? true : seq.ref.driverHostile;
-        this.npcs.spawnEjectedDriver(seq.doorPos, seq.carHeading, angry);
+        // driver appears seated at the wheel, then gets yanked through the door
+        const cp = seq.carMesh.position;
+        seq.seat = new THREE.Vector3(
+          cp.x + (seq.doorPos.x - cp.x) * 0.42,
+          cp.y + 0.15,
+          cp.z + (seq.doorPos.z - cp.z) * 0.42
+        );
+        seq.driver = this.npcs.beginDriverPull(seq.seat, seq.carHeading);
+        if (seq.ref.driver) seq.ref.driver.visible = false; // the seated figure becomes the animated NPC
         this.police.reportCrime(
           seq.doorPos,
           seq.kind === "police" ? 130 : 35,
           seq.kind === "police" ? "cop" : "minor"
         );
       }
+      if (seq.driver && !seq.thrown) {
+        const k = Math.min(1, (t - 0.4) / 0.2);
+        const e = k * k * (3 - 2 * k);
+        const d = seq.driver;
+        const gy = getSurfaceY(seq.doorPos.x, seq.doorPos.z, seq.doorPos.y);
+        d.mesh.position.set(
+          THREE.MathUtils.lerp(seq.seat.x, seq.doorPos.x - (seq.doorPos.x - seq.carMesh.position.x) * 0.1, e),
+          THREE.MathUtils.lerp(seq.seat.y, gy, e * e),
+          THREE.MathUtils.lerp(seq.seat.z, seq.doorPos.z - (seq.doorPos.z - seq.carMesh.position.z) * 0.1, e)
+        );
+        d.mesh.rotation.z = Math.sin(e * Math.PI) * 0.35; // dragged sideways
+        d.mesh.rotation.y = seq.carHeading + Math.PI / 2 + e * 0.5;
+        d.anim.update(delta);
+        if (k >= 1) {
+          seq.thrown = true;
+          d.mesh.rotation.z = 0;
+          const angry = seq.kind === "police" ? true : seq.ref.driverHostile;
+          const outX = seq.doorPos.x - seq.carMesh.position.x, outZ = seq.doorPos.z - seq.carMesh.position.z;
+          const ol = Math.hypot(outX, outZ) || 1;
+          this.npcs.releaseDriver(d, { x: outX / ol, z: outZ / ol }, angry);
+          this.player.anim.playAction("punch_cross");
+        }
+      }
 
       if (t >= 0.68) {
-        this.player.mesh.position.lerp(
-          seq.carMesh.position,
-          1 - Math.exp(-12 * delta)
-        );
+        // slide onto the seat but stay visible (no more vanishing into the roof)
+        const tgt = seq.seat || seq.doorPos;
+        this.player.mesh.position.x = THREE.MathUtils.lerp(this.player.mesh.position.x, tgt.x, 1 - Math.exp(-6 * delta));
+        this.player.mesh.position.z = THREE.MathUtils.lerp(this.player.mesh.position.z, tgt.z, 1 - Math.exp(-6 * delta));
+        this.player.mesh.position.y = THREE.MathUtils.lerp(this.player.mesh.position.y, seq.carMesh.position.y + 0.1, 1 - Math.exp(-8 * delta));
         this.player.anim.setBase("crouch", 1.0);
       }
     }
@@ -1456,8 +1968,10 @@ export class GameEngine {
   }
 
   initRenderer() {
+    this.usePostFX = true;
+    this.isTouch = typeof window !== "undefined" && (new URLSearchParams(window.location.search).has("touch") || ((navigator.maxTouchPoints || 0) > 0 && window.matchMedia("(pointer: coarse)").matches));
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !this.isTouch,
       powerPreference: "high-performance",
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
@@ -1475,6 +1989,41 @@ export class GameEngine {
     this.envRT = buildCityEnvironmentMap(this.renderer);
     this.scene.environment = this.envRT.texture;
     this.postFX = new PostFX(this.renderer, this.scene, this.camera);
+    window.__SETQUALITY__ = (q) => this.setQuality(q);
+    if (this.isTouch) this.setQuality(1); // phones start in the light preset
+  }
+
+  // 0 = lite (phones / tunnel), 1 = medium, 2 = full
+  setQuality(q) {
+    this.quality = q;
+    this._lowFpsT = 0;
+    const dpr = window.devicePixelRatio || 1;
+    this.renderer.setPixelRatio(q === 0 ? Math.min(dpr, 0.85) : q === 1 ? Math.min(dpr, 1) : Math.min(dpr, 1.6));
+    this.usePostFX = q >= 2 || !this.isTouch; // bloom / grading passes only on HIGH (or desktop)
+    if (this.scene?.fog) {
+      this.scene.fog.near = q === 0 ? 45 : 90;
+      this.scene.fog.far = q === 0 ? 135 : 320;
+    }
+    if (this.chunkManager) {
+      const rd = q === 0 ? 1 : 2;
+      if (this.chunkManager.renderDistance !== rd) {
+        this.chunkManager.renderDistance = rd;
+        this.chunkManager.currentChunkKey = null;
+      }
+      this.chunkManager.sliceMs = q === 0 ? 3 : 5;
+    }
+    if (this.sunLight) {
+      this.sunLight.castShadow = q > 0;
+      const sz = q === 1 ? 1024 : 2048;
+      if (this.sunLight.shadow.mapSize.x !== sz) {
+        this.sunLight.shadow.mapSize.set(sz, sz);
+        this.sunLight.shadow.map?.dispose();
+        this.sunLight.shadow.map = null;
+      }
+    }
+    const w = this.container.clientWidth, h = this.container.clientHeight;
+    this.renderer.setSize(w, h);
+    this.postFX?.resize(w, h);
   }
 
   initLights() {
@@ -1545,6 +2094,7 @@ export class GameEngine {
     const rawDelta = Math.min((now - this.lastTime) / 1000, 0.05);
     this.lastTime = now;
 
+    if (this.bulletTime) this.triggerSlowMo(0.38, 0.15);
     if (this.slowMoTimer > 0) {
       this.slowMoTimer = Math.max(0, this.slowMoTimer - rawDelta);
       this.timeScale = THREE.MathUtils.lerp(
@@ -1570,16 +2120,43 @@ export class GameEngine {
 
     const slowMoChroma = Math.max(0, (1 - this.timeScale) * 0.42);
     const maxVSpd = this.car.specs?.maxSpeed || 48;
-    this.postFX.render({
+    if (!this.usePostFX) {
+      this.renderer.setRenderTarget(null);
+      this.renderer.render(this.scene, this.camera);
+    } else this.postFX.render({
       damageFlash: Math.max(this.damageFlash, slowMoChroma),
-      speedRatio: this.mode === "car" ? Math.abs(this.car.speed) / maxVSpd : 0,
+      speedRatio: this.mode === "car" ? (this.cameraMode === "first" ? 0 : Math.abs(this.car.speed) / maxVSpd) : (this.player.flyMode ? Math.min(1.2, this.player.flySpeedRatio * 1.15) : 0),
       nightFactor: this.dayNight.nightFactor,
     });
     this.lastDrawCalls = this.renderer.info.render.calls;
     this.trackPerformance();
   };
 
+  // keep the 3rd-person camera from poking through walls: march pivot -> camera and stop at the first solid
+  clipCamera(px, py, pz, cam) {
+    const cm = this.chunkManager;
+    const dx = cam.x - px, dy = cam.y - py, dz = cam.z - pz;
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 0.5) return;
+    const steps = Math.ceil(len / 0.35);
+    let last = 0;
+    for (let i = 1; i <= steps; i++) {
+      const f = i / steps;
+      const x = px + dx * f, y = py + dy * f, z = pz + dz * f;
+      if (cm.resolveCollision(x, z, 0.28, y - 0.9).hit) break;
+      last = f;
+    }
+    if (last < 1) {
+      const f = Math.max(0.12, last - 0.04);
+      cam.set(px + dx * f, py + dy * f, pz + dz * f);
+    }
+  }
+
   update(delta, rawDelta = delta) {
+    if (this.mapOpen) {
+      this.input.consumeMouseDelta();
+      return;
+    }
     if (this.studioOpen) {
       this.input.consumeMouseDelta();
       if (!this.studioGizmo.isDraggingGizmo && !this.studioScrubbing) {
@@ -1617,6 +2194,8 @@ export class GameEngine {
       }
 
       this.weapons.update(delta);
+      BloodFX.update(delta);
+      if (this.playerHealth >= 98 && this.player.rig._wounds?.length) BloodFX.clear(this.player.rig);
       this.ragdolls.update(delta, this.chunkManager);
 
       const p = this.player.mesh.position;
@@ -1648,6 +2227,7 @@ export class GameEngine {
       if (this.wastedTimer <= 0) {
         this.isWasted = false;
         this.playerHealth = 100;
+        BloodFX.clear(this.player.rig);
         this.slowMoTimer = 0;
         this.timeScale = 1.0;
         this.police.resetWanted();
@@ -1689,6 +2269,9 @@ export class GameEngine {
       : 0.0028;
 
     const isCarFirstPerson = this.mode === "car" && this.cameraMode === "first";
+    const ownDriver = this.car.mesh.userData?.driver;
+    if (ownDriver) ownDriver.visible = false; // the real player rig sits in the seat instead
+    if (this.mode !== "car" && this.player.mesh.scale.x !== 1) this.player.mesh.scale.setScalar(1);
     const isFootFirstPerson =
       this.mode === "foot" &&
       this.cameraMode === "first" &&
@@ -1710,8 +2293,9 @@ export class GameEngine {
         );
       } else {
         this.camYaw -= dx * sensitivity;
-        const minPitch = this.mode === "foot" ? -0.65 : -0.15;
-        const maxPitch = this.mode === "foot" ? 0.85 : 1.15;
+        const flying = this.mode === "foot" && this.player.flyMode;
+        const minPitch = flying ? -1.1 : this.mode === "foot" ? -0.65 : -0.15;
+        const maxPitch = flying ? 1.35 : this.mode === "foot" ? 0.85 : 1.15;
         this.camPitch = THREE.MathUtils.clamp(
           this.camPitch + dy * sensitivity,
           minPitch,
@@ -1731,6 +2315,17 @@ export class GameEngine {
         );
         targetFov += boostRatio * (this.car.vehicleType === "plane" ? 15 : 8);
       }
+      if (this.mode === "foot" && this.player.flyMode) {
+        this.flightFovKick = Math.max(0, this.flightFovKick - rawDelta * 1.6);
+        targetFov += this.player.flySpeedRatio * 18 + this.flightFovKick * 10;
+      }
+      if (this.player.lungeBurst > 0) {
+        this.player.lungeBurst = 0;
+        this.hitFov = Math.max(this.hitFov, 5);
+        const lp = this.player.mesh.position;
+      }
+      this.hitFov = Math.max(0, this.hitFov - rawDelta * 14);
+      targetFov += this.hitFov + (this.rageT > 0 ? 4 : 0);
       if (Math.abs(this.camera.fov - targetFov) > 0.1) {
         this.camera.fov = THREE.MathUtils.lerp(
           this.camera.fov,
@@ -1744,6 +2339,20 @@ export class GameEngine {
     let activePos, activeHeading;
     this.currentPrompt = "";
 
+    if (this.mode !== "car" && this.car.runawayT > 0) {
+      // the abandoned car keeps rolling (throttle held for a moment) until it plows into something
+      this.car.runawayT -= delta;
+      const held = this.car.runawayT > 4.6;
+      this._ghostInput = this._ghostInput || {
+        held: false,
+        isPressed(c) { return this.held && c === "KeyW"; },
+        isMouseDown() { return false; },
+        consumeMouseDelta() { return { dx: 0, dy: 0 }; },
+      };
+      this._ghostInput.held = held;
+      this.car.update(delta, this._ghostInput, (p) => this.triggerExplosion(p, false));
+    }
+
     if (this.mode === "car") {
       this.car.update(delta, this.input, (p) => this.triggerExplosion(p, false));
       this.car.setFirstPersonView(isCarFirstPerson, this.mirrorRT.texture);
@@ -1754,6 +2363,9 @@ export class GameEngine {
         if (this.player.rig?.head) {
           this.player.rig.head.visible = !isCarFirstPerson;
         }
+      } else if (!this.car.isAirVehicle()) {
+        this.player.syncToCar(this.car, delta);
+        this.player.mesh.visible = !isCarFirstPerson;
       } else {
         this.player.mesh.visible = false;
       }
@@ -1764,12 +2376,48 @@ export class GameEngine {
       // Height-Aware Wall, Divider, Side Barrier & Flyover Pillar Collisions!
       const skipAirWall = this.car.isAirVehicle() && activePos.y > 46;
       if (!skipAirWall) {
-        const col = this.chunkManager.resolveCollision(
-          activePos.x,
-          activePos.z,
-          this.car.getCollisionRadius(),
-          activePos.y
-        );
+        // Multi-circle (nose / middle / tail) resolve -> one smooth net push
+        const shape = this.car.getCollisionShape();
+        const cfx = -Math.sin(this.car.heading);
+        const cfz = -Math.cos(this.car.heading);
+        let curX = activePos.x;
+        let curZ = activePos.z;
+        let anyHit = false;
+        for (let iter = 0; iter < 2; iter++) {
+          let pushX = 0;
+          let pushZ = 0;
+          for (let k = 0; k < shape.offsets.length; k++) {
+            const o = shape.offsets[k];
+            const sx = curX + cfx * o;
+            const sz = curZ + cfz * o;
+            const r = this.chunkManager.resolveCollision(sx, sz, shape.r, activePos.y);
+            if (!r.hit) continue;
+            anyHit = true;
+            const ddx = r.x - sx;
+            const ddz = r.z - sz;
+            if (Math.abs(ddx) > Math.abs(pushX)) pushX = ddx;
+            if (Math.abs(ddz) > Math.abs(pushZ)) pushZ = ddz;
+          }
+          if (pushX === 0 && pushZ === 0) break;
+          curX += pushX;
+          curZ += pushZ;
+        }
+        const col = { hit: anyHit, x: curX, z: curZ };
+        // anti-stuck: wedged in a corner while holding the throttle -> ease the car back out and let it slide free
+        const driveKey = this.input.isPressed("KeyW") || this.input.isPressed("KeyS") || this.input.isPressed("ArrowUp") || this.input.isPressed("ArrowDown");
+        if (anyHit && driveKey && Math.abs(this.car.speed) < 2.2 && !this.car.isAirVehicle()) this.stuckT = (this.stuckT || 0) + delta;
+        else this.stuckT = Math.max(0, (this.stuckT || 0) - delta * 2);
+        if (this.stuckT > 0.9) {
+          this.stuckT = 0;
+          const pdx = curX - activePos.x, pdz = curZ - activePos.z;
+          const pl = Math.hypot(pdx, pdz);
+          const bx = pl > 0.01 ? pdx / pl : -cfx * 0, bz = pl > 0.01 ? pdz / pl : 0;
+          // step out along the wall normal (or backwards) and give a small shove
+          this.car.mesh.position.x += (pl > 0.01 ? bx : -cfx) * 1.1;
+          this.car.mesh.position.z += (pl > 0.01 ? bz : -cfz) * 1.1;
+          this.car.speed = this.car.speed >= 0 ? -3 : 3;
+          this.showToast("UNSTUCK");
+        }
         if (col.hit) {
           const hitRes = this.car.handleWallCollision(
             col.x,
@@ -1920,6 +2568,7 @@ export class GameEngine {
           rDelay
         );
 
+      this._onMeleeHit = onMeleeHit;
       if (!isHijacking && !isFinisher) {
         this.player.update(delta, this.input, this.camYaw, this.camPitch, {
           chunkManager: this.chunkManager,
@@ -1935,6 +2584,14 @@ export class GameEngine {
         ) {
           this.player.heading = this.camYaw;
           this.player.mesh.rotation.y = this.camYaw;
+        }
+        const li = this.player.lastLandImpact || 0;
+        if (li > 0) {
+          this.player.lastLandImpact = 0;
+          if (li > 17 && !this.player.superJump && !this.player.isFlying) {
+            // hard landing from height: tumble with real joints, take fall damage
+            this.startPlayerRagdoll(this.player.vx * 0.8, this.player.vz * 0.8, 2.2, Math.min(60, (li - 15) * 3.2));
+          }
         }
       }
 
@@ -1963,6 +2620,16 @@ export class GameEngine {
       if (nearFinisher && gDown && !this.gKeyWasPressed) {
         this.startFinisher(nearFinisher);
       }
+      const execMonster = !nearFinisher && !isHijacking && !isFinisher && this.player.isGrounded ? this.findExecutable(activePos) : null;
+      if (execMonster) {
+        this.currentPrompt = `G: EXECUTE ${execMonster.def.label}`;
+        if (gDown && !this.gKeyWasPressed) this.executeMonsterSeq(execMonster);
+      } else if (this.rage >= 100 && this.rageT <= 0 && !nearFinisher) {
+        this.currentPrompt = "T: UNLEASH SPARTAN RAGE";
+      }
+      const tDown = this.input.isPressed("KeyT");
+      if (tDown && !this.tKeyWasPressed) this.activateRage();
+      this.tKeyWasPressed = tDown;
       this.gKeyWasPressed = gDown;
 
       const nearPickup =
@@ -2063,6 +2730,7 @@ export class GameEngine {
             Math.max(camMinY, pivotY + Math.sin(this.camPitch) * dist),
             camZ
           );
+          this.clipCamera(pivotX, pivotY, pivotZ, this.tempCamPos);
           this.camera.position.lerp(
             this.tempCamPos,
             1 - Math.exp(-16 * rawDelta)
@@ -2079,6 +2747,7 @@ export class GameEngine {
 
       const lmb = this.input.isMouseDown(0);
       const rmb = this.input.isMouseDown(2);
+      if (!rmb && !this.prevRmb) this.rmbHold = 0;
       const vDown = this.input.isPressed("KeyV");
 
       if (!isHijacking && !isFinisher) {
@@ -2118,16 +2787,24 @@ export class GameEngine {
               this.pickups,
               (severity, type) =>
                 this.police.reportCrime(activePos, severity, type),
-              (carMesh, dmg) => this.damageCarByMesh(carMesh, dmg),
+              (carMesh, dmg, hp) => this.damageCarByMesh(carMesh, dmg, hp),
               (pos, isRocket) => this.triggerExplosion(pos, isRocket)
             );
             if (firedDef) {
+              this.traffic.threat = { x: activePos.x, z: activePos.z, t: this.traffic.time };
               this.camPitch = Math.max(-0.65, this.camPitch - firedDef.camKick);
               this.camShake = Math.max(this.camShake, firedDef.camKick * 2.2);
             }
           } else if (!isGun) {
             if (lmb && !this.prevLmb) triggerMelee(false);
-            if (rmb && !this.prevRmb) triggerMelee(true);
+            if (rmb) {
+              this.rmbHold += delta;
+              if (this.rmbHold > 0.5) this.hitFov = Math.max(this.hitFov, 2.5); // charge squeeze
+            } else if (this.prevRmb) {
+              if (this.rmbHold >= 0.5) this.doChargedSlam(onMeleeHit);
+              else triggerMelee(true);
+              this.rmbHold = 0;
+            }
           }
         }
       }
@@ -2205,6 +2882,7 @@ export class GameEngine {
       }
     );
 
+    this.npcs.playerAttacking = this.mode === "foot" && this.player.anim.isActionPlaying();
     this.npcs.update(
       delta,
       activePos,
@@ -2215,7 +2893,13 @@ export class GameEngine {
       (dmg) => this.damagePlayer(dmg),
       this.chunkManager
     );
+    this.runTimers(delta);
+    this.life.update(delta, activePos, this.chunkManager, this.dayNight.nightFactor);
+    this.water.update(delta);
+    this.updateWaterPhysics(delta, activePos);
+    this.updateBoostPads(delta);
     this.ragdolls.update(delta, this.chunkManager);
+    this.chunkManager.destruction.update(delta);
     this.pickups.update(delta);
     if (!this.car.isAirVehicle() && !this.car.isAirborne) {
       this.skidMarks.update(this.car);
@@ -2226,7 +2910,7 @@ export class GameEngine {
       chunkManager: this.chunkManager,
       carMeshes: allCarMeshes,
       pickupManager: this.pickups,
-      onCarHit: (carMesh, dmg) => this.damageCarByMesh(carMesh, dmg),
+      onCarHit: (carMesh, dmg, hp) => this.damageCarByMesh(carMesh, dmg, hp),
       onExplosion: (pos, isRocket) => this.triggerExplosion(pos, isRocket),
     });
     this.police.update(
@@ -2247,7 +2931,40 @@ export class GameEngine {
 
     this.resolveEntityCollisions(allCarMeshes);
 
+    if (this.nav.update(delta, activePos)) this.showToast("WAYPOINT REACHED");
+    this.biz.update(delta, activePos);
+    this.gang.update(delta, activePos);
+    if (this.gang.prompt && !this.currentPrompt) this.currentPrompt = this.gang.prompt;
+    if (this.biz.prompt && !this.currentPrompt) this.currentPrompt = this.biz.prompt;
     const gs = window.__GAME_STATE__;
+    gs.route = this.nav.route;
+    gs.waypoint = this.nav.waypoint;
+    gs.mode = this.mode;
+    gs.fp = this.mode === "car" ? this.cameraMode === "first" : this.cameraMode === "first";
+    gs.vehicle = this.mode === "car" ? (this.car.isAirVehicle() ? "air" : this.car.isBike() ? "bike" : "car") : "foot";
+    gs.weapon = this.player.activeWeapon;
+    gs.inv = this.player.inventory;
+    gs.prompt = this.currentPrompt || "";
+    this._enemyT = (this._enemyT || 0) - delta;
+    if (this._enemyT <= 0) {
+      this._enemyT = 0.15;
+      let near = false;
+      const fx = -Math.sin(this.camYaw), fz = -Math.cos(this.camYaw);
+      const chk = (arr) => {
+        if (!arr) return;
+        for (let i = 0; i < arr.length && !near; i++) {
+          const t = arr[i];
+          if (!t || t.dead || !t.pos) continue;
+          const dx = t.pos.x - activePos.x, dz = t.pos.z - activePos.z;
+          const d = Math.hypot(dx, dz);
+          if (d < 2 || d > 38) continue;
+          if ((dx * fx + dz * fz) / d > 0.8) near = true;
+        }
+      };
+      chk(this.gang?.targets);
+      chk(this.life?.monsters);
+      gs.enemyNear = near;
+    }
     gs.x = activePos.x;
     gs.z = activePos.z;
     gs.heading = activeHeading;
@@ -2269,7 +2986,7 @@ export class GameEngine {
       );
       const locationLabel = this.currentInterior
         ? this.currentInterior.label
-        : DISTRICT_NAMES[distKey];
+        : getAreaName(activePos.x, activePos.z) || DISTRICT_NAMES[distKey];
       const areaAndWeather = `${locationLabel} • ${this.weather.getLabel()}`;
 
       useGameStore
@@ -2288,6 +3005,15 @@ export class GameEngine {
           areaAndWeather,
           this.dayNight.getClockString()
         );
+      window.__GAME_STATE__ && (window.__GAME_STATE__.gfx = this.quality);
+      // phones: if it stays under ~24 fps for ~3 s, step the graphics preset down automatically
+      if (this.isTouch && this.quality > 0 && this.chunkManager?.activeChunks.size > 4 && !this.studioOpen) {
+        this._lowFpsT = fps < 24 ? (this._lowFpsT || 0) + 0.12 : 0;
+        if (this._lowFpsT > 3) {
+          this.setQuality(this.quality - 1);
+          this.showToast?.(`Auto graphics: ${["LITE", "MED", "HIGH"][this.quality]} (low FPS)`);
+        }
+      }
       this.frameCount = 0;
       this.lastStatsUpdate = now;
     }
@@ -2302,6 +3028,7 @@ export class GameEngine {
     this.renderer.domElement.removeEventListener("click", this.onCanvasClick);
     delete window.__ANIM_STUDIO__;
     delete window.__CHEATS__;
+    delete window.__SETQUALITY__;
     delete window.__SURFACE_HEIGHT__;
 
     this.postFX?.destroy();
@@ -2313,6 +3040,7 @@ export class GameEngine {
     this.weather.destroy();
     this.vehicleFX.destroy();
     this.cheats.destroy();
+    this.gang?.destroy();
     this.traffic.destroy();
     this.npcs.destroy();
     this.ragdolls.destroy();

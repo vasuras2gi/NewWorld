@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getTerrainHeight } from './Terrain';
+import { getTerrainHeight, registerBridgeZone, riverInfluence, registerRoadCorridor, enableCorridors, MOUNTAIN_TOWNS } from './Terrain';
 
 function createAsphaltTexture(variant = 'avenue') {
   const isWide = variant === 'highway';
@@ -21,7 +21,27 @@ function createAsphaltTexture(variant = 'avenue') {
     ctx.fillRect(x, y, 2, 2);
   }
 
-  if (variant === 'gully') {
+  if (variant === 'dirt') {
+    ctx.fillStyle = '#6b4f2f';
+    ctx.fillRect(0, 0, W, 512);
+    for (let i = 0; i < 900; i++) {
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(40,24,10,0.25)' : i % 3 === 1 ? 'rgba(190,150,90,0.18)' : 'rgba(90,70,40,0.25)';
+      ctx.fillRect((i * 53) % W, (i * 131) % 512, 3 + (i % 4), 2 + (i % 3));
+    }
+    ctx.fillStyle = 'rgba(30,18,8,0.35)'; // wheel ruts
+    ctx.fillRect(W * 0.26, 0, 6, 512);
+    ctx.fillRect(W * 0.70, 0, 6, 512);
+  } else if (variant === 'neon') {
+    ctx.fillStyle = '#12151f';
+    ctx.fillRect(0, 0, W, 512);
+    ctx.fillStyle = '#22d3ee';
+    ctx.fillRect(0, 0, 4, 512);
+    ctx.fillRect(W - 4, 0, 4, 512);
+    ctx.fillStyle = '#f0abfc';
+    for (let y = 10; y < 512; y += 64) ctx.fillRect(W * 0.5 - 2, y, 4, 30);
+    ctx.fillStyle = 'rgba(34,211,238,0.12)';
+    for (let y = 0; y < 512; y += 128) ctx.fillRect(10, y, W - 20, 3);
+  } else if (variant === 'gully') {
     ctx.fillStyle = '#475569';
     ctx.fillRect(0, 0, 8, 512);
     ctx.fillRect(W - 8, 0, 8, 512);
@@ -267,6 +287,13 @@ export class RoadNetwork {
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     });
+    this.dirtTex = createAsphaltTexture('dirt');
+    this.neonTex = createAsphaltTexture('neon');
+    this.dirtMat = new THREE.MeshStandardMaterial({ map: this.dirtTex, roughness: 1.0, metalness: 0.0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    this.neonMat = new THREE.MeshStandardMaterial({ map: this.neonTex, roughness: 0.55, metalness: 0.25, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    this.signalJunctions = [];
+    this.boostPads = [];
+    this._sampleGrid = new Map();
     this.plazaMat = new THREE.MeshStandardMaterial({
       color: 0x20252e,
       roughness: 0.90,
@@ -292,6 +319,7 @@ export class RoadNetwork {
     });
 
     this.buildMultiLevelPlannedCity();
+    this.buildSampleGrid();
 
     const structMesh = mergeFlatParts(this.structParts, this.structMat);
     if (structMesh) {
@@ -556,6 +584,11 @@ export class RoadNetwork {
         junctions,
       }
     );
+
+    this.signalJunctions = [];
+    for (let xi = 0; xi < gridXs.length; xi++) for (let zi = 0; zi < gridZs.length; zi++) this.signalJunctions.push({ x: gridXs[xi], z: gridZs[zi] });
+
+    this.buildWorldRoads(junctions);
   }
 
   buildRoadFromStations(
@@ -575,11 +608,51 @@ export class RoadNetwork {
       variant = 'avenue',
       junctions = null,
       name = 'road',
+      grade = false,
+      noEnds = false,
     }
   ) {
     const count = rawPts.length;
     const halfW = width * 0.5;
     const totalHalfW = halfW + sidewalkW;
+
+    // ---- Rivers: any station inside a river's influence becomes a causeway/bridge (terrain not carved there)
+    const bridgeFlags = new Array(count).fill(false);
+    for (let i = 0; i < count; i++) {
+      if (riverInfluence(rawPts[i].x, rawPts[i].z) > 0.02) {
+        for (let k = Math.max(0, i - 2); k <= Math.min(count - 1, i + 2); k++) bridgeFlags[k] = true;
+      }
+    }
+    const bridgeR = totalHalfW + 3.5;
+    for (let i = 0; i < count; i++) {
+      if (bridgeFlags[i]) registerBridgeZone(rawPts[i].x, rawPts[i].z, bridgeR + 4);
+    }
+
+    // ---- Graded mountain/town roads: smooth the centre-line profile (max ~11% grade) and level the
+    //      ground across the road so it never tilts sideways or "folds" over ridges.
+    if (grade && count > 3) {
+      const raw = rawPts.map((q) => getTerrainHeight(q.x, q.z));
+      let y = raw.slice();
+      for (let pass = 0; pass < 5; pass++) {
+        const n = y.slice();
+        for (let i = 1; i < count - 1; i++) {
+          let a = 0, c = 0;
+          for (let k = -4; k <= 4; k++) {
+            const j = Math.min(count - 1, Math.max(0, i + k));
+            a += y[j];
+            c++;
+          }
+          n[i] = a / c;
+        }
+        y = n;
+      }
+      const stepD = Math.max(1, Math.hypot(rawPts[1].x - rawPts[0].x, rawPts[1].z - rawPts[0].z));
+      const maxD = 0.11 * stepD;
+      for (let i = 1; i < count; i++) y[i] = Math.max(y[i - 1] - maxD, Math.min(y[i - 1] + maxD, y[i]));
+      for (let i = count - 2; i >= 0; i--) y[i] = Math.max(y[i + 1] - maxD, Math.min(y[i + 1] + maxD, y[i]));
+      enableCorridors();
+      for (let i = 0; i < count; i++) registerRoadCorridor(rawPts[i].x, rawPts[i].z, y[i] - 0.1, totalHalfW + 1.2, 16);
+    }
 
     const roadPos = [];
     const roadUv = [];
@@ -784,7 +857,7 @@ export class RoadNetwork {
             scale: [0.48, 0.26, segLen * 0.88],
           });
         }
-        this.addWallCollider(mx, mz, yaw, 0.44, segLen * 0.52, my - 0.4, my + 1.8);
+        this.addWallCollider(mx, mz, yaw, 0.44, segLen * 0.52, my - 0.4, my + divH + 0.22);
 
         if (isFlyover && mElev > 1.8 && s0.dist - lastLampDist >= 28) {
           lastLampDist = s0.dist;
@@ -799,7 +872,8 @@ export class RoadNetwork {
         }
       }
 
-      if (hasSideWalls && !nearJunction && !nearOpenEnd) {
+      const onBridge = !isFlyover && bridgeFlags[i] && bridgeFlags[i + 1];
+      if ((hasSideWalls || onBridge) && !nearJunction && !nearOpenEnd) {
         const wallH = isFlyover ? 1.18 : 0.72;
         const wallOff = totalHalfW + 0.22;
         const wlX = mx - nx * wallOff;
@@ -814,8 +888,26 @@ export class RoadNetwork {
           { geo: gBox, color: 0x94a3b8, pos: [wrX, wrY + wallH * 0.5 + 0.06, wrZ], rot: [pitch, yaw, 0], scale: [0.42, wallH, segLen + 0.18] }
         );
 
+        if (onBridge) {
+          // concrete abutment walls dropping into the water + bridge lamps
+          this.structParts.push(
+            { geo: gBox, color: 0x64748b, pos: [wlX, wlY - 2.0, wlZ], rot: [pitch, yaw, 0], scale: [0.9, 4.6, segLen + 0.2] },
+            { geo: gBox, color: 0x64748b, pos: [wrX, wrY - 2.0, wrZ], rot: [pitch, yaw, 0], scale: [0.9, 4.6, segLen + 0.2] }
+          );
+          if (s0.dist - lastLampDist >= 22) {
+            lastLampDist = s0.dist;
+            this.structParts.push(
+              { geo: gCyl, color: 0x1e293b, pos: [wlX, wlY + 2.6, wlZ], scale: [0.14, 5.2, 0.14] },
+              { geo: gCyl, color: 0x1e293b, pos: [wrX, wrY + 2.6, wrZ], scale: [0.14, 5.2, 0.14] }
+            );
+            this.glowParts.push(
+              { geo: gBox, color: 0xfff3c4, pos: [wlX, wlY + 5.3, wlZ], scale: [0.5, 0.2, 0.5] },
+              { geo: gBox, color: 0xfff3c4, pos: [wrX, wrY + 5.3, wrZ], scale: [0.5, 0.2, 0.5] }
+            );
+          }
+        }
         const minColY = isFlyover && mElev < 3.6 ? mGround - 0.5 : Math.min(wlY, wrY) - 0.4;
-        const maxColY = Math.max(wlY, wrY) + wallH + 1.2;
+        const maxColY = Math.max(wlY, wrY) + wallH + 0.1;
         this.addWallCollider(wlX, wlZ, yaw, 0.34, segLen * 0.52, minColY, maxColY);
         this.addWallCollider(wrX, wrZ, yaw, 0.34, segLen * 0.52, minColY, maxColY);
       }
@@ -831,7 +923,11 @@ export class RoadNetwork {
         ? this.highwayMat
         : variant === 'gully'
           ? this.gullyMat
-          : this.avenueMat;
+          : variant === 'dirt'
+            ? this.dirtMat
+            : variant === 'neon'
+              ? this.neonMat
+              : this.avenueMat;
     const roadMesh = new THREE.Mesh(roadGeo, mat);
     roadMesh.receiveShadow = true;
     this.group.add(roadMesh);
@@ -846,6 +942,21 @@ export class RoadNetwork {
       this.group.add(walkMesh);
     }
 
+    // remember where this road starts / ends so dead ends can be joined or capped afterwards
+    this._roadId = (this._roadId || 0) + 1;
+    const rid = this._roadId;
+    this._allStations = this._allStations || [];
+    this._roadEnds = this._roadEnds || [];
+    for (let i = 0; i < stations.length; i += 2) {
+      this._allStations.push({ x: stations[i].x, z: stations[i].z, rid, i, n: stations.length, hw: halfW, e: stations[i].elev || 0, name, variant });
+    }
+    if (!closed && !noEnds && stations.length > 3) {
+      const a = stations[0], b = stations[stations.length - 1];
+      const opts = { width, sidewalkW, variant, hasDivider: false, hasSideWalls: false, junctions, grade };
+      this._roadEnds.push({ rid, idx: 0, x: a.x, z: a.z, tx: -a.tx, tz: -a.tz, width, opts, name });
+      this._roadEnds.push({ rid, idx: stations.length - 1, x: b.x, z: b.z, tx: b.tx, tz: b.tz, width, opts, name });
+    }
+
     if (variant !== 'gully') {
       this.routes.push({
         name,
@@ -853,9 +964,317 @@ export class RoadNetwork {
         width,
         elevPeak,
         isServiceRoad: variant !== 'highway',
+        variant,
         stations,
       });
     }
+  }
+
+  // ===================================================================================
+  //  WORLD-SCALE ROAD NETWORK: interstates to every region + a distinct street plan per city
+  // ===================================================================================
+  splineRoad(points, opts) {
+    let len = 0;
+    for (let i = 1; i < points.length; i++) len += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+    const samples = Math.max(8, Math.ceil(len / 6));
+    this.buildRoadFromStations(buildSplineStations(points, samples), opts);
+  }
+
+  lineRoad(x0, z0, x1, z1, opts) {
+    this.buildRoadFromStations(buildStraightStations(x0, z0, x1, z1, 6.0), opts);
+  }
+
+  addBoostPad(x, z, yaw) {
+    const gBox = this.prims.box;
+    const y = getTerrainHeight(x, z) + 0.16;
+    for (let k = 0; k < 3; k++) {
+      const off = (k - 1) * 3.0;
+      const px = x - Math.sin(yaw) * off;
+      const pz = z - Math.cos(yaw) * off;
+      this.glowParts.push(
+        { geo: gBox, color: 0x22d3ee, pos: [px + Math.cos(yaw) * 1.5, y, pz - Math.sin(yaw) * 1.5], rot: [0, yaw + 0.6, 0], scale: [3.2, 0.06, 0.7] },
+        { geo: gBox, color: 0x22d3ee, pos: [px - Math.cos(yaw) * 1.5, y, pz + Math.sin(yaw) * 1.5], rot: [0, yaw - 0.6, 0], scale: [3.2, 0.06, 0.7] }
+      );
+    }
+    this.boostPads.push({ x, z, r: 6.5 });
+  }
+
+  // Stunt kicker: drive in the direction `appr` (car-heading convention) to launch off the lip
+  addRamp(x, z, appr, width = 11, length = 18, height = 3.6) {
+    const gBox = this.prims.box;
+    const yaw = appr + Math.PI;
+    const y0 = getTerrainHeight(x, z) + 0.05;
+    const y1 = y0 + height;
+    const pitch = -Math.atan2(height, length);
+    const slab = Math.hypot(length, height);
+    this.addDeckSegment(x, z, yaw, width * 0.5, width * 0.5 + 0.2, length * 0.5, y0, y1);
+    this.structParts.push(
+      { geo: gBox, color: 0xf59e0b, pos: [x, (y0 + y1) * 0.5 - 0.2, z], rot: [pitch, yaw, 0], scale: [width, 0.5, slab + 0.2] },
+      { geo: gBox, color: 0x1f2937, pos: [x, (y0 + y1) * 0.5 - 1.0, z], rot: [pitch, yaw, 0], scale: [width - 1.4, 1.2, slab * 0.92] },
+      { geo: gBox, color: 0x92400e, pos: [x + Math.sin(yaw) * length * 0.38, y0 + height * 0.18, z + Math.cos(yaw) * length * 0.38], rot: [0, yaw, 0], scale: [width - 1.8, height * 0.36, length * 0.2] }
+    );
+    this.glowParts.push(
+      { geo: gBox, color: 0xfacc15, pos: [x + Math.sin(yaw) * length * 0.5, y1 + 0.1, z + Math.cos(yaw) * length * 0.5], rot: [0, yaw, 0], scale: [width, 0.16, 0.35] }
+    );
+    this.collisionSamples.push({ x, z, r: length * 0.6 });
+  }
+
+  buildWorldRoads(junctions) {
+    const hw = { width: 20.0, sidewalkW: 1.8, hasDivider: true, hasSideWalls: false, variant: 'highway', junctions };
+    const av = (w = 13.0) => ({ width: w, sidewalkW: 1.5, hasDivider: false, hasSideWalls: false, variant: 'avenue', junctions });
+    const tr = (w = 7.5, variant = 'dirt') => ({ width: w, sidewalkW: 0.4, hasDivider: false, hasSideWalls: false, variant, junctions });
+
+    // mountain passes + alpine towns FIRST (their graded corridors reshape the terrain the other roads sample)
+    this.buildMountainNetwork(junctions);
+
+    // ---------------- INTERSTATES (6-lane) : ring -> every region ----------------
+    this.splineRoad([[340, 60], [520, 66], [700, 40], [850, 64], [1000, 96], [1200, 64], [1340, 70]], { ...hw, name: 'hwy_east_harbor' });
+    this.splineRoad([[-340, 60], [-520, 80], [-700, 44], [-900, 72], [-1100, 50], [-1340, 64]], { ...hw, name: 'hwy_west_neon' });
+    this.splineRoad([[0, 340], [0, 470], [20, 620], [70, 800], [120, 980], [120, 1340]], { ...hw, name: 'hwy_south_strip' });
+    this.splineRoad([[0, -340], [0, -460], [-50, -620], [-30, -760]], { ...av(14), name: 'hwy_north_hills' });
+
+    // ---------------- DIAGONAL ARTERIES ----------------
+    this.splineRoad([[240, 340], [300, 450], [420, 640], [640, 770], [860, 870], [1040, 930], [1250, 1010]], { ...av(14), name: 'art_southeast_slums' });
+    this.splineRoad([[-240, 340], [-300, 460], [-450, 630], [-620, 770], [-800, 900], [-1000, 1010]], { ...av(12), name: 'art_southwest_jungle' });
+    this.splineRoad([[-340, -60], [-420, -210], [-520, -400], [-560, -560], [-620, -760]], { ...av(13), name: 'art_northwest_frost' });
+    this.splineRoad([[340, -60], [430, -300], [580, -430], [660, -620], [580, -780], [440, -880]], { ...av(13), name: 'art_northeast_hills' });
+
+    // ---------------- SUNSTRIP DESERT CASINO CITY : boulevard grid + dune circuit ----------------
+    [640, 800, 960, 1120].forEach((z, i) => {
+      this.lineRoad(-330, z + (i % 2) * 12, 540, z - (i % 2) * 10, { ...av(14), name: `strip_cross_${z}` });
+    });
+    [-210, 330].forEach((x) => {
+      this.lineRoad(x, 560, x + 30, 1240, { ...av(12), name: `strip_ns_${x}` });
+    });
+    this.splineRoad([[330, 560], [470, 720], [500, 900], [420, 1080], [250, 1200], [120, 1260]], { ...av(12), name: 'dune_circuit_east' });
+    this.splineRoad([[-210, 560], [-300, 760], [-280, 980], [-160, 1150], [30, 1250]], { ...av(12), name: 'dune_circuit_west' });
+
+    // ---------------- NEO-VICE CYBER DISTRICT : tight neon grid + elevated express ----------------
+    [-300, -150, 200, 330].forEach((z) => {
+      this.lineRoad(-400, z, -1000, z, { ...av(12), variant: 'neon', name: `neon_ew_${z}` });
+    });
+    [-500, -660, -820, -980].forEach((x) => {
+      this.lineRoad(x, -400, x, 420, { ...av(12), variant: 'neon', name: `neon_ns_${x}` });
+    });
+    this.buildRoadFromStations(buildStraightStations(-380, -70, -1000, -70, 6.0), {
+      name: 'neon_elevated_express', width: 18, sidewalkW: 1.4, closed: false, elevPeak: 10.0,
+      rampStart: 0.03, rampTop: 0.14, rampDownStart: 0.86, rampEnd: 0.97,
+      hasDivider: true, hasSideWalls: true, isFlyover: true, variant: 'neon', junctions,
+    });
+
+    // ---------------- HARBOR & DOCKS : wide industrial grid ----------------
+    [-250, -100, 200, 330].forEach((z) => {
+      this.lineRoad(400, z, 1100, z, { ...av(15), name: `dock_ew_${z}` });
+    });
+    [500, 640, 900, 1040].forEach((x) => {
+      this.lineRoad(x, -260, x, 400, { ...av(15), name: `dock_ns_${x}` });
+    });
+
+    // ---------------- FAVELA SLUMS : winding narrow alleys climbing the hill ----------------
+    const slumAlleys = [
+      [[700, 520], [770, 640], [700, 760], [790, 890], [730, 1010], [800, 1120]],
+      [[900, 570], [850, 700], [950, 810], [880, 950], [980, 1060], [940, 1180]],
+      [[640, 700], [780, 690], [890, 760], [1010, 740], [1120, 810]],
+      [[660, 900], [790, 960], [900, 1000], [1040, 980], [1160, 1050]],
+      [[1060, 600], [1030, 760], [1110, 900], [1050, 1040], [1140, 1160]],
+      [[760, 560], [880, 640], [1000, 600], [1140, 660], [1250, 740]],
+    ];
+    slumAlleys.forEach((pts, i) => this.splineRoad(pts, { ...tr(6.4, 'gully'), name: `slum_alley_${i}` }));
+
+    // ---------------- EMERALD JUNGLE : muddy trails ----------------
+    this.splineRoad([[-420, 520], [-520, 600], [-600, 540], [-720, 640], [-800, 740], [-700, 860], [-560, 900]], { ...tr(8.0), name: 'jungle_trail_a' });
+    this.splineRoad([[-460, 700], [-580, 780], [-520, 900], [-640, 1000], [-800, 1070], [-940, 1040]], { ...tr(8.0), name: 'jungle_trail_b' });
+    this.splineRoad([[-700, 560], [-860, 600], [-980, 700], [-1060, 840]], { ...tr(7.0), name: 'jungle_trail_c' });
+
+    // ---------------- FROSTPEAK : ring road + main street ----------------
+    this.splineRoad([[-320, -520], [-520, -500], [-700, -560], [-770, -690], [-610, -750], [-430, -700], [-320, -600]], { ...av(11), name: 'frost_ring' });
+    this.lineRoad(-520, -500, -610, -750, { ...av(10), name: 'frost_main' });
+
+    // ---------------- VINEWOOD LAKE scenic ring ----------------
+    this.splineRoad(
+      [[225, -520], [300, -455], [430, -455], [525, -535], [545, -690], [450, -775], [300, -775], [215, -700], [195, -600], [225, -520]],
+      { width: 10.5, sidewalkW: 0.9, hasDivider: false, hasSideWalls: false, variant: 'avenue', junctions, name: 'lake_scenic_ring' }
+    );
+
+    // ---------------- DRIVING FUN: boost pads on the interstates ----------------
+    const padSpots = [
+      [470, 63, Math.PI * 1.5], [900, 70, Math.PI * 1.5], [1150, 76, Math.PI * 1.5],
+      [-560, 78, Math.PI * 0.5], [-1000, 62, Math.PI * 0.5],
+      [10, 520, Math.PI], [45, 700, Math.PI], [105, 900, Math.PI], [120, 1100, Math.PI],
+    ];
+    padSpots.forEach(([x, z, yaw]) => {
+      const px = Math.cos(yaw);
+      const pz = -Math.sin(yaw);
+      this.addBoostPad(x + px * 6.6, z + pz * 6.6, yaw);
+      this.addBoostPad(x - px * 6.6, z - pz * 6.6, yaw + Math.PI);
+    });
+
+    // ---------------- DRIVING FUN: stunt parks (kicker ramps) ----------------
+    // desert dune park
+    this.addRamp(-120, 700, Math.PI, 12, 20, 4.2);
+    this.addRamp(-120, 745, 0, 12, 20, 4.2);
+    this.addRamp(40, 860, Math.PI * 0.5, 12, 22, 5.0);
+    this.addRamp(300, 700, Math.PI * 1.5, 12, 22, 5.0);
+    this.addRamp(220, 1010, Math.PI, 14, 26, 6.0);
+    // harbor yard
+    this.addRamp(620, -180, Math.PI * 1.5, 12, 20, 4.2);
+    this.addRamp(740, -180, Math.PI * 0.5, 12, 20, 4.2);
+    this.addRamp(560, 290, Math.PI, 12, 22, 5.0);
+    // neon district rooftop jump
+    this.addRamp(-600, -220, Math.PI, 12, 20, 4.5);
+    // core plaza
+    this.addRamp(130, -190, Math.PI * 0.5, 11, 18, 3.6);
+
+    // ---------------- ALLEYS (small gully roads) in every city, then join / cap every loose road end ----------------
+    this.buildGullyNetwork(junctions);
+    this.resolveDeadEnds(junctions);
+  }
+
+  // ===================================================================================
+  //  MOUNTAINS: smooth switchback pass + a ring road, main street and alleys for every alpine town
+  // ===================================================================================
+  buildMountainNetwork(junctions) {
+    const mt = (w = 9.5) => ({ width: w, sidewalkW: 0.8, hasDivider: false, hasSideWalls: false, variant: 'avenue', junctions, grade: true });
+    const T = Object.fromEntries(MOUNTAIN_TOWNS.map((t) => [t.id, t]));
+    const ringR = (t) => Math.min(58, t.r * 0.6);
+    const ringPt = (t, fx, fz) => {
+      const dx = fx - t.x, dz = fz - t.z, d = Math.hypot(dx, dz) || 1;
+      return [t.x + (dx / d) * ringR(t), t.z + (dz / d) * ringR(t)];
+    };
+
+    // --- Mount Chiliad switchbacks: long smooth S-curves (min radius ~40m), graded <= 11%
+    const sp = [];
+    const z0 = -760, z1 = -1252;
+    for (let z = z0; z >= z1; z -= 20) {
+      const t = (z0 - z) / (z0 - z1);
+      const env = Math.min(1, t * 5) * Math.min(1, (1 - t) * 5);
+      sp.push([-30 + 92 * Math.sin(t * Math.PI * 2 * 1.4) * env, z]);
+    }
+    sp.push([-30, z1]);
+    this.splineRoad(sp, { ...mt(11), name: 'mountain_serpentine' });
+
+    // --- towns: ring road + cross streets + alleys (all ends land on the ring => no loose ends)
+    MOUNTAIN_TOWNS.forEach((t) => {
+      const R = ringR(t);
+      const ring = [];
+      for (let k = 0; k <= 14; k++) {
+        const a = (k / 14) * Math.PI * 2;
+        ring.push([t.x + Math.cos(a) * R, t.z + Math.sin(a) * R]);
+      }
+      this.splineRoad(ring, { ...mt(9), name: `${t.id}_ring` });
+      this.lineRoad(t.x - R, t.z, t.x + R, t.z, { ...mt(9.5), name: `${t.id}_main_ew` });
+      this.lineRoad(t.x, t.z - R, t.x, t.z + R, { ...mt(9.5), name: `${t.id}_main_ns` });
+      [-0.45, 0.45].forEach((f, i) => {
+        const hx = Math.sqrt(1 - f * f) * R;
+        this.lineRoad(t.x - hx, t.z + f * R, t.x + hx, t.z + f * R, { ...mt(5.6), variant: 'gully', sidewalkW: 0.6, name: `${t.id}_alley_${i}` });
+        this.lineRoad(t.x + f * R, t.z - hx, t.x + f * R, t.z + hx, { ...mt(5.6), variant: 'gully', sidewalkW: 0.6, name: `${t.id}_lane_${i}` });
+      });
+    });
+
+    // --- mountain links between towns and down to the lowlands
+    const ep = (a, b) => ringPt(a, b.x, b.z);
+    this.splineRoad([[-620, -760], [-585, -860], [-520, -950], [-470, -1020], ringPt(T.pinehaven, -620, -760)], { ...mt(10), name: 'link_pinehaven' });
+    this.splineRoad([ep(T.pinehaven, T.alpenglow), [-560, -1120], [-680, -1140], [-790, -1115], ep(T.alpenglow, T.pinehaven)], { ...mt(9), name: 'link_alpenglow' });
+    this.splineRoad([[440, -880], [432, -960], [410, -1040], ringPt(T.skyridge, 440, -880)], { ...mt(10), name: 'link_skyridge' });
+    this.splineRoad([ep(T.summit, T.skyridge), [100, -1290], [220, -1250], [330, -1210], ep(T.skyridge, T.summit)], { ...mt(9), name: 'link_summit_skyridge' });
+    this.splineRoad([ep(T.summit, T.pinehaven), [-120, -1260], [-250, -1200], [-350, -1140], ep(T.pinehaven, T.summit)], { ...mt(9), name: 'link_summit_pinehaven' });
+    this.splineRoad([[660, -620], [790, -640], [920, -650], [1030, -640], ringPt(T.eagle, 660, -620)], { ...mt(10), name: 'link_eagle' });
+    this.splineRoad([ep(T.eagle, T.coldwater), [1160, -720], [1150, -820], [1180, -930], ep(T.coldwater, T.eagle)], { ...mt(9), name: 'link_coldwater' });
+  }
+
+  // ===================================================================================
+  //  ALLEYS: narrow gully roads threading between the avenues of every city (ends sit on avenues)
+  // ===================================================================================
+  buildGullyNetwork(junctions) {
+    const g = (name) => ({ width: 6.0, sidewalkW: 0.7, hasDivider: false, hasSideWalls: false, variant: 'gully', junctions, name });
+    // downtown (north half + far south, plus cross alleys between the E-W avenues)
+    [-180, -60, 60, 180].forEach((x) => {
+      this.lineRoad(x, -113, x, -7, g(`gully_nn_${x}`));
+      this.lineRoad(x, 247, x, 333, g(`gully_ss_${x}`));
+    });
+    [-60, 60, 180].forEach((z) => this.lineRoad(-240, z, 240, z, g(`gully_ew_${z}`)));
+    // desert casino city
+    [720, 880, 1040].forEach((z) => this.lineRoad(-210, z, 330, z, g(`strip_alley_${z}`)));
+    [-60, 120].forEach((x) => this.lineRoad(x, 640, x, 1120, g(`strip_lane_${x}`)));
+    // RANGPUR: Station Road + Mandi Road avenues, market lanes (gali) in a tight grid
+    const mav = (name) => ({ width: 12.0, sidewalkW: 1.6, hasDivider: false, hasSideWalls: false, variant: 'avenue', junctions, name });
+    this.lineRoad(-1290, 1075, -1010, 1075, mav('meerut_delhi_road'));
+    this.lineRoad(-1155, 935, -1155, 1225, mav('meerut_hapur_road'));
+    [995, 1160].forEach((z) => this.lineRoad(-1290, z, -1020, z, g(`meerut_gali_ew_${z}`)));
+    [-1235, -1075].forEach((x) => this.lineRoad(x, 935, x, 1225, g(`meerut_gali_ns_${x}`)));
+    // harbor & docks
+    [570, 970].forEach((x) => this.lineRoad(x, -250, x, 330, g(`dock_lane_${x}`)));
+    [-175, 265].forEach((z) => this.lineRoad(500, z, 1040, z, g(`dock_alley_${z}`)));
+    // neon district
+    [-580, -740, -900].forEach((x) => this.lineRoad(x, -300, x, 330, g(`neon_lane_${x}`)));
+    [-225, 265].forEach((z) => this.lineRoad(-500, z, -980, z, g(`neon_alley_${z}`)));
+  }
+
+  // ===================================================================================
+  //  NO LOOSE ENDS: every road end is either joined to the nearest road ahead of it
+  //  or finished with a proper turnaround circle.
+  // ===================================================================================
+  resolveDeadEnds(junctions) {
+    const ends = this._roadEnds || [];
+    const st = this._allStations || [];
+    let linkId = 0;
+    for (let n = 0; n < ends.length; n++) {
+      const e = ends[n];
+      let connected = false;
+      for (let k = 0; k < st.length; k++) {
+        const q = st[k];
+        if (q.rid === e.rid && Math.abs(q.i - e.idx) < 30) continue;
+        if ((q.e || 0) > 2) continue;
+        if (Math.hypot(q.x - e.x, q.z - e.z) < q.hw + 9) { connected = true; break; }
+      }
+      if (connected) continue;
+      let best = null, bd = 1e9;
+      for (let k = 0; k < st.length; k++) {
+        const q = st[k];
+        if (q.rid === e.rid && Math.abs(q.i - e.idx) < 40) continue;
+        const dx = q.x - e.x, dz = q.z - e.z;
+        const d = Math.hypot(dx, dz);
+        if ((q.e || 0) > 2) continue;
+        if (d < 14 || d > 280) continue;
+        if ((dx * e.tx + dz * e.tz) / d < 0.55) continue;
+        if (d < bd) { bd = d; best = q; }
+      }
+      if (best) {
+        const dx = best.x - e.x, dz = best.z - e.z, d = Math.hypot(dx, dz);
+        const L1 = Math.min(26, d * 0.3);
+        const ap = Math.min(22, d * 0.3);
+        this.splineRoad(
+          [[e.x, e.z], [e.x + e.tx * L1, e.z + e.tz * L1], [best.x - (dx / d) * ap, best.z - (dz / d) * ap], [best.x, best.z]],
+          { ...e.opts, junctions, noEnds: true, name: `link_${++linkId}_${e.name}` }
+        );
+      } else {
+        this.addTurnaround(e);
+      }
+    }
+  }
+
+  addTurnaround(e) {
+    const R = Math.max(9, e.width * 0.9);
+    const cx = e.x + e.tx * R * 0.7, cz = e.z + e.tz * R * 0.7;
+    const y = getTerrainHeight(cx, cz) + 0.12;
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(R, 28), this.plazaMat);
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.set(cx, y, cz);
+    disc.receiveShadow = true;
+    this.group.add(disc);
+    const curb = new THREE.Mesh(new THREE.RingGeometry(R, R + 1.3, 28), this.sidewalkMat);
+    curb.rotation.x = -Math.PI / 2;
+    curb.position.set(cx, y + 0.06, cz);
+    curb.receiveShadow = true;
+    this.group.add(curb);
+    // reflective bollards on the far half so it reads as a deliberate cul-de-sac
+    const gBox = this.prims.box;
+    const base = Math.atan2(e.tz, e.tx);
+    for (let k = -3; k <= 3; k++) {
+      const a = base + k * 0.4;
+      this.structParts.push({ geo: gBox, color: k % 2 ? 0xf59e0b : 0xe2e8f0, pos: [cx + Math.cos(a) * (R + 0.7), y + 0.5, cz + Math.sin(a) * (R + 0.7)], rot: [0, 0, 0], scale: [0.28, 1.0, 0.28] });
+    }
+    this.collisionSamples.push({ x: cx, z: cz, r: R + 2.4 });
   }
 
   getDeckHeight(x, z, refY = 0) {
@@ -952,14 +1371,36 @@ export class RoadNetwork {
     return { x: newX, z: newZ, hit };
   }
 
-  isNearCurvedRoad(wx, wz, extraPad = 4.5) {
+  buildSampleGrid() {
+    const C = 64;
+    this._sampleCell = C;
+    this._sampleGrid.clear();
     const samples = this.collisionSamples;
     for (let i = 0; i < samples.length; i++) {
-      const s = samples[i];
-      const dx = wx - s.x;
-      const dz = wz - s.z;
-      const lim = s.r + extraPad;
-      if (dx * dx + dz * dz < lim * lim) return true;
+      const sm = samples[i];
+      const k = `${Math.floor(sm.x / C)},${Math.floor(sm.z / C)}`;
+      let l = this._sampleGrid.get(k);
+      if (!l) this._sampleGrid.set(k, (l = []));
+      l.push(sm);
+    }
+  }
+
+  isNearCurvedRoad(wx, wz, extraPad = 4.5) {
+    const C = this._sampleCell || 64;
+    const gx = Math.floor(wx / C);
+    const gz = Math.floor(wz / C);
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oz = -1; oz <= 1; oz++) {
+        const l = this._sampleGrid.get(`${gx + ox},${gz + oz}`);
+        if (!l) continue;
+        for (let i = 0; i < l.length; i++) {
+          const s = l[i];
+          const dx = wx - s.x;
+          const dz = wz - s.z;
+          const lim = s.r + extraPad;
+          if (dx * dx + dz * dz < lim * lim) return true;
+        }
+      }
     }
     return false;
   }

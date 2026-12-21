@@ -8,19 +8,26 @@ const getDriveY = (x, z, refY = 0) =>
     ? window.__SURFACE_HEIGHT__(x, z, refY)
     : getTerrainHeight(x, z);
 
-const getDriveSlope = (x, z, heading, refY = 0) => {
-  const step = 1.8;
-  const fx = -Math.sin(heading) * step;
-  const fz = -Math.cos(heading) * step;
-  const rx = Math.cos(heading) * step;
-  const rz = -Math.sin(heading) * step;
-  const hF = getDriveY(x + fx, z + fz, refY);
-  const hB = getDriveY(x - fx, z - fz, refY);
-  const hR = getDriveY(x + rx, z + rz, refY);
-  const hL = getDriveY(x - rx, z - rz, refY);
+// Wheel-contact plane fit: samples the 4 wheel patches, so the body follows the real surface
+// (pitch positive = nose up, roll positive = right side up, matching three.js YXZ euler).
+const getDriveSlope = (x, z, heading, refY = 0, halfL = 1.7, halfW = 0.9) => {
+  const sn = Math.sin(heading);
+  const cs = Math.cos(heading);
+  const fx = -sn * halfL;
+  const fz = -cs * halfL;
+  const rx = cs * halfW;
+  const rz = -sn * halfW;
+  const hFL = getDriveY(x + fx - rx, z + fz - rz, refY);
+  const hFR = getDriveY(x + fx + rx, z + fz + rz, refY);
+  const hBL = getDriveY(x - fx - rx, z - fz - rz, refY);
+  const hBR = getDriveY(x - fx + rx, z - fz + rz, refY);
+  const front = (hFL + hFR) * 0.5;
+  const back = (hBL + hBR) * 0.5;
+  const left = (hFL + hBL) * 0.5;
+  const right = (hFR + hBR) * 0.5;
   return {
-    pitch: THREE.MathUtils.clamp(Math.atan2(hF - hB, step * 2), -0.45, 0.45),
-    roll: THREE.MathUtils.clamp(Math.atan2(hL - hR, step * 2), -0.40, 0.40),
+    pitch: THREE.MathUtils.clamp(Math.atan2(front - back, halfL * 2), -0.8, 0.8),
+    roll: THREE.MathUtils.clamp(Math.atan2(right - left, halfW * 2), -0.6, 0.6),
   };
 };
 
@@ -133,6 +140,15 @@ export class Car {
 
   getCollisionRadius() {
     return this.isBike() ? 0.85 : this.vehicleType === 'monster' ? 1.85 : 1.55;
+  }
+
+  // Capsule-like collision shape: several circles along the car's forward axis,
+  // so the nose/tail stop at walls and the sides slide instead of snagging.
+  getCollisionShape() {
+    if (this.isAirVehicle()) return { r: 1.55, offsets: [0] };
+    if (this.isBike()) return { r: 0.6, offsets: [0.55, -0.55] };
+    if (this.vehicleType === 'monster') return { r: 1.7, offsets: [1.0, 0, -1.0] };
+    return { r: 1.08, offsets: [1.3, 0, -1.3] };
   }
 
   getCockpitBaseY() {
@@ -319,8 +335,8 @@ export class Car {
     const c = getDriveY(x, z, refY);
     const cosH = Math.cos(this.heading);
     const sinH = Math.sin(this.heading);
-    const halfW = this.isBike() ? 0.35 : 0.95;
-    const halfL = this.isBike() ? 0.90 : 1.95;
+    const halfW = this.isBike() ? 0.30 : 0.88;
+    const halfL = this.isBike() ? 0.90 : 1.70;
 
     const hFL = getDriveY(
       x - sinH * halfL - cosH * halfW,
@@ -342,12 +358,20 @@ export class Car {
       z + cosH * halfL - sinH * halfW,
       refY
     );
-    const baseTerrain = Math.max(c, (hFL + hFR + hRL + hRR) * 0.25);
-
-    const tiltMag = Math.max(Math.abs(roll), Math.abs(pitch));
-    if (tiltMag < 0.45) {
-      return baseTerrain;
+    if (Math.max(Math.abs(roll), Math.abs(pitch)) < 0.95) {
+      // every wheel must rest on / above the surface for the CURRENT body tilt -> never half-buried
+      const sP = Math.sin(pitch);
+      const sR = Math.sin(roll) * Math.cos(pitch);
+      const need = (h, side, fwd) => h - (side * halfW * sR + fwd * halfL * sP);
+      return Math.max(
+        c,
+        need(hFL, -1, 1),
+        need(hFR, 1, 1),
+        need(hRL, -1, -1),
+        need(hRR, 1, -1)
+      );
     }
+    const baseTerrain = Math.max(c, (hFL + hFR + hRL + hRR) * 0.25);
 
     const roofH =
       this.vehicleType === 'monster'
@@ -509,7 +533,7 @@ export class Car {
   }
 
   updateTransmission(delta, input, fwd) {
-    if (this.justPressed(input, 'KeyM')) {
+    if (this.justPressed(input, 'KeyN')) {
       this.manualMode = !this.manualMode;
     }
     if (this.justPressed(input, 'KeyE')) {
@@ -878,9 +902,21 @@ export class Car {
       this.heading,
       this.mesh.position.y
     );
-    const steerIn =
+    const steerRaw =
       (input.isPressed('KeyA') || input.isPressed('ArrowLeft') ? 1 : 0) -
       (input.isPressed('KeyD') || input.isPressed('ArrowRight') ? 1 : 0);
+    // smoothed steering wheel: eases in (slower at speed) and self-centres quickly -> no twitchy digital steering
+    if (this.steerSmooth === undefined) this.steerSmooth = 0;
+    {
+      const spdN = Math.min(1, Math.abs(this.speed || 0) / 40);
+      const rate = steerRaw === 0 || Math.sign(steerRaw) !== Math.sign(this.steerSmooth) && this.steerSmooth !== 0
+        ? 14
+        : 11 - 4.5 * spdN;
+      const diff = steerRaw - this.steerSmooth;
+      const step = rate * dt;
+      this.steerSmooth += Math.abs(diff) <= step ? diff : Math.sign(diff) * step;
+    }
+    const steerIn = this.steerSmooth;
 
     if (
       this.justPressed(input, 'KeyR') &&
@@ -1133,8 +1169,10 @@ export class Car {
       handbrake &&
       Math.abs(this.speed) > 9 &&
       Math.abs(steerIn) > 0;
-    const turnRate =
+    let turnRate =
       this.specs.handling * (this.isDrifting ? 1.45 : 1.0) * speedFactor;
+    // lateral-acceleration cap: at high speed the yaw rate shrinks so the car carves instead of snapping
+    turnRate = Math.min(turnRate, (this.isDrifting ? 80 : 58) / Math.max(1, Math.abs(this.speed)));
 
     if (Math.abs(this.speed) > 0.15) {
       this.heading += steerIn * turnRate * dt * Math.sign(this.speed);
@@ -1152,11 +1190,19 @@ export class Car {
     this.mesh.position.x += this.vx * dt;
     this.mesh.position.z += this.vz * dt;
 
-    const nextGroundY = this.getMinGroundY(
-      this.mesh.position.x,
-      this.mesh.position.z,
-      slope.pitch,
-      slope.roll
+    const nextGroundY = Math.max(
+      this.getMinGroundY(
+        this.mesh.position.x,
+        this.mesh.position.z,
+        slope.pitch,
+        slope.roll
+      ),
+      this.getMinGroundY(
+        this.mesh.position.x,
+        this.mesh.position.z,
+        this.pitch,
+        this.roll
+      )
     );
     const groundDrop = prevY - nextGroundY;
 
@@ -1221,12 +1267,12 @@ export class Car {
       this.pitch = THREE.MathUtils.lerp(
         this.pitch,
         slope.pitch + accelPitch,
-        1 - Math.exp(-10 * dt)
+        1 - Math.exp(-15 * dt)
       );
       this.roll = THREE.MathUtils.lerp(
         this.roll,
         slope.roll + bodyRoll,
-        1 - Math.exp(-10 * dt)
+        1 - Math.exp(-15 * dt)
       );
     }
 

@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { getTerrainHeight } from '../world/Terrain';
 
 export const CHEAT_LIST = [
@@ -12,13 +13,41 @@ export const CHEAT_LIST = [
   { code: 'FLIP',       label: 'Barrel Roll',    desc: 'Launch Vehicle into 3D Stunt Flip',      category: 'Vehicles' },
 
   // Weapons & Combat
-  { code: 'WEAPONS',    label: 'All 8 Weapons',  desc: 'Unlock Pistol, Shotgun, Rifle, SMG, Sniper, RPG & Flamethrower', category: 'Combat' },
+  { code: 'WEAPONS',    label: 'All 12 Weapons', desc: 'Unlock all guns incl. Minigun, Grenade Launcher, Plasma Rifle & Railgun (keys 1-9, 0, -, =)', category: 'Combat' },
   { code: 'AMMO',       label: 'Infinite Ammo',  desc: 'Toggle Unlimited Ammo',                  category: 'Combat' },
   { code: 'GODMODE',    label: 'God Mode',       desc: 'Toggle Invincibility',                   category: 'Combat' },
   { code: 'HEAL',       label: 'Full Health',    desc: 'Restore 100% HP & Vehicle',              category: 'Combat' },
   { code: 'SUPERJUMP',  label: 'Super Jump',     desc: 'Toggle High Parkour Jump',               category: 'Combat' },
   { code: 'SUPERSPEED', label: 'Super Speed',    desc: 'Toggle Super Sprint',                    category: 'Combat' },
   { code: 'SUPERPUNCH', label: 'Super Punch',    desc: 'Toggle Mega Knockback Melee',            category: 'Combat' },
+
+  // Superpowers
+  { code: 'FLY',        label: 'Flight',         desc: 'Superhero flight: double-tap Space, W fly, Shift boost, C land', category: 'Powers' },
+  { code: 'SLOWMO',     label: 'Bullet Time',    desc: 'Toggle Matrix-style Slow Motion',        category: 'Powers' },
+  { code: 'SHOCKWAVE',  label: 'Shockwave',      desc: 'Blast everything around you away',       category: 'Powers' },
+  { code: 'THOR',       label: 'Lightning Storm',desc: 'Call down lightning strikes nearby',     category: 'Powers' },
+  { code: 'DEMON',      label: 'Summon Demon',   desc: 'Winged fire-demon appears in front of you', category: 'Monsters' },
+  { code: 'HORDE',      label: 'Hell Horde',     desc: 'Imps, demons & a brute attack you',        category: 'Monsters' },
+  { code: 'BOSS',       label: 'Hell Titan',     desc: 'Spawn the giant Hell Titan boss',          category: 'Monsters' },
+  { code: 'DUEL',       label: 'Samurai Duel',   desc: 'Spawn two ronin duelling nearby (press H for your own sword)', category: 'World' },
+  { code: 'RAGE',       label: 'Spartan Rage',   desc: 'Fill the rage meter (then press T)',        category: 'Powers' },
+  { code: 'COLLAPSE',   label: 'Building Collapse', desc: 'Collapse the nearest building',          category: 'World' },
+  { code: 'FIGHT',      label: 'Street Brawl',   desc: 'Two fighters brawl nearby - watch or join', category: 'World' },
+  { code: 'DOJO',       label: 'Martial Arts',   desc: 'Sparring partners + a shadow boxer nearby', category: 'World' },
+  { code: 'CRIME',      label: 'Crime Scene',    desc: 'Spawn a random gang crime nearby',         category: 'World' },
+  { code: 'TPDESERT',   label: 'Teleport: Sunstrip', desc: 'Desert casino city',            category: 'Teleport' },
+  { code: 'TPSLUMS',    label: 'Teleport: Slums',    desc: 'Favela hillside',               category: 'Teleport' },
+  { code: 'TPJUNGLE',   label: 'Teleport: Jungle',   desc: 'Emerald jungle trails',         category: 'Teleport' },
+  { code: 'TPNEON',     label: 'Teleport: Neo-Vice', desc: 'Cyberpunk district',            category: 'Teleport' },
+  { code: 'TPHARBOR',   label: 'Teleport: Harbor',   desc: 'Docks & industrial',            category: 'Teleport' },
+  { code: 'TPFROST',    label: 'Teleport: Frostpeak',desc: 'Snow town',                     category: 'Teleport' },
+  { code: 'TPBAZAAR',  label: 'Teleport: Rangpur Bazaar',   desc: 'Sadar Bazaar & Ghantaghar',     category: 'Teleport' },
+  { code: 'TPTOWN',     label: 'Teleport: Mountain Town', desc: 'Pinehaven village',          category: 'Teleport' },
+  { code: 'TPMOUNTAIN', label: 'Teleport: Mountain', desc: 'Serpentine pass',               category: 'Teleport' },
+  { code: 'TPLAKE',     label: 'Teleport: Lake',     desc: 'Vinewood lake',                 category: 'Teleport' },
+  { code: 'TPRIVER',    label: 'Teleport: River',    desc: 'Aqua Verde bridge',             category: 'Teleport' },
+  { code: 'TPDOWNTOWN', label: 'Teleport: Downtown', desc: 'Back to Metro Central',         category: 'Teleport' },
+  { code: 'HULK',       label: 'Hulk Mode',      desc: 'God mode + super jump/speed/punch',      category: 'Powers' },
 
   // Police & World
   { code: 'WANTED',     label: '+1 Wanted Star', desc: 'Increase Police Wanted Level',           category: 'World' },
@@ -56,6 +85,8 @@ export class CheatManager {
       'BIKE', 'PLANE', 'HELI', 'MONSTER', 'SPORTS', 'POLICE',
       'WEAPONS', 'GUNS', 'AMMO', 'GODMODE', 'HEAL', 'REPAIR', 'FLIP',
       'WANTED', 'CLEAR', 'NOCOPS', 'NEVERWANTED', 'RAAT', 'DIN',
+      'TPDESERT', 'TPSLUMS', 'TPJUNGLE', 'TPNEON', 'TPHARBOR', 'TPFROST', 'TPTOWN', 'TPBAZAAR', 'TPMOUNTAIN', 'TPLAKE', 'TPRIVER', 'TPDOWNTOWN',
+      'FLY', 'SLOWMO', 'SHOCKWAVE', 'THOR', 'HULK', 'DEMON', 'HORDE', 'BOSS', 'CRIME', 'FIGHT', 'DOJO', 'RAGE', 'COLLAPSE', 'DUEL',
       'RAIN', 'STORM', 'SUNNY', 'SUPERJUMP', 'SUPERSPEED', 'SUPERPUNCH',
     ];
     for (let i = 0; i < quickCodes.length; i++) {
@@ -140,7 +171,7 @@ export class CheatManager {
       case 'GUNS':
       case 'ARSENAL':
         e.player.addAllWeapons();
-        this.onToast('ALL 8 WEAPONS UNLOCKED (Keys 1-8: Fists to Flamethrower!)');
+        this.onToast('ALL 12 WEAPONS UNLOCKED (Keys 1-9, 0, -, =)');
         return true;
 
       case 'AMMO':
@@ -185,6 +216,139 @@ export class CheatManager {
         e.player.superPunch = !e.player.superPunch;
         this.onToast(`SUPER PUNCH: ${e.player.superPunch ? 'ON' : 'OFF'}`);
         return true;
+
+      // ==================== SUPERPOWERS ====================
+      case 'FLY':
+      case 'FLIGHT': {
+        const pl = e.player;
+        pl.flyUnlocked = !pl.flyUnlocked;
+        if (pl.flyUnlocked) {
+          if (e.mode === 'foot') pl.startFlight(false);
+          this.onToast('FLIGHT UNLOCKED: W fly (camera aims) | Space/C up/down | Shift boost | C near ground to land | double-tap Space to take off again');
+        } else {
+          pl.stopFlight();
+          this.onToast('FLIGHT: OFF');
+        }
+        return true;
+      }
+
+      case 'SLOWMO':
+      case 'BULLETTIME':
+        e.bulletTime = !e.bulletTime;
+        this.onToast(`BULLET TIME: ${e.bulletTime ? 'ON' : 'OFF'}`);
+        return true;
+
+      case 'SHOCKWAVE':
+      case 'BLAST': {
+        const c = new THREE.Vector3(activePos.x, activePos.y, activePos.z);
+        e.npcs.applyExplosion(c, 30, e.pickups);
+        e.police.applyExplosion(c, 30, e.pickups);
+        for (let i = 0; i < e.traffic.cars.length; i++) {
+          const t = e.traffic.cars[i];
+          if (!t.mesh.visible || t.destroyed) continue;
+          const d = Math.hypot(t.mesh.position.x - c.x, t.mesh.position.z - c.z);
+          if (d < 28) e.traffic.damageCar(t, 220 * (1 - d / 28), (p) => e.triggerExplosion(p, false));
+        }
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2;
+          e.vehicleFX.spawnExplosion(new THREE.Vector3(c.x + Math.cos(a) * 7, c.y, c.z + Math.sin(a) * 7));
+        }
+        e.weapons.spawnBurst(c.x, c.y + 1, c.z, 40);
+        e.camShake = Math.max(e.camShake, 0.8);
+        e.triggerSlowMo(0.3, 0.9);
+        this.onToast('SHOCKWAVE!');
+        return true;
+      }
+
+      case 'THOR':
+      case 'LIGHTNING': {
+        for (let k = 0; k < 6; k++) {
+          setTimeout(() => {
+            const a = Math.random() * Math.PI * 2;
+            const r = 12 + Math.random() * 22;
+            const x = activePos.x + Math.cos(a) * r;
+            const z = activePos.z + Math.sin(a) * r;
+            e.triggerExplosion(new THREE.Vector3(x, getTerrainHeight(x, z), z), false);
+          }, k * 260);
+        }
+        this.onToast('LIGHTNING STORM!');
+        return true;
+      }
+
+      case 'DEMON':
+      case 'HORDE':
+      case 'BOSS': {
+        const heading = e.mode === 'car' ? e.car.heading : e.player.heading;
+        e.life.summon(code.toLowerCase(), activePos, heading, e.chunkManager);
+        this.onToast(code === 'DEMON' ? 'A DEMON APPEARS!' : code === 'HORDE' ? 'HELL HORDE INCOMING!' : 'HELL TITAN!');
+        return true;
+      }
+
+      case 'RAGE': {
+        e.rage = 100;
+        this.onToast('RAGE READY - press T');
+        return true;
+      }
+
+      case 'COLLAPSE': {
+        const n = e.chunkManager.destruction.damageBuildings(activePos.x, activePos.z, activePos.y, 60, 99999);
+        this.onToast(n ? `${n} building(s) collapsing!` : 'No building nearby');
+        return true;
+      }
+
+      case 'FIGHT':
+      case 'DUEL':
+      case 'DOJO': {
+        const sc = e.life.spawnCrimeScene(activePos, e.chunkManager, code === 'FIGHT' ? 6 : code === 'DUEL' ? 8 : 7);
+        this.onToast(sc ? `${sc.name} nearby!` : 'No open spot found - move to open ground');
+        return true;
+      }
+
+      case 'CRIME': {
+        const sc = e.life.spawnCrimeScene(activePos, e.chunkManager);
+        this.onToast(sc ? `${sc.name} nearby - find it & intervene!` : 'No crime spot found here - move to a city district');
+        return true;
+      }
+
+      case 'TPDESERT': case 'TPSLUMS': case 'TPJUNGLE': case 'TPNEON': case 'TPHARBOR':
+      case 'TPFROST': case 'TPTOWN': case 'TPBAZAAR': case 'TPMOUNTAIN': case 'TPLAKE': case 'TPRIVER': case 'TPDOWNTOWN': {
+        const spots = {
+          TPDESERT: [120, 770, 'SUNSTRIP CASINO CITY'],
+          TPSLUMS: [706, 528, 'FAVELA SLUMS'],
+          TPJUNGLE: [-445, 635, 'EMERALD JUNGLE'],
+          TPNEON: [-600, 70, 'NEO-VICE CYBER DISTRICT'],
+          TPHARBOR: [600, 70, 'HARBOR & DOCKS'],
+          TPFROST: [-520, -500, 'FROSTPEAK'],
+          TPTOWN: [-430, -1090, 'PINEHAVEN VILLAGE'],
+          TPBAZAAR: [-1060, 1076, 'RANGPUR BAZAAR'],
+          TPMOUNTAIN: [-30, -760, 'MOUNT CHILIAD PASS'],
+          TPLAKE: [300, -455, 'VINEWOOD LAKE'],
+          TPRIVER: [0, 440, 'AQUA VERDE BRIDGE'],
+          TPDOWNTOWN: [0, 30, 'METRO CENTRAL'],
+        };
+        const [tx, tz, name] = spots[code];
+        const y = (window.__SURFACE_HEIGHT__ ? window.__SURFACE_HEIGHT__(tx, tz, 100) : getTerrainHeight(tx, tz)) + 0.6;
+        if (e.mode === 'car') {
+          e.car.mesh.position.set(tx, y, tz);
+          e.car.vx = 0; e.car.vz = 0; e.car.speed = 0;
+        } else {
+          e.player.mesh.position.set(tx, y, tz);
+          e.player.vy = 0;
+        }
+        this.onToast(`TELEPORTED: ${name}`);
+        return true;
+      }
+
+      case 'HULK': {
+        this.godMode = true;
+        e.playerHealth = 100;
+        e.syncCombatHUD();
+        e.player.superJump = true;
+        e.player.superSpeed = true;
+        e.player.superPunch = true;
+        this.onToast('HULK MODE: GOD + SUPER JUMP / SPEED / PUNCH');
+        return true;
+      }
 
       // ==================== POLICE & WORLD ====================
       case 'WANTED':

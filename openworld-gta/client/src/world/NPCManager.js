@@ -6,12 +6,20 @@ import {
   createEmptyPose,
 } from "../animation/AnimationController";
 import { getTerrainHeight, ROAD_CONFIG } from "./Terrain";
+import { BloodFX } from "../entities/BloodFX";
 
 const ENEMY_MELEE_MOVES = [
   "punch_jab",
   "punch_cross",
   "punch_hook",
   "kick_front",
+  "punch_uppercut",
+  "kick_roundhouse",
+  "knee_strike",
+  "punch_overhand",
+  "palm_strike",
+  "kick_axe",
+  "knee_flying",
 ];
 const SHOOT_DOWNED_POSES = [
   "downed_back_shoot",
@@ -131,6 +139,12 @@ export class NPCManager {
     this.npcs = [];
     this.tempMuzzle = new THREE.Vector3();
     this.turfScanTimer = 1.2;
+    // vendetta system: gang wars + family revenge
+    this.gangHeat = { red: 0, green: 0 };
+    this.familyHeat = new Map();
+    this.onEvent = null; // (kind, payload) => void   (toast / world hooks)
+    this.onGangAlert = null; // (gang) => void
+    this._pp = { x: 0, z: 0 };
     this.activityScanTimer = 0.6;
     this.seededActivities = false;
     this.frameIdx = 0;
@@ -148,6 +162,27 @@ export class NPCManager {
     for (let i = 0; i < count; i++) {
       this.spawnNPC(i);
     }
+    // pre-built reinforcement pool: no mesh creation (hitch) in the middle of a gunfight
+    for (let k = 0; k < 8; k++) {
+      this.spawnNPC(k < 4 ? 0 : 4);
+      const r = this.npcs[this.npcs.length - 1];
+      r.reinf = true;
+      r.mesh.visible = false;
+      r.hpBar.group.visible = false;
+      r.state = "respawning";
+      r.respawnTimer = 9999;
+    }
+  }
+
+  // cinematic gunfights: only a few shooters fire at once, the rest hold cover / reposition
+  tryShotToken(n) {
+    const now = performance.now() / 1000;
+    if (n.tokUntil > now) { n.tokUntil = now + 1.6; return true; }
+    let active = 0;
+    for (let i = 0; i < this.npcs.length; i++) if (this.npcs[i].tokUntil > now) active++;
+    if (active >= 3) return false;
+    n.tokUntil = now + 1.6;
+    return true;
   }
 
   createHealthBar(barColor = 0x22c55e) {
@@ -326,6 +361,22 @@ export class NPCManager {
       deathData: null,
       shootCooldown: 1.0,
       respawnTimer: 0,
+      // vendetta + tactical combat state
+      familyId: prof.gang ? -1 : Math.floor((index - 8) / 3),
+      war: false,
+      revenge: false,
+      reinf: false,
+      killedByPlayer: false,
+      _ph: false,
+      magSize: weaponId === "shotgun" ? 6 : 12,
+      ammo: weaponId === "shotgun" ? 6 : 12,
+      tacState: "engage",
+      tacTimer: 0,
+      cover: null,
+      coverCd: 0,
+      seekCover: false,
+      peekShots: 0,
+      peekSide: 1,
     };
 
     this.placeNearPlayer(npc, 0, 35, true);
@@ -534,10 +585,13 @@ export class NPCManager {
   }
 
   resetHealthAndLimbs(npc) {
+    BloodFX.clear(npc.rig);
     this.releaseLiveRagdoll(npc);
     this.releaseActivity(npc);
     npc.hp = npc.maxHp;
     npc.isArmed = npc.baseArmed;
+    npc.war = false; npc.revenge = false; npc.killedByPlayer = false; npc._ph = false;
+    npc.tacState = "engage"; npc.cover = null; npc.seekCover = false; npc.ammo = npc.magSize;
     npc.legInjured = null;
     npc.lLegDisabled = false;
     npc.rLegDisabled = false;
@@ -615,6 +669,19 @@ export class NPCManager {
     r.head.rotation.y += sp.hY;
     r.leftArm.rotation.x += sp.laX;
     r.rightArm.rotation.x += sp.raX;
+
+    // visible slip / weave: body leans out of the punch line, head tucks, then snaps back
+    if ((npc.slipUntil || 0) > (this.clock || 0)) {
+      const t = 1 - (npc.slipUntil - this.clock) / 0.4;
+      const env = Math.sin(Math.min(1, Math.max(0, t)) * Math.PI);
+      const side = npc.slipSide || 1;
+      r.spine.rotation.z += side * 0.55 * env;
+      r.spine.rotation.x += 0.22 * env;
+      r.head.rotation.z -= side * 0.35 * env;
+      r.pelvis.position.x += side * 0.12 * env;
+      r.leftArm.rotation.x += 0.5 * env;
+      r.rightArm.rotation.x += 0.5 * env;
+    }
 
     if (npc.rArmDisabled && npc.state !== "downed") {
       r.rightArm.rotation.set(-0.08 + sp.raX * 0.5, 0.14, 0.24);
@@ -742,6 +809,35 @@ export class NPCManager {
     );
   }
 
+  // Real carjack: the driver starts SEATED inside the car and is driven by the engine until thrown out
+  beginDriverPull(seatPos, carHeading) {
+    let candidate = null, maxDistSq = -1;
+    for (let i = 0; i < this.npcs.length; i++) {
+      const n = this.npcs[i];
+      if (n.state !== "walk" && n.state !== "respawning") continue;
+      if (n.reinf) continue;
+      const dSq = (n.mesh.position.x - seatPos.x) ** 2 + (n.mesh.position.z - seatPos.z) ** 2;
+      if (dSq > maxDistSq) { maxDistSq = dSq; candidate = n; }
+    }
+    if (!candidate) return null;
+    this.resetHealthAndLimbs(candidate);
+    candidate.mesh.visible = true;
+    candidate.mesh.position.copy(seatPos);
+    candidate.mesh.rotation.set(0, carHeading + Math.PI / 2, 0);
+    candidate.state = "finisher_locked"; // frozen & externally animated
+    candidate.hpBar.group.visible = false;
+    candidate.anim.stopOverlays();
+    candidate.anim.setBase("downed_sit", 1);
+    return candidate;
+  }
+
+  releaseDriver(n, outDir, angry) {
+    if (!n) return;
+    n.state = "walk";
+    n.isFighter = angry;
+    this.enterLiveKnockdown(n, outDir, 12, "torso", false, false);
+  }
+
   spawnEjectedDriver(doorPos, carHeading, isAngry) {
     let candidate = null;
     let maxDistSq = -1;
@@ -818,6 +914,7 @@ export class NPCManager {
           z: dist > 0.1 ? dz / dist : 0,
         };
         const falloff = 1 - dist / radius;
+        n._ph = true;
         this.damageNPC(
           n,
           160 * falloff,
@@ -981,11 +1078,22 @@ export class NPCManager {
 
     // Interrupt any indoor/outdoor activity immediately when attacked!
     this.releaseActivity(npc);
+    if (npc._ph) {
+      npc._ph = false;
+      npc.killedByPlayer = true;
+      if (npc.gang) this.startGangWar(npc.gang);
+      if (npc.isArmed && npc.state === "aggro") npc.seekCover = true;
+    }
 
     if (npc.state === "evade_roll" && npc.rollTimer > 0.14 && hitZone !== "car") {
       return { blocked: false, dodged: true };
     }
+    if (isMelee && (npc.dodgeUntil || 0) > (this.clock || 0)) {
+      return { blocked: false, dodged: true };
+    }
 
+    if (npc._woundHandled) npc._woundHandled = false;
+    else if (amount > 2 && hitZone !== "car") BloodFX.wound(npc.rig, hitZone, amount);
     const canBlock = !npc.lArmDisabled && !npc.rArmDisabled;
     if (isMelee && npc.state === "blocking" && canBlock && npc.hp > 32) {
       npc.hp = Math.max(15, npc.hp - amount * 0.22);
@@ -1018,6 +1126,8 @@ export class NPCManager {
         return { blocked: false, dodged: true };
       }
       if (!npc.legInjured && roll < npc.skill * 0.30) {
+        npc.slipUntil = (this.clock || 0) + 0.4;
+        npc.slipSide = Math.random() < 0.5 ? 1 : -1;
         npc.vx = hitDir.x * 7.8;
         npc.vz = hitDir.z * 7.8;
         npc.attackCooldown = 0.28;
@@ -1082,6 +1192,7 @@ export class NPCManager {
 
     if (npc.liveRagdoll && this.ragdollSystem) {
       if (npc.hp <= 0) {
+        this.onKilled(npc);
         const liveR = npc.liveRagdoll;
         npc.liveRagdoll = null;
         npc.state = "respawning";
@@ -1236,6 +1347,7 @@ export class NPCManager {
     pickupManager,
     goreOpts = {}
   ) {
+    this.onKilled(npc);
     this.releaseLiveRagdoll(npc);
     this.releaseActivity(npc);
     npc.state = "respawning";
@@ -1263,6 +1375,393 @@ export class NPCManager {
         goreOpts
       );
     }
+  }
+
+  // ======================= VENDETTA: gang wars + family revenge =======================
+  markPlayerHit(npc) {
+    npc._ph = true;
+  }
+
+  isUsable(n) {
+    return !(
+      n.state === "respawning" || n.state === "dying" || n.state === "finisher_locked" ||
+      n.state === "knockdown" || n.state === "downed"
+    );
+  }
+
+  startGangWar(gang) {
+    const first = !(this.gangHeat[gang] > 0);
+    this.gangHeat[gang] = 110;
+    if (first && this.onEvent) this.onEvent("gang_war", gang);
+    for (let i = 0; i < this.npcs.length; i++) {
+      const n = this.npcs[i];
+      if (n.gang === gang && this.isUsable(n)) this.joinWar(n);
+    }
+    if (first) this.callReinforcements(gang);
+    if (this.onGangAlert) this.onGangAlert(gang);
+  }
+
+  joinWar(n) {
+    if (!this.isUsable(n)) return;
+    this.releaseActivity(n);
+    n.war = true;
+    n.isCriminal = true;
+    n.crimeTimer = 30;
+    if (n.isArmed && !n.rArmDisabled && n.gunMesh) n.gunMesh.visible = true;
+    const busy = ["aggro", "stagger", "getup", "evade_roll", "blocking"];
+    if (!busy.includes(n.state)) {
+      n.state = "aggro";
+      n.mesh.visible = true;
+      n.shootCooldown = 0.5 + Math.random() * 0.9;
+      n.tacState = "engage";
+    }
+  }
+
+  endWar(gang) {
+    for (let i = 0; i < this.npcs.length; i++) {
+      const n = this.npcs[i];
+      if (n.gang !== gang) continue;
+      n.war = false;
+      if (n.reinf && n.state !== "respawning") {
+        this.releaseLiveRagdoll(n);
+        this.releaseActivity(n);
+        n.mesh.visible = false;
+        n.hpBar.group.visible = false;
+        n.state = "respawning";
+        n.respawnTimer = 9999;
+      }
+    }
+    if (this.onEvent) this.onEvent("gang_peace", gang);
+  }
+
+  callReinforcements(gang) {
+    const want = 3;
+    let have = 0;
+    for (const n of this.npcs) if (n.reinf && n.gang === gang && n.state !== "respawning") have++;
+    for (let k = have; k < want; k++) {
+      let r = this.npcs.find((n) => n.reinf && n.gang === gang && n.state === "respawning" && n.respawnTimer > 900);
+      if (!r) {
+        if (this.npcs.filter((n) => n.reinf).length >= 8) break;
+        this.spawnNPC(gang === "red" ? 0 : 4);
+        r = this.npcs[this.npcs.length - 1];
+        r.reinf = true;
+        r.mesh.visible = false;
+        r.hpBar.group.visible = false;
+      }
+      r.state = "respawning";
+      r.respawnTimer = 2.5 + k * 2.2; // trickle in like a real gang response
+    }
+  }
+
+  placeReinforcement(n, playerPos, chunkManager) {
+    this.placeNearPlayer(n, playerPos.x, playerPos.z, false, null);
+    for (let tries = 0; tries < 6; tries++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 34 + Math.random() * 14;
+      const x = playerPos.x + Math.cos(a) * r;
+      const z = playerPos.z + Math.sin(a) * r;
+      n.mesh.position.set(x, getWalkY(x, z, playerPos.y || 0), z);
+      if (!chunkManager || !chunkManager.resolveCollision(x, z, 0.6, n.mesh.position.y).hit) break;
+    }
+    n.baseArmed = true;
+    n.isArmed = true;
+    this.joinWar(n);
+    n.state = "aggro";
+    n.mesh.visible = true;
+  }
+
+  // killing avengers makes their friends/acquaintances show up too - bounded so it never lags
+  escalate(npc) {
+    const now = performance.now() / 1000;
+    if (now - (this._lastEsc || 0) < 5) return;
+    this._lastEsc = now;
+    this.vendetta = Math.min(4, (this.vendetta || 0) + 1);
+    const gang = npc.gang || "red";
+    this.gangHeat[gang] = Math.max(this.gangHeat[gang], 70);
+    let called = 0;
+    const cap = Math.min(3, 1 + Math.floor(this.vendetta / 2));
+    for (const r of this.npcs) {
+      if (called >= cap) break;
+      if (r.reinf && r.state === "respawning" && r.respawnTimer > 900) {
+        r.state = "respawning";
+        r.respawnTimer = 3 + called * 2.5;
+        called++;
+      }
+    }
+    if (called && this.onEvent) this.onEvent("friends_coming", called);
+  }
+
+  onKilled(npc) {
+    if (!npc.killedByPlayer) return;
+    if (npc.revenge || npc.war || npc.reinf) this.escalate(npc);
+    npc.war = false;
+    if (npc.gang) {
+      this.gangHeat[npc.gang] = Math.max(this.gangHeat[npc.gang], 110);
+      return;
+    }
+    if (npc.familyId >= 0) this.startRevenge(npc);
+  }
+
+  ensureGun(n, weaponId = "pistol") {
+    if (n.gunMesh) return;
+    const built = buildWeaponMesh(weaponId);
+    const g = built.group;
+    g.rotation.x = -Math.PI / 2;
+    g.visible = false;
+    const mf = new THREE.Mesh(new THREE.OctahedronGeometry(0.1, 0), new THREE.MeshBasicMaterial({ color: 0xff9933, toneMapped: false }));
+    mf.position.set(0, 0.05, built.muzzleZ);
+    mf.visible = false;
+    g.add(mf);
+    n.rig.rHandSocket.add(g);
+    n.gunMesh = g;
+    n.muzzleFlash = mf;
+    n.weaponId = weaponId;
+    n.magSize = n.ammo = weaponId === "shotgun" ? 6 : 12;
+  }
+
+  startRevenge(victim) {
+    const id = victim.familyId;
+    const had = this.familyHeat.has(id);
+    this.familyHeat.set(id, 100);
+    let joined = 0;
+    for (let i = 0; i < this.npcs.length; i++) {
+      const m = this.npcs[i];
+      if (m === victim || m.familyId !== id || !this.isUsable(m)) continue;
+      m.revenge = true;
+      m.isFighter = true;
+      if (!m.isArmed && Math.random() < 0.55) {
+        this.ensureGun(m, "pistol");
+        m.baseArmed = true;
+        m.isArmed = true;
+      }
+      this.joinWar(m);
+      m.isCriminal = false;
+      joined++;
+    }
+    if (!had && this.onEvent) this.onEvent("family_revenge", joined);
+  }
+
+  // Cover-based gunfight AI. Returns true when it handled the whole frame (caller `continue`s).
+  findCover(n, pp, cm) {
+    if (!cm || !cm.chunkColliders) return null;
+    const p = n.mesh.position;
+    const cs = this.chunkSize;
+    const cx = Math.floor(p.x / cs), cz = Math.floor(p.z / cs);
+    let best = null, bs = 1e9;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const boxes = cm.chunkColliders.get(`${cx + dx},${cz + dz}`);
+        if (!boxes) continue;
+        for (let i = 0; i < boxes.length; i++) {
+          const b = boxes[i];
+          const sx = b.maxX - b.minX, sz = b.maxZ - b.minZ;
+          const big = Math.max(sx, sz);
+          if (big < 1.1 || big > 14) continue;
+          if (b.maxY !== undefined && b.maxY - p.y < 1.2) continue;
+          const bx = (b.minX + b.maxX) / 2, bz = (b.minZ + b.maxZ) / 2;
+          let ux = bx - pp.x, uz = bz - pp.z;
+          const ul = Math.hypot(ux, uz) || 1;
+          if (ul < 5 || ul > 40) continue;
+          ux /= ul; uz /= ul;
+          const hx = sx / 2, hz = sz / 2;
+          const t = Math.min(hx / (Math.abs(ux) || 1e-4), hz / (Math.abs(uz) || 1e-4));
+          const gx = bx + ux * (t + 0.9), gz = bz + uz * (t + 0.9);
+          const dn = Math.hypot(gx - p.x, gz - p.z);
+          if (dn > 18) continue;
+          const score = dn + Math.random() * 3;
+          if (score >= bs) continue;
+          if (cm.resolveCollision(gx, gz, 0.45, p.y).hit) continue;
+          const px = -uz, pz = ux;
+          const hperp = Math.abs(px) * hx + Math.abs(pz) * hz;
+          best = { x: gx, z: gz, ux, uz, px, pz, peek: Math.min(5, hperp + 0.7) };
+          bs = score;
+        }
+      }
+    }
+    return best;
+  }
+
+  armedTactics(n, delta, d, toPx, toPz, playerPos, policeManager, onPlayerHit, chunkManager) {
+    const p = n.mesh.position;
+    const reloadDur = n.weaponId === "shotgun" ? 2.4 : 1.8;
+    n.coverCd -= delta;
+
+    if (n.tacState === "engage") {
+      const hurt = n.hp < n.maxHp * 0.55;
+      if ((n.ammo <= 0 || n.seekCover || (hurt && Math.random() < delta * 0.6)) && n.coverCd <= 0) {
+        n.coverCd = 3;
+        n.seekCover = false;
+        const c = this.findCover(n, playerPos, chunkManager);
+        if (c) {
+          n.cover = c;
+          n.tacState = "moveCover";
+          n.tacTimer = 4.5;
+        } else if (n.ammo <= 0) {
+          n.tacState = "reload";
+          n.tacTimer = reloadDur;
+        }
+      }
+    }
+    if (n.tacState === "engage") return this.tacEngage(n, delta, d, toPx, toPz, playerPos, policeManager, onPlayerHit, chunkManager);
+
+    const c = n.cover;
+    const face = Math.atan2(-toPx, -toPz);
+    const shootAt = () => {
+      if (!this.tryShotToken(n)) { n.ammo = n.ammo; return; }
+      n.isCriminal = true;
+      n.crimeTimer = 20;
+      if (n.muzzleFlash) {
+        n.muzzleFlash.visible = true;
+        n.flashTimer = 0.06;
+        n.mesh.updateMatrixWorld(true);
+        n.muzzleFlash.getWorldPosition(this.tempMuzzle);
+        policeManager.spawnEnemyBullet(p, false, playerPos, 1.1, onPlayerHit, 0.7, this.tempMuzzle);
+      } else policeManager.spawnEnemyBullet(p, false, playerPos, 1.1, onPlayerHit, 0.9);
+      n.ammo--;
+    };
+    const aimPose = () => {
+      n.rig.spine.rotation.y = -0.22 - (n.rig.pelvis.rotation.y || 0);
+      n.rig.head.rotation.y = 0.22;
+      n.rig.rightArm.rotation.set(Math.PI / 2 - 0.1, 0.28, 0.05);
+      n.rig.rElbow.rotation.x = 0.2;
+      n.rig.leftArm.rotation.set(Math.PI / 2, -0.38, -0.05);
+      n.rig.lElbow.rotation.x = 0.35;
+    };
+    const lowPose = (reload, t) => {
+      n.rig.rightArm.rotation.set(0.75, 0.15, 0.05);
+      n.rig.rElbow.rotation.x = 1.25;
+      const k = reload ? Math.sin(t * 9) * 0.25 : 0;
+      n.rig.leftArm.rotation.set(0.95 + k, -0.35, -0.1);
+      n.rig.lElbow.rotation.x = 1.1 + k;
+    };
+    const stepTo = (tx, tz, spd) => {
+      const dx = tx - p.x, dz = tz - p.z, dist = Math.hypot(dx, dz);
+      if (dist < 0.05) return true;
+      const st = Math.min(dist, spd * delta);
+      p.x += (dx / dist) * st;
+      p.z += (dz / dist) * st;
+      return dist - st < 0.2;
+    };
+
+    n.tacTimer -= delta;
+    if (n.tacState === "moveCover") {
+      if (!c) { n.tacState = "engage"; return false; }
+      const dx = c.x - p.x, dz = c.z - p.z;
+      n.mesh.rotation.y = Math.atan2(-dx, -dz);
+      const arrived = stepTo(c.x, c.z, n.legInjured ? 2.2 : 6.4);
+      n.anim.setBase(n.legInjured ? "limp_walk" : "run", 1.05);
+      if (arrived || n.tacTimer <= 0) {
+        n.tacState = n.ammo <= 0 ? "reload" : "hide";
+        n.tacTimer = n.ammo <= 0 ? reloadDur : 0.8 + Math.random() * 1.2;
+      }
+    } else if (n.tacState === "hide" || n.tacState === "reload") {
+      n.mesh.rotation.y = face;
+      n.anim.setBase("crouch", 1.0);
+      if (n.tacState === "reload") {
+        if (n.tacTimer <= 0) {
+          n.ammo = n.magSize;
+          n.tacState = c ? "hide" : "engage";
+          n.tacTimer = 0.5 + Math.random() * 0.8;
+        }
+      } else if (n.tacTimer <= 0) {
+        if (n.ammo <= 0) { n.tacState = "reload"; n.tacTimer = reloadDur; }
+        else {
+          n.tacState = "peek";
+          n.peekShots = 2 + Math.floor(Math.random() * 3);
+          n.peekSide = Math.random() < 0.5 ? 1 : -1;
+          n.shootCooldown = 0.3;
+          n.tacTimer = 3.2;
+        }
+      }
+    } else if (n.tacState === "peek") {
+      n.mesh.rotation.y = face;
+      const tx = c ? c.x + c.px * n.peekSide * c.peek : p.x;
+      const tz = c ? c.z + c.pz * n.peekSide * c.peek : p.z;
+      const there = stepTo(tx, tz, 3.4);
+      n.anim.setBase("idle_guard", 1.0);
+      n.shootCooldown -= delta;
+      if (there && n.shootCooldown <= 0 && n.peekShots > 0 && n.ammo > 0) {
+        n.shootCooldown = 0.34 + Math.random() * 0.12;
+        n.peekShots--;
+        shootAt();
+      }
+      if (n.peekShots <= 0 || n.ammo <= 0 || n.tacTimer <= 0) {
+        n.tacState = n.ammo <= 0 ? "reload" : "hide";
+        n.tacTimer = n.ammo <= 0 ? reloadDur : 1.0 + Math.random() * 1.6;
+        if (n.ammo <= 0) n.peekSide = -n.peekSide;
+      }
+    }
+    if (chunkManager) {
+      const col = chunkManager.resolveCollision(p.x, p.z, 0.4, p.y);
+      if (col.hit) { p.x = col.x; p.z = col.z; }
+    }
+    p.y = getWalkY(p.x, p.z, p.y);
+    n.anim.update(delta);
+    if (n.tacState === "peek") aimPose();
+    else if (n.tacState === "hide" || n.tacState === "reload") lowPose(n.tacState === "reload", this.clock);
+    this.applyProceduralJointPhysics(n, delta);
+    return true;
+  }
+
+  tacEngage(n, delta, distToPlayer, toPx, toPz, playerPos, policeManager, onPlayerHit, chunkManager) {
+    n.strafeTimer -= delta;
+    if (n.strafeTimer <= 0) {
+      n.strafeTimer = 1.4 + Math.random() * 1.4;
+      n.strafeDir = -n.strafeDir;
+      if (!n.legInjured && n.rollCooldown <= 0 && distToPlayer < 22 && Math.random() < n.skill * 0.3) {
+        this.startCombatRoll(n, playerPos);
+        return true;
+      }
+    }
+    const sideX = -toPz / distToPlayer;
+    const sideZ = toPx / distToPlayer;
+    if (distToPlayer > 17) {
+      const spd = n.legInjured ? 2.0 : 4.8;
+      n.mesh.position.x += ((toPx / distToPlayer) * 0.8 + sideX * n.strafeDir * 0.5) * spd * delta;
+      n.mesh.position.z += ((toPz / distToPlayer) * 0.8 + sideZ * n.strafeDir * 0.5) * spd * delta;
+      n.anim.setBase(n.legInjured ? "limp_walk" : "run", 0.92);
+    } else if (distToPlayer < 7.5) {
+      const spd = n.legInjured ? 1.8 : 3.1;
+      n.mesh.position.x -= (toPx / distToPlayer) * spd * delta;
+      n.mesh.position.z -= (toPz / distToPlayer) * spd * delta;
+      n.anim.setBase("walk_back", 1.05);
+    } else {
+      const spd = n.legInjured ? 1.8 : 3.2;
+      n.mesh.position.x += sideX * n.strafeDir * spd * delta;
+      n.mesh.position.z += sideZ * n.strafeDir * spd * delta;
+      n.anim.setBase(n.strafeDir > 0 ? "strafe_right" : "strafe_left", 1.05);
+    }
+    this.snapToGround(n, chunkManager);
+    n.anim.update(delta);
+    n.rig.spine.rotation.y = -0.22 - (n.rig.pelvis.rotation.y || 0);
+    n.rig.head.rotation.y = 0.22;
+    n.rig.rightArm.rotation.set(Math.PI / 2 - 0.1, 0.28, 0.05);
+    n.rig.rElbow.rotation.x = 0.2;
+    if (!n.lArmDisabled) {
+      n.rig.leftArm.rotation.set(Math.PI / 2, -0.38, -0.05);
+      n.rig.lElbow.rotation.x = 0.35;
+    }
+    this.applyProceduralJointPhysics(n, delta);
+
+    n.shootCooldown -= delta;
+    if (n.shootCooldown <= 0 && distToPlayer < 28 && n.ammo > 0) {
+      if (!this.tryShotToken(n)) { n.shootCooldown = 0.4 + Math.random() * 0.4; return false; }
+      n.shootCooldown = 0.75 + Math.random() * 0.55;
+      n.isCriminal = true;
+      n.crimeTimer = 20;
+      n.ammo--;
+      const spread = n.lArmDisabled ? 2.4 : 1.2;
+      if (n.muzzleFlash) {
+        n.muzzleFlash.visible = true;
+        n.flashTimer = 0.06;
+        n.mesh.updateMatrixWorld(true);
+        n.muzzleFlash.getWorldPosition(this.tempMuzzle);
+        policeManager.spawnEnemyBullet(n.mesh.position, false, playerPos, 1.1, onPlayerHit, spread, this.tempMuzzle);
+      } else {
+        policeManager.spawnEnemyBullet(n.mesh.position, false, playerPos, 1.1, onPlayerHit, spread);
+      }
+    }
+    return false;
   }
 
   scanGangTurfWars() {
@@ -1323,6 +1822,23 @@ export class NPCManager {
   ) {
     const playerOnFoot = !playerCar;
     this.frameIdx++;
+    this.clock = (this.clock || 0) + delta;
+    this._pp.x = playerPos.x;
+    this._pp.z = playerPos.z;
+    for (const g of ["red", "green"]) {
+      if (this.gangHeat[g] > 0) {
+        this.gangHeat[g] -= delta;
+        if (this.gangHeat[g] <= 0) this.endWar(g);
+      }
+    }
+    if (this.familyHeat.size) {
+      for (const [id, v] of this.familyHeat) {
+        if (v - delta <= 0) {
+          this.familyHeat.delete(id);
+          for (const m of this.npcs) if (m.familyId === id) { m.war = false; m.revenge = false; }
+        } else this.familyHeat.set(id, v - delta);
+      }
+    }
 
     // Populate nearby open buildings & gathering spots once chunks finish initial load!
     if (!this.seededActivities && chunkManager) {
@@ -1365,8 +1881,12 @@ export class NPCManager {
 
       if (n.state === "respawning") {
         n.respawnTimer -= delta;
-        if (n.respawnTimer <= 0)
-          this.placeNearPlayer(n, playerPos.x, playerPos.z, false, chunkManager);
+        if (n.respawnTimer <= 0) {
+          if (n.reinf) {
+            if (this.gangHeat[n.gang] > 0) this.placeReinforcement(n, playerPos, chunkManager);
+            else n.respawnTimer = 9999;
+          } else this.placeNearPlayer(n, playerPos.x, playerPos.z, false, chunkManager);
+        }
         continue;
       }
 
@@ -1835,6 +2355,19 @@ export class NPCManager {
 
       if (n.state === "aggro") {
         if (distToPlayer > 48) {
+          const heat = n.revenge ? this.familyHeat.get(n.familyId) || 0 : this.gangHeat[n.gang] || 0;
+          if (n.war && heat > 0 && distToPlayer < 300) {
+            n.mesh.visible = distToPlayer < 130;
+            n.mesh.rotation.y = Math.atan2(-toPx, -toPz);
+            n.mesh.position.x += (toPx / distToPlayer) * 6.2 * delta;
+            n.mesh.position.z += (toPz / distToPlayer) * 6.2 * delta;
+            this.snapToGround(n, chunkManager);
+            n.anim.setBase("run", 1.05);
+            n.anim.update(delta);
+            this.applyProceduralJointPhysics(n, delta);
+            continue;
+          }
+          n.war = false;
           n.state = "walk";
           if (n.gunMesh) n.gunMesh.visible = false;
           continue;
@@ -1845,93 +2378,7 @@ export class NPCManager {
         n.mesh.rotation.y = Math.atan2(-toPx, -toPz);
 
         if (n.isArmed && !n.rArmDisabled && distToPlayer > 3.6 && policeManager) {
-          n.strafeTimer -= delta;
-          if (n.strafeTimer <= 0) {
-            n.strafeTimer = 1.4 + Math.random() * 1.4;
-            n.strafeDir = -n.strafeDir;
-            if (
-              !n.legInjured &&
-              n.rollCooldown <= 0 &&
-              distToPlayer < 22 &&
-              Math.random() < n.skill * 0.30
-            ) {
-              this.startCombatRoll(n, playerPos);
-              continue;
-            }
-          }
-          const sideX = -toPz / distToPlayer;
-          const sideZ = toPx / distToPlayer;
-
-          if (distToPlayer > 17) {
-            const spd = n.legInjured ? 2.0 : 4.8;
-            n.mesh.position.x +=
-              ((toPx / distToPlayer) * 0.8 + sideX * n.strafeDir * 0.5) *
-              spd *
-              delta;
-            n.mesh.position.z +=
-              ((toPz / distToPlayer) * 0.8 + sideZ * n.strafeDir * 0.5) *
-              spd *
-              delta;
-            n.anim.setBase(n.legInjured ? "limp_walk" : "run", 0.92);
-          } else if (distToPlayer < 7.5) {
-            const spd = n.legInjured ? 1.8 : 3.1;
-            n.mesh.position.x -= (toPx / distToPlayer) * spd * delta;
-            n.mesh.position.z -= (toPz / distToPlayer) * spd * delta;
-            n.anim.setBase("walk_back", 1.05);
-          } else {
-            const spd = n.legInjured ? 1.8 : 3.2;
-            n.mesh.position.x += sideX * n.strafeDir * spd * delta;
-            n.mesh.position.z += sideZ * n.strafeDir * spd * delta;
-            n.anim.setBase(
-              n.strafeDir > 0 ? "strafe_right" : "strafe_left",
-              1.05
-            );
-          }
-          this.snapToGround(n, chunkManager);
-          n.anim.update(delta);
-
-          const pYaw = n.rig.pelvis.rotation.y || 0;
-          n.rig.spine.rotation.y = -0.22 - pYaw;
-          n.rig.head.rotation.y = 0.22;
-          n.rig.rightArm.rotation.set(Math.PI / 2 - 0.1, 0.28, 0.05);
-          n.rig.rElbow.rotation.x = 0.2;
-          if (!n.lArmDisabled) {
-            n.rig.leftArm.rotation.set(Math.PI / 2, -0.38, -0.05);
-            n.rig.lElbow.rotation.x = 0.35;
-          }
-          this.applyProceduralJointPhysics(n, delta);
-
-          n.shootCooldown -= delta;
-          if (n.shootCooldown <= 0 && distToPlayer < 28) {
-            n.shootCooldown = 1.2 + Math.random() * 0.5;
-            n.isCriminal = true;
-            n.crimeTimer = 20;
-            const spread = n.lArmDisabled ? 2.4 : 1.2;
-            if (n.muzzleFlash) {
-              n.muzzleFlash.visible = true;
-              n.flashTimer = 0.06;
-              n.mesh.updateMatrixWorld(true);
-              n.muzzleFlash.getWorldPosition(this.tempMuzzle);
-              policeManager.spawnEnemyBullet(
-                n.mesh.position,
-                false,
-                playerPos,
-                1.1,
-                onPlayerHit,
-                spread,
-                this.tempMuzzle
-              );
-            } else {
-              policeManager.spawnEnemyBullet(
-                n.mesh.position,
-                false,
-                playerPos,
-                1.1,
-                onPlayerHit,
-                spread
-              );
-            }
-          }
+          if (this.armedTactics(n, delta, distToPlayer, toPx, toPz, playerPos, policeManager, onPlayerHit, chunkManager)) continue;
         } else {
           if (n.lArmDisabled && n.rArmDisabled) {
             n.state = "flee";
@@ -1976,6 +2423,35 @@ export class NPCManager {
           }
           this.snapToGround(n, chunkManager);
 
+          // proactive slip: read the player's wind-up and weave out of the punch line, then counter
+          if (
+            playerOnFoot &&
+            this.playerAttacking &&
+            distToPlayer < 2.8 &&
+            (n.dodgeUntil || 0) <= this.clock &&
+            (n.slipCd || 0) <= this.clock &&
+            !n.anim.isActionPlaying() &&
+            !n.legInjured &&
+            Math.random() < n.skill * 0.03
+          ) {
+            n.dodgeUntil = this.clock + 0.4;
+            n.slipUntil = this.clock + 0.4;
+            n.slipCd = this.clock + 1.3;
+            n.slipSide = Math.random() < 0.5 ? 1 : -1;
+            n.slipCounter = true;
+          }
+          if ((n.dodgeUntil || 0) > this.clock) {
+            const sx = -toPz / distToPlayer;
+            const sz = toPx / distToPlayer;
+            n.mesh.position.x += sx * (n.slipSide || 1) * 3.4 * delta;
+            n.mesh.position.z += sz * (n.slipSide || 1) * 3.4 * delta;
+            n.attackCooldown = Math.max(n.attackCooldown, 0.1);
+          } else if (n.slipCounter) {
+            n.slipCounter = false;
+            n.attackCooldown = 0;
+            n.comboQueue = 2;
+          }
+
           n.attackCooldown -= delta;
           if (
             playerOnFoot &&
@@ -2017,7 +2493,7 @@ export class NPCManager {
                   playerPos.z - n.mesh.position.z
                 );
                 if (dNow < 2.65 && onPlayerHit) {
-                  onPlayerHit(moveId === "kick_front" ? 13 : 9);
+                  onPlayerHit(moveId === "kick_front" || moveId === "kick_roundhouse" ? 13 : moveId === "punch_uppercut" || moveId === "knee_strike" || moveId === "knee_flying" || moveId === "palm_strike" ? 11 : moveId === "punch_overhand" || moveId === "kick_axe" ? 12 : 9);
                 }
               },
             });

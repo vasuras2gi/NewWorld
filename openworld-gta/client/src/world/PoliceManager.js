@@ -68,8 +68,8 @@ export class PoliceManager {
 
     this.maxBullets = 24;
     this.bulletMesh = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.06, 0.06, 1.3),
-      new THREE.MeshBasicMaterial({ color: 0xff453a, toneMapped: false }),
+      new THREE.BoxGeometry(0.045, 0.045, 1.5),
+      new THREE.MeshBasicMaterial({ color: 0xffd45a, toneMapped: false }), // warm tracer
       this.maxBullets
     );
     this.bulletMesh.frustumCulled = false;
@@ -601,7 +601,7 @@ export class PoliceManager {
     if (this.neverWanted) return;
 
     const now = performance.now();
-    const burstScale = now - this.lastCrimeTime < 800 ? 0.30 : 1.0;
+    const burstScale = now - this.lastCrimeTime < 800 ? 0.55 : 1.0;
     this.lastCrimeTime = now;
 
     let copNearby = false;
@@ -609,26 +609,26 @@ export class PoliceManager {
       const u = this.units[i];
       if (!u.active) continue;
       const refPos = u.officerState === 'combat' ? u.officer.position : u.car.position;
-      if (Math.hypot(refPos.x - playerPos.x, refPos.z - playerPos.z) < 52) {
+      if (Math.hypot(refPos.x - playerPos.x, refPos.z - playerPos.z) < 85) {
         copNearby = true;
         break;
       }
     }
 
-    const witnessMult = copNearby ? 1.45 : 0.45;
+    const witnessMult = copNearby ? 2.0 : 1.15; // the city reports crimes fast
     const gain = severity * witnessMult * burstScale;
-    const maxHeatForType = type === 'cop' ? 600 : type === 'kill' ? 280 : 140;
+    const maxHeatForType = type === 'cop' ? 700 : type === 'kill' ? 420 : 240;
     if (this.crimeHeat < maxHeatForType) {
       this.crimeHeat = Math.min(maxHeatForType, this.crimeHeat + gain);
     }
-    this.cooldownTimer = 28;
+    this.cooldownTimer = 36;
 
     let targetStars = 0;
-    if (this.crimeHeat >= 520) targetStars = 5;
-    else if (this.crimeHeat >= 360) targetStars = 4;
-    else if (this.crimeHeat >= 230) targetStars = 3;
-    else if (this.crimeHeat >= 130) targetStars = 2;
-    else if (this.crimeHeat >= 55) targetStars = 1;
+    if (this.crimeHeat >= 330) targetStars = 5;
+    else if (this.crimeHeat >= 215) targetStars = 4;
+    else if (this.crimeHeat >= 130) targetStars = 3;
+    else if (this.crimeHeat >= 70) targetStars = 2;
+    else if (this.crimeHeat >= 22) targetStars = 1;
 
     if (targetStars > this.wantedLevel) {
       this.wantedLevel = targetStars;
@@ -638,7 +638,7 @@ export class PoliceManager {
 
   addWantedStar(playerPos) {
     this.wantedLevel = Math.min(5, this.wantedLevel + 1);
-    const thresholds = [0, 60, 140, 240, 380, 540];
+    const thresholds = [0, 25, 72, 132, 218, 335];
     this.crimeHeat = Math.max(this.crimeHeat, thresholds[this.wantedLevel]);
     this.cooldownTimer = 28;
     this.activateChaseUnits(playerPos);
@@ -674,8 +674,8 @@ export class PoliceManager {
         VehicleFactory.applyVisualDamage(u.car, 1.0);
         if (!wasPatrol) {
           const angle = (i / 5) * Math.PI * 2 + Math.random();
-          const sx = playerPos.x + Math.cos(angle) * 68;
-          const sz = playerPos.z + Math.sin(angle) * 68;
+          const sx = playerPos.x + Math.cos(angle) * 42;
+          const sz = playerPos.z + Math.sin(angle) * 42;
           u.car.position.set(sx, getTerrainHeight(sx, sz), sz);
           u.car.rotation.set(0, Math.atan2(-(playerPos.x - sx), -(playerPos.z - sz)), 0);
         }
@@ -1032,7 +1032,7 @@ export class PoliceManager {
       this.cooldownTimer -= delta;
       if (this.cooldownTimer <= 0) {
         this.wantedLevel--;
-        const thresholds = [0, 60, 135, 235, 365, 525];
+        const thresholds = [0, 25, 70, 130, 215, 330];
         this.crimeHeat = thresholds[this.wantedLevel] || 0;
         this.cooldownTimer = 20;
         const u = this.units[this.wantedLevel];

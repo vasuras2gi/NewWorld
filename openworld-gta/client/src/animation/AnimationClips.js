@@ -1,3 +1,7 @@
+import { buildHandUpgrades, buildPremiumClips } from "./PremiumClips";
+import { buildSwordClips } from "./SwordClips";
+import { buildLocomotionClips } from "./LocomotionClips";
+import { buildComboMoves } from "./ComboMoves";
 export const CURVE_PRESETS = {
   linear: { label: "Linear", pts: [0.25, 0.25, 0.75, 0.75] },
   smooth: { label: "Smooth", pts: [0.42, 0.0, 0.58, 1.0] },
@@ -2342,6 +2346,15 @@ const DEFAULT_CLIPS = {
 
 // const LEGACY_STORAGE_KEY = "openworld_custom_anims_v2";
 
+Object.assign(DEFAULT_CLIPS, buildPremiumClips(CURVE_PRESETS, GUARD_POSE));
+{
+  const up = buildHandUpgrades(CURVE_PRESETS, GUARD_POSE);
+  for (const id in up) if (DEFAULT_CLIPS[id]) DEFAULT_CLIPS[id] = { ...DEFAULT_CLIPS[id], ...up[id] };
+}
+Object.assign(DEFAULT_CLIPS, buildSwordClips(CURVE_PRESETS, GUARD_POSE));
+Object.assign(DEFAULT_CLIPS, buildComboMoves(CURVE_PRESETS, GUARD_POSE));
+Object.assign(DEFAULT_CLIPS, buildLocomotionClips(CURVE_PRESETS, GUARD_POSE, DEFAULT_CLIPS));
+
 const STORAGE_KEY = "openworld_custom_anims_v8";
 const LEGACY_KEYS = [
   "openworld_custom_anims_v7",
@@ -2351,8 +2364,8 @@ const LEGACY_KEYS = [
   "openworld_custom_anims_v3",
   "openworld_custom_anims_v2",
 ];
-const BINDINGS_KEY = "openworld_anim_bindings_v3";
-const LEGACY_BINDINGS_KEY = "openworld_anim_bindings_v2";
+const BINDINGS_KEY = "openworld_anim_bindings_v4";
+const LEGACY_BINDINGS_KEY = "openworld_anim_bindings_v3";
 
 class AnimationLibrary {
   constructor() {
@@ -2362,11 +2375,11 @@ class AnimationLibrary {
     });
 
     this.bindings = {
-      lmb: ["punch_jab", "punch_cross", "elbow_smash", "punch_hook", "punch_uppercut"],
-      rmb: ["kick_front", "knee_strike", "kick_roundhouse"],
-      air: "jump_punch",
+      lmb: ["punch_jab", "punch_cross", "punch_hook", "punch_uppercut", "palm_strike", "elbow_smash", "punch_overhand", "knee_flying"],
+      rmb: ["kick_front", "knee_strike", "kick_roundhouse", "kick_axe", "kick_spin"],
+      air: "superman_punch",
       keys: {
-        KeyZ: "backflip",
+        KeyN: "backflip",
       },
       events: {
         onJump: "",
@@ -2401,11 +2414,17 @@ class AnimationLibrary {
           "null"
       );
       if (savedB) {
+        const isV4 = !!localStorage.getItem(BINDINGS_KEY);
+        const keys = { ...(savedB.keys || this.bindings.keys) };
+        if (keys.KeyZ === "backflip") {
+          delete keys.KeyZ; // Z is now Guard
+          keys.KeyN = "backflip";
+        }
         this.bindings = {
-          lmb: savedB.lmb || this.bindings.lmb,
-          rmb: savedB.rmb || this.bindings.rmb,
-          air: savedB.air !== undefined ? savedB.air : this.bindings.air,
-          keys: savedB.keys || this.bindings.keys,
+          lmb: isV4 && savedB.lmb ? savedB.lmb : this.bindings.lmb,
+          rmb: isV4 && savedB.rmb ? savedB.rmb : this.bindings.rmb,
+          air: isV4 && savedB.air !== undefined ? savedB.air : this.bindings.air,
+          keys,
           events: { onJump: "", onLand: "", ...(savedB.events || {}) },
         };
       }

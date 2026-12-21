@@ -29,6 +29,11 @@ export class TrafficManager {
     this.maxDist = 185;
     this.cars = [];
     this.seededRoutes = false;
+    this.time = 0;
+    this.linksBuilt = false;
+    this.signalsBuilt = false;
+    this.signalPhaseKey = '';
+    this.threat = { x: 0, z: 0, t: -99 }; // set by the engine when gunfire / explosions happen
 
     for (let i = 0; i < count; i++) {
       this.spawnCar(i);
@@ -82,6 +87,9 @@ export class TrafficManager {
       route: null,
       routeIdx: 0,
       routeDir: 1,
+      personality: [0.78, 1.0, 1.0, 1.3][index % 4], // cautious | normal | normal | aggressive
+      panic: 0,
+      turnCooldown: 4 + Math.random() * 4,
       baseSpeed: 11 + Math.random() * 8.5,
       currentSpeed: 12,
       driverHostile: index % 3 === 0,
@@ -259,6 +267,124 @@ export class TrafficManager {
   }
 
   // Checks if another traffic car is close directly in our lane (narrow cone so adjacent lanes overtake freely!)
+  // ---------- ROUTE GRAPH: which routes cross / touch so cars can turn onto other roads ----------
+  buildLinks() {
+    const net = window.__ROAD_NETWORK__;
+    if (!net?.routes?.length) return;
+    this.linksBuilt = true;
+    const C = 14;
+    const grid = new Map();
+    for (let r = 0; r < net.routes.length; r++) {
+      const st = net.routes[r].stations;
+      for (let i = 0; i < st.length; i += 2) {
+        const k = `${Math.floor(st[i].x / C)},${Math.floor(st[i].z / C)}`;
+        let l = grid.get(k);
+        if (!l) grid.set(k, (l = []));
+        l.push({ r, i });
+      }
+    }
+    for (let r = 0; r < net.routes.length; r++) {
+      const route = net.routes[r];
+      route.links = new Map();
+      const st = route.stations;
+      for (let i = 4; i < st.length - 4; i += 2) {
+        const s = st[i];
+        const gx = Math.floor(s.x / C);
+        const gz = Math.floor(s.z / C);
+        for (let ox = -1; ox <= 1; ox++) {
+          for (let oz = -1; oz <= 1; oz++) {
+            const l = grid.get(`${gx + ox},${gz + oz}`);
+            if (!l) continue;
+            for (let q = 0; q < l.length; q++) {
+              const o = l[q];
+              if (o.r === r) continue;
+              const os = net.routes[o.r].stations[o.i];
+              if (Math.hypot(os.x - s.x, os.z - s.z) < 7.5 && Math.abs(os.yC - s.yC) < 1.6) {
+                const arr = route.links.get(i) || [];
+                if (arr.length < 3) arr.push({ r: o.r, i: o.i });
+                route.links.set(i, arr);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // ---------- TRAFFIC SIGNALS on the downtown grid ----------
+  signalState(axis) {
+    // 24s cycle: z-axis green 0-10, yellow 10-12 | x-axis green 12-22, yellow 22-24
+    const t = this.time % 24;
+    if (axis === 'z') return t < 10 ? 'g' : t < 12 ? 'y' : 'r';
+    return t >= 12 && t < 22 ? 'g' : t >= 22 ? 'y' : 'r';
+  }
+
+  buildSignals() {
+    const net = window.__ROAD_NETWORK__;
+    if (!net?.signalJunctions?.length) return;
+    this.signalsBuilt = true;
+    this.signalJunctions = net.signalJunctions;
+    const n = this.signalJunctions.length * 4;
+    const poleGeo = new THREE.CylinderGeometry(0.12, 0.16, 5.4, 6);
+    const lampGeo = new THREE.BoxGeometry(0.55, 0.55, 0.55);
+    this.poleMesh = new THREE.InstancedMesh(poleGeo, new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.7 }), n);
+    this.lampMesh = new THREE.InstancedMesh(lampGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), n);
+    this.lampMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
+    const m = new THREE.Matrix4();
+    this.signalCorners = [];
+    let k = 0;
+    for (const j of this.signalJunctions) {
+      for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const x = j.x + sx * 9.6;
+        const z = j.z + sz * 9.6;
+        const y = getTerrainHeight(x, z);
+        m.makeTranslation(x, y + 2.7, z);
+        this.poleMesh.setMatrixAt(k, m);
+        m.makeTranslation(x, y + 5.6, z);
+        this.lampMesh.setMatrixAt(k, m);
+        this.signalCorners.push({ axis: sx * sz > 0 ? 'x' : 'z' });
+        k++;
+      }
+    }
+    this.poleMesh.frustumCulled = false;
+    this.lampMesh.frustumCulled = false;
+    this.scene.add(this.poleMesh, this.lampMesh);
+    this.refreshSignalColors(true);
+  }
+
+  refreshSignalColors(force = false) {
+    if (!this.lampMesh) return;
+    const key = this.signalState('x') + this.signalState('z');
+    if (!force && key === this.signalPhaseKey) return;
+    this.signalPhaseKey = key;
+    const col = new THREE.Color();
+    for (let k = 0; k < this.signalCorners.length; k++) {
+      const st = this.signalState(this.signalCorners[k].axis);
+      col.set(st === 'g' ? 0x22ff66 : st === 'y' ? 0xffd21f : 0xff2a2a);
+      this.lampMesh.setColorAt(k, col);
+    }
+    this.lampMesh.instanceColor.needsUpdate = true;
+  }
+
+  // returns true if this car must stop for a red light just ahead
+  mustStopForSignal(car, fwdX, fwdZ) {
+    if (!this.signalJunctions || car.mesh.position.y > 2.8) return false;
+    const p = car.mesh.position;
+    const axis = Math.abs(fwdX) > Math.abs(fwdZ) ? 'x' : 'z';
+    const st = this.signalState(axis);
+    if (st === 'g') return false;
+    for (let i = 0; i < this.signalJunctions.length; i++) {
+      const j = this.signalJunctions[i];
+      const dx = j.x - p.x;
+      const dz = j.z - p.z;
+      if (dx > 24 || dx < -24 || dz > 24 || dz < -24) continue;
+      const along = dx * fwdX + dz * fwdZ;
+      const lat = Math.abs(dx * fwdZ - dz * fwdX);
+      if (lat < 9 && along > 9.5 && along < (st === 'y' ? 13 : 21)) return true;
+    }
+    return false;
+  }
+
   findCarAhead(car, idx, fwdX, fwdZ) {
     const pos = car.mesh.position;
     for (let j = 0; j < this.cars.length; j++) {
@@ -324,6 +450,10 @@ export class TrafficManager {
       }
     }
 
+    this.time += delta;
+    if (!this.linksBuilt) this.buildLinks();
+    if (!this.signalsBuilt) this.buildSignals();
+    this.refreshSignalColors();
     const halfChunk = this.chunkSize * 0.5;
 
     for (let i = 0; i < this.cars.length; i++) {
@@ -394,18 +524,35 @@ export class TrafficManager {
         ) {
           c.laneSlot = (c.laneSlot + 1) % 3;
           c.laneChangeCooldown = 3.5;
-        } else if (aheadInfo.dist < 9.5) {
+        } else if (aheadInfo.dist < 6.5 + c.currentSpeed * 0.55) {
           blockedByCar = true;
         }
       }
 
-      const shouldStop = c.isHijackFrozen || blockedByPlayer || blockedByCar;
+      // ---- smarter driving: panic from gunfire/explosions, red lights, personalities ----
+      if (c.panic > 0) c.panic -= delta;
+      if (this.time - this.threat.t < 5 && c.panic <= 0) {
+        const tdx = c.mesh.position.x - this.threat.x;
+        const tdz = c.mesh.position.z - this.threat.z;
+        if (tdx * tdx + tdz * tdz < 45 * 45) c.panic = 6;
+      }
+      const redLight = !c.panic && this.mustStopForSignal(c, fwdX, fwdZ);
+      const shouldStop = c.isHijackFrozen || blockedByPlayer || blockedByCar || redLight;
 
+      let routeSpeedMul = 1;
+      if (c.route) {
+        const v = c.route.variant;
+        routeSpeedMul = v === 'highway' ? 1.4 : v === 'dirt' ? 0.55 : c.route.isServiceRoad ? 0.78 : 1;
+        // slow down for bends: compare current & upcoming road tangent
+        const stR = c.route.stations;
+        const a0 = stR[THREE.MathUtils.clamp(c.routeIdx, 0, stR.length - 1)];
+        const a1 = stR[THREE.MathUtils.clamp(c.routeIdx + c.routeDir * 4, 0, stR.length - 1)];
+        const turn = 1 - (a0.tx * a1.tx + a0.tz * a1.tz);
+        routeSpeedMul *= 1 - 0.6 * Math.min(1, turn * 9);
+      }
       const targetSpd = shouldStop
         ? 0
-        : c.route?.isServiceRoad
-          ? c.baseSpeed * 0.78
-          : c.baseSpeed;
+        : c.baseSpeed * routeSpeedMul * c.personality * (c.panic > 0 ? 1.7 : 1);
       c.currentSpeed = THREE.MathUtils.lerp(
         c.currentSpeed,
         targetSpd,
@@ -425,25 +572,10 @@ export class TrafficManager {
             if (c.route.closed) {
               c.routeIdx = (nextIdx + st.length) % st.length;
             } else {
-              // Seamless merge onto ground avenue or connecting corridor at route/ramp end
-              const endSt = st[c.routeIdx];
-              c.mode = 'grid';
-              c.route = null;
-              if (Math.abs(endSt.tx) > Math.abs(endSt.tz)) {
-                c.axis = 'x';
-                c.dir = endSt.tx * c.routeDir >= 0 ? 1 : -1;
-                c.roadCenter =
-                  Math.round((endSt.z - halfChunk) / this.chunkSize) *
-                    this.chunkSize +
-                  halfChunk;
-              } else {
-                c.axis = 'z';
-                c.dir = endSt.tz * c.routeDir >= 0 ? 1 : -1;
-                c.roadCenter =
-                  Math.round((endSt.x - halfChunk) / this.chunkSize) *
-                    this.chunkSize +
-                  halfChunk;
-              }
+              // dead end / road end: make a U-turn and drive back
+              c.routeDir = -c.routeDir;
+              c.routeIdx = THREE.MathUtils.clamp(c.routeIdx, 1, st.length - 2);
+              c.laneSlot = (c.laneSlot + 1) % 3;
             }
           }
 
@@ -471,6 +603,27 @@ export class TrafficManager {
             const dStep = Math.hypot(toX, toZ);
             if (dStep < 2.6) {
               c.routeIdx = targetIdx;
+              // ---- at a crossing: sometimes turn onto the other road ----
+              c.turnCooldown -= 0.1;
+              const links = c.route.links;
+              if (links && c.turnCooldown <= 0) {
+                const arr = links.get(c.routeIdx) || links.get(c.routeIdx - 1) || links.get(c.routeIdx + 1);
+                if (arr && arr.length) {
+                  c.turnCooldown = 6 + Math.random() * 8;
+                  if (Math.random() < 0.55) {
+                    const pick = arr[Math.floor(Math.random() * arr.length)];
+                    const net = window.__ROAD_NETWORK__;
+                    const o = net.routes[pick.r];
+                    const os = o.stations[pick.i];
+                    const hx = -Math.sin(c.mesh.rotation.y);
+                    const hz = -Math.cos(c.mesh.rotation.y);
+                    c.route = o;
+                    c.routeIdx = pick.i;
+                    c.routeDir = os.tx * hx + os.tz * hz >= 0 ? 1 : -1;
+                    c.laneSlot = Math.floor(Math.random() * 2);
+                  }
+                }
+              }
             }
             if (dStep > 0.05) {
               const targetYaw = Math.atan2(-toX, -toZ);

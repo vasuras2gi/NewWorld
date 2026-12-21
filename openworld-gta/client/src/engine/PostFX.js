@@ -93,6 +93,8 @@ export class PostFX {
         uExposure: { value: 1.14 },
         uChroma: { value: 0.0 },
         uNight: { value: 0.0 },
+        uSpeed: { value: 0.0 },
+        uTime: { value: 0.0 },
       },
       vertexShader: baseVert,
       fragmentShader: `
@@ -103,6 +105,8 @@ export class PostFX {
         uniform float uExposure;
         uniform float uChroma;
         uniform float uNight;
+        uniform float uSpeed;
+        uniform float uTime;
         varying vec2 vUv;
 
         vec3 acesFilm(vec3 x) {
@@ -123,6 +127,16 @@ export class PostFX {
             col.b = texture2D(tScene, vUv - off).b;
           } else {
             col = texture2D(tScene, vUv).rgb;
+          }
+
+          // Radial speed blur toward the screen edges when driving fast
+          if (uSpeed > 0.01) {
+            vec2 sd = dir * uSpeed * 0.028 * smoothstep(0.25, 0.7, dist);
+            vec3 acc = col;
+            acc += texture2D(tScene, vUv - sd).rgb;
+            acc += texture2D(tScene, vUv - sd * 2.0).rgb;
+            acc += texture2D(tScene, vUv - sd * 3.0).rgb;
+            col = acc * 0.25;
           }
 
           // Subtle Unsharp Mask for crisp road/building textures
@@ -154,6 +168,11 @@ export class PostFX {
           // Soft Cinematic Vignette
           float vig = smoothstep(0.92, 0.32, dist);
           col *= mix(0.76, 1.0, vig);
+
+          // fine film grain (strongest in the dark) + gentle shadow lift for a filmic look
+          float gr = fract(sin(dot(vUv * 1000.0 + uTime, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+          col += gr * (0.018 + uNight * 0.012);
+          col = max(col, vec3(0.012, 0.014, 0.02));
 
           // sRGB Gamma Encode
           col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
@@ -202,8 +221,10 @@ export class PostFX {
     r.render(this.bloomVScene, this.orthoCam);
 
     // 3. Final Graded Output to Screen
-    this.finalMat.uniforms.uChroma.value = damageFlash * 0.018 + Math.max(0, speedRatio - 0.65) * 0.008;
+    this.finalMat.uniforms.uChroma.value = damageFlash * 0.018 + Math.max(0, speedRatio - 0.75) * 0.004;
     this.finalMat.uniforms.uNight.value = nightFactor;
+    this.finalMat.uniforms.uSpeed.value = Math.max(0, speedRatio - 0.7) * 0.9;
+    this.finalMat.uniforms.uTime.value = (performance.now() % 10000) * 0.001;
 
     r.setRenderTarget(null);
     r.render(this.finalScene, this.orthoCam);

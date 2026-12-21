@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { useGameStore } from "../entities/store/useGameStore";
 import { CHEAT_LIST } from "../engine/CheatManager";
 import Minimap from "./Minimap.jsx";
+import WorldMap from "./WorldMap.jsx";
+import BusinessPanel from "./BusinessPanel.jsx";
+import GangPanel from "./GangPanel";
+import TouchControls from "./TouchControls";
 import AnimationStudio from "./AnimationStudio.jsx";
 
 export default function HUD() {
@@ -66,7 +70,7 @@ export default function HUD() {
   return (
     <>
       {/* Top-Left Debug + Controls */}
-      <div style={{
+      <div className="hud-info" style={{
         position: "fixed", top: 12, left: 12, padding: "8px 12px",
         background: "rgba(0, 0, 0, 0.65)", color: "#00ff88",
         fontFamily: "monospace", fontSize: "12px", borderRadius: "6px",
@@ -74,7 +78,7 @@ export default function HUD() {
       }}>
         <div>FPS: {fps} | Calls: {drawCalls} | {clockText} | {weatherLabel}</div>
         <div style={{ color: "#bbb", marginTop: 2 }}>
-          F: Car | Space: Jump | V: Melee | C: Crouch | Q: Cover | E: Pickup | 1-4: Guns | /: Cheats
+          F: Car | Space: Jump | V: Melee | Z: Guard | X: Roll | C: Crouch | Q: Cover | E: Pickup | 1-4: Guns | H: Sword | M: Map | J: Business | P: Empire | Y: Rob | /: Cheats
         </div>
         <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
           <button
@@ -119,8 +123,8 @@ export default function HUD() {
       {/* Interactive Cheat Code Console [/ or Enter] */}
       {cheatOpen && (
         <div style={{
-          position: "fixed", bottom: 110, left: "50%", transform: "translateX(-50%)",
-          width: 460, maxWidth: "92vw", background: "rgba(9, 13, 22, 0.94)",
+          position: "fixed", ...(window.innerHeight < 600 ? { top: 8 } : { bottom: 110 }), left: "50%", transform: "translateX(-50%)",
+          maxHeight: "78vh", overflowY: "auto", width: 460, maxWidth: "92vw", background: "rgba(9, 13, 22, 0.94)",
           border: "1px solid rgba(167, 139, 250, 0.5)", borderRadius: 10,
           padding: 12, fontFamily: "monospace", color: "#e2e8f0", zIndex: 60,
           backdropFilter: "blur(8px)",
@@ -145,6 +149,8 @@ export default function HUD() {
             </button>
           </form>
 
+          <button type="button" onClick={() => setCheatOpen(false)}
+            style={{ position: "absolute", top: 4, right: 4, width: 30, height: 26, background: "#7f1d1d", color: "#fff", border: "1px solid #fca5a5", borderRadius: 6, cursor: "pointer", zIndex: 2 }}>✕</button>
           {/* 1-Click Quick Cheat Chips */}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 8 }}>
             {CHEAT_LIST.map((c) => (
@@ -154,7 +160,7 @@ export default function HUD() {
                 title={c.desc}
                 onClick={() => { window.__CHEATS__?.execute(c.code); setCheatOpen(false); }}
                 style={{
-                  padding: "3px 7px", fontSize: 10.5, background: "#1e293b", color: "#cbd5e1",
+                  padding: "6px 9px", fontSize: 11, background: "#1e293b", color: "#cbd5e1",
                   border: "1px solid #334155", borderRadius: 4, cursor: "pointer",
                 }}
               >
@@ -213,7 +219,7 @@ export default function HUD() {
       )}
 
       {!studioOpen && (
-        <div style={{
+        <div className="hud-weapon" style={{
           position: "fixed", bottom: 20, right: 24, padding: "10px 18px",
           background: "rgba(0, 0, 0, 0.72)", color: "#ffffff",
           fontFamily: "monospace", borderRadius: "8px", textAlign: "right",
@@ -229,7 +235,7 @@ export default function HUD() {
             <>
               <div style={{ fontSize: "14px", fontWeight: "bold", color: "#38bdf8" }}>{weaponName}</div>
               <div style={{ fontSize: "12px", color: "#ddd", marginTop: 2 }}>
-                {weaponName === "FREE HANDS" ? "LMB: Punch | RMB: Kick | Space+LMB: Jump Punch" : `AMMO: ${ammo} | V: Melee`}
+                {weaponName === "FREE HANDS" ? "LMB: Punch | RMB: Kick | Space+LMB: Jump Punch" : (weaponName === "KATANA" || weaponName === "BLADE OF THE GODS") ? "LMB: Slash combo | RMB: Heavy | Hold RMB: Slam | Z: Parry | H: Swap" : `AMMO: ${ammo} | R: Reload | V: Melee`}
               </div>
             </>
           )}
@@ -245,7 +251,7 @@ export default function HUD() {
         }}>+</div>
       )}
 
-      <div style={{
+      <div className="hud-health" style={{
         position: "fixed", bottom: 188, left: 20, width: 160, height: 10,
         background: "rgba(0,0,0,0.65)", borderRadius: "4px", overflow: "hidden",
         border: "1px solid rgba(255,255,255,0.25)", pointerEvents: "none",
@@ -281,6 +287,10 @@ export default function HUD() {
 
       <AnimationStudio open={studioOpen} onClose={() => toggleStudio(false)} />
       <Minimap />
+      <WorldMap />
+      <BusinessPanel />
+      <GangPanel />
+      <TouchControls />
     </>
   );
 }

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { CharacterFactory } from './CharacterFactory';
+import { seatSpec, applySeatPose } from './SeatPose';
 
 export const VEHICLE_SPECS = {
   sports:  { name: 'SPORTS COUPE',   category: 'car',   maxSpeed: 48, accel: 25, handling: 3.1, maxHp: 110, radius: 1.9 },
@@ -209,6 +211,7 @@ export class VehicleFactory {
       mirror: new THREE.BoxGeometry(0.20, 0.10, 0.13),
       spoilerWing: new THREE.BoxGeometry(1.98, 0.06, 0.30),
       spoilerStrut: new THREE.BoxGeometry(0.06, 0.26, 0.18),
+      wheelRing: new THREE.TorusGeometry(0.5, 0.075, 6, 16),
       taxiSign: new THREE.BoxGeometry(0.68, 0.22, 0.24),
       siren: new THREE.BoxGeometry(0.52, 0.14, 0.22),
       box: new THREE.BoxGeometry(1, 1, 1),
@@ -249,11 +252,14 @@ export class VehicleFactory {
         metalness: 0.55,
       }),
       glass: new THREE.MeshPhysicalMaterial({
-        color: 0x0b172a,
+        color: 0x6f8fb0,
         flatShading: true,
-        roughness: 0.06,
-        metalness: 0.88,
+        roughness: 0.05,
+        metalness: 0.1,
         clearcoat: 1.0,
+        transparent: true,
+        opacity: 0.14,
+        depthWrite: false,
       }),
       rotor: new THREE.MeshStandardMaterial({
         color: 0x1e242c,
@@ -302,6 +308,23 @@ export class VehicleFactory {
         { geo: g.box, color: trimHex, pos: [0, 1.03, -0.62], scale: [0.84, 0.045, 0.055] },
         { geo: g.box, color: 0x0f172a, pos: [-0.42, 1.03, -0.62], scale: [0.14, 0.058, 0.058] },
         { geo: g.box, color: 0x0f172a, pos: [0.42, 1.03, -0.62], scale: [0.14, 0.058, 0.058] },
+        // detailing: tail cowl, fenders, headlight cowl, brake discs/calipers, chain, plate, pegs, radiator, side panels
+        { geo: g.box, color: colorHex, pos: [0, 0.98, 0.78], rot: [-0.18, 0, 0], scale: [0.30, 0.14, 0.62] },
+        { geo: g.box, color: colorHex, pos: [0, 0.74, 1.02], rot: [0.12, 0, 0], scale: [0.2, 0.05, 0.5] },
+        { geo: g.box, color: colorHex, pos: [0, 0.68, -1.0], rot: [-0.08, 0, 0], scale: [0.2, 0.05, 0.56] },
+        { geo: g.box, color: trimHex, pos: [0, 0.96, -1.06], scale: [0.36, 0.26, 0.22] },
+        { geo: g.cyl, color: 0xcbd5e1, pos: [-0.07, 0.35, -0.96], rot: [0, 0, Math.PI / 2], scale: [0.5, 0.02, 0.5] },
+        { geo: g.box, color: 0xdc2626, pos: [-0.1, 0.5, -0.9], scale: [0.04, 0.1, 0.14] },
+        { geo: g.cyl, color: 0xcbd5e1, pos: [0.07, 0.35, 0.94], rot: [0, 0, Math.PI / 2], scale: [0.42, 0.02, 0.42] },
+        { geo: g.box, color: 0x1f2937, pos: [0.11, 0.4, 0.62], scale: [0.02, 0.04, 0.72] },
+        { geo: g.box, color: 0xf8fafc, pos: [0, 0.66, 1.2], rot: [0.5, 0, 0], scale: [0.18, 0.1, 0.02] },
+        { geo: g.box, color: metalHex, pos: [-0.26, 0.36, 0.08], scale: [0.05, 0.03, 0.22] },
+        { geo: g.box, color: metalHex, pos: [0.26, 0.36, 0.08], scale: [0.05, 0.03, 0.22] },
+        { geo: g.box, color: 0x111827, pos: [0, 0.62, -0.5], scale: [0.3, 0.3, 0.1] },
+        { geo: g.box, color: colorHex, pos: [-0.2, 0.7, -0.1], scale: [0.04, 0.3, 0.7] },
+        { geo: g.box, color: colorHex, pos: [0.2, 0.7, -0.1], scale: [0.04, 0.3, 0.7] },
+        { geo: g.box, color: 0x0f172a, pos: [-0.42, 1.08, -0.62], rot: [0, 0, 0.5], scale: [0.02, 0.14, 0.02] },
+        { geo: g.box, color: 0x0f172a, pos: [0.42, 1.08, -0.62], rot: [0, 0, -0.5], scale: [0.02, 0.14, 0.02] },
       ]),
       m.bodySports
     );
@@ -388,6 +411,22 @@ export class VehicleFactory {
         { geo: g.box, color: trimHex, pos: [-1.15, 0.62, -0.8], rot: [0, 0, 0.28], scale: [0.12, 0.82, 0.14] },
         { geo: g.box, color: trimHex, pos: [1.15, 0.62, -0.8], rot: [0, 0, -0.28], scale: [0.12, 0.82, 0.14] },
         { geo: g.box, color: trimHex, pos: [0, 0.62, 3.6], scale: [0.10, 0.75, 0.12] },
+        // detailing: wing struts, aileron/flap seams, wing-tip lights, tailplane, exhaust stubs, cockpit frame, door seam
+        { geo: g.box, color: trimHex, pos: [-2.1, 0.62, -0.3], rot: [0, 0, 0.62], scale: [0.07, 1.2, 0.1] },
+        { geo: g.box, color: trimHex, pos: [2.1, 0.62, -0.3], rot: [0, 0, -0.62], scale: [0.07, 1.2, 0.1] },
+        { geo: g.box, color: 0x111827, pos: [-3.0, 1.17, -0.35], scale: [2.6, 0.02, 0.04] },
+        { geo: g.box, color: 0x111827, pos: [3.0, 1.17, -0.35], scale: [2.6, 0.02, 0.04] },
+        { geo: g.box, color: 0x111827, pos: [-3.0, 1.17, 0.35], scale: [2.6, 0.02, 0.04] },
+        { geo: g.box, color: 0x111827, pos: [3.0, 1.17, 0.35], scale: [2.6, 0.02, 0.04] },
+        { geo: g.box, color: 0x22c55e, pos: [4.78, 1.1, -0.35], scale: [0.1, 0.1, 0.18] },
+        { geo: g.box, color: 0xef4444, pos: [-4.78, 1.1, -0.35], scale: [0.1, 0.1, 0.18] },
+        { geo: g.cyl, color: 0x94a3b8, pos: [-0.42, 0.98, -2.4], rot: [Math.PI / 2, 0, 0], scale: [0.16, 0.5, 0.16] },
+        { geo: g.cyl, color: 0x94a3b8, pos: [0.42, 0.98, -2.4], rot: [Math.PI / 2, 0, 0], scale: [0.16, 0.5, 0.16] },
+        { geo: g.box, color: 0x0b0f16, pos: [0, 1.32, -0.85], scale: [1.12, 0.06, 0.06] },
+        { geo: g.box, color: 0x0b0f16, pos: [-0.55, 1.78, -0.25], scale: [0.05, 0.6, 2.2] },
+        { geo: g.box, color: 0x0b0f16, pos: [0.55, 1.78, -0.25], scale: [0.05, 0.6, 2.2] },
+        { geo: g.box, color: 0x111827, pos: [0.67, 1.1, 0.3], scale: [0.02, 0.8, 0.04] },
+        { geo: g.box, color: stripeHex, pos: [0, 1.65, -2.0], scale: [1.3, 0.04, 1.1] },
       ]),
       m.bodySports
     );
@@ -488,6 +527,25 @@ export class VehicleFactory {
         { geo: g.box, color: trimHex, pos: [1.05, 0.56, -0.85], rot: [0, 0, 0.24], scale: [0.12, 0.86, 0.12] },
         { geo: g.box, color: trimHex, pos: [-1.05, 0.56, 0.85], rot: [0, 0, -0.24], scale: [0.12, 0.86, 0.12] },
         { geo: g.box, color: trimHex, pos: [1.05, 0.56, 0.85], rot: [0, 0, 0.24], scale: [0.12, 0.86, 0.12] },
+        // detailing: door seams/handles, engine intake + exhaust, boom strut, searchlight, antenna, seats, nose cone
+        { geo: g.box, color: 0x0b0f16, pos: [-0.99, 1.5, -0.2], scale: [0.02, 1.0, 0.03] },
+        { geo: g.box, color: 0x0b0f16, pos: [0.99, 1.5, -0.2], scale: [0.02, 1.0, 0.03] },
+        { geo: g.box, color: 0x0b0f16, pos: [-0.99, 1.5, 0.85], scale: [0.02, 1.0, 0.03] },
+        { geo: g.box, color: 0x0b0f16, pos: [0.99, 1.5, 0.85], scale: [0.02, 1.0, 0.03] },
+        { geo: g.box, color: 0xcbd5e1, pos: [-1.0, 1.55, 0.3], scale: [0.03, 0.05, 0.2] },
+        { geo: g.box, color: 0xcbd5e1, pos: [1.0, 1.55, 0.3], scale: [0.03, 0.05, 0.2] },
+        { geo: g.box, color: 0x0b0f16, pos: [0, 2.75, -0.45], scale: [0.7, 0.32, 0.12] },
+        { geo: g.cyl, color: 0x6b7280, pos: [-0.3, 2.66, 1.2], rot: [Math.PI / 2, 0, 0], scale: [0.14, 0.4, 0.14] },
+        { geo: g.cyl, color: 0x6b7280, pos: [0.3, 2.66, 1.2], rot: [Math.PI / 2, 0, 0], scale: [0.14, 0.4, 0.14] },
+        { geo: g.box, color: trimHex, pos: [0, 2.2, 3.0], rot: [0.3, 0, 0], scale: [0.08, 0.9, 0.08] },
+        { geo: g.cyl, color: 0xe5e7eb, pos: [0, 0.86, -1.1], scale: [0.2, 0.18, 0.2] },
+        { geo: g.cyl, color: 0x14171d, pos: [0, 1.4, -1.55], rot: [0.3, 0, 0], scale: [0.04, 0.3, 0.04] },
+        { geo: g.box, color: 0x2b2f3a, pos: [-0.45, 1.22, -0.9], scale: [0.5, 0.12, 0.5] },
+        { geo: g.box, color: 0x2b2f3a, pos: [0.45, 1.22, -0.9], scale: [0.5, 0.12, 0.5] },
+        { geo: g.box, color: 0x2b2f3a, pos: [-0.45, 1.62, -0.65], scale: [0.5, 0.6, 0.1] },
+        { geo: g.box, color: 0x2b2f3a, pos: [0.45, 1.62, -0.65], scale: [0.5, 0.6, 0.1] },
+        { geo: g.box, color: 0x0b0f16, pos: [0, 1.58, -1.18], scale: [1.6, 0.05, 0.05] },
+        { geo: g.box, color: 0xef4444, pos: [0, 1.86, 3.0], scale: [0.06, 0.06, 0.06] },
       ]),
       m.bodyStandard
     );
@@ -555,6 +613,89 @@ export class VehicleFactory {
     return root;
   }
 
+  // bullet holes / spider-web cracks on the windows; after enough hits the glass shatters
+  static glassHit(mesh, worldPoint) {
+    const ud = mesh?.userData;
+    if (!ud || !ud.glassMesh || ud.glassBroken) return 0;
+    const local = mesh.worldToLocal(worldPoint.clone());
+    const ly = local.y - (ud.liftY || 0);
+    if (ly < 0.75 || ly > 1.6 || Math.abs(local.x) > 1.2 || Math.abs(local.z) > 2.2) return 0;
+    if (!VehicleFactory._crackMat) {
+      const S = 128, c = document.createElement('canvas');
+      c.width = c.height = S;
+      const g = c.getContext('2d');
+      g.strokeStyle = 'rgba(235,245,255,0.95)';
+      g.lineWidth = 1.6;
+      const n = 9 + Math.floor(Math.random() * 4);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * 6.283 + Math.random() * 0.3;
+        let x = S / 2, y = S / 2;
+        g.beginPath(); g.moveTo(x, y);
+        const len = S * (0.28 + Math.random() * 0.2);
+        for (let k = 1; k <= 4; k++) { x += Math.cos(a + (Math.random() - 0.5) * 0.35) * len / 4; y += Math.sin(a + (Math.random() - 0.5) * 0.35) * len / 4; g.lineTo(x, y); }
+        g.stroke();
+      }
+      g.lineWidth = 1;
+      for (let r = 14; r < 46; r += 14) { g.beginPath(); for (let i = 0; i <= 12; i++) { const a = (i / 12) * 6.283, rr = r + (Math.random() - 0.5) * 5; const px = S / 2 + Math.cos(a) * rr, py = S / 2 + Math.sin(a) * rr; i ? g.lineTo(px, py) : g.moveTo(px, py); } g.stroke(); }
+      g.fillStyle = 'rgba(10,14,20,0.95)';
+      g.beginPath(); g.arc(S / 2, S / 2, 3.2, 0, 6.283); g.fill();
+      const tex = new THREE.CanvasTexture(c);
+      VehicleFactory._crackMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+      VehicleFactory._crackGeo = new THREE.PlaneGeometry(0.34, 0.34);
+    }
+    const d = new THREE.Mesh(VehicleFactory._crackGeo, VehicleFactory._crackMat);
+    const sideHit = Math.abs(local.x) > 0.7 && Math.abs(local.x) > Math.abs(local.z) * 0.45;
+    if (sideHit) { const s = Math.sign(local.x); d.position.set(local.x + s * 0.02, local.y, local.z); d.rotation.y = s * Math.PI / 2; }
+    else { const s = local.z < 0.2 ? -1 : 1; d.position.set(local.x, local.y, local.z + s * 0.02); d.rotation.y = s < 0 ? Math.PI : 0; d.rotation.x = s < 0 ? 0.55 : -0.7; }
+    d.rotateZ(Math.random() * 6.28);
+    d.scale.setScalar(0.7 + Math.random() * 0.7);
+    mesh.add(d);
+    ud.glassDecals.push(d);
+    ud.glassHits++;
+    if (ud.glassHits >= 6) { // shatter: pane disappears, cracks fall away
+      ud.glassBroken = true;
+      ud.glassMesh.visible = false;
+      for (const x of ud.glassDecals) x.visible = false;
+      return 2;
+    }
+    return 1;
+  }
+
+  static resetGlass(mesh) {
+    const ud = mesh?.userData;
+    if (!ud || !ud.glassMesh) return;
+    for (const d of ud.glassDecals) d.parent?.remove(d);
+    ud.glassDecals.length = 0;
+    ud.glassHits = 0;
+    ud.glassBroken = false;
+    ud.glassMesh.visible = true;
+  }
+
+  // a REAL character rig (same as the game's NPCs) seated behind the wheel
+  static makeDriver(type = 'sedan', isCop = false, liftY = 0) {
+    const spec = seatSpec(type, liftY);
+    const pick = (a) => a[Math.floor(Math.random() * a.length)];
+    const rig = CharacterFactory.createHumanoid({
+      role: isCop ? 'police' : 'npc',
+      gender: Math.random() < 0.25 ? 'female' : 'male',
+      age: 'adult',
+      job: isCop ? 'police' : 'citizen',
+      shirtColor: isCop ? 0x1e3a8a : pick([0x2563eb, 0x16a34a, 0xdc2626, 0xf59e0b, 0x7c3aed, 0x0f766e, 0xf1f5f9]),
+      pantsColor: pick([0x1f2937, 0x374151, 0x1e3a8a, 0x44403c]),
+      skinColor: pick([0xf1c29b, 0xe0ac82, 0xc6865c, 0x8d5524]),
+      hairColor: pick([0x1c1614, 0x4a3222, 0x222222, 0x7c5030]),
+      hasGlasses: Math.random() < 0.2,
+    });
+    const grp = new THREE.Group();
+    rig.group.position.set(0, -0.46, 0);
+    grp.add(rig.group);
+    applySeatPose(rig, 0);
+    grp.position.set(spec.x, spec.y, spec.z);
+    grp.scale.setScalar(spec.s);
+    grp.userData.rig = rig;
+    return grp;
+  }
+
   static createVehicle(
     type = 'sedan',
     colorHex = 0xe63946,
@@ -592,7 +733,7 @@ export class VehicleFactory {
       // Sculpted Chamfered Automotive Lower Body (with real wheel-arch cutouts!)
       { geo: lowerGeo, color: paintColor, pos: [0, liftY, 0] },
       // Sculpted Aerodynamic Cabin Roof & Pillars
-      { geo: cabinGeo, color: isPolice ? whiteHex : paintColor, pos: [0, liftY, 0] },
+      // (the cabin is now hollow: roof slab + pillars + a real interior, see below)
 
       // Aggressive Front Splitter, Recessed Air Grille & License Plate
       { geo: g.box, color: trimHex, pos: [0, liftY + (isSports ? 0.24 : 0.30), -2.26], scale: [2.04, 0.14, 0.22] },
@@ -613,6 +754,91 @@ export class VehicleFactory {
       { geo: g.mirror, color: trimHex, pos: [1.08, liftY + (isSports ? 0.84 : 0.94), -0.62] },
       { geo: g.doorHandle, color: chromeHex, pos: [1.04, liftY + (isSports ? 0.68 : 0.76), 0.16] },
     ];
+
+    // ---- Hollow cabin: thin roof, pillars, dashboard, seats, wheel -> visible through the glass ----
+    {
+      const cab = isSports ? { z0: -0.86, y0: 0.76, z1: -0.18, y1: 1.23, z2: 0.72, z3: 1.56, y3: 0.82, w: 1.56, belt: 0.8 }
+        : (isSuv || isMonster) ? { z0: -0.92, y0: 0.96, z1: -0.52, y1: 1.62, z2: 1.86, z3: 2.10, y3: 0.96, w: 1.74, belt: 0.98 }
+        : { z0: -0.88, y0: 0.80, z1: -0.42, y1: 1.38, z2: 0.84, z3: 1.34, y3: 0.84, w: 1.62, belt: 0.82 };
+      const roofCol = isPolice ? whiteHex : paintColor;
+      const hx = cab.w / 2 - 0.04;
+      const L = liftY;
+      bodyParts.push({ geo: g.box, color: roofCol, pos: [0, L + cab.y1 - 0.03, (cab.z1 + cab.z2) / 2], scale: [cab.w, 0.08, cab.z2 - cab.z1 + 0.04] });
+      const pillar = (za, ya, zb, yb, x, th = 0.09) => {
+        const dz = zb - za, dy = yb - ya;
+        bodyParts.push({ geo: g.box, color: roofCol, pos: [x, L + (ya + yb) / 2, (za + zb) / 2], rot: [-Math.atan2(dy, dz), 0, 0], scale: [th, th, Math.hypot(dz, dy)] });
+      };
+      for (const sx of [-hx, hx]) {
+        pillar(cab.z0, cab.y0, cab.z1, cab.y1, sx);          // A pillar
+        pillar(cab.z2, cab.y1, cab.z3, cab.y3, sx, 0.12);     // C pillar
+        if (!isSports) bodyParts.push({ geo: g.box, color: roofCol, pos: [sx, L + (cab.belt + cab.y1) / 2, (cab.z1 + cab.z2) / 2 + 0.1], scale: [0.08, cab.y1 - cab.belt, 0.1] }); // B pillar
+      }
+      const dark = 0x23272f, fab = isPolice ? 0x2b2f3a : 0x4a3b30;
+      const by = L + cab.belt;
+      // everything stays below the glass line: seat backs are capped under the roof, dash under the windshield
+      const backH = Math.max(0.22, Math.min(0.5, cab.y1 - 0.16 - cab.belt));
+      const dashZ = cab.z0 + 0.62;
+      bodyParts.push(
+        { geo: g.box, color: dark, pos: [0, by + 0.07, dashZ], scale: [cab.w - 0.22, 0.14, 0.5] },                     // low dashboard
+        { geo: g.box, color: 0x0f1115, pos: [-0.45, by + 0.17, dashZ + 0.12], scale: [0.5, 0.1, 0.16] },                  // instrument hood
+        { geo: g.cyl, color: 0x14171d, pos: [-0.45, by + 0.15, dashZ + 0.3], rot: [0.9, 0, 0], scale: [0.07, 0.3, 0.07] }, // steering column
+        { geo: g.wheelRing, color: 0x0b0d11, pos: [-0.45, by + 0.27, dashZ + 0.3], rot: [-0.75, 0, 0], scale: [0.3, 0.3, 0.3] },  // steering wheel
+        { geo: g.cyl, color: 0x0b0d11, pos: [-0.45, by + 0.27, dashZ + 0.3], rot: [0.8, 0, 0], scale: [0.07, 0.03, 0.07] }, // wheel hub
+        { geo: g.box, color: 0x14171d, pos: [0, by + 0.1, cab.z0 + 1.12], scale: [0.22, 0.14, 0.7] },                   // centre console
+        { geo: g.cyl, color: 0x9ca3af, pos: [0, by + 0.22, cab.z0 + 1.0], scale: [0.04, 0.2, 0.04] },                    // gear stick
+        { geo: g.box, color: 0x0b0d11, pos: [0, cab.y1 + L - 0.2, cab.z0 + 0.5], scale: [0.26, 0.07, 0.04] },            // rear-view mirror
+        { geo: g.box, color: dark, pos: [-hx + 0.04, by + 0.06, (cab.z1 + cab.z2) / 2], scale: [0.06, 0.16, cab.z2 - cab.z1 - 0.2] }, // door cards
+        { geo: g.box, color: dark, pos: [hx - 0.04, by + 0.06, (cab.z1 + cab.z2) / 2], scale: [0.06, 0.16, cab.z2 - cab.z1 - 0.2] },
+        { geo: g.box, color: fab, pos: [-0.45, by + backH + 0.06, cab.z0 + 1.62], scale: [0.26, 0.1, 0.08] },           // headrests
+        { geo: g.box, color: fab, pos: [0.45, by + backH + 0.06, cab.z0 + 1.62], scale: [0.26, 0.1, 0.08] },
+        { geo: g.box, color: fab, pos: [-0.45, by + 0.02, cab.z0 + 1.38], scale: [0.5, 0.1, 0.52] },                  // driver seat cushion
+        { geo: g.box, color: fab, pos: [-0.45, by + backH / 2, cab.z0 + 1.62], scale: [0.5, backH, 0.1], rot: [-0.1, 0, 0] },
+        { geo: g.box, color: fab, pos: [0.45, by + 0.02, cab.z0 + 1.38], scale: [0.5, 0.1, 0.52] },                   // passenger seat
+        { geo: g.box, color: fab, pos: [0.45, by + backH / 2, cab.z0 + 1.62], scale: [0.5, backH, 0.1], rot: [-0.1, 0, 0] },
+        { geo: g.box, color: fab, pos: [0, by + 0.02, cab.z3 - 0.6], scale: [cab.w - 0.24, 0.1, 0.5] },               // rear bench
+        { geo: g.box, color: fab, pos: [0, by + backH / 2, cab.z3 - 0.34], scale: [cab.w - 0.24, backH, 0.1] },
+        { geo: g.box, color: 0x14171d, pos: [0, by - 0.02, (cab.z0 + cab.z3) / 2], scale: [cab.w - 0.1, 0.04, cab.z3 - cab.z0 - 0.3] } // floor
+      );
+    }
+
+    // ---- extra automotive detailing: seams, trims, slats, fog lamps, wipers, antenna, steps ----
+    {
+      const heavy = isSuv || isMonster;
+      const beltY = liftY + (heavy ? 0.98 : isSports ? 0.78 : 0.82);
+      const lowY = liftY + (heavy ? 0.52 : 0.44);
+      const sdx = 1.032;
+      const seams = isSports ? [-0.9, 0.45] : [-0.82, 0.34, 1.28];
+      const dk = 0x0a0d12;
+      for (const sx of [-1, 1]) {
+        for (const sz of seams) bodyParts.push({ geo: g.box, color: dk, pos: [sx * sdx, lowY + 0.14, sz], scale: [0.016, heavy ? 0.52 : 0.46, 0.022] });
+        bodyParts.push({ geo: g.box, color: chromeHex, pos: [sx * 1.03, beltY - 0.05, 0.2], scale: [0.02, 0.03, isSports ? 3.1 : 3.5] }); // chrome beltline
+        bodyParts.push({ geo: g.box, color: dk, pos: [sx * 1.03, lowY - 0.02, 0.1], scale: [0.02, 0.05, 2.7] });                          // lower character line
+        bodyParts.push({ geo: g.box, color: chromeHex, pos: [sx * 1.04, beltY - 0.2, seams[1] + 0.12], scale: [0.03, 0.04, 0.22] });     // door handle (both sides)
+        bodyParts.push({ geo: g.box, color: 0xfff7d6, pos: [sx * 0.82, liftY + (isSports ? 0.36 : 0.4), -2.28], scale: [0.14, 0.07, 0.04] }); // fog lamps
+        bodyParts.push({ geo: g.box, color: 0xb91c1c, pos: [sx * 0.9, liftY + (isSports ? 0.34 : 0.4), 2.27], scale: [0.18, 0.06, 0.03] });  // rear reflectors
+      }
+      bodyParts.push({ geo: g.box, color: dk, pos: [0, liftY + 0.2, 0], scale: [1.9, 0.1, 4.2] });                                          // underbody plank
+      for (let k = 0; k < 4; k++) bodyParts.push({ geo: g.box, color: 0x1a1d24, pos: [0, liftY + (isSports ? 0.4 : 0.5) + k * 0.045, -2.268], scale: [1.1, 0.018, 0.03] }); // grille slats
+      const wy = liftY + (heavy ? 1.02 : isSports ? 0.84 : 0.9);
+      const wz = heavy ? -0.88 : isSports ? -0.74 : -0.7;
+      bodyParts.push(
+        { geo: g.box, color: dk, pos: [-0.3, wy, wz], rot: [0.62, 0, 0.12], scale: [0.5, 0.018, 0.03] },                               // wipers
+        { geo: g.box, color: dk, pos: [0.26, wy, wz], rot: [0.62, 0, 0.12], scale: [0.5, 0.018, 0.03] },
+      );
+      if (!isPolice && !isTaxi) bodyParts.push({ geo: g.cyl, color: dk, pos: [0.72, liftY + (heavy ? 1.9 : isSports ? 1.4 : 1.58), 1.5], scale: [0.02, heavy ? 0.5 : 0.42, 0.02] }); // whip antenna
+      bodyParts.push({ geo: g.box, color: chromeHex, pos: [1.03, beltY - 0.12, 1.62], scale: [0.02, 0.14, 0.14] });                    // fuel cap
+      if (heavy) for (const sx of [-1, 1]) {
+        bodyParts.push({ geo: g.box, color: trimHex, pos: [sx * 1.1, liftY + 0.34, 0.1], scale: [0.22, 0.05, 1.9] });                    // running boards
+        bodyParts.push({ geo: g.box, color: trimHex, pos: [sx * 0.96, liftY + 0.4, -2.28], scale: [0.08, 0.5, 0.08] });                  // bull-bar legs
+      }
+      if (heavy) bodyParts.push({ geo: g.box, color: trimHex, pos: [0, liftY + 0.66, -2.34], scale: [1.9, 0.1, 0.08] });                  // bull-bar rail
+      if (isSports) bodyParts.push(
+        { geo: g.box, color: dk, pos: [0, liftY + 0.86, -1.1], scale: [0.5, 0.025, 0.9] },                                              // hood vent
+        { geo: g.box, color: 0xe5e7eb, pos: [-0.5, liftY + 0.855, -1.1], scale: [0.04, 0.03, 0.9] },
+        { geo: g.box, color: 0xe5e7eb, pos: [0.5, liftY + 0.855, -1.1], scale: [0.04, 0.03, 0.9] },
+      );
+      if (isPolice) bodyParts.push({ geo: g.box, color: 0xfde047, pos: [-0.72, liftY + 1.04, -0.78], scale: [0.14, 0.14, 0.14] });      // A-pillar spotlight
+    }
 
     // Flared Dark Fender Arch Caps over all 4 Wheels
     const archY = liftY + (isSuv || isMonster ? 0.72 : 0.62);
@@ -699,6 +925,7 @@ export class VehicleFactory {
 
     const glassMesh = new THREE.Mesh(mergeVehicleParts(glassParts), m.glass);
     bodyGroup.add(glassMesh);
+    glassMesh.userData.isGlass = true;
 
     // Sculpted Hinged Front Hood (Pops open cleanly on engine damage!)
     const hoodPivot = new THREE.Group();
@@ -723,13 +950,15 @@ export class VehicleFactory {
     const doorMesh = new THREE.Mesh(
       mergeVehicleParts([
         { geo: g.doorPanel, color: isPolice ? whiteHex : paintColor, pos: [0, 0, 0.62] },
-        { geo: g.doorGlass, color: 0x0b172a, pos: [0.05, 0.42, 0.64] },
         { geo: g.doorHandle, color: chromeHex, pos: [-0.06, 0.14, 0.94] },
-        { geo: g.mirror, color: trimHex, pos: [-0.12, 0.28, 0.12] },
+        { geo: g.mirror, color: paintColor, pos: [-0.12, 0.28, 0.12], scale: [0.8, 0.8, 0.8] },
       ]),
       bodyMat
     );
     driverDoorPivot.add(doorMesh);
+    const doorGlassMesh = new THREE.Mesh(g.doorGlass, m.glass);
+    doorGlassMesh.position.set(0.05, 0.42, 0.64);
+    driverDoorPivot.add(doorGlassMesh);
     bodyGroup.add(driverDoorPivot);
 
     // Crisp Recessed Headlights & Wide LED Taillights
@@ -805,7 +1034,16 @@ export class VehicleFactory {
       if (isFront) frontWheelPivots.push(pivot);
     });
 
+    // seated driver (visible through the glass; hidden/shown by whoever owns the car)
+    const driver = VehicleFactory.makeDriver(type, isPolice, liftY);
+    root.add(driver);
+
     root.userData = {
+      driver,
+      glassMesh,
+      glassHits: 0,
+      glassDecals: [],
+      liftY,
       type,
       colorHex: paintColor,
       bodyGroup,

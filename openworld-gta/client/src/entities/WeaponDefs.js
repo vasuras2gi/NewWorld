@@ -17,6 +17,46 @@ export const WEAPON_DEFS = {
     zoomFov: 60,
     ammoPerPickup: Infinity,
   },
+  katana: {
+    id: 'katana',
+    name: 'KATANA',
+    isGun: false,
+    isSword: true,
+    projectileType: 'melee',
+    fireRate: 300,
+    damage: 48,
+    pellets: 1,
+    spread: 0,
+    range: 4.2,
+    recoil: 0,
+    camKick: 0,
+    knockback: 14,
+    zoomFov: 60,
+    ammoPerPickup: Infinity,
+    trail: 0x9be7ff,
+    combo: ['sword_slash_r', 'sword_slash_l', 'sword_thrust', 'sword_rising', 'sword_slash_l', 'sword_spin'],
+    heavy: ['sword_overhead', 'sword_spin'],
+  },
+  broadsword: {
+    id: 'broadsword',
+    name: 'BLADE OF THE GODS',
+    isGun: false,
+    isSword: true,
+    projectileType: 'melee',
+    fireRate: 300,
+    damage: 80,
+    pellets: 1,
+    spread: 0,
+    range: 4.6,
+    recoil: 0,
+    camKick: 0,
+    knockback: 22,
+    zoomFov: 60,
+    ammoPerPickup: Infinity,
+    trail: 0xff9a3c,
+    combo: ['sword_slash_r', 'sword_slash_l', 'sword_overhead', 'sword_rising', 'sword_slash_r', 'sword_spin'],
+    heavy: ['sword_overhead', 'sword_spin', 'heavy_slam'],
+  },
   pistol: {
     id: 'pistol',
     name: '9MM PISTOL',
@@ -143,6 +183,82 @@ export const WEAPON_DEFS = {
     ammoPerPickup: 150,
     muzzleFX: { color: 0xff5500, count: 4, speed: 15, smoke: 1, shellColor: null, flashScale: 1.1 },
   },
+  minigun: {
+    id: 'minigun',
+    name: 'ROTARY MINIGUN',
+    isGun: true,
+    projectileType: 'hitscan',
+    goreSource: 'rifle',
+    tracerColor: 0xfb923c,
+    fireRate: 38,
+    damage: 13,
+    pellets: 1,
+    spread: 0.052,
+    range: 85,
+    recoil: 0.07,
+    camKick: 0.006,
+    knockback: 6,
+    zoomFov: 54,
+    ammoPerPickup: 240,
+    muzzleFX: { color: 0xffa23d, count: 5, speed: 14, smoke: 2, shellColor: 0xfacc15, flashScale: 1.3 },
+  },
+  grenade: {
+    id: 'grenade',
+    name: 'GRENADE LAUNCHER',
+    isGun: true,
+    projectileType: 'rocket',
+    rocketSpeed: 27,
+    goreSource: 'explosion',
+    fireRate: 820,
+    damage: 160,
+    pellets: 1,
+    spread: 0.01,
+    range: 120,
+    recoil: 0.6,
+    camKick: 0.07,
+    knockback: 22,
+    zoomFov: 46,
+    ammoPerPickup: 10,
+    muzzleFX: { color: 0xffb347, count: 14, speed: 10, smoke: 7, shellColor: null, flashScale: 1.7 },
+  },
+  plasma: {
+    id: 'plasma',
+    name: 'PLASMA RIFLE',
+    isGun: true,
+    projectileType: 'hitscan',
+    goreSource: 'fire',
+    tracerColor: 0x22d3ee,
+    fireRate: 130,
+    damage: 36,
+    pellets: 1,
+    spread: 0.01,
+    range: 130,
+    recoil: 0.1,
+    camKick: 0.01,
+    knockback: 13,
+    zoomFov: 46,
+    ammoPerPickup: 70,
+    muzzleFX: { color: 0x22d3ee, count: 8, speed: 12, smoke: 0, shellColor: null, flashScale: 1.25 },
+  },
+  railgun: {
+    id: 'railgun',
+    name: 'RAILGUN',
+    isGun: true,
+    projectileType: 'sniper',
+    goreSource: 'shotgun',
+    tracerColor: 0xf0abfc,
+    fireRate: 1500,
+    damage: 210,
+    pellets: 1,
+    spread: 0.001,
+    range: 320,
+    recoil: 0.7,
+    camKick: 0.07,
+    knockback: 30,
+    zoomFov: 20,
+    ammoPerPickup: 8,
+    muzzleFX: { color: 0xe879f9, count: 20, speed: 22, smoke: 0, shellColor: null, flashScale: 2.0 },
+  },
 };
 
 export const WEAPON_SLOTS = [
@@ -154,6 +270,10 @@ export const WEAPON_SLOTS = [
   'sniper',
   'rpg',
   'flamethrower',
+  'minigun',
+  'grenade',
+  'plasma',
+  'railgun',
 ];
 
 const MATS = {
@@ -166,6 +286,15 @@ const MATS = {
   brass:     new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.35, metalness: 0.78 }),
   scopeLens: new THREE.MeshBasicMaterial({ color: 0x38bdf8 }),
   pilotFlame: new THREE.MeshBasicMaterial({ color: 0x60a5fa, toneMapped: false }),
+  plasmaGlow: new THREE.MeshBasicMaterial({ color: 0x22d3ee, toneMapped: false }),
+  railGlow:   new THREE.MeshBasicMaterial({ color: 0xe879f9, toneMapped: false }),
+  chrome:     new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.2, metalness: 0.95 }),
+  blade:      new THREE.MeshStandardMaterial({ color: 0xe8eef5, roughness: 0.12, metalness: 1.0, emissive: 0x334455, emissiveIntensity: 0.5 }),
+  bladeGod:   new THREE.MeshStandardMaterial({ color: 0xf1e3c4, roughness: 0.15, metalness: 1.0, emissive: 0xff7a1a, emissiveIntensity: 0.7 }),
+  edgeGlow:   new THREE.MeshBasicMaterial({ color: 0xbff4ff, toneMapped: false }),
+  edgeFire:   new THREE.MeshBasicMaterial({ color: 0xffb347, toneMapped: false }),
+  wrap:       new THREE.MeshStandardMaterial({ color: 0x151a2a, roughness: 0.8, metalness: 0.1 }),
+  gold:       new THREE.MeshStandardMaterial({ color: 0xe0a82e, roughness: 0.3, metalness: 0.9 }),
 };
 
 export function buildWeaponMesh(weaponId) {
@@ -188,7 +317,24 @@ export function buildWeaponMesh(weaponId) {
     return m;
   };
 
-  if (weaponId === 'pistol') {
+  if (weaponId === 'katana') {
+    addCyl(0.017, 0.017, 0.26, MATS.wrap, 0, 0, 0.0); // tsuka (wrapped grip)
+    addCyl(0.03, 0.03, 0.012, MATS.gold, 0, 0, -0.14); // tsuba guard
+    addCyl(0.02, 0.02, 0.02, MATS.gold, 0, 0, 0.14); // kashira
+    addBox(0.008, 0.034, 0.88, MATS.blade, 0, 0, -0.58); // blade
+    addBox(0.003, 0.036, 0.84, MATS.edgeGlow, 0, 0, -0.58).scale.set(1, 0.35, 1); // glowing edge line
+    const tip = addBox(0.008, 0.034, 0.07, MATS.blade, 0, 0, -1.04);
+    tip.rotation.y = 0.0;
+    muzzleZ = -1.04;
+  } else if (weaponId === 'broadsword') {
+    addCyl(0.02, 0.02, 0.3, MATS.wrap, 0, 0, 0.02);
+    addCyl(0.034, 0.034, 0.05, MATS.gold, 0, 0, 0.2); // pommel
+    addBox(0.34, 0.03, 0.045, MATS.gold, 0, 0, -0.14); // cross-guard
+    addBox(0.012, 0.075, 1.0, MATS.bladeGod, 0, 0, -0.69); // wide blade
+    addBox(0.004, 0.02, 0.96, MATS.edgeFire, 0, 0, -0.69); // molten fuller
+    addBox(0.012, 0.075, 0.1, MATS.bladeGod, 0, 0, -1.24);
+    muzzleZ = -1.25;
+  } else if (weaponId === 'pistol') {
     addBox(0.05, 0.07, 0.24, MATS.darkSteel, 0, 0.05, -0.07);
     addBox(0.042, 0.12, 0.06, MATS.gunMetal, 0, -0.02, 0.01, 0.22);
     muzzleZ = -0.22;
@@ -235,6 +381,39 @@ export function buildWeaponMesh(weaponId) {
     addCyl(0.036, 0.032, 0.09, MATS.brass, 0, 0.06, -0.66); // Igniter shroud
     addCyl(0.012, 0.012, 0.06, MATS.pilotFlame, 0, 0.02, -0.68, 0); // Blue pilot flame!
     muzzleZ = -0.74;
+  } else if (weaponId === 'minigun') {
+    addBox(0.12, 0.12, 0.3, MATS.darkSteel, 0, 0.04, 0.02);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      addCyl(0.014, 0.014, 0.62, MATS.gunMetal, Math.cos(a) * 0.04, 0.05 + Math.sin(a) * 0.04, -0.42);
+    }
+    addCyl(0.06, 0.06, 0.05, MATS.brass, 0, 0.05, -0.2);
+    addBox(0.07, 0.1, 0.12, MATS.tankRed, 0, -0.07, 0.04); // Ammo drum
+    muzzleZ = -0.74;
+  } else if (weaponId === 'grenade') {
+    addBox(0.07, 0.1, 0.34, MATS.olive, 0, 0.04, -0.02);
+    addCyl(0.055, 0.055, 0.3, MATS.darkSteel, 0, 0.07, -0.3); // Revolver drum
+    addCyl(0.03, 0.03, 0.34, MATS.gunMetal, 0, 0.07, -0.56);
+    addBox(0.04, 0.14, 0.05, MATS.wood, 0, -0.04, 0.0, 0.18);
+    addBox(0.05, 0.08, 0.2, MATS.wood, 0, 0.0, 0.2, -0.12);
+    muzzleZ = -0.74;
+  } else if (weaponId === 'plasma') {
+    addBox(0.07, 0.1, 0.34, MATS.chrome, 0, 0.045, -0.08);
+    addCyl(0.026, 0.02, 0.4, MATS.gunMetal, 0, 0.06, -0.42);
+    addCyl(0.034, 0.034, 0.03, MATS.plasmaGlow, 0, 0.06, -0.28);
+    addCyl(0.034, 0.034, 0.03, MATS.plasmaGlow, 0, 0.06, -0.42);
+    addBox(0.03, 0.14, 0.05, MATS.plasmaGlow, 0, -0.06, -0.1, 0.12); // Energy cell
+    addBox(0.05, 0.09, 0.2, MATS.chrome, 0, 0.02, 0.17);
+    muzzleZ = -0.66;
+  } else if (weaponId === 'railgun') {
+    addBox(0.07, 0.11, 0.42, MATS.darkSteel, 0, 0.05, -0.06);
+    addBox(0.018, 0.03, 0.7, MATS.railGlow, 0.045, 0.09, -0.5); // Twin glowing rails
+    addBox(0.018, 0.03, 0.7, MATS.railGlow, -0.045, 0.09, -0.5);
+    addBox(0.1, 0.02, 0.5, MATS.chrome, 0, 0.065, -0.5);
+    addCyl(0.026, 0.024, 0.24, MATS.darkSteel, 0, 0.15, -0.08);
+    addCyl(0.026, 0.026, 0.015, MATS.railGlow, 0, 0.15, -0.21);
+    addBox(0.052, 0.1, 0.26, MATS.gunMetal, 0, 0.015, 0.22);
+    muzzleZ = -0.88;
   }
 
   return { group, muzzleZ };
