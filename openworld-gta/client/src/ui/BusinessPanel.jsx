@@ -51,7 +51,7 @@ export default function BusinessPanel() {
 
   return (
     <>
-      <div style={{ position: "fixed", top: 12, right: 12, background: "rgba(0,0,0,0.65)", color: "#4ade80", fontFamily: "system-ui", fontWeight: 700, fontSize: 18, padding: "6px 14px", borderRadius: 8, zIndex: 20 }}>
+      <div className="hud-cash" style={{ position: "fixed", top: 12, right: 12, background: "rgba(0,0,0,0.65)", color: "#4ade80", fontFamily: "system-ui", fontWeight: 700, fontSize: 18, padding: "6px 14px", borderRadius: 8, zIndex: 20 }}>
         {money(cash)}
       </div>
       {robbery && (

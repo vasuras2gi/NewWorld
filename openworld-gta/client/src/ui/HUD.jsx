@@ -6,7 +6,14 @@ import WorldMap from "./WorldMap.jsx";
 import BusinessPanel from "./BusinessPanel.jsx";
 import GangPanel from "./GangPanel";
 import TouchControls from "./TouchControls";
-import AnimationStudio from "./AnimationStudio.jsx";
+import { lazy, Suspense } from "react";
+// Animation Studio is a PC-only dev tool: on phones it is never loaded or mounted (saves memory + CPU)
+const IS_TOUCH = (() => {
+  try {
+    return new URLSearchParams(window.location.search).has("touch") || ((navigator.maxTouchPoints || 0) > 0 && window.matchMedia("(pointer: coarse)").matches);
+  } catch { return false; }
+})();
+const AnimationStudio = IS_TOUCH ? null : lazy(() => import("./AnimationStudio.jsx"));
 
 export default function HUD() {
   const fps = useGameStore((s) => s.fps);
@@ -32,6 +39,7 @@ export default function HUD() {
   const cheatInputRef = useRef(null);
 
   const toggleStudio = (nextState) => {
+    if (IS_TOUCH) return;
     setStudioOpen((prev) => {
       const val = typeof nextState === "boolean" ? nextState : !prev;
       if (val) setCheatOpen(false);
@@ -81,7 +89,7 @@ export default function HUD() {
           F: Car | Space: Jump | V: Melee | Z: Guard | X: Roll | C: Crouch | Q: Cover | E: Pickup | 1-4: Guns | H: Sword | M: Map | J: Business | P: Empire | Y: Rob | /: Cheats
         </div>
         <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
-          <button
+          {!IS_TOUCH && <button
             onClick={() => toggleStudio()}
             style={{
               padding: "3px 8px", background: "#0284c7",
@@ -89,7 +97,7 @@ export default function HUD() {
             }}
           >
             {studioOpen ? "Close Anim Studio [B]" : "Anim Studio [B]"}
-          </button>
+          </button>}
           <button
             onClick={() => {
               document.exitPointerLock?.();
@@ -173,7 +181,7 @@ export default function HUD() {
 
       {/* Top-Right Wanted Stars / Crime Heat */}
       {!studioOpen && (
-        <div style={{
+        <div className="hud-wanted" style={{
           position: "fixed", top: 16, right: 24, textAlign: "right",
           pointerEvents: "none", userSelect: "none",
         }}>
@@ -208,7 +216,7 @@ export default function HUD() {
       )}
 
       {promptText && mode === "foot" && !studioOpen && !cheatOpen && (
-        <div style={{
+        <div className="hud-prompt" style={{
           position: "fixed", bottom: 90, left: "50%", transform: "translateX(-50%)",
           padding: "7px 16px", background: "rgba(0,0,0,0.75)", color: "#fde047",
           fontFamily: "monospace", fontSize: "13px", borderRadius: "6px",
@@ -285,7 +293,11 @@ export default function HUD() {
         </div>
       )}
 
-      <AnimationStudio open={studioOpen} onClose={() => toggleStudio(false)} />
+      {AnimationStudio && studioOpen && (
+        <Suspense fallback={null}>
+          <AnimationStudio open={studioOpen} onClose={() => toggleStudio(false)} />
+        </Suspense>
+      )}
       <Minimap />
       <WorldMap />
       <BusinessPanel />

@@ -7,7 +7,7 @@ import { WEAPON_SLOTS, WEAPON_DEFS } from "../entities/WeaponDefs";
 //  understands, so combat, cover, cars, business, gang commands... all work with touch.
 //   ON FOOT        left stick + right-side camera drag, FIRE / AIM / JUMP / CROUCH / ROLL / RELOAD,
 //                  weapon bar (prev / next / full weapon grid), ENTER CAR
-//   CAR (3rd)      steer left / right buttons + brake & accelerator pedals
+//   CAR (3rd)      brake + gas pedals on the left thumb, steer buttons on the right thumb
 //   CAR (1st)      steering wheel (drag to turn) + brake & accelerator pedals  (doctor-driving style)
 //   HELI / PLANE   stick + UP / DOWN / BOOST
 //  Shown automatically on touch devices; open  ?touch=1  to test on a PC.
@@ -32,7 +32,10 @@ body.touch .hud-info{display:none !important}
 body.touch.show-info .hud-info{display:block !important;top:56px !important;left:10px !important;max-width:62vw;z-index:90 !important;font-size:10px !important}
 body.touch .hud-minimap{bottom:auto !important;top:8px !important;left:8px !important;transform:scale(.6);transform-origin:top left}
 body.touch .hud-health{bottom:auto !important;top:104px !important;left:8px !important;width:96px !important}
-body.touch .hud-weapon{bottom:auto !important;right:auto !important;top:52px !important;left:50% !important;transform:translateX(-50%) !important;padding:4px 10px !important}
+body.touch .hud-weapon{bottom:auto !important;left:auto !important;right:8px !important;top:128px !important;transform:none !important;padding:3px 8px !important;font-size:11px}
+body.touch .hud-cash{top:96px !important;right:8px !important;font-size:12px !important;padding:2px 8px !important}
+body.touch .hud-wanted{top:94px !important;right:92px !important;transform:scale(.6);transform-origin:top right}
+body.touch .hud-prompt{bottom:auto !important;top:48px !important;left:112px !important;transform:none !important;font-size:10px !important;padding:3px 8px !important;max-width:40vw;white-space:normal !important;opacity:.92}
 body.touch .hud-weapon div:nth-child(2){display:none}
 `;
 
@@ -348,21 +351,22 @@ export default function TouchControls() {
           </>
         )}
 
-        {/* car, third person: steer left / right */}
-        {driving && !wheelMode && (
-          <>
-            <Btn label="◀" size={104} style={{ left: 26, bottom: 30, borderRadius: 22, fontSize: 34 }} {...K("KeyA")} />
-            <Btn label="▶" size={104} style={{ left: 142, bottom: 30, borderRadius: 22, fontSize: 34 }} {...K("KeyD")} />
-          </>
-        )}
-        {/* car, first person: steering wheel */}
-        {wheelMode && <Wheel style={{ left: 26, bottom: 14 }} />}
+        {/* car: pedals on the LEFT thumb, steering on the RIGHT thumb */}
         {driving && (
           <>
-            <Btn label="HAND BRAKE" size={56} style={{ left: 30, bottom: wheelMode ? 216 : 150, fontSize: 9 }} {...K("Space")} />
-            <Btn label="NITRO" size={52} style={{ left: 94, bottom: wheelMode ? 216 : 150 }} {...K("ShiftLeft")} />
+            <Btn label="BRAKE / REVERSE" size={96} style={{ left: 22, bottom: 24, width: 92, height: 116, borderRadius: 20, fontSize: 12, background: "rgba(185,28,28,0.5)", borderColor: "#f87171" }} {...K("KeyS")} />
+            <Btn label="GAS" size={96} style={{ left: 122, bottom: 24, width: 96, height: 168, borderRadius: 20, fontSize: 15, background: "rgba(21,128,61,0.5)", borderColor: "#4ade80" }} {...K("KeyW")} />
+            <Btn label="HAND BRAKE" size={52} style={{ left: 28, bottom: 154, fontSize: 9 }} {...K("Space")} />
+            <Btn label="NITRO" size={52} style={{ left: 232, bottom: 40 }} {...K("ShiftLeft")} />
           </>
         )}
+        {driving && !wheelMode && (
+          <>
+            <Btn label="◀" size={108} style={{ right: 142, bottom: 26, borderRadius: 22, fontSize: 34 }} {...K("KeyA")} />
+            <Btn label="▶" size={108} style={{ right: 24, bottom: 26, borderRadius: 22, fontSize: 34 }} {...K("KeyD")} />
+          </>
+        )}
+        {wheelMode && <Wheel style={{ right: 24, bottom: 14 }} />}
         {air && (
           <>
             <Btn label="BOOST" size={52} style={{ left: joyLeft + 4, bottom: 188 }} {...K("ShiftLeft")} />
@@ -390,22 +394,21 @@ export default function TouchControls() {
 
         {inCar && (
           <>
-            {driving ? (
-              <>
-                <Btn label="ACCEL" size={96} style={{ right: 26, bottom: 24, width: 92, height: 150, borderRadius: 20, fontSize: 14, background: "rgba(21,128,61,0.5)", borderColor: "#4ade80" }} {...K("KeyW")} />
-                <Btn label="BRAKE / REVERSE" size={96} style={{ right: 132, bottom: 24, width: 92, height: 110, borderRadius: 20, fontSize: 12, background: "rgba(185,28,28,0.5)", borderColor: "#f87171" }} {...K("KeyS")} />
-              </>
-            ) : (
+            {air && (
               <>
                 <Btn label="UP" size={70} style={{ right: 30, bottom: 120 }} {...K("Space")} />
                 <Btn label="DOWN" size={70} style={{ right: 30, bottom: 36 }} {...K("KeyC")} />
               </>
             )}
-            <Btn label="GEAR +" size={46} style={{ right: 26, bottom: 190 }} {...T("KeyE")} />
-            <Btn label="GEAR -" size={46} style={{ right: 80, bottom: 190 }} {...T("KeyQ")} />
-            <Btn label="GEARBOX" size={46} style={{ right: 134, bottom: 190, fontSize: 9 }} {...T("KeyM")} />
-            <Btn label="VIEW" size={50} style={{ right: 240, bottom: 40 }} {...T("Tab")} />
-            <Btn label="EXIT CAR" size={58} style={{ right: 240, bottom: 100, fontSize: 10, borderColor: "#4ade80" }} {...T("KeyF")} />
+            {driving && (
+              <>
+                <Btn label="GEAR +" size={44} style={{ right: 24, bottom: wheelMode ? 214 : 148 }} {...T("KeyE")} />
+                <Btn label="GEAR -" size={44} style={{ right: 76, bottom: wheelMode ? 214 : 148 }} {...T("KeyQ")} />
+                <Btn label="GEARBOX" size={44} style={{ right: 128, bottom: wheelMode ? 214 : 148, fontSize: 8 }} {...T("KeyM")} />
+              </>
+            )}
+            <Btn label="VIEW" size={50} style={{ right: air ? 120 : 246, bottom: 40 }} {...T("Tab")} />
+            <Btn label="EXIT CAR" size={58} style={{ right: air ? 120 : 246, bottom: 100, fontSize: 10, borderColor: "#4ade80" }} {...T("KeyF")} />
           </>
         )}
 
