@@ -151,7 +151,7 @@ export default function OnlinePanel() {
                   {O.gang && (
                     <>
                       <div style={{ color: "#94a3b8", fontSize: 12 }}>{O.gang.members.length}/{O.gang.max} members · treasury ${O.gang.treasury.toLocaleString()} · world {O.gang.worldId.toUpperCase()}</div>
-                      <div style={{ color: "#94a3b8", fontSize: 12 }}>territory {O.gang.districts}/{O.gang.districtCap} districts · income ${O.gang.income.toLocaleString()}/min</div>
+                      <div style={{ color: "#94a3b8", fontSize: 12 }}>territory {O.gang.districts ?? 0}/{O.gang.districtCap ?? 0} districts · income ${(O.gang.income ?? 0).toLocaleString()}/min</div>
                       {O.districts.filter((d) => O.owners[d.id] && O.owners[d.id][0] === O.gang.id).length > 0 && (
                         <div style={{ color: "#c4b5fd", fontSize: 12, margin: "2px 0 6px" }}>
                           {O.districts.filter((d) => O.owners[d.id] && O.owners[d.id][0] === O.gang.id).map((d) => d.name).join(" · ")}

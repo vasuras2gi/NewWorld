@@ -104,8 +104,8 @@ export class NetworkManager {
       this._clearRemote();
       st.patch({
         status: 'online', error: '', you: h.you, world: h.world, gang: h.gang, invites: h.invites, chat: [],
-        districts: h.districts.map(([id, name, region, value, x, z, size]) => ({ id, name, region, value, x, z, size })),
-        owners: h.territory, cap: h.cap, capture: null,
+        districts: (h.districts || []).map(([id, name, region, value, x, z, size]) => ({ id, name, region, value, x, z, size })),
+        owners: h.territory || {}, cap: h.cap || 0, capture: null,
       });
     });
     s.on('territory', (o) => st.patch({ owners: o, capture: null }));
