@@ -2193,14 +2193,18 @@ export class GameEngine {
       } else if (e.code === "BracketLeft") this.adjustCamZoom(-0.12);
       else if (e.code === "BracketRight") this.adjustCamZoom(0.12);
       else if (e.code === "KeyO") this.toggleCinematic();
-      else if (e.code === "KeyK" && !e.repeat && this.mode === "foot") {
-        // K: mount / swap / remove the sight on the current gun
+      else if ((e.code === "KeyI" || e.code === "KeyL") && !e.repeat && this.mode === "foot") {
+        // I: attach / remove the SCOPE   L: attach / remove the RED DOT   (the gun falls back to its iron sights)
         const def = this.player.getActiveWeaponDef();
         if (!def.isGun) return;
-        const o = this.player.cycleOptic();
-        const names = { iron: "IRON SIGHTS", dot: "RED DOT SIGHT", scope: def.id === "sniper" ? "8x SNIPER SCOPE" : "4x SCOPE" };
-        this.showToast(o ? `${def.name}: ${names[o]}` : `${def.name}: NO OPTIC MOUNT`);
-        this.audio?.ui?.();
+        const kind = e.code === "KeyI" ? "scope" : "dot";
+        const label = kind === "scope" ? (def.id === "sniper" ? "8x SNIPER SCOPE" : "4x SCOPE") : "RED DOT SIGHT";
+        const r = this.player.toggleOptic(kind);
+        if (r.changed) {
+          this.showToast(r.attached ? `${def.name}: ${label} ATTACHED` : `${def.name}: ${label} REMOVED - IRON SIGHTS`);
+          this.audio?.ui?.();
+        } else if (r.reason === "builtin") this.showToast(`${def.name}: SCOPE IS BUILT IN`);
+        else this.showToast(`${def.name} CANNOT TAKE A ${kind === "scope" ? "SCOPE" : "RED DOT"}`);
       }
     };
     window.addEventListener("keydown", this.onKeyDown);
@@ -3543,7 +3547,7 @@ export class GameEngine {
           this.police.crimeHeat,
           this.mode,
           wDef.name,
-          this.player.getAmmo(),
+          this.player.getAmmo() + (this.player.sightLabel() ? `  [${this.player.sightLabel()}]` : ""),
           this.player.comboCount,
           this.currentPrompt,
           areaAndWeather,

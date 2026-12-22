@@ -1183,7 +1183,8 @@ export class NPCManager {
       if (npc.isArmed && npc.state === "aggro") npc.seekCover = true;
     }
 
-    if (npc.state === "evade_roll" && npc.rollTimer > 0.14 && hitZone !== "car") {
+    // only melee can be rolled away from: bullets are too fast to dodge (they used to pass straight through rolling NPCs)
+    if (isMelee && npc.state === "evade_roll" && npc.rollTimer > 0.14 && hitZone !== "car") {
       return { blocked: false, dodged: true };
     }
     if (isMelee && (npc.dodgeUntil || 0) > (this.clock || 0)) {

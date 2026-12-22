@@ -108,7 +108,7 @@ export default function HUD() {
       }}>
         <div>FPS: {fps} | Calls: {drawCalls} | {clockText} | {weatherLabel}</div>
         <div style={{ color: "#bbb", marginTop: 2 }}>
-          F: Car | Space: Jump | V: Melee | Z: Guard | X: Roll | C: Crouch | Q: Cover | E: Pickup | 1-0: Guns (2/4/5 again = more guns) | K: Sight / Scope | H: Sword | PARKOUR: run into walls/crates (vault, climb) • jump at ledge = grab • jump twice = flip • sprint + C = slide • Jump while climbing = leap (A/D = sideways) • sprint-jump beside wall = wall-run • Jump+Back on wall = kick • C = drop | M: Map | J: Business | P: Empire | Y: Rob | /: Cheats
+          F: Car | Space: Jump | V: Melee | Z: Guard | X: Roll | C: Crouch | Q: Cover | E: Pickup | 1-0: Guns (2/4/5 again = more guns) | I: Scope on/off | L: Red dot on/off | H: Sword | PARKOUR: run into walls/crates (vault, climb) • jump at ledge = grab • jump twice = flip • sprint + C = slide • Jump while climbing = leap (A/D = sideways) • sprint-jump beside wall = wall-run • Jump+Back on wall = kick • C = drop | M: Map | J: Business | P: Empire | Y: Rob | /: Cheats
         </div>
         <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
           {!IS_TOUCH && <button
@@ -275,7 +275,7 @@ export default function HUD() {
             <>
               <div style={{ fontSize: "14px", fontWeight: "bold", color: "#38bdf8" }}>{weaponName}</div>
               <div style={{ fontSize: "12px", color: "#ddd", marginTop: 2 }}>
-                {weaponName === "FREE HANDS" ? "LMB: Punch | RMB: Kick | Space+LMB: Jump Punch" : (weaponName === "KATANA" || weaponName === "BLADE OF THE GODS") ? "LMB: Slash combo | RMB: Heavy | Hold RMB: Slam | Z: Parry | H: Swap" : `AMMO: ${ammo} | R: Reload | K: Sight | V: Melee`}
+                {weaponName === "FREE HANDS" ? "LMB: Punch | RMB: Kick | Space+LMB: Jump Punch" : (weaponName === "KATANA" || weaponName === "BLADE OF THE GODS") ? "LMB: Slash combo | RMB: Heavy | Hold RMB: Slam | Z: Parry | H: Swap" : `AMMO: ${ammo} | R: Reload | I: Scope | L: Red dot | V: Melee`}
               </div>
             </>
           )}

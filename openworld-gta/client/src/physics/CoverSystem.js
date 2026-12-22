@@ -50,8 +50,20 @@ export class CoverSystem {
     const tmax = Math.min(Math.max(tx1, tx2), Math.max(tz1, tz2));
 
     if (tmax >= 0 && tmin <= tmax && tmin > 0.05) {
-      const hitY = origin.y + dir.y * tmin;
-      if (hitY >= 0 && hitY <= 52) return tmin;
+      // honour the box's real height: a bench / planter / low wall (maxY ~1 m) must not swallow bullets that pass over it,
+      // and a deck / awning (minY > 0) must not block shots fired under it
+      const lo = box.minY !== undefined ? box.minY : -1;
+      const hi = box.maxY !== undefined ? box.maxY : (box.top !== undefined ? box.top : 52);
+      const dy = dir.y;
+      let enter = tmin;
+      if (Math.abs(dy) < 1e-6) {
+        const y = origin.y;
+        return y >= lo && y <= hi ? tmin : Infinity;
+      }
+      const ta = (lo - origin.y) / dy, tb = (hi - origin.y) / dy;
+      enter = Math.max(tmin, Math.min(ta, tb));
+      const exit = Math.min(tmax, Math.max(ta, tb));
+      if (enter <= exit && exit > 0.05) return Math.max(enter, 0.05);
     }
     return Infinity;
   }

@@ -288,6 +288,25 @@ export class Player {
     return list.includes(o) ? o : list[0];
   }
 
+  // attach / remove one kind of sight. Returns { optic, changed, reason }
+  toggleOptic(kind) {
+    const id = this.activeWeapon;
+    const list = WEAPON_DEFS[id]?.optics;
+    if (!list || !list.includes(kind)) return { optic: this.getOptic(id), changed: false, reason: "unsupported" };
+    const cur = this.getOptic(id);
+    const next = cur === kind ? "iron" : kind;
+    if (next === "iron" && !list.includes("iron")) return { optic: cur, changed: false, reason: "builtin" };
+    this.optics[id] = next;
+    setWeaponOptic(this.weaponMeshes[id], next);
+    return { optic: next, changed: true, attached: next === kind };
+  }
+
+  sightLabel() {
+    const def = this.getActiveWeaponDef();
+    if (!def.isGun || !def.optics || def.optics.length < 2) return "";
+    return { iron: "IRON", dot: "RED DOT", scope: "SCOPE" }[this.getOptic()] || "";
+  }
+
   cycleOptic() {
     const id = this.activeWeapon;
     const list = WEAPON_DEFS[id]?.optics;
