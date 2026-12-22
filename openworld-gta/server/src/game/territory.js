@@ -98,7 +98,7 @@ export class Territory {
         const d = districtAt(s.x, s.z);
         if (!d) continue;
         inDistrict.set(s, d);
-        if (!s.gang || st.owners.has(d.id)) continue;
+        if (!s.gang || s.dead || st.owners.has(d.id)) continue;
         let m = presence.get(d.id);
         if (!m) presence.set(d.id, (m = new Map()));
         let e = m.get(s.gang.id);

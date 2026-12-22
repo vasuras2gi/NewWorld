@@ -342,6 +342,8 @@ export class GameEngine {
     });
     this.weapons.lifeTargets = () => this.getLifeTargets();
     this.network = new NetworkManager(this.scene);
+    this.weapons.remoteTargets = () => this.network.getShootables();
+    this.weapons.onRemoteHit = (sid, w, z, n) => this.network.reportHit(sid, w, z, n);
 
     // Starter Weapon Arsenal Pickups right outside spawn
     this.pickups.spawn({ x: -3.5, z: 33 }, "pistol");
@@ -1193,6 +1195,7 @@ export class GameEngine {
     if (this.playerHealth <= 0) {
       this.isWasted = true;
       this.wastedTimer = 3.2;
+      this.network?.notifyDied();
       this.carjackSeq = null;
       this.finisherSeq = null;
       this.car.setFirstPersonView(false);
@@ -2523,6 +2526,7 @@ export class GameEngine {
       if (this.wastedTimer <= 0) {
         this.isWasted = false;
         this.playerHealth = 100;
+        this.network?.notifyRespawned();
         BloodFX.clear(this.player.rig);
         this.slowMoTimer = 0;
         this.timeScale = 1.0;

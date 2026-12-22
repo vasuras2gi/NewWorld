@@ -53,6 +53,27 @@ function DistrictHUD() {
   );
 }
 
+// top-right: kills / deaths and the latest eliminations in this world
+function KillFeed() {
+  const feed = useOnline((s) => s.feed);
+  const combat = useOnline((s) => s.combat);
+  const [now, setNow] = useState(0);
+  useEffect(() => { const i = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(i); }, []);
+  const rows = feed.filter((f) => now - f.t < 9000 || now === 0);
+  return (
+    <div style={{ position: "fixed", top: 96, right: 12, zIndex: 17, fontFamily: "system-ui", fontSize: 12, color: "#e5e7eb", textAlign: "right", pointerEvents: "none" }}>
+      {combat && <div style={{ color: "#94a3b8", marginBottom: 2 }}>K {combat.kills} / D {combat.deaths}</div>}
+      {rows.map((f, i) => (
+        <div key={f.t + "_" + i} style={{ background: "rgba(0,0,0,0.5)", borderRadius: 4, padding: "2px 8px", marginTop: 2 }}>
+          <b style={{ color: f.kt ? tagCss(f.kt) : "#e5e7eb" }}>{f.k ? `${f.kt ? `[${f.kt}] ` : ""}${f.k}` : "world"}</b>
+          <span style={{ color: "#f87171" }}> {f.w ? `» ${f.w} »` : "killed"} </span>
+          <b style={{ color: f.vt ? tagCss(f.vt) : "#e5e7eb" }}>{f.vt ? `[${f.vt}] ` : ""}{f.v}</b>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function OnlinePanel() {
   const O = useOnline();
   const net = () => window.__NET__;
@@ -91,6 +112,7 @@ export default function OnlinePanel() {
   return (
     <>
       {O.status === "online" && <DistrictHUD />}
+      {O.status === "online" && <KillFeed />}
       {O.status === "online" && !O.open && O.chat.length > 0 && (
         <div style={{ position: "fixed", left: 12, bottom: 12, zIndex: 18, maxWidth: 380, background: "rgba(0,0,0,0.45)", borderRadius: 8, padding: "6px 10px", fontFamily: "system-ui", fontSize: 12, color: "#e5e7eb", pointerEvents: "none" }}>
           {O.chat.slice(-4).map((m, i) => (

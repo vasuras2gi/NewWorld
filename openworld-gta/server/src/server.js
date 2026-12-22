@@ -7,6 +7,7 @@ import { createStore } from './store/index.js';
 import { WorldManager } from './game/worlds.js';
 import { attachGameSocket } from './sockets/gameSocket.js';
 import { Territory } from './game/territory.js';
+import { Combat } from './game/combat.js';
 import { hashPassword, verifyPassword, newToken, hashToken } from './auth.js';
 import { validUsername, validPassword, RULES } from './game/rules.js';
 
@@ -67,15 +68,17 @@ export async function startServer({ port = process.env.PORT || 5000, quiet = fal
   const server = http.createServer(app);
   const io = new Server(server, { cors: corsOpt, maxHttpBufferSize: 4096, pingInterval: 10_000, pingTimeout: 15_000 });
   const territory = new Territory(store, worlds, io);
-  const game = attachGameSocket(io, store, worlds, territory);
+  const combat = new Combat(store, worlds, io);
+  const game = attachGameSocket(io, store, worlds, territory, combat);
   territory.start();
+  combat.start();
 
   await new Promise((r) => server.listen(port, r));
   const actual = server.address().port;
   if (!quiet) console.log(`Game server on :${actual} (store=${store.kind}, worlds hold ${RULES.MAX_PLAYERS_PER_WORLD}, ${RULES.MAX_GANGS_PER_WORLD} gangs)`);
   return {
-    port: actual, store, worlds, io, game, territory,
-    async stop() { territory.stop(); game.stop(); io.close(); await new Promise((r) => server.close(r)); await store.close(); },
+    port: actual, store, worlds, io, game, territory, combat,
+    async stop() { combat.stop(); territory.stop(); game.stop(); io.close(); await new Promise((r) => server.close(r)); await store.close(); },
   };
 }
 

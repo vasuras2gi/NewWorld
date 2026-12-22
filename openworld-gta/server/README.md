@@ -27,3 +27,15 @@ Server -> client: `capture`, `territory`, `territory:update`, `gang:income`, `he
 ## Not built yet
 Businesses on districts, raids, combat/damage authority, interiors sync,
 binary packets, horizontal scaling (one process holds all worlds).
+
+## Combat (server-authoritative)
+
+The server owns hp, damage, death and rewards (`src/game/combat.js`, weapon table in `src/game/weapons.json`,
+generated from the client's `WeaponDefs.js`). The server has no map geometry, so the client reports *which player a shot hit*
+(`hit {t, w, z, n}`); the server validates weapon, range (from the positions it knows), fire rate, team (no friendly fire),
+spawn protection and liveness, then computes the damage itself.
+
+- Events in: `hit`, `died` (client died to NPC/police/etc.), `respawned`.
+- Events out: `hurt`, `hitmark`, `hp`, `stats`, `kill` (world feed). Snapshots set flag bit 4 for dead players.
+- Dead players cannot move, shoot or capture. Server auto-revives after 10 s. Kills pay $100 and are persisted.
+- Not yet covered: explosives, flamethrower, melee. Line-of-sight is trusted to the client (no server map).

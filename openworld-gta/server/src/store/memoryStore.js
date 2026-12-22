@@ -17,7 +17,7 @@ export function createMemoryStore() {
     async createAccount({ username, salt, hash }) {
       const key = username.toLowerCase();
       for (const a of accounts.values()) if (a.key === key) return null;
-      const a = { id: id(), key, username, salt, hash, tokenHash: null, gangId: null, role: null, worldId: null, cash: 2500, createdAt: Date.now() };
+      const a = { id: id(), key, username, salt, hash, tokenHash: null, gangId: null, role: null, worldId: null, cash: 2500, kills: 0, deaths: 0, createdAt: Date.now() };
       accounts.set(a.id, a);
       return clone(a);
     },

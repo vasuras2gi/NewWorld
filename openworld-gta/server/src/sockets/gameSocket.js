@@ -6,7 +6,7 @@ const finite = (...v) => v.every((n) => typeof n === 'number' && Number.isFinite
 const clean = (s, n) => String(s).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, n);
 const roleRank = (r) => ROLES.indexOf(r);
 
-export function attachGameSocket(io, store, worlds, territory) {
+export function attachGameSocket(io, store, worlds, territory, combat) {
   const online = new Map(); // accountId -> session
 
   // ---------------------------------------------------------------- helpers
@@ -81,6 +81,7 @@ export function attachGameSocket(io, store, worlds, territory) {
       gang: null,
     };
     online.set(account.id, s);
+    combat.init(s);
 
     try {
       let worldId = account.worldId;
@@ -105,6 +106,7 @@ export function attachGameSocket(io, store, worlds, territory) {
       territory: territory.snapshot(s.world.id),
       cap: maxDistrictsPerGang(),
       you: { id: account.id, username: account.username, cash: account.cash, sid: s.sid },
+      combat: combat.stats(s),
       world: { id: s.world.id, players: s.world.size, cap: RULES.MAX_PLAYERS_PER_WORLD },
       gang: account.gangId ? await gangState(account.gangId) : null,
       invites: await invitesFor(account.id),
@@ -112,7 +114,7 @@ export function attachGameSocket(io, store, worlds, territory) {
 
     // ------------------------------------------------------------ movement
     socket.on('move', (m) => {
-      if (!s.world || !Array.isArray(m) || m.length < 5) return;
+      if (!s.world || s.dead || !Array.isArray(m) || m.length < 5) return;
       const now = Date.now();
       if (now - s.moveWin > 1000) { s.moveWin = now; s.moveCnt = 0; }
       if (++s.moveCnt > RULES.MOVE_PER_SEC) return;
@@ -129,6 +131,14 @@ export function attachGameSocket(io, store, worlds, territory) {
       s.seq++;
       s.world.moved(s);
     });
+
+    // ------------------------------------------------------------ combat
+    socket.on('hit', (m, ack) => {
+      const r = combat.hit(s, m);
+      if (typeof ack === 'function') ack(r);
+    });
+    socket.on('died', () => combat.localDeath(s));
+    socket.on('respawned', () => combat.revive(s));
 
     // ------------------------------------------------------------ chat
     socket.on('chat', (msg, ack) => {
@@ -323,12 +333,12 @@ export function attachGameSocket(io, store, worlds, territory) {
           if (!s.known.has(o.sid)) {
             s.known.add(o.sid);
             info.push([o.sid, o.account.username, o.gang ? o.gang.tag : '']);
-            p.push([o.sid, r1(o.x), r1(o.y), r1(o.z), r2(o.ry), o.fl]);
+            p.push([o.sid, r1(o.x), r1(o.y), r1(o.z), r2(o.ry), o.dead ? o.fl | 4 : o.fl]);
             s.sent.set(o.sid, o.seq);
           } else if (s.sent.get(o.sid) !== o.seq) {
             const far = o._d2 > RULES.AOI_FAR * RULES.AOI_FAR;
             if (far && (tick & 1)) continue; // far players: half rate
-            p.push([o.sid, r1(o.x), r1(o.y), r1(o.z), r2(o.ry), o.fl]);
+            p.push([o.sid, r1(o.x), r1(o.y), r1(o.z), r2(o.ry), o.dead ? o.fl | 4 : o.fl]);
             s.sent.set(o.sid, o.seq);
           }
         }

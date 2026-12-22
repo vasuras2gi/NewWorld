@@ -470,6 +470,7 @@ export class WeaponSystem {
     const isSniper = def.projectileType === 'sniper';
     let shotCrimeSev = 0;
     let shotCrimeType = 'minor';
+    const remoteHits = new Map();
 
     for (let p = 0; p < def.pellets; p++) {
       this.rayDir.copy(this.baseDir);
@@ -544,6 +545,22 @@ export class WeaponSystem {
         }
       }
 
+      let hitRemote = null;
+      if (this.remoteTargets) {
+        const rl = this.remoteTargets();
+        for (let i = 0; i < rl.length; i++) {
+          const res = this.rayTestCharacter(this.rayOrigin, this.rayDir, hitDist, rl[i].pos, rl[i].ry, false);
+          if (res) {
+            hitDist = res.dist;
+            hitZone = res.zone;
+            hitRemote = rl[i];
+            hitNpc = null;
+            hitOfficerUnit = null;
+            hitType = 'remote';
+          }
+        }
+      }
+
       this.hitPoint.copy(this.rayOrigin).addScaledVector(this.rayDir, hitDist);
       this.bulletDir.subVectors(this.hitPoint, this.muzzlePos);
       const travelDist = this.bulletDir.length() || 1;
@@ -612,6 +629,14 @@ export class WeaponSystem {
         this.spawnBlood(this.hitPoint.x, this.hitPoint.y, this.hitPoint.z, this.rayDir, hitExtra.kind === 'monster' ? 6 : (hitZone === 'head' ? 16 : 9));
         hitExtra.onHit(finalDamage, this.rayDir, hitZone);
         shotCrimeSev = Math.max(shotCrimeSev, hitExtra.kind === 'human' ? 10 : 0);
+      } else if (hitType === 'remote' && hitRemote) {
+        // another real player: show blood now, the SERVER decides the damage from the reported hit
+        this.spawnBlood(this.hitPoint.x, this.hitPoint.y, this.hitPoint.z, this.rayDir, isSniper || hitZone === 'head' ? 16 : 8);
+        let e = remoteHits.get(hitRemote.sid);
+        if (!e) { e = { n: 0, zones: {} }; remoteHits.set(hitRemote.sid, e); }
+        e.n++;
+        e.zones[hitZone] = (e.zones[hitZone] || 0) + 1;
+        shotCrimeSev = Math.max(shotCrimeSev, 8);
       } else if (hitType === 'surface') {
         this.onSurfaceHit?.(this.hitPoint, isSniper);
         this.spawnBurst(this.hitPoint.x, this.hitPoint.y, this.hitPoint.z, isSniper ? 14 : (p === 0 ? 8 : 3));
@@ -621,6 +646,13 @@ export class WeaponSystem {
       }
     }
 
+    if (remoteHits.size && this.onRemoteHit) {
+      for (const [sid, e] of remoteHits) {
+        let zone = 'legs', best = 0;
+        for (const z in e.zones) if (e.zones[z] > best) { best = e.zones[z]; zone = z; }
+        this.onRemoteHit(sid, player.activeWeapon, zone, e.n);
+      }
+    }
     if (onCrime) onCrime(shotCrimeSev > 0 ? shotCrimeSev : 3, shotCrimeType);
     return def;
   }

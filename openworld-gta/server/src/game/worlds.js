@@ -7,6 +7,7 @@ export class World {
   constructor(id) {
     this.id = id;
     this.sessions = new Set();
+    this.bySid = new Map();
     this.grid = new Map(); // cellKey -> Set<session>
     this.nextSid = 1;
   }
@@ -18,11 +19,13 @@ export class World {
     s.known = new Set();
     s.sent = new Map();
     this.sessions.add(s);
+    this.bySid.set(s.sid, s);
     this._place(s);
   }
   remove(s) {
     this._unplace(s);
     this.sessions.delete(s);
+    this.bySid.delete(s.sid);
     s.world = null;
   }
   _place(s) {

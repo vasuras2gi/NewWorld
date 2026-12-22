@@ -9,6 +9,8 @@ const accountSchema = new mongoose.Schema({
   role: { type: String, default: null },
   worldId: { type: String, default: null },
   cash: { type: Number, default: 2500 },
+  kills: { type: Number, default: 0 },
+  deaths: { type: Number, default: 0 },
   createdAt: { type: Number, default: () => Date.now() },
 });
 const gangSchema = new mongoose.Schema({

@@ -10,7 +10,9 @@ const TOKEN_KEY = 'openworld_online_token';
 const SEND_MS = 80; // ~12 Hz
 const FL_CAR = 1;
 const FL_SPRINT = 2;
+const FL_DEAD = 4;
 
+const NO_TARGETS = [];
 const r2 = (v) => Math.round(v * 100) / 100;
 export class NetworkManager {
   constructor(scene) {
@@ -101,11 +103,12 @@ export class NetworkManager {
 
     s.on('hello', (h) => {
       this.mySid = h.you.sid;
+      this._combat = h.combat || null;
       this._clearRemote();
       st.patch({
         status: 'online', error: '', you: h.you, world: h.world, gang: h.gang, invites: h.invites, chat: [],
         districts: (h.districts || []).map(([id, name, region, value, x, z, size]) => ({ id, name, region, value, x, z, size })),
-        owners: h.territory || {}, cap: h.cap || 0, capture: null,
+        owners: h.territory || {}, cap: h.cap || 0, capture: null, combat: h.combat || null, feed: [],
       });
     });
     s.on('territory', (o) => st.patch({ owners: o, capture: null }));
@@ -128,6 +131,23 @@ export class NetworkManager {
     s.on('invites', (i) => st.patch({ invites: i }));
     s.on('chat', (m) => st.addChat(m));
     s.on('snapback', (p) => { this.pendingSnap = p; });
+    // ---- combat: the server owns hp; the engine mirrors it so the existing wasted/respawn flow runs
+    s.on('hurt', (m) => {
+      const e = this.engine;
+      st.patch({ combat: { ...(useOnline.getState().combat || {}), hp: m.hp } });
+      if (!e || e.isWasted) return;
+      e.damagePlayer(m.d);
+      if (e.playerHealth > m.hp) e.playerHealth = m.hp; // the server's number wins (local block/parry must not out-heal it)
+      if (m.hp <= 0 && !e.isWasted) { e.playerHealth = 1; e.damagePlayer(5); }
+    });
+    s.on('hp', (m) => {
+      const e = this.engine;
+      st.patch({ combat: { ...(useOnline.getState().combat || {}), hp: m.hp } });
+      if (e && !e.isWasted && !m.revived && e.playerHealth < m.hp) e.playerHealth = m.hp;
+    });
+    s.on('hitmark', (m) => { this.hitmark = { t: performance.now(), kill: !!m.k, head: !!m.h }; this.engine?.showToast?.(m.k ? 'ELIMINATED' : (m.h ? 'HEADSHOT' : 'HIT'), 600); });
+    s.on('stats', (c) => st.patch({ combat: c }));
+    s.on('kill', (k) => st.addFeed(k));
     s.on('snap', (m) => this._onSnap(m));
   }
 
@@ -205,6 +225,7 @@ export class NetworkManager {
         const a = this.remote.get(sid);
         if (!a) continue;
         a.tx = x; a.ty = y; a.tz = z; a.try = ry;
+        a.dead = (fl & FL_DEAD) !== 0;
         a.inCar = (fl & FL_CAR) !== 0;
         a.sprint = (fl & FL_SPRINT) !== 0;
         if (a.fresh) { a.fresh = false; a.group.position.set(x, y, z); a.group.rotation.y = ry; }
@@ -212,6 +233,26 @@ export class NetworkManager {
     }
     if (m.g) for (const sid of m.g) this._removeAvatar(sid);
   }
+
+  // targets the local player may shoot: real players that are alive and not in my own gang
+  getShootables() {
+    if (!this.socket || !this.socket.connected) return NO_TARGETS;
+    const mine = useOnline.getState().gang;
+    const myTag = mine ? mine.tag : null;
+    const out = this._shoot || (this._shoot = []);
+    out.length = 0;
+    for (const a of this.remote.values()) {
+      if (a.dead || a.fresh || (myTag && a.tag === myTag)) continue;
+      out.push({ sid: a.sid, pos: a.group.position, ry: a.group.rotation.y });
+    }
+    return out;
+  }
+
+  reportHit(sid, w, z, n) {
+    if (this.socket && this.socket.connected) this.socket.emit('hit', { t: sid, w, z, n }, () => {});
+  }
+  notifyDied() { if (this.socket && this.socket.connected) this.socket.emit('died'); }
+  notifyRespawned() { if (this.socket && this.socket.connected) this.socket.emit('respawned'); }
 
   _removeAvatar(sid) {
     const a = this.remote.get(sid);
@@ -235,6 +276,7 @@ export class NetworkManager {
 
   // ------------------------------------------------------------------ per frame
   update(delta, engine) {
+    this.engine = engine;
     const s = this.socket;
     const connected = !!(s && s.connected);
 
@@ -278,6 +320,11 @@ export class NetworkManager {
       g.rotation.y += dr * k;
       a.foot.visible = !a.inCar;
       a.car.visible = a.inCar;
+      // a downed player lies flat on the ground
+      const lie = a.dead ? 1 : 0;
+      a.lie = (a.lie || 0) + (lie - (a.lie || 0)) * k;
+      a.foot.rotation.x = -a.lie * 1.5;
+      if (a.dead) { a.foot.position.y = 0.25 * a.lie; a.sprite.visible = false; continue; }
       if (!a.inCar) { // little walk bob while moving
         const moving = dx * dx + dz * dz > 0.002;
         a.bob += delta * (a.sprint ? 14 : 9);

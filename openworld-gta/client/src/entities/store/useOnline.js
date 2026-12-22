@@ -15,10 +15,13 @@ export const useOnline = create((set) => ({
   owners: {}, // districtId -> [gangId, tag, name]
   cap: 0, // max districts one gang may hold
   here: null, // district the local player stands in { id, name, owner, ... }
+  combat: null, // { hp, kills, deaths, cash } as decided by the server
+  feed: [], // kill feed [{ k, kt, v, vt, w, t }]
   capture: null, // latest capture progress { d, p, c, x, b, t }
   setOpen: (open) => set({ open }),
   toggle: () => set((s) => ({ open: !s.open })),
   patch: (p) => set(p),
+  addFeed: (k) => set((s) => ({ feed: [...s.feed.slice(-5), k] })),
   addChat: (m) => set((s) => ({ chat: [...s.chat.slice(-39), m] })),
-  reset: () => set({ status: 'offline', you: null, world: null, gang: null, invites: [], chat: [], districts: [], owners: {}, here: null, capture: null }),
+  reset: () => set({ status: 'offline', you: null, world: null, gang: null, invites: [], chat: [], districts: [], owners: {}, here: null, capture: null, combat: null, feed: [] }),
 }));

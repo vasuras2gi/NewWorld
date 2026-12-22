@@ -18,6 +18,18 @@ export const RULES = {
   CAPTURE_DECAY_PER_SEC: 2, // progress drains when nobody of the claimant gang is inside
   INCOME_INTERVAL_MS: 60_000,
   INCOME_PER_VALUE: 100, // $ per district value per interval
+  // combat: the server owns hp / damage / death. Clients only report which player a shot hit.
+  MAX_HP: 100,
+  RANGE_SLACK: 10, // m of tolerance on top of the weapon range (latency, interpolation)
+  HEAD_MULT: 3.2,
+  LEG_MULT: 0.75,
+  REGEN_DELAY_MS: 6000,
+  REGEN_PER_SEC: 2,
+  SPAWN_PROTECT_MS: 3000,
+  MIN_DEAD_MS: 2000, // earliest a client may report its respawn
+  MAX_DEAD_MS: 10_000, // server revives anyway
+  KILL_REWARD: 100,
+  HIT_BUCKET: 3, // burst of shots a client may have in flight
 };
 
 export const ROLES = ['boss', 'underboss', 'captain', 'member', 'recruit'];
