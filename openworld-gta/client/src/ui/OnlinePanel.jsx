@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { useOnline } from "../entities/store/useOnline";
+import { tagCss } from "../network/tagColor";
 
 const panel = { position: "fixed", inset: 0, zIndex: 70, background: "rgba(3,6,12,0.82)", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "system-ui, sans-serif", color: "#e5e7eb" };
 const card = { width: "min(940px, 95vw)", maxHeight: "88vh", overflow: "auto", background: "#0f1520", border: "1px solid #6d28d9", borderRadius: 12, padding: 18 };
@@ -20,6 +21,37 @@ const ERR = {
 const msg = (e) => ERR[e] || e || "";
 const ROLE_COL = { boss: "#facc15", underboss: "#fb923c", captain: "#38bdf8", member: "#e5e7eb", recruit: "#94a3b8" };
 const CAN_INVITE = ["boss", "underboss", "captain"];
+
+// top-centre strip: which district you are in, who owns it, and the capture bar
+function DistrictHUD() {
+  const here = useOnline((s) => s.here);
+  const owners = useOnline((s) => s.owners);
+  const capture = useOnline((s) => s.capture);
+  const gang = useOnline((s) => s.gang);
+  const [now, setNow] = useState(0);
+  useEffect(() => { const i = setInterval(() => setNow(performance.now()), 500); return () => clearInterval(i); }, []);
+  if (!here) return null;
+  const owner = owners[here.id];
+  const live = capture && capture.d === here.id && now - capture.t < 2500 ? capture : null;
+  const col = owner ? tagCss(owner[1]) : "#94a3b8";
+  return (
+    <div style={{ position: "fixed", top: 132, left: "50%", transform: "translateX(-50%)", zIndex: 17, minWidth: 260, background: "rgba(0,0,0,0.55)", border: `1px solid ${col}`, borderRadius: 8, padding: "5px 12px", fontFamily: "system-ui", fontSize: 12, color: "#e5e7eb", textAlign: "center", pointerEvents: "none" }}>
+      <b>{here.name}</b> <span style={{ color: "#64748b" }}>· worth {here.value}</span>
+      <div style={{ color: col }}>{owner ? `[${owner[1]}] ${owner[2]}${gang && owner[0] === gang.id ? " (yours)" : ""}` : "Neutral"}</div>
+      {!owner && !gang && <div style={{ color: "#64748b" }}>join a gang to capture</div>}
+      {live && (
+        <>
+          <div style={{ height: 6, background: "#1f2937", borderRadius: 3, marginTop: 4 }}>
+            <div style={{ width: `${live.p}%`, height: 6, borderRadius: 3, background: live.x ? "#f97316" : tagCss(live.c), transition: "width 0.5s linear" }} />
+          </div>
+          <div style={{ color: live.x ? "#fb923c" : live.b ? "#f87171" : "#e5e7eb" }}>
+            {live.x ? "CONTESTED - rival gang inside" : live.b ? "TERRITORY CAP REACHED" : `CAPTURING ${Math.floor(live.p)}%`}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 
 export default function OnlinePanel() {
   const O = useOnline();
@@ -58,6 +90,7 @@ export default function OnlinePanel() {
 
   return (
     <>
+      {O.status === "online" && <DistrictHUD />}
       {O.status === "online" && !O.open && O.chat.length > 0 && (
         <div style={{ position: "fixed", left: 12, bottom: 12, zIndex: 18, maxWidth: 380, background: "rgba(0,0,0,0.45)", borderRadius: 8, padding: "6px 10px", fontFamily: "system-ui", fontSize: 12, color: "#e5e7eb", pointerEvents: "none" }}>
           {O.chat.slice(-4).map((m, i) => (
@@ -118,6 +151,12 @@ export default function OnlinePanel() {
                   {O.gang && (
                     <>
                       <div style={{ color: "#94a3b8", fontSize: 12 }}>{O.gang.members.length}/{O.gang.max} members · treasury ${O.gang.treasury.toLocaleString()} · world {O.gang.worldId.toUpperCase()}</div>
+                      <div style={{ color: "#94a3b8", fontSize: 12 }}>territory {O.gang.districts}/{O.gang.districtCap} districts · income ${O.gang.income.toLocaleString()}/min</div>
+                      {O.districts.filter((d) => O.owners[d.id] && O.owners[d.id][0] === O.gang.id).length > 0 && (
+                        <div style={{ color: "#c4b5fd", fontSize: 12, margin: "2px 0 6px" }}>
+                          {O.districts.filter((d) => O.owners[d.id] && O.owners[d.id][0] === O.gang.id).map((d) => d.name).join(" · ")}
+                        </div>
+                      )}
                       {O.gang.members.map((m) => (
                         <div key={m.id} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, padding: "2px 0" }}>
                           <span style={{ color: m.online ? "#4ade80" : "#475569" }}>●</span>

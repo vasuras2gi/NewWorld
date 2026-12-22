@@ -24,6 +24,11 @@ const inviteSchema = new mongoose.Schema({
   expiresAt: Number,
 });
 
+const territorySchema = new mongoose.Schema({
+  worldId: String, districtId: String, gangId: String, capturedAt: { type: Number, default: () => Date.now() },
+});
+territorySchema.index({ worldId: 1, districtId: 1 }, { unique: true });
+
 const out = (doc) => {
   if (!doc) return null;
   const o = typeof doc.toObject === 'function' ? doc.toObject() : { ...doc };
@@ -37,7 +42,8 @@ export async function createMongoStore(uri) {
   const Account = mongoose.model('Account', accountSchema);
   const Gang = mongoose.model('Gang', gangSchema);
   const Invite = mongoose.model('Invite', inviteSchema);
-  await Promise.all([Account.init(), Gang.init(), Invite.init()]); // unique indexes must exist before the first insert
+  const Territory = mongoose.model('Territory', territorySchema);
+  await Promise.all([Account.init(), Gang.init(), Invite.init(), Territory.init()]); // unique indexes must exist before the first insert
   const dupe = (e) => e && e.code === 11000;
 
   return {
@@ -59,6 +65,14 @@ export async function createMongoStore(uri) {
     },
     async getGang(id) { return mongoose.isValidObjectId(id) ? out(await Gang.findById(id)) : null; },
     async updateGang(id, patch) { return out(await Gang.findByIdAndUpdate(id, patch, { new: true })); },
+    async listTerritory(worldId) { return (await Territory.find({ worldId })).map(out); },
+    async setTerritory(worldId, districtId, gangId) {
+      if (!gangId) { await Territory.deleteOne({ worldId, districtId }); return; }
+      await Territory.updateOne({ worldId, districtId }, { $set: { gangId, capturedAt: Date.now() } }, { upsert: true });
+    },
+    async clearGangTerritory(gangId) { await Territory.deleteMany({ gangId }); },
+    async incTreasury(gangId, amount) { if (mongoose.isValidObjectId(gangId)) await Gang.updateOne({ _id: gangId }, { $inc: { treasury: amount } }); },
+
     async deleteGang(id) { await Gang.findByIdAndDelete(id); await Invite.deleteMany({ gangId: id }); },
     async countGangsInWorld(worldId) { return Gang.countDocuments({ worldId }); },
     async gangWorldCounts() {

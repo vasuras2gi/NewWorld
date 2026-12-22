@@ -13,6 +13,11 @@ export const RULES = {
   WORLD_LIMIT: 6000,
   MOVE_PER_SEC: 40, // max 'move' messages per second per socket
   INVITE_TTL_MS: 10 * 60 * 1000,
+  // territory: capture is permanent. one member needs CAPTURE_SECONDS; more members speed it up (sqrt, up to 5)
+  CAPTURE_SECONDS: Number(process.env.CAPTURE_SECONDS) || 120, // env override is for testing only
+  CAPTURE_DECAY_PER_SEC: 2, // progress drains when nobody of the claimant gang is inside
+  INCOME_INTERVAL_MS: 60_000,
+  INCOME_PER_VALUE: 100, // $ per district value per interval
 };
 
 export const ROLES = ['boss', 'underboss', 'captain', 'member', 'recruit'];

@@ -1,11 +1,12 @@
 import { RULES, CAN_INVITE, CAN_KICK, ROLES, validGangName, validTag } from '../game/rules.js';
 import { hashToken } from '../auth.js';
+import { DISTRICTS, maxDistrictsPerGang } from './../game/territory.js';
 
 const finite = (...v) => v.every((n) => typeof n === 'number' && Number.isFinite(n));
 const clean = (s, n) => String(s).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, n);
 const roleRank = (r) => ROLES.indexOf(r);
 
-export function attachGameSocket(io, store, worlds) {
+export function attachGameSocket(io, store, worlds, territory) {
   const online = new Map(); // accountId -> session
 
   // ---------------------------------------------------------------- helpers
@@ -13,8 +14,11 @@ export function attachGameSocket(io, store, worlds) {
     const g = await store.getGang(gid);
     if (!g) return null;
     const members = (await store.listMembers(gid)).sort((a, b) => roleRank(a.role) - roleRank(b.role));
+    const held = territory.ownedBy(g.worldId, g.id);
+    const income = territory.incomePerInterval(g.worldId, g.id);
     return {
       id: g.id, name: g.name, tag: g.tag, treasury: g.treasury, worldId: g.worldId, max: RULES.MAX_GANG_SIZE,
+      districts: held, districtCap: maxDistrictsPerGang(), income,
       members: members.map((m) => ({ id: m.id, username: m.username, role: m.role, online: online.has(m.id) })),
     };
   }
@@ -95,7 +99,11 @@ export function attachGameSocket(io, store, worlds) {
     }
     if (account.gangId) { setGangRoom(s, account.gangId); pushGang(account.gangId).catch(() => {}); }
 
+    await territory.ensureLoaded(s.world.id);
     socket.emit('hello', {
+      districts: DISTRICTS.map((d) => [d.id, d.name, d.region, d.value, d.x, d.z, d.size]),
+      territory: territory.snapshot(s.world.id),
+      cap: maxDistrictsPerGang(),
       you: { id: account.id, username: account.username, cash: account.cash, sid: s.sid },
       world: { id: s.world.id, players: s.world.size, cap: RULES.MAX_PLAYERS_PER_WORLD },
       gang: account.gangId ? await gangState(account.gangId) : null,
@@ -171,7 +179,11 @@ export function attachGameSocket(io, store, worlds) {
         await store.deleteInvitesFor(account.id);
         s.gang = { id: g.id, name: g.name, tag: g.tag };
         setGangRoom(s, g.id);
-        if (prevWorld !== worldId) socket.emit('world', { id: s.world.id, players: s.world.size, cap: RULES.MAX_PLAYERS_PER_WORLD });
+        await territory.ensureLoaded(worldId);
+        if (prevWorld !== worldId) {
+          socket.emit('world', { id: s.world.id, players: s.world.size, cap: RULES.MAX_PLAYERS_PER_WORLD });
+          socket.emit('territory', territory.snapshot(worldId));
+        }
         const state = await gangState(g.id);
         socket.emit('gang:state', state);
         return { gang: state };
@@ -213,7 +225,11 @@ export function attachGameSocket(io, store, worlds) {
         await store.deleteInvitesFor(account.id);
         s.gang = { id: g.id, name: g.name, tag: g.tag };
         setGangRoom(s, g.id);
-        if (prevWorld !== g.worldId) socket.emit('world', { id: s.world.id, players: s.world.size, cap: RULES.MAX_PLAYERS_PER_WORLD });
+        await territory.ensureLoaded(g.worldId);
+        if (prevWorld !== g.worldId) {
+          socket.emit('world', { id: s.world.id, players: s.world.size, cap: RULES.MAX_PLAYERS_PER_WORLD });
+          socket.emit('territory', territory.snapshot(g.worldId));
+        }
         pushGang(g.id).catch(() => {});
         return { gang: await gangState(g.id) };
       });
@@ -237,7 +253,12 @@ export function attachGameSocket(io, store, worlds) {
         t.socket.emit('gang:state', null);
       }
       const rest = await store.listMembers(gid);
-      if (rest.length === 0) { await store.deleteGang(gid); return; }
+      if (rest.length === 0) {
+        const g = await store.getGang(gid);
+        if (g) await territory.releaseGang(gid, g.worldId);
+        await store.deleteGang(gid);
+        return;
+      }
       if (target.role === 'boss') { // succession: highest remaining rank, oldest account first
         rest.sort((a, b) => roleRank(a.role) - roleRank(b.role) || a.createdAt - b.createdAt);
         await store.updateAccount(rest[0].id, { role: 'boss' });

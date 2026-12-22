@@ -1,0 +1,583 @@
+{
+ "size": 375,
+ "grid": 8,
+ "origin": -1500,
+ "districts": [
+  {
+   "id": "d0",
+   "name": "Mount Chiliad A1",
+   "region": "mountains",
+   "value": 1,
+   "x": -1500,
+   "z": -1500,
+   "size": 375
+  },
+  {
+   "id": "d1",
+   "name": "Mount Chiliad B1",
+   "region": "mountains",
+   "value": 1,
+   "x": -1125,
+   "z": -1500,
+   "size": 375
+  },
+  {
+   "id": "d2",
+   "name": "Mount Chiliad C1",
+   "region": "mountains",
+   "value": 1,
+   "x": -750,
+   "z": -1500,
+   "size": 375
+  },
+  {
+   "id": "d3",
+   "name": "Mount Chiliad D1",
+   "region": "mountains",
+   "value": 1,
+   "x": -375,
+   "z": -1500,
+   "size": 375
+  },
+  {
+   "id": "d4",
+   "name": "Mount Chiliad E1",
+   "region": "mountains",
+   "value": 1,
+   "x": 0,
+   "z": -1500,
+   "size": 375
+  },
+  {
+   "id": "d5",
+   "name": "Mount Chiliad F1",
+   "region": "mountains",
+   "value": 1,
+   "x": 375,
+   "z": -1500,
+   "size": 375
+  },
+  {
+   "id": "d6",
+   "name": "Mount Chiliad G1",
+   "region": "mountains",
+   "value": 1,
+   "x": 750,
+   "z": -1500,
+   "size": 375
+  },
+  {
+   "id": "d7",
+   "name": "Mount Chiliad H1",
+   "region": "mountains",
+   "value": 1,
+   "x": 1125,
+   "z": -1500,
+   "size": 375
+  },
+  {
+   "id": "d8",
+   "name": "Mount Chiliad A2",
+   "region": "mountains",
+   "value": 1,
+   "x": -1500,
+   "z": -1125,
+   "size": 375
+  },
+  {
+   "id": "d9",
+   "name": "Mount Chiliad B2",
+   "region": "mountains",
+   "value": 1,
+   "x": -1125,
+   "z": -1125,
+   "size": 375
+  },
+  {
+   "id": "d10",
+   "name": "Mount Chiliad C2",
+   "region": "mountains",
+   "value": 1,
+   "x": -750,
+   "z": -1125,
+   "size": 375
+  },
+  {
+   "id": "d11",
+   "name": "Mount Chiliad D2",
+   "region": "mountains",
+   "value": 1,
+   "x": -375,
+   "z": -1125,
+   "size": 375
+  },
+  {
+   "id": "d12",
+   "name": "Mount Chiliad E2",
+   "region": "mountains",
+   "value": 1,
+   "x": 0,
+   "z": -1125,
+   "size": 375
+  },
+  {
+   "id": "d13",
+   "name": "Mount Chiliad F2",
+   "region": "mountains",
+   "value": 1,
+   "x": 375,
+   "z": -1125,
+   "size": 375
+  },
+  {
+   "id": "d14",
+   "name": "Mount Chiliad G2",
+   "region": "mountains",
+   "value": 1,
+   "x": 750,
+   "z": -1125,
+   "size": 375
+  },
+  {
+   "id": "d15",
+   "name": "Mount Chiliad H2",
+   "region": "mountains",
+   "value": 1,
+   "x": 1125,
+   "z": -1125,
+   "size": 375
+  },
+  {
+   "id": "d16",
+   "name": "Redwood A3",
+   "region": "forest",
+   "value": 2,
+   "x": -1500,
+   "z": -750,
+   "size": 375
+  },
+  {
+   "id": "d17",
+   "name": "Frostpeak B3",
+   "region": "frost",
+   "value": 2,
+   "x": -1125,
+   "z": -750,
+   "size": 375
+  },
+  {
+   "id": "d18",
+   "name": "Frostpeak C3",
+   "region": "frost",
+   "value": 2,
+   "x": -750,
+   "z": -750,
+   "size": 375
+  },
+  {
+   "id": "d19",
+   "name": "Vinewood Hills D3",
+   "region": "hills",
+   "value": 3,
+   "x": -375,
+   "z": -750,
+   "size": 375
+  },
+  {
+   "id": "d20",
+   "name": "Vinewood Hills E3",
+   "region": "hills",
+   "value": 3,
+   "x": 0,
+   "z": -750,
+   "size": 375
+  },
+  {
+   "id": "d21",
+   "name": "Vinewood Hills F3",
+   "region": "hills",
+   "value": 3,
+   "x": 375,
+   "z": -750,
+   "size": 375
+  },
+  {
+   "id": "d22",
+   "name": "Mount Chiliad G3",
+   "region": "mountains",
+   "value": 1,
+   "x": 750,
+   "z": -750,
+   "size": 375
+  },
+  {
+   "id": "d23",
+   "name": "Mount Chiliad H3",
+   "region": "mountains",
+   "value": 1,
+   "x": 1125,
+   "z": -750,
+   "size": 375
+  },
+  {
+   "id": "d24",
+   "name": "Old Town A4",
+   "region": "town",
+   "value": 2,
+   "x": -1500,
+   "z": -375,
+   "size": 375
+  },
+  {
+   "id": "d25",
+   "name": "Neo-Vice B4",
+   "region": "cyberpunk",
+   "value": 4,
+   "x": -1125,
+   "z": -375,
+   "size": 375
+  },
+  {
+   "id": "d26",
+   "name": "Neo-Vice C4",
+   "region": "cyberpunk",
+   "value": 4,
+   "x": -750,
+   "z": -375,
+   "size": 375
+  },
+  {
+   "id": "d27",
+   "name": "Metro Central D4",
+   "region": "downtown",
+   "value": 5,
+   "x": -375,
+   "z": -375,
+   "size": 375
+  },
+  {
+   "id": "d28",
+   "name": "Metro Central E4",
+   "region": "downtown",
+   "value": 5,
+   "x": 0,
+   "z": -375,
+   "size": 375
+  },
+  {
+   "id": "d29",
+   "name": "Harbor F4",
+   "region": "industrial",
+   "value": 4,
+   "x": 375,
+   "z": -375,
+   "size": 375
+  },
+  {
+   "id": "d30",
+   "name": "Harbor G4",
+   "region": "industrial",
+   "value": 4,
+   "x": 750,
+   "z": -375,
+   "size": 375
+  },
+  {
+   "id": "d31",
+   "name": "Harbor H4",
+   "region": "industrial",
+   "value": 4,
+   "x": 1125,
+   "z": -375,
+   "size": 375
+  },
+  {
+   "id": "d32",
+   "name": "Redwood A5",
+   "region": "forest",
+   "value": 2,
+   "x": -1500,
+   "z": 0,
+   "size": 375
+  },
+  {
+   "id": "d33",
+   "name": "Neo-Vice B5",
+   "region": "cyberpunk",
+   "value": 4,
+   "x": -1125,
+   "z": 0,
+   "size": 375
+  },
+  {
+   "id": "d34",
+   "name": "Neo-Vice C5",
+   "region": "cyberpunk",
+   "value": 4,
+   "x": -750,
+   "z": 0,
+   "size": 375
+  },
+  {
+   "id": "d35",
+   "name": "Metro Central D5",
+   "region": "downtown",
+   "value": 5,
+   "x": -375,
+   "z": 0,
+   "size": 375
+  },
+  {
+   "id": "d36",
+   "name": "Metro Central E5",
+   "region": "downtown",
+   "value": 5,
+   "x": 0,
+   "z": 0,
+   "size": 375
+  },
+  {
+   "id": "d37",
+   "name": "Harbor F5",
+   "region": "industrial",
+   "value": 4,
+   "x": 375,
+   "z": 0,
+   "size": 375
+  },
+  {
+   "id": "d38",
+   "name": "Harbor G5",
+   "region": "industrial",
+   "value": 4,
+   "x": 750,
+   "z": 0,
+   "size": 375
+  },
+  {
+   "id": "d39",
+   "name": "Harbor H5",
+   "region": "industrial",
+   "value": 4,
+   "x": 1125,
+   "z": 0,
+   "size": 375
+  },
+  {
+   "id": "d40",
+   "name": "Jungle A6",
+   "region": "jungle",
+   "value": 2,
+   "x": -1500,
+   "z": 375,
+   "size": 375
+  },
+  {
+   "id": "d41",
+   "name": "Jungle B6",
+   "region": "jungle",
+   "value": 2,
+   "x": -1125,
+   "z": 375,
+   "size": 375
+  },
+  {
+   "id": "d42",
+   "name": "Jungle C6",
+   "region": "jungle",
+   "value": 2,
+   "x": -750,
+   "z": 375,
+   "size": 375
+  },
+  {
+   "id": "d43",
+   "name": "Sunstrip D6",
+   "region": "desert",
+   "value": 5,
+   "x": -375,
+   "z": 375,
+   "size": 375
+  },
+  {
+   "id": "d44",
+   "name": "Sunstrip E6",
+   "region": "desert",
+   "value": 5,
+   "x": 0,
+   "z": 375,
+   "size": 375
+  },
+  {
+   "id": "d45",
+   "name": "Sunstrip F6",
+   "region": "desert",
+   "value": 5,
+   "x": 375,
+   "z": 375,
+   "size": 375
+  },
+  {
+   "id": "d46",
+   "name": "Favela G6",
+   "region": "slums",
+   "value": 2,
+   "x": 750,
+   "z": 375,
+   "size": 375
+  },
+  {
+   "id": "d47",
+   "name": "Favela H6",
+   "region": "slums",
+   "value": 2,
+   "x": 1125,
+   "z": 375,
+   "size": 375
+  },
+  {
+   "id": "d48",
+   "name": "Jungle A7",
+   "region": "jungle",
+   "value": 2,
+   "x": -1500,
+   "z": 750,
+   "size": 375
+  },
+  {
+   "id": "d49",
+   "name": "Jungle B7",
+   "region": "jungle",
+   "value": 2,
+   "x": -1125,
+   "z": 750,
+   "size": 375
+  },
+  {
+   "id": "d50",
+   "name": "Jungle C7",
+   "region": "jungle",
+   "value": 2,
+   "x": -750,
+   "z": 750,
+   "size": 375
+  },
+  {
+   "id": "d51",
+   "name": "Sunstrip D7",
+   "region": "desert",
+   "value": 5,
+   "x": -375,
+   "z": 750,
+   "size": 375
+  },
+  {
+   "id": "d52",
+   "name": "Sunstrip E7",
+   "region": "desert",
+   "value": 5,
+   "x": 0,
+   "z": 750,
+   "size": 375
+  },
+  {
+   "id": "d53",
+   "name": "Sunstrip F7",
+   "region": "desert",
+   "value": 5,
+   "x": 375,
+   "z": 750,
+   "size": 375
+  },
+  {
+   "id": "d54",
+   "name": "Favela G7",
+   "region": "slums",
+   "value": 2,
+   "x": 750,
+   "z": 750,
+   "size": 375
+  },
+  {
+   "id": "d55",
+   "name": "Favela H7",
+   "region": "slums",
+   "value": 2,
+   "x": 1125,
+   "z": 750,
+   "size": 375
+  },
+  {
+   "id": "d56",
+   "name": "Jungle A8",
+   "region": "jungle",
+   "value": 2,
+   "x": -1500,
+   "z": 1125,
+   "size": 375
+  },
+  {
+   "id": "d57",
+   "name": "Jungle B8",
+   "region": "jungle",
+   "value": 2,
+   "x": -1125,
+   "z": 1125,
+   "size": 375
+  },
+  {
+   "id": "d58",
+   "name": "Jungle C8",
+   "region": "jungle",
+   "value": 2,
+   "x": -750,
+   "z": 1125,
+   "size": 375
+  },
+  {
+   "id": "d59",
+   "name": "Sunstrip D8",
+   "region": "desert",
+   "value": 5,
+   "x": -375,
+   "z": 1125,
+   "size": 375
+  },
+  {
+   "id": "d60",
+   "name": "Sunstrip E8",
+   "region": "desert",
+   "value": 5,
+   "x": 0,
+   "z": 1125,
+   "size": 375
+  },
+  {
+   "id": "d61",
+   "name": "Old Town F8",
+   "region": "town",
+   "value": 2,
+   "x": 375,
+   "z": 1125,
+   "size": 375
+  },
+  {
+   "id": "d62",
+   "name": "Favela G8",
+   "region": "slums",
+   "value": 2,
+   "x": 750,
+   "z": 1125,
+   "size": 375
+  },
+  {
+   "id": "d63",
+   "name": "Favela H8",
+   "region": "slums",
+   "value": 2,
+   "x": 1125,
+   "z": 1125,
+   "size": 375
+  }
+ ]
+}

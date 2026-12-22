@@ -7,6 +7,7 @@ export function createMemoryStore() {
   const accounts = new Map();
   const gangs = new Map();
   const invites = new Map();
+  const territory = new Map(); // `${worldId}|${districtId}` -> { worldId, districtId, gangId, capturedAt }
   const clone = (o) => (o ? structuredClone(o) : null);
 
   return {
@@ -52,6 +53,15 @@ export function createMemoryStore() {
       Object.assign(g, patch);
       return clone(g);
     },
+    async listTerritory(worldId) { return [...territory.values()].filter((t) => t.worldId === worldId).map(clone); },
+    async setTerritory(worldId, districtId, gangId) {
+      const k = `${worldId}|${districtId}`;
+      if (!gangId) { territory.delete(k); return; }
+      territory.set(k, { worldId, districtId, gangId, capturedAt: Date.now() });
+    },
+    async clearGangTerritory(gangId) { for (const [k, t] of territory) if (t.gangId === gangId) territory.delete(k); },
+    async incTreasury(gangId, amount) { const g = gangs.get(gangId); if (g) g.treasury += amount; },
+
     async deleteGang(gid) { gangs.delete(gid); for (const [k, i] of invites) if (i.gangId === gid) invites.delete(k); },
     async countGangsInWorld(worldId) {
       let n = 0;

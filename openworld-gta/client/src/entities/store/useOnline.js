@@ -11,9 +11,14 @@ export const useOnline = create((set) => ({
   gang: null, // gang state or null
   invites: [],
   chat: [], // [{ from, tag, text, scope, t }]
+  districts: [], // [{ id, name, region, value, x, z, size }] (same map for every world)
+  owners: {}, // districtId -> [gangId, tag, name]
+  cap: 0, // max districts one gang may hold
+  here: null, // district the local player stands in { id, name, owner, ... }
+  capture: null, // latest capture progress { d, p, c, x, b, t }
   setOpen: (open) => set({ open }),
   toggle: () => set((s) => ({ open: !s.open })),
   patch: (p) => set(p),
   addChat: (m) => set((s) => ({ chat: [...s.chat.slice(-39), m] })),
-  reset: () => set({ status: 'offline', you: null, world: null, gang: null, invites: [], chat: [] }),
+  reset: () => set({ status: 'offline', you: null, world: null, gang: null, invites: [], chat: [], districts: [], owners: {}, here: null, capture: null }),
 }));

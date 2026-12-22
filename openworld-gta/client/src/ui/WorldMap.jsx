@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { useOnline } from "../entities/store/useOnline";
+import { tagCss } from "../network/tagColor";
 import { getTerrainHeight, getDistrict, DISTRICT_NAMES, MOUNTAIN_TOWNS, TOWNS, WORLD_BOUNDS, ROAD_CONFIG } from "../world/Terrain";
 
 const HALF = WORLD_BOUNDS.halfSize;
@@ -174,6 +176,28 @@ export default function WorldMap() {
           ctx.strokeStyle = "#000"; ctx.lineWidth = 2;
           ctx.fillRect(bx - 4, by - 4, 8, 8); ctx.strokeRect(bx - 4, by - 4, 8, 8);
           if (view.current.s > 0.9) { ctx.fillStyle = "#fff"; ctx.strokeText(m.name, bx, by - 8); ctx.fillText(m.name, bx, by - 8); }
+        }
+      }
+      // online gang-world territory (64 districts, coloured by the owning gang)
+      {
+        const on = useOnline.getState();
+        if (on.status === "online" && on.districts.length) {
+          ctx.font = "bold 11px system-ui, sans-serif";
+          ctx.textAlign = "center";
+          for (const d of on.districts) {
+            const [x0, y0] = toScreen(d.x, d.z);
+            const sz = d.size * view.current.s;
+            const own = on.owners[d.id];
+            if (own) { ctx.fillStyle = tagCss(own[1]) + "55"; ctx.fillRect(x0, y0, sz, sz); }
+            ctx.strokeStyle = own ? tagCss(own[1]) : "rgba(148,163,184,0.35)";
+            ctx.lineWidth = own ? 2 : 1;
+            ctx.strokeRect(x0, y0, sz, sz);
+            if (sz > 46) {
+              ctx.fillStyle = "#fff"; ctx.strokeStyle = "#000"; ctx.lineWidth = 3;
+              ctx.strokeText(own ? `[${own[1]}]` : d.name, x0 + sz / 2, y0 + sz / 2);
+              ctx.fillText(own ? `[${own[1]}]` : d.name, x0 + sz / 2, y0 + sz / 2);
+            }
+          }
         }
       }
       // gang turfs

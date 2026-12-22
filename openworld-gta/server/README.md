@@ -12,10 +12,18 @@ Realtime server for the online mode: accounts, gangs, persistent world shards, p
 - Gang, world and cash persist in the store; with `MONGODB_URI` set it is MongoDB, otherwise memory.
 - Players only receive others within 200 m (area of interest), as deltas, at 10 Hz.
 
+## Territory (src/game/territory.js, districts.json)
+- The 3000 m map is 64 districts (8x8, 375 m). Each has a value (1-5) that sets its income.
+- Only gang members capture. One member needs 120 s (`CAPTURE_SECONDS`); more members are faster (sqrt, up to 5).
+  Rival gangs inside a neutral district freeze the capture. Progress drains when the claimant leaves.
+- Capture is **permanent**: an owned district cannot be taken. A gang may hold at most 50% of the map.
+  A gang that disbands releases its districts.
+- Owned districts pay `value x $100` into the gang treasury every minute (only while that world is loaded in memory).
+
 ## Protocol (socket.io, auth: { token } from POST /api/login or /api/register)
 Client -> server: `move [x,y,z,ry,flags]`, `chat {scope,text}`, `gang:create|invite|invites|accept|decline|leave|kick|role` (ack replies).
-Server -> client: `hello`, `snap {p,i,g}`, `world`, `gang:state`, `invites`, `chat`, `snapback`, `kicked`.
+Server -> client: `capture`, `territory`, `territory:update`, `gang:income`, `hello`, `snap {p,i,g}`, `world`, `gang:state`, `invites`, `chat`, `snapback`, `kicked`.
 
 ## Not built yet
-Territory capture (50% map cap constant exists), businesses, combat/damage authority, interiors sync,
+Businesses on districts, raids, combat/damage authority, interiors sync,
 binary packets, horizontal scaling (one process holds all worlds).

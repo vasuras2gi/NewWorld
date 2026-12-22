@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { io } from 'socket.io-client';
 import { useOnline } from '../entities/store/useOnline';
+import { tagColor } from './tagColor';
 
 // Multiplayer client. It is OPT-IN: nothing connects until the player logs in from the Online panel, so story mode
 // never touches the network. The server URL comes from VITE_SERVER_URL (dev falls back to localhost:5000).
@@ -11,13 +12,6 @@ const FL_CAR = 1;
 const FL_SPRINT = 2;
 
 const r2 = (v) => Math.round(v * 100) / 100;
-function tagColor(tag) {
-  if (!tag) return 0x9ca3af;
-  let h = 0;
-  for (let i = 0; i < tag.length; i++) h = (h * 31 + tag.charCodeAt(i)) >>> 0;
-  return new THREE.Color().setHSL((h % 360) / 360, 0.65, 0.5).getHex();
-}
-
 export class NetworkManager {
   constructor(scene) {
     this.scene = scene;
@@ -108,7 +102,22 @@ export class NetworkManager {
     s.on('hello', (h) => {
       this.mySid = h.you.sid;
       this._clearRemote();
-      st.patch({ status: 'online', error: '', you: h.you, world: h.world, gang: h.gang, invites: h.invites, chat: [] });
+      st.patch({
+        status: 'online', error: '', you: h.you, world: h.world, gang: h.gang, invites: h.invites, chat: [],
+        districts: h.districts.map(([id, name, region, value, x, z, size]) => ({ id, name, region, value, x, z, size })),
+        owners: h.territory, cap: h.cap, capture: null,
+      });
+    });
+    s.on('territory', (o) => st.patch({ owners: o, capture: null }));
+    s.on('territory:update', (u) => {
+      const owners = { ...useOnline.getState().owners };
+      if (u.owner) owners[u.id] = u.owner; else delete owners[u.id];
+      st.patch({ owners });
+    });
+    s.on('capture', (c) => st.patch({ capture: { ...c, t: performance.now() } }));
+    s.on('gang:income', ({ amount }) => {
+      const g = useOnline.getState().gang;
+      if (g) st.patch({ gang: { ...g, treasury: g.treasury + amount } });
     });
     s.on('world', (w) => {
       const cur = useOnline.getState().world;
@@ -214,6 +223,16 @@ export class NetworkManager {
 
   _clearRemote() { for (const sid of [...this.remote.keys()]) this._removeAvatar(sid); }
 
+  _updateHere(o) {
+    const st = useOnline.getState();
+    if (!o || !st.districts.length) return;
+    const d = st.districts[0];
+    const size = d.size;
+    const gx = Math.floor((o.position.x + 1500) / size), gz = Math.floor((o.position.z + 1500) / size);
+    const here = gx >= 0 && gz >= 0 && gx < 8 && gz < 8 ? st.districts[gz * 8 + gx] : null;
+    if ((here && here.id) !== (st.here && st.here.id)) useOnline.setState({ here });
+  }
+
   // ------------------------------------------------------------------ per frame
   update(delta, engine) {
     const s = this.socket;
@@ -234,6 +253,12 @@ export class NetworkManager {
           s.volatile.emit('move', [r2(o.position.x), r2(o.position.y), r2(o.position.z), r2(o.rotation.y), fl]);
         }
       }
+    }
+
+    if (connected && performance.now() - (this._hereAt || 0) > 400) {
+      this._hereAt = performance.now();
+      const o = engine.mode === 'car' && engine.car && engine.car.mesh ? engine.car.mesh : engine.player && engine.player.mesh;
+      this._updateHere(o);
     }
 
     if (this.remote.size === 0) return;
