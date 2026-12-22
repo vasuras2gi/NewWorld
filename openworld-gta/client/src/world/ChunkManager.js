@@ -1824,15 +1824,43 @@ export class ChunkManager {
     return lists;
   }
 
+  // boxes that can touch an 8 m cell (AABB grown by 2 m), cached: a collision query then scans a handful of boxes
+  // instead of every box of the 3x3 chunks around it (NPCs, traffic and the camera call this hundreds of times a frame)
+  _cellBoxes(x, z) {
+    const C = 8;
+    const fx = Math.floor(x / C), fz = Math.floor(z / C);
+    const key = fx * 100003 + fz;
+    if (!this._cbCache) this._cbCache = new Map();
+    const e = this._cbCache.get(key);
+    if (e && e.ver === this._colVer) return e.list;
+    if (this._cbCache.size > 4000) this._cbCache.clear();
+    const x0 = fx * C - 2, x1 = fx * C + C + 2, z0 = fz * C - 2, z1 = fz * C + C + 2;
+    const lists = this._neighborBoxes(Math.floor((fx * C + 4) / this.chunkSize), Math.floor((fz * C + 4) / this.chunkSize));
+    const list = [];
+    for (let li = 0; li < lists.length; li++) {
+      const boxes = lists[li];
+      for (let i = 0; i < boxes.length; i++) {
+        const b = boxes[i];
+        if (b.maxX < x0 || b.minX > x1 || b.maxZ < z0 || b.minZ > z1) continue;
+        list.push(b);
+      }
+    }
+    this._cbCache.set(key, { ver: this._colVer, list });
+    return list;
+  }
+
   resolveCollision(x, z, radius = 1.55, refY = 0) {
     let newX = x;
     let newZ = z;
     let hit = false;
     const r2 = radius * radius;
+    const one = [null];
 
     for (let pass = 0; pass < 2; pass++) {
       if (pass === 1 && !hit) break; // pass 2 only re-checks after something pushed us
-      const lists = this._neighborBoxes(Math.floor(newX / this.chunkSize), Math.floor(newZ / this.chunkSize));
+      let lists;
+      if (radius <= 1.95) { one[0] = this._cellBoxes(newX, newZ); lists = one; }
+      else lists = this._neighborBoxes(Math.floor(newX / this.chunkSize), Math.floor(newZ / this.chunkSize));
       for (let li = 0; li < lists.length; li++) {
         const boxes = lists[li];
         for (let i = 0; i < boxes.length; i++) {

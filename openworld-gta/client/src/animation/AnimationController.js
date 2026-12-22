@@ -232,6 +232,16 @@ export class AnimationController {
   }
 
   update(delta) {
+    if (this.stride > 1) {
+      this._acc = (this._acc || 0) + delta;
+      this._tick = ((this._tick || 0) + 1) % this.stride;
+      if (this._tick !== 0) return;
+      delta = this._acc;
+      this._acc = 0;
+    } else if (this._acc) {
+      delta += this._acc;
+      this._acc = 0;
+    }
     if (this.manualPose) {
       this.applyToRig(this.manualPose, delta, true);
       return;

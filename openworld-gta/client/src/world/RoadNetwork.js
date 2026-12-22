@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getTerrainHeight, registerBridgeZone, riverInfluence, registerRoadCorridor, enableCorridors, MOUNTAIN_TOWNS } from './Terrain';
 import { TextureFactory } from './TextureFactory';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 function createAsphaltTexture(variant = 'avenue') {
   const isWide = variant === 'highway';
@@ -349,6 +350,7 @@ export class RoadNetwork {
 
     this.structParts.length = 0;
     this.glowParts.length = 0;
+    this._mergeStaticMeshes();
     this.scene.add(this.group);
   }
 
@@ -1087,6 +1089,47 @@ export class RoadNetwork {
     a.push(b);
   }
 
+  // Every road / pavement / plaza / turnaround used to be its own mesh (hundreds of draw calls, most of them tiny).
+  // Bake them into one mesh per material per 240 m tile: same look, a fraction of the draw calls, still frustum-culled.
+  _mergeStaticMeshes() {
+    const TILE = 240;
+    const buckets = new Map();
+    const keep = [];
+    const sph = new THREE.Sphere();
+    for (const o of this.group.children) {
+      if (!o.isMesh || !o.visible || o.isInstancedMesh || o.userData.noMerge || Array.isArray(o.material)) { keep.push(o); continue; }
+      const g = o.geometry;
+      if (!g.attributes.position) { keep.push(o); continue; }
+      o.updateMatrix();
+      if (!g.boundingSphere) g.computeBoundingSphere();
+      sph.copy(g.boundingSphere).applyMatrix4(o.matrix);
+      const attrs = Object.keys(g.attributes).sort().join(',');
+      const key = `${o.material.uuid}|${attrs}|${g.index ? 1 : 0}|${o.castShadow ? 1 : 0}${o.receiveShadow ? 1 : 0}|${Math.floor(sph.center.x / TILE)},${Math.floor(sph.center.z / TILE)}`;
+      let b = buckets.get(key);
+      if (!b) buckets.set(key, (b = { mat: o.material, cast: o.castShadow, recv: o.receiveShadow, items: [] }));
+      b.items.push(o);
+    }
+    let merged = 0;
+    for (const b of buckets.values()) {
+      if (b.items.length < 2) { keep.push(...b.items); continue; }
+      const geos = b.items.map((o) => o.geometry.clone().applyMatrix4(o.matrix));
+      const geo = mergeGeometries(geos, false);
+      geos.forEach((g) => g.dispose());
+      if (!geo) { keep.push(...b.items); continue; }
+      geo.computeBoundingSphere();
+      geo.computeBoundingBox();
+      const m = new THREE.Mesh(geo, b.mat);
+      m.castShadow = b.cast;
+      m.receiveShadow = b.recv;
+      m.matrixAutoUpdate = false;
+      keep.push(m);
+      merged += b.items.length;
+    }
+    for (const o of [...this.group.children]) this.group.remove(o);
+    for (const o of keep) this.group.add(o);
+    this._mergedCount = merged;
+  }
+
   _buildUtilityMeshes() {
     const gBox = this.prims.box, gCyl = this.prims.cyl;
     const POLE = 0x2c323b;
@@ -1526,15 +1569,32 @@ export class RoadNetwork {
     this.collisionSamples.push({ x: cx, z: cz, r: R + 2.4 });
   }
 
+  _deckNeighbors(gx, gz) {
+    const key = gx * 100003 + gz;
+    if (!this._dnCache) this._dnCache = new Map();
+    const sz = this._gridVer;
+    const e = this._dnCache.get(key);
+    if (e && e.sz === sz) return e.lists;
+    if (this._dnCache.size > 4000) this._dnCache.clear();
+    const lists = [];
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dz = -1; dz <= 1; dz++) {
+        const l = this.deckGrid.get(`${gx + dx},${gz + dz}`);
+        if (l && l.length) lists.push(l);
+      }
+    this._dnCache.set(key, { sz, lists });
+    return lists;
+  }
+
   getDeckHeight(x, z, refY = 0) {
     const gx = Math.floor(x / this.cellSize);
     const gz = Math.floor(z / this.cellSize);
     let bestY = -Infinity;
 
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dz = -1; dz <= 1; dz++) {
-        const list = this.deckGrid.get(`${gx + dx},${gz + dz}`);
-        if (!list) continue;
+    const nl = this._deckNeighbors(gx, gz);
+    {
+      for (let li = 0; li < nl.length; li++) {
+        const list = nl[li];
         for (let i = 0; i < list.length; i++) {
           const d = list[i];
           const rx = x - d.cx;

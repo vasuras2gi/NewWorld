@@ -1938,6 +1938,12 @@ export class NPCManager {
 
     for (let i = 0; i < this.npcs.length; i++) {
       const n = this.npcs[i];
+      // animation LOD: far pedestrians re-pose every 2nd / 3rd frame (accumulated time, so the motion speed is unchanged)
+      if (n.anim && n.mesh) {
+        const ax = n.mesh.position.x - playerPos.x, az = n.mesh.position.z - playerPos.z;
+        const ad = ax * ax + az * az;
+        n.anim.stride = ad > 55 * 55 ? 3 : ad > 30 * 30 ? 2 : 1;
+      }
 
       if (n.state === "finisher_locked") {
         n.hpBar.group.visible = false;

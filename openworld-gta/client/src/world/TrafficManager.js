@@ -556,7 +556,45 @@ export class TrafficManager {
     c.currentSpeed *= 0.35;
   }
 
+  // distance LOD: far cars drop their small parts (lamps, plates, mirrors, then wheel hubs) and their shadows.
+  // Parts are hidden through layers (camera + shadow camera only see layer 0) so game code that toggles .visible is untouched.
+  applyLod(c, lvl) {
+    if (!c._lodParts) {
+      c._lodParts = [];
+      c.mesh.traverse((o) => {
+        if (!o.isMesh) return;
+        const g = o.geometry;
+        const tris = (g.index ? g.index.count : g.attributes.position.count) / 3;
+        c._lodParts.push({ o, tris, cast: o.castShadow });
+      });
+    }
+    c._lod = lvl;
+    const cut = lvl === 0 ? 0 : lvl === 1 ? 80 : 200;
+    for (const p of c._lodParts) {
+      const hide = p.tris < cut;
+      if (hide) p.o.layers.set(1); else p.o.layers.set(0);
+      p.o.castShadow = lvl === 0 && p.cast;
+    }
+  }
+
+  updateLod(delta, playerPos) {
+    this._lodT = (this._lodT || 0) - delta;
+    if (this._lodT > 0) return;
+    this._lodT = 0.25;
+    for (let i = 0; i < this.cars.length; i++) {
+      const c = this.cars[i];
+      const dx = c.mesh.position.x - playerPos.x, dz = c.mesh.position.z - playerPos.z;
+      const d2 = dx * dx + dz * dz;
+      const want = d2 < 45 * 45 ? 0 : d2 < 95 * 95 ? 1 : 2;
+      // hysteresis: only step down to finer detail once clearly inside the band
+      if (c._lod === undefined || want > c._lod || (want < c._lod && d2 < (want === 0 ? 40 * 40 : 90 * 90))) {
+        if (c._lod !== want) this.applyLod(c, want);
+      }
+    }
+  }
+
   update(delta, playerPos, playerCar, vehicleFX, onExplode, onPlayerCrash) {
+    this.updateLod(delta, playerPos);
     for (let i = 0; i < this.cars.length; i++) if (this.cars[i].worldBump > 0) this.cars[i].worldBump -= delta;
     this.signalClock = (this.signalClock || 0) + delta;
     if (!this.signalsBuilt && window.__ROAD_NETWORK__?.signalJunctions?.length) this.buildSignals();

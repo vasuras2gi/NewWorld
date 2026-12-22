@@ -201,16 +201,16 @@ export class PostFX {
 
           // Sun shafts: march the bright-pass buffer toward the sun (buildings / trees cut rays)
           if (uSunAmt > 0.01) {
-            vec2 stp = (uSunScreen - vUv) * (0.9 / 14.0);
+            vec2 stp = (uSunScreen - vUv) * (0.9 / 8.0);
             vec2 p = vUv;
             vec3 acc = vec3(0.0);
             float w = 1.0;
-            for (int i = 0; i < 14; i++) {
+            for (int i = 0; i < 8; i++) {
               p += stp;
               acc += texture2D(tBloom, p).rgb * w;
-              w *= 0.94;
+              w *= 0.9;
             }
-            col += acc * (1.0 / 14.0) * uSunAmt * uSunTint * 0.85;
+            col += acc * (1.0 / 8.0) * uSunAmt * 0.9 * uSunTint * 0.85;
           }
 
           // Exposure + ACES Filmic Tone Mapping
