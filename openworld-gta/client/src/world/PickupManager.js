@@ -25,14 +25,14 @@ export class PickupManager {
     const def = WEAPON_DEFS[weaponId];
     if (!def || !def.isGun) return null;
     // bounded: every armed NPC kill drops a gun; unbounded they piled up forever (~10-30 draw calls each)
-    while (this.pickups.length >= 10) this.collect(this.pickups[0]);
+    while (this.pickups.length >= 16) this.collect(this.pickups[0]);
 
     const group = new THREE.Group();
     const gy = getTerrainHeight(pos.x, pos.z);
     group.position.set(pos.x, gy, pos.z);
 
     const { group: model } = buildWeaponMesh(weaponId);
-    const scale = weaponId === 'pistol' || weaponId === 'smg' ? 1.85 : 1.35;
+    const scale = ['pistol', 'smg', 'mauser', 'revolver'].includes(weaponId) ? 1.85 : 1.35;
     model.scale.setScalar(scale);
     model.position.y = 0.72;
     group.add(model);

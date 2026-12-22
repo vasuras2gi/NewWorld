@@ -484,6 +484,11 @@ export class AudioManager {
     rifle:   { crack: [4600, 0.02, 1.1], body: [1150, 330, 0.17, 0.9], low: [72, 0.1, 0.6], wet: 0.46, echo: [0.27, 2], casing: true },
     shotgun: { crack: [2300, 0.028, 0.85], body: [850, 170, 0.32, 1.05], low: [58, 0.16, 0.95], wet: 0.56, echo: [0.33, 2] },
     sniper:  { crack: [6200, 0.03, 1.25], body: [950, 190, 0.38, 1.0], low: [52, 0.24, 1.05], wet: 0.85, echo: [0.45, 3], casing: true },
+    mauser:  { crack: [3400, 0.014, 0.9], body: [1600, 520, 0.11, 0.75], low: [90, 0.07, 0.45], wet: 0.34, echo: [0.2, 2], casing: true },
+    revolver:{ crack: [3000, 0.02, 1.0], body: [1100, 300, 0.2, 0.95], low: [65, 0.12, 0.8], wet: 0.5, echo: [0.3, 2] },
+    tommy:   { crack: [2600, 0.012, 0.7], body: [1200, 420, 0.1, 0.8], low: [80, 0.07, 0.55], wet: 0.3, echo: [0.18, 1], casing: true },
+    ak47:    { crack: [4200, 0.02, 1.1], body: [1000, 300, 0.18, 0.95], low: [66, 0.1, 0.65], wet: 0.46, echo: [0.27, 2], casing: true },
+    scar:    { crack: [4800, 0.02, 1.1], body: [1250, 340, 0.16, 0.9], low: [74, 0.1, 0.6], wet: 0.46, echo: [0.27, 2], casing: true },
   };
 
   // ------------------------------------------------------------------ pre-rendered gunshots
@@ -504,6 +509,16 @@ export class AudioManager {
     sniper:  { len: 2.2, blast: 1.2, T: 0.004, B: 1.5, roar: 0.85, tau: 0.17, f0: 4300, f1: 300, bark: [600, 0.9, 0.6, 0.12], crack: 1.0, cT: 0.0006, sub: [52, 28, 0.16, 0.8], drive: 4.2, echo: [[0.16, 0.4], [0.38, 0.26], [0.7, 0.15], [1.1, 0.08], [1.6, 0.04]] },
     railgun: { len: 2.0, blast: 1.0, T: 0.0035, B: 1.6, roar: 0.6, tau: 0.14, f0: 7000, f1: 900, bark: [3100, 7, 0.45, 0.25], crack: 1.0, cT: 0.0005, sub: [55, 30, 0.15, 0.75], drive: 3.5, echo: [[0.15, 0.34], [0.36, 0.2], [0.66, 0.1], [1.05, 0.05]] },
     plasma:  { len: 0.8, blast: 0.6, T: 0.001, B: 2.4, roar: 0.5, tau: 0.06, f0: 8000, f1: 2000, bark: [2400, 3, 0.5, 0.05], crack: 0, cT: 0.0003, sub: [120, 60, 0.05, 0.4], drive: 2.5, echo: [[0.1, 0.15], [0.24, 0.08]] },
+    // C96: sharp, high, whip-like (fast 7.63 mm round)
+    mauser:  { len: 1.0, blast: 0.95, T: 0.0012, B: 2.2, roar: 0.55, tau: 0.05, f0: 6000, f1: 1100, bark: [1300, 1.4, 0.5, 0.035], crack: 0.6, cT: 0.0003, sub: [100, 60, 0.05, 0.55], drive: 3.4, echo: [[0.09, 0.24], [0.22, 0.13], [0.4, 0.06]] },
+    // .357 magnum: a big round boom, long body, loud slap-back
+    revolver:{ len: 1.5, blast: 1.15, T: 0.0022, B: 1.8, roar: 0.75, tau: 0.09, f0: 4200, f1: 600, bark: [700, 1.0, 0.6, 0.06], crack: 0.4, cT: 0.0003, sub: [72, 38, 0.1, 0.9], drive: 4.0, echo: [[0.12, 0.34], [0.28, 0.2], [0.5, 0.1], [0.8, 0.05]] },
+    // .45 ACP: subsonic, no crack, a deep thumpy "chug"
+    tommy:   { len: 0.8, blast: 1.0, T: 0.0017, B: 2.0, roar: 0.6, tau: 0.05, f0: 3600, f1: 700, bark: [720, 1.1, 0.6, 0.04], crack: 0, cT: 0.0003, sub: [85, 50, 0.06, 0.7], drive: 3.4, echo: [[0.1, 0.18], [0.24, 0.08]] },
+    // 7.62x39: heavier, lower bark than the M4
+    ak47:    { len: 1.3, blast: 1.05, T: 0.0019, B: 1.9, roar: 0.75, tau: 0.08, f0: 5000, f1: 600, bark: [680, 1.0, 0.65, 0.055], crack: 0.9, cT: 0.00045, sub: [72, 40, 0.09, 0.8], drive: 4.2, echo: [[0.11, 0.3], [0.26, 0.18], [0.47, 0.09], [0.75, 0.04]] },
+    // SCAR: crisp, bright, tight
+    scar:    { len: 1.3, blast: 1.0, T: 0.0015, B: 2.1, roar: 0.65, tau: 0.07, f0: 6200, f1: 800, bark: [1000, 1.2, 0.55, 0.045], crack: 1.0, cT: 0.0004, sub: [82, 46, 0.08, 0.7], drive: 4.0, echo: [[0.11, 0.3], [0.26, 0.18], [0.47, 0.09], [0.75, 0.04]] },
     grenade: { len: 1.0, blast: 0.9, T: 0.005, B: 1.3, roar: 0.35, tau: 0.08, f0: 1800, f1: 300, bark: [300, 1.0, 0.5, 0.06], crack: 0, cT: 0.0003, sub: [70, 40, 0.1, 0.9], drive: 2.5, echo: [[0.12, 0.2], [0.3, 0.1]] },
   };
 
@@ -594,7 +609,11 @@ export class AudioManager {
   _gunMech(v, t, kind, G) {
     const m = this._voice(null, { vol: 0.5, wet: 0.06 });
     if (!m) return;
-    if (kind === "pistol" || kind === "smg" || kind === "rifle" || kind === "minigun") {
+    if (kind === "revolver") {
+      this._noise(m, t + 0.2, 0.012, 0.4, { type: "bandpass", f: 2800, q: 4, attack: 0.0005 }); // hammer cocks back for the next shot
+      this._noise(m, t + 0.24, 0.01, 0.3, { type: "bandpass", f: 3600, q: 5, attack: 0.0005 }); // cylinder indexes
+    }
+    if (kind === "pistol" || kind === "smg" || kind === "rifle" || kind === "minigun" || kind === "mauser" || kind === "tommy" || kind === "ak47" || kind === "scar") {
       this._noise(m, t + 0.012, 0.018, 0.35, { type: "bandpass", f: 3200, q: 3, attack: 0.0006 }); // bolt carrier slams back
       this._noise(m, t + 0.045, 0.02, 0.28, { type: "bandpass", f: 2300, q: 3, attack: 0.0006 }); // and home again
     }

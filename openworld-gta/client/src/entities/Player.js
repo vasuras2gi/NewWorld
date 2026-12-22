@@ -1,7 +1,7 @@
 import { seatSpec, applySeatPose } from './SeatPose';
 import * as THREE from "three";
 import { CharacterFactory } from "./CharacterFactory";
-import { WEAPON_DEFS, WEAPON_SLOTS, buildWeaponMesh } from "./WeaponDefs";
+import { WEAPON_DEFS, WEAPON_SLOTS, buildWeaponMesh, setWeaponOptic, weaponFamily } from "./WeaponDefs";
 
 const _flyPivot = new THREE.Vector3();
 const _flyPivotRot = new THREE.Vector3();
@@ -23,6 +23,7 @@ const getWalkSurfaceY = (x, z, refY = 0) =>
 const MAG_SPECS = {
   pistol: [12, 1.55], smg: [30, 1.95], rifle: [30, 2.3], shotgun: [6, 2.6], sniper: [5, 2.9],
   rpg: [1, 3.3], flamethrower: [120, 2.6], minigun: [150, 3.6], grenade: [1, 1.3], plasma: [25, 2.2], railgun: [4, 3.0],
+  mauser: [10, 1.9], revolver: [6, 2.6], ak47: [30, 2.4], scar: [30, 2.3], tommy: [50, 2.8],
 };
 
 export class Player {
@@ -125,9 +126,11 @@ export class Player {
     if (weaponId === "fists" || !WEAPON_DEFS[weaponId]) return null;
     if (this.weaponMeshes[weaponId]) return this.weaponMeshes[weaponId];
 
-    const { group, muzzleZ } = buildWeaponMesh(weaponId);
+    const { group, muzzleZ, muzzleY } = buildWeaponMesh(weaponId);
     group.visible = false;
     group.userData.muzzleZ = muzzleZ;
+    group.userData.muzzleY = muzzleY;
+    setWeaponOptic(group, this.getOptic(weaponId));
     this.gunSocket.add(group);
     this.weaponMeshes[weaponId] = group;
     return group;
@@ -269,11 +272,30 @@ export class Player {
     Object.entries(this.weaponMeshes).forEach(([id, mesh]) => {
       mesh.visible = id === weaponId;
       if (id === weaponId) {
-        const yOff = id === "rpg" ? 0.09 : 0.06;
+        const yOff = mesh.userData.muzzleY ?? 0.06;
         this.muzzleTip.position.set(0, yOff, mesh.userData.muzzleZ);
         this.muzzleFlash.position.copy(this.muzzleTip.position);
       }
     });
+  }
+
+  // sights: K cycles through the optics this gun can carry (iron / red dot / scope)
+  getOptic(id = this.activeWeapon) {
+    if (!this.optics) this.optics = {};
+    const list = WEAPON_DEFS[id]?.optics;
+    if (!list || !list.length) return "iron";
+    const o = this.optics[id];
+    return list.includes(o) ? o : list[0];
+  }
+
+  cycleOptic() {
+    const id = this.activeWeapon;
+    const list = WEAPON_DEFS[id]?.optics;
+    if (!list || list.length < 2) return null;
+    const next = list[(list.indexOf(this.getOptic(id)) + 1) % list.length];
+    this.optics[id] = next;
+    setWeaponOptic(this.weaponMeshes[id], next);
+    return next;
   }
 
   getActiveWeaponDef() {
@@ -923,7 +945,7 @@ export class Player {
 
   applyWeaponUpperBodyPose(delta, camPitch, isAiming) {
     const r = this.rig;
-    const weapon = this.activeWeapon;
+    const weapon = WEAPON_DEFS[this.activeWeapon]?.pose || this.activeWeapon; // mauser/revolver hold like a pistol, AK/SCAR/tommy like a rifle
     const pelvisYaw = r.pelvis.rotation.y || 0;
 
     // 'YXZ' order lifts arm forward (X) first, then aims horizontally (Y) -> ZERO sideways elbow flare!
@@ -1272,9 +1294,22 @@ export class Player {
     }
 
     // Keys 1-8 Equip All 8 Weapons
-    for (let s = 0; s < WEAPON_SLOTS.length; s++) {
+    for (let s = 0; s < WEAPON_KEYS.length; s++) {
       if (this.justPressed(input, WEAPON_KEYS[s])) {
-        this.equipWeapon(WEAPON_SLOTS[s]);
+        // pressing the key of a family you already hold cycles to the next owned gun of that family
+        // (2: pistol > mauser > revolver, 4: M4 > AK-47 > SCAR-L, 5: micro SMG > tommy gun)
+        const base = WEAPON_SLOTS[s];
+        const fam = weaponFamily(base);
+        const owned = (id) => this.infiniteAmmo || (this.inventory[id] || 0) > 0;
+        if (fam && fam.includes(this.activeWeapon)) {
+          for (let k = 1; k <= fam.length; k++) {
+            const id = fam[(fam.indexOf(this.activeWeapon) + k) % fam.length];
+            if (owned(id)) { this.equipWeapon(id); break; }
+          }
+        } else if (fam && !owned(base)) {
+          const id = fam.find(owned);
+          if (id) this.equipWeapon(id);
+        } else this.equipWeapon(base);
       }
     }
 

@@ -352,6 +352,11 @@ export class GameEngine {
     this.pickups.spawn({ x: -6.5, z: 27 }, "sniper");
     this.pickups.spawn({ x: 6.5, z: 27 }, "rpg");
     this.pickups.spawn({ x: 0, z: 25 }, "flamethrower");
+    this.pickups.spawn({ x: -3.5, z: 21 }, "mauser");
+    this.pickups.spawn({ x: 3.5, z: 21 }, "revolver");
+    this.pickups.spawn({ x: -6.5, z: 19 }, "tommy");
+    this.pickups.spawn({ x: 6.5, z: 19 }, "ak47");
+    this.pickups.spawn({ x: 0, z: 17 }, "scar");
 
     this.playerHealth = 100;
     this.isWasted = false;
@@ -2188,6 +2193,15 @@ export class GameEngine {
       } else if (e.code === "BracketLeft") this.adjustCamZoom(-0.12);
       else if (e.code === "BracketRight") this.adjustCamZoom(0.12);
       else if (e.code === "KeyO") this.toggleCinematic();
+      else if (e.code === "KeyK" && !e.repeat && this.mode === "foot") {
+        // K: mount / swap / remove the sight on the current gun
+        const def = this.player.getActiveWeaponDef();
+        if (!def.isGun) return;
+        const o = this.player.cycleOptic();
+        const names = { iron: "IRON SIGHTS", dot: "RED DOT SIGHT", scope: def.id === "sniper" ? "8x SNIPER SCOPE" : "4x SCOPE" };
+        this.showToast(o ? `${def.name}: ${names[o]}` : `${def.name}: NO OPTIC MOUNT`);
+        this.audio?.ui?.();
+      }
     };
     window.addEventListener("keydown", this.onKeyDown);
     this.onWheelZoom = (e) => {
@@ -2549,10 +2563,11 @@ export class GameEngine {
       !isFinisher &&
       !isHijacking;
     // sniper / railgun aimed from third person: drop into the scope at the eye (like GTA), sights everywhere else
-    const scopeTP = isAiming && !isFootFirstPerson && (wDef.id === "sniper" || wDef.id === "railgun");
+    const curOptic = this.player.getOptic(wDef.id);
+    const scopeTP = isAiming && !isFootFirstPerson && (curOptic === "scope" || wDef.id === "railgun");
     const fpCam = isFootFirstPerson || scopeTP;
     this._scopeView = scopeTP;
-    const fpAdsFov = fpCam && isAiming ? this.fpView.adsFov(wDef.id) : null;
+    const fpAdsFov = fpCam && isAiming ? this.fpView.adsFov(wDef.id, curOptic) : null;
     const lookSens = fpAdsFov ? 0.0028 * Math.max(0.16, fpAdsFov / 74) : sensitivity;
 
     if (!isFinisher && (dx !== 0 || dy !== 0)) {
@@ -3273,6 +3288,7 @@ export class GameEngine {
         this.fpView.update(this.camera, {
           active: vmOn,
           weaponId: wDef.id,
+          optic: curOptic,
           aiming: isAiming && !pl.reloadT,
           dt: rawDelta,
           dx, dy,
