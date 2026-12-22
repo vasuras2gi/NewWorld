@@ -34,7 +34,39 @@ const PALETTES = {
   cyber_club:     { wall: 0x18181b, floor: 0x09090b, roof: 0x1e1b4b, accent: 0xff007f, trim: 0x00f5ff },
 };
 
+// Interior template cache. A building's interior only depends on (type, w, h, d, doorSide), so the heavy merged
+// geometry is generated ONCE and shared by every building of that kind. Each building only gets light Mesh objects
+// plus offset copies of the collider / activity-spot lists. Geometry is flagged disposeGeo=false (never freed on
+// chunk unload), so the cache stays valid for the whole session.
+const TEMPLATES = new Map();
+
+// shell material tinted per building (quantized so only a handful of materials ever exist)
+const TINT_MATS = new Map();
+function tintedShellMat(hex) {
+  let m = TINT_MATS.get(hex);
+  if (!m) {
+    m = shellMat.clone();
+    m.color.setHex(hex);
+    TINT_MATS.set(hex, m);
+  }
+  return m;
+}
+
+// door faces +z ("S") in the template; other sides are produced by rotating the instance about Y
+const SIDE_ROT = { S: 0, E: Math.PI / 2, N: Math.PI, W: -Math.PI / 2 };
+const sideMap = {
+  S: (x, z) => [x, z],
+  E: (x, z) => [z, -x],
+  N: (x, z) => [-x, -z],
+  W: (x, z) => [-z, x],
+};
+
 export class InteriorBuilder {
+  static templateStats = { hits: 0, misses: 0 };
+  static get templateCount() { return TEMPLATES.size; }
+
+  // (w, d) are the template's own (quantized) size in its door-on-+z frame; fitW/fitD stretch it to the real
+  // footprint (same frame). doorSide rotates the finished instance. tint recolours the walls per building.
   static buildEnterableBuilding({
     type = "house",
     worldX,
@@ -46,7 +78,115 @@ export class InteriorBuilder {
     h = 4.6,
     d = 10,
     doorSide = "S",
+    fitW = null,
+    fitD = null,
+    foundation = 0, // solid plinth under the floor so the shell never floats on slopes
+    tint = null,
+  }) {
+    const key = `${type}|${w}|${h}|${d}|${foundation}`;
+    let tpl = TEMPLATES.get(key);
+    if (tpl) {
+      InteriorBuilder.templateStats.hits++;
+    } else {
+      InteriorBuilder.templateStats.misses++;
+      const raw = InteriorBuilder._generateTemplate({ type, worldX: 0, worldZ: 0, lx: 0, lz: 0, baseY: 0, w, h, d, doorSide: "S", foundation });
+      tpl = {
+        type,
+        shell: raw.group.children[0].geometry,
+        roof: raw.meta.roofMesh ? raw.meta.roofMesh.geometry : null,
+        inner: raw.meta.interiorMesh.children.map((m) => ({ geo: m.geometry, mat: m.material })),
+        colliders: raw.colliders,
+        spots: raw.activitySpots,
+        keeper: raw.meta.keeper,
+        h: raw.meta.h,
+        hw: w / 2, hd: d / 2,
+      };
+      TEMPLATES.set(key, tpl);
+    }
+
+    const sx = fitW ? fitW / w : 1;
+    const sz = fitD ? fitD / d : 1;
+    const wx = worldX + lx;
+    const wz = worldZ + lz;
+    const rot = sideMap[doorSide] || sideMap.S;
+    const swap = doorSide === "E" || doorSide === "W";
+    const mat = tint != null ? tintedShellMat(tint) : shellMat;
+
+    const group = new THREE.Group();
+    group.position.set(lx, baseY, lz);
+    group.rotation.y = SIDE_ROT[doorSide] || 0;
+    if (sx !== 1 || sz !== 1) group.scale.set(sx, 1, sz);
+
+    const shellMesh = new THREE.Mesh(tpl.shell, mat);
+    shellMesh.castShadow = true;
+    shellMesh.receiveShadow = true;
+    group.add(shellMesh);
+
+    let roofMesh = null;
+    if (tpl.roof) {
+      roofMesh = new THREE.Mesh(tpl.roof, mat);
+      roofMesh.castShadow = true;
+      roofMesh.receiveShadow = true;
+      group.add(roofMesh);
+    }
+
+    const interiorGroup = new THREE.Group();
+    for (const part of tpl.inner) interiorGroup.add(new THREE.Mesh(part.geo, part.mat));
+    group.add(interiorGroup);
+
+    // AABB colliders: scale in the local frame, then rotate by a multiple of 90deg (exact for AABBs)
+    const colliders = tpl.colliders.map((c) => {
+      const [cx, cz] = rot(((c.minX + c.maxX) / 2) * sx, ((c.minZ + c.maxZ) / 2) * sz);
+      let hx = ((c.maxX - c.minX) / 2) * sx, hz = ((c.maxZ - c.minZ) / 2) * sz;
+      if (swap) { const t = hx; hx = hz; hz = t; }
+      return { minX: wx + cx - hx, maxX: wx + cx + hx, minZ: wz + cz - hz, maxZ: wz + cz + hz, maxY: c.maxY + baseY };
+    });
+    const yawAdd = SIDE_ROT[doorSide] || 0;
+    const activitySpots = tpl.spots.map((s) => {
+      const [px, pz] = rot(s.x * sx, s.z * sz);
+      return { ...s, x: wx + px, y: s.y + baseY, z: wz + pz, yaw: (s.yaw || 0) + yawAdd, occupiedBy: null };
+    });
+    const k = tpl.keeper;
+    let keeper = null;
+    if (k) {
+      const [kx, kz] = rot(k.x * sx, k.z * sz);
+      const [ccx, ccz] = rot(k.counter.cx * sx, k.counter.cz * sz);
+      keeper = { x: wx + kx, z: wz + kz, counter: { cx: wx + ccx, cz: wz + ccz, hx: swap ? k.counter.hz : k.counter.hx, hz: swap ? k.counter.hx : k.counter.hz } };
+    }
+
+    const ex = (swap ? tpl.hd * sz : tpl.hw * sx);
+    const ez = (swap ? tpl.hw * sx : tpl.hd * sz);
+    const meta = {
+      type,
+      keeper,
+      wx,
+      wz,
+      baseY,
+      h: tpl.h,
+      minX: wx - ex,
+      maxX: wx + ex,
+      minZ: wz - ez,
+      maxZ: wz + ez,
+      roofMesh,
+      interiorMesh: interiorGroup,
+    };
+    return { group, colliders, activitySpots, meta };
+  }
+
+  // Generates one interior in LOCAL coordinates (called with world/base offsets = 0 by the template cache).
+  static _generateTemplate({
+    type = "house",
+    worldX,
+    worldZ,
+    lx,
+    lz,
+    baseY,
+    w = 12,
+    h = 4.6,
+    d = 10,
+    doorSide = "S",
     palette = null,
+    foundation = 0,
   }) {
     const pal = palette ? { ...(PALETTES[type] || PALETTES.house), ...palette } : (PALETTES[type] || PALETTES.house);
     const group = new THREE.Group();
@@ -89,6 +229,10 @@ export class InteriorBuilder {
         occupiedBy: null,
       });
     };
+
+    if (foundation > 0) {
+      shellParts.push({ geo: boxGeo, color: pal.trim, pos: [0, -foundation / 2, 0], scale: [w, foundation, d] });
+    }
 
     // 1. FLOOR SLAB + BASEBOARD TRIM
     shellParts.push({
@@ -151,6 +295,31 @@ export class InteriorBuilder {
     };
 
     ["N", "S", "E", "W"].forEach(buildWallWithDoor);
+
+    // 2b. EXTERIOR GLAZING for walk-in ground floors under solid towers: window band on every wall + shopfront glass
+    // beside the door, so the lowest storey reads as a real facade instead of a blank wall
+    if (foundation > 0) {
+      const glass = type === "cyber_club" || type === "cyber_office" ? 0x0e2a4a : 0x2a5478;
+      const winW = 2.1, winY = 1.9, winH = 1.9, pitch = 3.5;
+      ["N", "S", "E", "W"].forEach((side) => {
+        const ns = side === "N" || side === "S";
+        const sg = side === "S" || side === "E" ? 1 : -1;
+        const span = ns ? w : d;
+        const out = (ns ? hd : hw) + 0.02; // just proud of the outer wall face
+        const P = (a, y) => (ns ? [a, y, sg * out] : [sg * out, y, a]);
+        const S = (a, y, th) => (ns ? [a, y, th] : [th, y, a]);
+        const n = Math.max(1, Math.floor((span - 1.6) / pitch));
+        for (let k = 0; k < n; k++) {
+          const a = (k - (n - 1) / 2) * pitch;
+          if (side === doorSide && Math.abs(a) < doorW / 2 + winW / 2 + 0.4) continue;
+          shellParts.push(
+            { geo: boxGeo, color: pal.trim, pos: P(a, winY), scale: S(winW + 0.22, winH + 0.22, 0.05) },
+            { geo: boxGeo, color: glass, pos: P(a, winY), scale: S(winW, winH, 0.09) },
+            { geo: boxGeo, color: pal.trim, pos: P(a, winY), scale: S(0.07, winH, 0.11) }
+          );
+        }
+      });
+    }
 
     // 3. ROOF (Auto-hides in 3rd-person when player walks inside!)
     if (type !== "gang_colony") {

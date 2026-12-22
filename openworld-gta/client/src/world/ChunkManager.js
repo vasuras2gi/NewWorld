@@ -19,6 +19,8 @@ const INTERIOR_LABELS = {
   cyber_club: "NEO-VICE CYBER CLUB (INDOORS)",
 };
 
+const GROUND_FLOOR_H = 4.4; // walk-in ground floor under every solid building
+
 export class ChunkManager {
   constructor(scene) {
     this.scene = scene;
@@ -192,6 +194,22 @@ export class ChunkManager {
     for (let i = 0; i < this.nightGlowMeshes.length; i++) {
       this.nightGlowMeshes[i].visible = visible;
     }
+  }
+
+  // a building that collapses loses its walk-in ground floor (rubble fills the footprint)
+  demolishInterior(slot) {
+    const e = slot && slot.enter;
+    if (!e || e.gone) return;
+    e.gone = true;
+    e.group.visible = false;
+    const drop = (list, items) => {
+      for (const it of items) { const i = list.indexOf(it); if (i >= 0) list.splice(i, 1); }
+    };
+    drop(e.colList, e.colliders);
+    drop(e.spotList, e.spots);
+    drop(e.metaList, [e.meta]);
+    delete e.solid.minY;
+    this._colVer++;
   }
 
   updateInteriors(playerPos, isFirstPerson = false) {
@@ -575,6 +593,7 @@ export class ChunkManager {
       return true;
     };
 
+    const portalSides = new Map();
     const addBuildingPortal = ({
       lx,
       lz,
@@ -587,6 +606,7 @@ export class ChunkManager {
       accentColor = 0x1d4ed8,
       signColor = 0x38bdf8,
     }) => {
+      portalSides.set(`${Math.round(lx * 4)},${Math.round(lz * 4)}`, side);
       const isZ = side === "N" || side === "S";
       const dir = side === "S" || side === "E" ? 1 : -1;
       const faceW = isZ ? w : d;
@@ -1494,6 +1514,64 @@ export class ChunkManager {
 
     parkourExtras(lifeCtx, district, cx, cz, buildingSlots);
 
+    // ---- every solid building gets a walk-in GROUND FLOOR (cached interior template; the upper mass stays the
+    // instanced box, so tall buildings cost nothing extra and destruction keeps working) ----
+    {
+      const SZ = [9, 11, 13, 16, 20, 26, 34];
+      const snap = (v) => { let best = SZ[0]; for (const q of SZ) if (Math.abs(q - v) < Math.abs(best - v)) best = q; return best; };
+      const tc = (v) => Math.max(0, Math.min(255, Math.round((v * 0.6 + 0.4) * 255 / 20) * 20));
+      for (let i = 0; i < buildingSlots.length; i++) {
+        const b = buildingSlots[i];
+        if (b.noEnter || b.w < 8 || b.d < 8 || b.h < GROUND_FLOOR_H + 1.1) continue;
+        const wx = worldX + b.lx, wz = worldZ + b.lz;
+        // the solid collider created for this slot (its centre matches the slot centre)
+        let solid = null;
+        for (let k = 0; k < colliders.length; k++) {
+          const c = colliders[k];
+          if (c.top === undefined || c.minY !== undefined) continue;
+          if (Math.abs((c.minX + c.maxX) / 2 - wx) < 0.7 && Math.abs((c.minZ + c.maxZ) / 2 - wz) < 0.7 && Math.abs(c.maxX - c.minX - b.w) < 0.8) { solid = c; break; }
+        }
+        if (!solid) continue;
+        // door side: the street-facing portal side when free, otherwise the first side nobody is standing against
+        const free = (side) => {
+          const ns = side === "N" || side === "S";
+          const off = (ns ? b.d : b.w) / 2 + 2.4;
+          const px = b.lx + (side === "E" ? off : side === "W" ? -off : 0);
+          const pz = b.lz + (side === "S" ? off : side === "N" ? -off : 0);
+          for (let k = 0; k < buildingSlots.length; k++) {
+            const o = buildingSlots[k];
+            if (o === b) continue;
+            if (Math.abs(px - o.lx) < o.w / 2 + 0.6 && Math.abs(pz - o.lz) < o.d / 2 + 0.6) return false;
+          }
+          return true;
+        };
+        const pref = portalSides.get(`${Math.round(b.lx * 4)},${Math.round(b.lz * 4)}`);
+        let doorSide = null;
+        for (const sd of [pref, "S", "N", "E", "W"]) { if (sd && free(sd)) { doorSide = sd; break; } }
+        if (!doorSide) continue;
+        const swap = doorSide === "E" || doorSide === "W";
+        const fitW = swap ? b.d : b.w, fitD = swap ? b.w : b.d; // template frame: door on +z
+        const hash = Math.floor(Math.abs(Math.sin(wx * 12.9898 + wz * 78.233) * 43758.5453));
+        const type = district === "cyberpunk"
+          ? (hash % 3 === 0 ? "cyber_club" : "office")
+          : b.h > 18 ? "office" : (hash % 4 === 0 ? "office" : "house");
+        const built = InteriorBuilder.buildEnterableBuilding({
+          type, worldX, worldZ, lx: b.lx, lz: b.lz, baseY: b.baseY,
+          w: snap(fitW), h: GROUND_FLOOR_H, d: snap(fitD), fitW, fitD, doorSide, foundation: 5,
+          tint: (tc(b.r) << 16) | (tc(b.g) << 8) | tc(b.b),
+        });
+        group.add(built.group);
+        for (let k = 0; k < built.colliders.length; k++) colliders.push(built.colliders[k]);
+        for (let k = 0; k < built.activitySpots.length; k++) activitySpots.push(built.activitySpots[k]);
+        interiors.push(built.meta);
+        solid.minY = b.baseY + GROUND_FLOOR_H - 0.05; // walkable below, solid above
+        b.enter = {
+          group: built.group, colliders: built.colliders, spots: built.activitySpots, meta: built.meta, solid,
+          colList: colliders, spotList: activitySpots, metaList: interiors, gone: false,
+        };
+      }
+    }
+
     // ---- architectural dressing: every box building gets trim, pilasters and rooftop clutter ----
     {
       const tc = new THREE.Color();
@@ -1573,9 +1651,14 @@ export class ChunkManager {
       for (let i = 0; i < buildingSlots.length; i++) {
         const b = buildingSlots[i];
         const foundation = 5.0;
-        this.dummy.position.set(b.lx, b.baseY - foundation, b.lz);
         this.dummy.rotation.set(0, 0, 0);
-        this.dummy.scale.set(b.w, b.h + foundation, b.d);
+        if (b.enter) {
+          this.dummy.position.set(b.lx, b.baseY + GROUND_FLOOR_H, b.lz);
+          this.dummy.scale.set(b.w, b.h - GROUND_FLOOR_H, b.d);
+        } else {
+          this.dummy.position.set(b.lx, b.baseY - foundation, b.lz);
+          this.dummy.scale.set(b.w, b.h + foundation, b.d);
+        }
         this.dummy.updateMatrix();
         instancedBuildings.setMatrixAt(i, this.dummy.matrix);
         this.color.setRGB(b.r, b.g, b.b);

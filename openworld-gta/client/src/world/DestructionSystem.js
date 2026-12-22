@@ -197,7 +197,8 @@ export class DestructionSystem {
       this.spawnDust(mx, baseY + 3, mz, 10, 7, 3);
       return;
     }
-    const job = { box, slot, mx, mz, w, d, baseY, h0, t: 0, dur: instant ? 0.001 : 1.5 + Math.min(2.2, h0 * 0.03), flattened: false, rgb: [Math.min(1, slot.r * 2.2 + 0.2), Math.min(1, slot.g * 2.2 + 0.2), Math.min(1, slot.b * 2.2 + 0.2)] };
+    if (slot.enter) this.cm.demolishInterior(slot);
+        const job = { box, slot, mx, mz, w, d, baseY, h0, t: 0, dur: instant ? 0.001 : 1.5 + Math.min(2.2, h0 * 0.03), flattened: false, rgb: [Math.min(1, slot.r * 2.2 + 0.2), Math.min(1, slot.g * 2.2 + 0.2), Math.min(1, slot.b * 2.2 + 0.2)] };
     this.collapsing.push(job);
     // collider shrinks to a jumpable rubble heap right away (so nobody is trapped inside)
     box.maxY = baseY + RUBBLE_H;
