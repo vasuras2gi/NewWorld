@@ -1827,7 +1827,7 @@ export class NPCManager {
       n.isCriminal = true;
       n.crimeTimer = 20;
       if (n.muzzleFlash) {
-        n.muzzleFlash.visible = true;
+        n.muzzleFlash.visible = true; this.onGunshot?.(n.mesh.position, n.weaponId);
         n.flashTimer = 0.06;
         n.mesh.updateMatrixWorld(true);
         n.muzzleFlash.getWorldPosition(this.tempMuzzle);
@@ -1968,7 +1968,7 @@ export class NPCManager {
       n.ammo--;
       const spread = n.lArmDisabled ? 2.4 : 1.2;
       if (n.muzzleFlash) {
-        n.muzzleFlash.visible = true;
+        n.muzzleFlash.visible = true; this.onGunshot?.(n.mesh.position, n.weaponId);
         n.flashTimer = 0.06;
         n.mesh.updateMatrixWorld(true);
         n.muzzleFlash.getWorldPosition(this.tempMuzzle);
@@ -2436,7 +2436,7 @@ export class NPCManager {
             n.groundRecoil = 0.34;
             const spreadPenalty = n.lArmDisabled ? 1.8 : 0.8;
             if (n.muzzleFlash) {
-              n.muzzleFlash.visible = true;
+              n.muzzleFlash.visible = true; this.onGunshot?.(n.mesh.position, n.weaponId);
               n.flashTimer = 0.06;
               n.mesh.updateMatrixWorld(true);
               n.muzzleFlash.getWorldPosition(this.tempMuzzle);
@@ -2535,7 +2535,7 @@ export class NPCManager {
           if (n.shootCooldown <= 0 && dist < 24) {
             n.shootCooldown = 1.1 + Math.random() * 0.6;
             if (n.muzzleFlash) {
-              n.muzzleFlash.visible = true;
+              n.muzzleFlash.visible = true; this.onGunshot?.(n.mesh.position, n.weaponId);
               n.flashTimer = 0.06;
             }
             if (Math.random() < (n.lArmDisabled ? 0.35 : 0.62)) {

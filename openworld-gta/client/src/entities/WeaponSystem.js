@@ -547,6 +547,7 @@ export class WeaponSystem {
         hitExtra.onHit(finalDamage, this.rayDir, hitZone);
         shotCrimeSev = Math.max(shotCrimeSev, hitExtra.kind === 'human' ? 10 : 0);
       } else if (hitType === 'surface') {
+        this.onSurfaceHit?.(this.hitPoint, isSniper);
         this.spawnBurst(this.hitPoint.x, this.hitPoint.y, this.hitPoint.z, isSniper ? 14 : (p === 0 ? 8 : 3));
         if (coverHit.type === 'car' && coverHit.hitCar && onCarHit) {
           onCarHit(coverHit.hitCar, def.damage * (isSniper ? 0.75 : 0.45), this.hitPoint);

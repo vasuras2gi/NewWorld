@@ -369,7 +369,7 @@ export class Player {
       s * (def.id === "sniper" || def.id === "rpg" ? 1.8 : 1.3),
     );
     this.muzzleLight.intensity = 14 * fScale;
-    if (this.muzzleLight.parent !== this.gunSocket) this.muzzleTip.getWorldPosition(this.muzzleLight.position);
+    if (this.muzzleLight.parent !== this.gunSocket) this.getMuzzleWorldPosition(this.muzzleLight.position);
 
     if (this.activeWeapon === "shotgun") {
       this.pumpTimer = 0.56;
@@ -379,6 +379,8 @@ export class Player {
   }
 
   getMuzzleWorldPosition(targetVec) {
+    // first person: shots, tracers and muzzle smoke come out of the view model's barrel
+    if (this.fpView && this.fpView.getMuzzleWorldPosition(targetVec)) return targetVec;
     this.mesh.updateMatrixWorld(true);
     return this.muzzleTip.getWorldPosition(targetVec);
   }

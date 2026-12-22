@@ -10,6 +10,7 @@ import { InputManager } from "./InputManager";
 import { Car } from "../entities/Car";
 import { NetworkManager } from "../network/NetworkManager";
 import { Player } from "../entities/Player";
+import { FPViewModel } from "../entities/FPViewModel";
 import { DayNightCycle } from "../world/DayNightCycle";
 import { TrafficManager } from "../world/TrafficManager";
 import { NPCManager } from "../world/NPCManager";
@@ -86,6 +87,8 @@ export class GameEngine {
     this.chunkManager = new ChunkManager(this.scene);
     this.car = new Car(this.scene);
     this.player = new Player(this.scene);
+    this.fpView = new FPViewModel(this.scene);
+    this.player.fpView = this.fpView;
 
     this.studioCallbacks = { onPoseDrag: null, onSelectPart: null };
     this.studioGizmo = new StudioGizmo(
@@ -197,6 +200,7 @@ export class GameEngine {
           this.triggerSlowMo(src === "car" ? 0.32 : 0.38, src === "car" ? 0.6 : 0.5);
         }
       }
+      if (r && !goreOpts.isLiveKnockdown) this.audio?.bodyFall(pos);
       return r;
     };
 
@@ -209,6 +213,7 @@ export class GameEngine {
       goreOpts = {}
     ) => {
       origConvertDead(r, hitDir, knockback, hitZone, goreOpts);
+      if (r?.nodes) this.audio?.bodyFall(r.nodes[0], 0.8);
       if (!this.studioOpen && !this.isWasted && !this.finisherSeq) {
         const src = goreOpts.sourceType || "";
         if (
@@ -284,9 +289,20 @@ export class GameEngine {
     this.skidMarks = new SkidMarkManager(this.scene);
     this.weapons = new WeaponSystem(this.scene, this.camera);
     {
-      const w = this.weapons, muzzle = w.emitWeaponMuzzleFX.bind(w), burst = w.spawnBurst.bind(w);
+      const w = this.weapons, muzzle = w.emitWeaponMuzzleFX.bind(w), burst = w.spawnBurst.bind(w), blood = w.spawnBlood.bind(w);
       w.emitWeaponMuzzleFX = (def, o, f) => { if (def?.muzzleFX) this.audio?.gunshot(def.id); return muzzle(def, o, f); };
-      w.spawnBurst = (x, y, z, n) => { if (n >= 20) this.audio?.explosion(Math.min(1.4, n / 28)); else if (n >= 10) this.audio?.impact(n / 14); return burst(x, y, z, n); };
+      w.spawnBurst = (x, y, z, n) => {
+        const p = { x, y, z };
+        if (n >= 20) this.audio?.explosion(Math.min(1.4, n / 28), p);
+        else if (n >= 10) this.audio?.impact(n / 14, p);
+        return burst(x, y, z, n);
+      };
+      w.spawnBlood = (x, y, z, dir, n) => { this.audio?.flesh({ x, y, z }); return blood(x, y, z, dir, n); };
+      // enemies' guns are heard in 3D (distance, direction, echo, speed-of-sound delay)
+      const shot = (pos, kind) => this.audio?.gunshot(kind || "pistol", pos);
+      this.npcs.onGunshot = shot;
+      this.police.onGunshot = shot;
+      w.onSurfaceHit = (pt, big) => this.audio?.impact(big ? 1.3 : 0.8, { x: pt.x, y: pt.y, z: pt.z });
     }
     this.roadblocks = new RoadblockManager(this.scene, this.chunkManager);
     this.player.onFlightEvent = (type, pos, power) => {
@@ -1596,6 +1612,7 @@ export class GameEngine {
     ragdollDelay = 0.24
   ) {
     const meleeGore = { sourceType: "melee" };
+    if (target?.pos) this.audio?.punch(!!isHeavy, target.pos);
     {
       const cc = this.player.comboCount;
       const ranks = [[6, "BRUTAL!"], [12, "SAVAGE!"], [20, "UNSTOPPABLE!"], [30, "LEGENDARY!"]];
@@ -2341,7 +2358,7 @@ export class GameEngine {
     }
     // a larger near plane in third person keeps depth precision high at range (no z-fighting on roofs / trim)
     {
-      const wantNear = this.cameraMode === "first" ? 0.08 : 0.35;
+      const wantNear = this.cameraMode === "first" || this._scopeView ? 0.08 : 0.35;
       if (Math.abs(this.camera.near - wantNear) > 1e-4) {
         this.camera.near = wantNear;
         this.camera.updateProjectionMatrix();
@@ -2473,6 +2490,7 @@ export class GameEngine {
     }
 
     if (this.isWasted) {
+      if (this.fpView.active || this.fpView.scoped) this.fpView.update(this.camera, { active: false });
       this.input.consumeMouseDelta();
       this.ragdolls.update(rawDelta * 0.45, this.chunkManager);
       this.vehicleFX.update(rawDelta * 0.5);
@@ -2530,6 +2548,12 @@ export class GameEngine {
       this.cameraMode === "first" &&
       !isFinisher &&
       !isHijacking;
+    // sniper / railgun aimed from third person: drop into the scope at the eye (like GTA), sights everywhere else
+    const scopeTP = isAiming && !isFootFirstPerson && (wDef.id === "sniper" || wDef.id === "railgun");
+    const fpCam = isFootFirstPerson || scopeTP;
+    this._scopeView = scopeTP;
+    const fpAdsFov = fpCam && isAiming ? this.fpView.adsFov(wDef.id) : null;
+    const lookSens = fpAdsFov ? 0.0028 * Math.max(0.16, fpAdsFov / 74) : sensitivity;
 
     if (!isFinisher && (dx !== 0 || dy !== 0)) {
       if (isCarFirstPerson) {
@@ -2545,12 +2569,12 @@ export class GameEngine {
           0.35
         );
       } else {
-        this.camYaw -= dx * sensitivity;
+        this.camYaw -= dx * lookSens;
         const flying = this.mode === "foot" && this.player.flyMode;
         const minPitch = flying ? -1.1 : this.mode === "foot" ? -0.65 : -0.15;
         const maxPitch = flying ? 1.35 : this.mode === "foot" ? 0.85 : 1.15;
         this.camPitch = THREE.MathUtils.clamp(
-          this.camPitch + dy * sensitivity,
+          this.camPitch + dy * lookSens,
           minPitch,
           maxPitch
         );
@@ -2560,7 +2584,7 @@ export class GameEngine {
     if (!isFinisher) {
       let targetFov = isCarFirstPerson ? 76 : isFootFirstPerson ? 74 : 65;
       if (isAiming) {
-        targetFov = wDef.zoomFov || 46;
+        targetFov = fpAdsFov || wDef.zoomFov || 46;
       } else if (this.mode === "car") {
         const boostRatio = Math.min(
           1,
@@ -2811,7 +2835,7 @@ export class GameEngine {
       // ON-FOOT MODE (Supports Third-Person, First-Person FPS & Seamless Walk-In Interiors!)
       this.car.setFirstPersonView(false);
       if (this.player.rig?.head) {
-        this.player.rig.head.visible = !isFootFirstPerson;
+        this.player.rig.head.visible = !fpCam;
       }
 
       const onMeleeHit = (
@@ -2846,7 +2870,7 @@ export class GameEngine {
           onMeleeImpact: onMeleeHit,
         });
         if (
-          isFootFirstPerson &&
+          fpCam &&
           this.player.rollTimer <= 0 &&
           !this.player.inCover
         ) {
@@ -2945,7 +2969,7 @@ export class GameEngine {
       this.eKeyWasPressed = eDown;
 
       if (!isFinisher) {
-        if (isFootFirstPerson) {
+        if (fpCam) {
           const eyeY = activePos.y + this.player.getEyeHeight() - 0.05;
           const fwdX = -Math.sin(this.camYaw);
           const fwdZ = -Math.cos(this.camYaw);
@@ -3106,10 +3130,32 @@ export class GameEngine {
       weatherState
     );
     {
-      let pd = 999;
+      let pd = 999, pPos = null;
       if (this.police.wantedLevel > 0) {
         const cars = this.police.getActiveCarMeshes();
-        for (let i = 0; i < cars.length; i++) pd = Math.min(pd, Math.hypot(cars[i].position.x - activePos.x, cars[i].position.z - activePos.z));
+        for (let i = 0; i < cars.length; i++) {
+          const d = Math.hypot(cars[i].position.x - activePos.x, cars[i].position.z - activePos.z);
+          if (d < pd) { pd = d; pPos = cars[i].position; }
+        }
+      }
+      const cam = this.camera, cd = (this._camDir = this._camDir || new THREE.Vector3());
+      cam.getWorldDirection(cd);
+      const lis = (this._lis = this._lis || { x: 0, y: 0, z: 0, yaw: 0 });
+      lis.x = cam.position.x; lis.y = cam.position.y; lis.z = cam.position.z; lis.yaw = Math.atan2(-cd.x, -cd.z);
+      // the 3 nearest moving traffic cars get their own engine voice
+      const tl = (this._tl = this._tl || []);
+      tl.length = 0;
+      {
+        const cars = this.traffic.cars;
+        for (let i = 0; i < cars.length; i++) {
+          const c = cars[i];
+          if (c.destroyed || !c.mesh.visible) continue;
+          const d = (c.mesh.position.x - lis.x) ** 2 + (c.mesh.position.z - lis.z) ** 2;
+          if (d > 70 * 70) continue;
+          tl.push({ ref: c, x: c.mesh.position.x, z: c.mesh.position.z, speed: c.currentSpeed || 0, type: c.type, d });
+        }
+        tl.sort((a, b) => a.d - b.d);
+        tl.length = Math.min(3, tl.length);
       }
       this._saveT = (this._saveT || 0) + delta;
     if (this._saveT > 10) { this._saveT = 0; this._saveGame(); }
@@ -3127,6 +3173,14 @@ export class GameEngine {
         night: this.dayNight.nightFactor,
         wantedLevel: this.police.wantedLevel,
         policeDist: pd,
+        policePos: pPos,
+        vehicle: this.car.vehicleType,
+        traffic: tl,
+        listener: lis,
+        brake: this.mode === "car" && this.input.isPressed("KeyS") && (this.car.speed || 0) > 3,
+        drift: this.mode === "car" && !!this.car.isDrifting,
+        footSpeed: this.mode === "foot" ? Math.hypot(this.player.vx || 0, this.player.vz || 0) : 0,
+        grounded: this.mode === "foot" && !!this.player.isGrounded && !this.player.flyMode,
       });
     } catch (err) { if (!this._audioErr) { this._audioErr = true; console.warn("audio update failed", err); } }
     try {
@@ -3206,6 +3260,53 @@ export class GameEngine {
       this.camShake *= Math.pow(0.001, rawDelta);
     }
 
+    // first-person view model (gun + hands, iron sights / red dot / scope)
+    {
+      const pl = this.player;
+      const vmOn = this.mode === "foot" && fpCam && isGun && !isHijacking && !isFinisher && pl.rollTimer <= 0 && pl.mesh.visible;
+      const shotT = this.weapons.lastShot || 0;
+      const shot = vmOn && shotT !== this._vmLastShot;
+      this._vmLastShot = shotT;
+      const pdx = pl.mesh.position.x - (this._vmPrevX ?? pl.mesh.position.x), pdz = pl.mesh.position.z - (this._vmPrevZ ?? pl.mesh.position.z);
+      this._vmPrevX = pl.mesh.position.x; this._vmPrevZ = pl.mesh.position.z;
+      try {
+        this.fpView.update(this.camera, {
+          active: vmOn,
+          weaponId: wDef.id,
+          aiming: isAiming && !pl.reloadT,
+          dt: rawDelta,
+          dx, dy,
+          moveSpeed: pl.isGrounded ? Math.hypot(pdx, pdz) / Math.max(1e-3, delta) : 0,
+          reloadProgress: pl.reloadT > 0 ? 1 - pl.reloadT / (pl.reloadDur || 1) : -1,
+          shot,
+          recoil: wDef.recoil,
+          flashVisible: pl.muzzleFlash.visible,
+          flashScale: pl.muzzleFlash.scale,
+          flashRot: pl.muzzleFlash.rotation.z,
+          flashMat: pl.muzzleFlashMat,
+        });
+      } catch (e) {
+        if (!this._vmWarned) { this._vmWarned = true; console.warn("fp view model", e); }
+      }
+      // the body's own arms + gun would poke through the view model: hide them while it is up
+      const armsOn = !this.fpView.active;
+      if (pl.rig && pl.rig.rightArm.visible !== armsOn) {
+        pl.rig.rightArm.visible = armsOn;
+        pl.rig.leftArm.visible = armsOn;
+      }
+      // third-person scope: the camera sits inside the body, so hide it while looking through the glass
+      const hideBody = this._scopeView && this.fpView.scoped;
+      if (hideBody !== !!this._vmBodyHidden) {
+        this._vmBodyHidden = hideBody;
+        pl.rigGroup.visible = !hideBody;
+      }
+      const ch = document.getElementById("hud-crosshair");
+      if (ch) {
+        const hide = this.fpView.sightsUp() || this.fpView.scoped;
+        if ((ch.style.visibility === "hidden") !== hide) ch.style.visibility = hide ? "hidden" : "visible";
+      }
+    }
+
     this.car.updateVisuals(delta, this.vehicleFX, (p) =>
       this.triggerExplosion(p, false)
     );
@@ -3231,6 +3332,7 @@ export class GameEngine {
       (p) => this.triggerExplosion(p, false),
       (dmg, pos) => {
         this.car.damage(dmg, (p) => this.triggerExplosion(p, false));
+        this.audio?.crash(Math.min(1.6, dmg / 25), pos);
         this.weapons.spawnBurst(pos.x, pos.y + 0.9, pos.z, 12);
         this.camShake = Math.max(this.camShake, 0.25);
         if (
@@ -3442,6 +3544,7 @@ export class GameEngine {
   destroy() {
     this._hitchEl?.remove();
     this._hitchEl = null;
+    this.fpView?.dispose();
     this.isRunning = false;
     cancelAnimationFrame(this.animationFrameId);
     clearTimeout(this.cheatToastTimer);

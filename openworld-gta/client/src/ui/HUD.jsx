@@ -283,7 +283,7 @@ export default function HUD() {
       )}
 
       {mode === "foot" && weaponName !== "FREE HANDS" && !studioOpen && (
-        <div style={{
+        <div id="hud-crosshair" style={{
           position: "fixed", top: "50%", left: "50%",
           transform: "translate(-50%, -50%)",
           color: "rgba(255, 255, 255, 0.9)", fontSize: "22px",

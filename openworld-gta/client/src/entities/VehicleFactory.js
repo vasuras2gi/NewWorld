@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { CharacterFactory } from './CharacterFactory';
-import { seatSpec, applySeatPose } from './SeatPose';
+import { seatSpec, applySeatPose, applyBikePose } from './SeatPose';
 
 export const VEHICLE_SPECS = {
   sports:  { name: 'SPORTS COUPE',   category: 'car',   maxSpeed: 48, accel: 25, handling: 3.1, maxHp: 110, radius: 1.9 },
@@ -412,10 +412,24 @@ export class VehicleFactory {
   // delivery box truck: cab at the front (-z), cargo box behind, three axles. Same userData contract as the cars.
   // rider for AI-controlled bikes: the same rig as the car drivers, leaning forward over the tank
   static addBikeRider(bikeRoot) {
-    const d = VehicleFactory.makeDriver('sports', false, 0);
-    d.position.set(0, 0.86, 0.5);
-    d.scale.setScalar(0.78);
-    d.rotation.x = -0.5;
+    // full-size rig, hips on the seat, feet on the pegs, hands on the bars (the old car-driver figure floated
+    // above the tank with its arms out as if holding a steering wheel)
+    const pick = (a) => a[Math.floor(Math.random() * a.length)];
+    const rig = CharacterFactory.createHumanoid({
+      role: 'npc',
+      gender: Math.random() < 0.2 ? 'female' : 'male',
+      age: 'adult',
+      job: 'citizen',
+      shirtColor: pick([0x111827, 0x1f2937, 0x7f1d1d, 0x1e3a8a, 0x14532d, 0x334155, 0xf1f5f9]),
+      pantsColor: pick([0x111827, 0x1f2937, 0x1e3a8a, 0x292524]),
+      skinColor: pick([0xf1c29b, 0xe0ac82, 0xc6865c, 0x8d5524]),
+      hairColor: pick([0x1c1614, 0x4a3222, 0x222222]),
+      hasGlasses: Math.random() < 0.3,
+    });
+    const d = new THREE.Group();
+    d.add(rig.group);
+    applyBikePose(rig, 0.45, 0);
+    d.userData.rig = rig;
     bikeRoot.add(d);
     bikeRoot.userData.driver = d;
     return d;

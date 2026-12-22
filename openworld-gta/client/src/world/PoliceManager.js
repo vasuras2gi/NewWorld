@@ -1726,7 +1726,7 @@ export class PoliceManager {
         if (u.shootCooldown <= 0 && oDist < 36 && canShootNow) {
           u.shootCooldown = isDowned ? 1.15 + Math.random() * 0.45 : (u.weaponId === 'rifle' ? 0.52 : 0.90);
           if (!isDowned && u.tactic === 'cover_peek') u.burstLeft--;
-          u.flash.visible = true;
+          u.flash.visible = true; this.onGunshot?.(u.officer.position, 'pistol');
           u.flashTimer = 0.06;
           u.groundRecoil = isDowned ? 0.34 : 0.24;
           u.officer.updateMatrixWorld(true);
