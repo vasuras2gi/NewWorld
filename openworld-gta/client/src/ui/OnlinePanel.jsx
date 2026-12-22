@@ -1,0 +1,171 @@
+import { useState, useRef, useEffect } from "react";
+import { useOnline } from "../entities/store/useOnline";
+
+const panel = { position: "fixed", inset: 0, zIndex: 70, background: "rgba(3,6,12,0.82)", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "system-ui, sans-serif", color: "#e5e7eb" };
+const card = { width: "min(940px, 95vw)", maxHeight: "88vh", overflow: "auto", background: "#0f1520", border: "1px solid #6d28d9", borderRadius: 12, padding: 18 };
+const btn = (disabled, hot) => ({
+  padding: "7px 12px", margin: "3px", background: disabled ? "#161d2a" : hot ? "#6d28d9" : "#1e293b", color: disabled ? "#64748b" : "#f1f5f9",
+  border: "1px solid " + (disabled ? "#1f2937" : hot ? "#a78bfa" : "#475569"), borderRadius: 8, cursor: disabled ? "not-allowed" : "pointer", fontSize: 13,
+});
+const input = { padding: "7px 10px", background: "#0b1220", color: "#f1f5f9", border: "1px solid #334155", borderRadius: 8, fontSize: 13, margin: "3px" };
+const ERR = {
+  bad_username: "Username: 3-16 letters, numbers or _", bad_password: "Password: at least 6 characters", username_taken: "That username is taken",
+  wrong_credentials: "Wrong username or password", server_unreachable: "Cannot reach the game server", no_server: "No online server configured",
+  too_many_requests: "Too many attempts, wait a minute", session_expired: "Session expired, log in again", logged_in_elsewhere: "Logged in from another place",
+  disconnected: "Disconnected from the server", world_full: "This world is full", bad_name: "Gang name: 3-20 letters/numbers", bad_tag: "Tag: 2-4 capital letters/numbers",
+  name_or_tag_taken: "Gang name or tag already taken", already_in_gang: "You are already in a gang", no_gang: "You are not in a gang", no_permission: "Your rank cannot do that",
+  no_such_player: "No player with that name", target_in_gang: "That player is already in a gang", gang_full: "Gang is full (20)", invite_invalid: "That invite is no longer valid",
+  slow_down: "Slow down", self: "You cannot invite yourself", offline: "Not connected", timeout: "Server did not answer",
+};
+const msg = (e) => ERR[e] || e || "";
+const ROLE_COL = { boss: "#facc15", underboss: "#fb923c", captain: "#38bdf8", member: "#e5e7eb", recruit: "#94a3b8" };
+const CAN_INVITE = ["boss", "underboss", "captain"];
+
+export default function OnlinePanel() {
+  const O = useOnline();
+  const net = () => window.__NET__;
+  const [name, setName] = useState(localStorage.getItem("openworld_online_name") || "");
+  const [pass, setPass] = useState("");
+  const [gName, setGName] = useState("");
+  const [gTag, setGTag] = useState("");
+  const [invName, setInvName] = useState("");
+  const [chatText, setChatText] = useState("");
+  const [scope, setScope] = useState("world");
+  const [note, setNote] = useState("");
+  const logRef = useRef(null);
+  useEffect(() => { if (O.open && O.enabled) window.__NET__?.wake(); }, [O.open, O.enabled]);
+  useEffect(() => { if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight; }, [O.chat.length]);
+
+  const act = async (event, arg, okMsg) => {
+    const r = await net().call(event, arg);
+    setNote(r.ok ? okMsg || "" : msg(r.error));
+    if (r.ok && r.gang) O.patch({ gang: r.gang });
+    return r;
+  };
+  const submitAuth = (register) => {
+    localStorage.setItem("openworld_online_name", name);
+    net().login(name.trim(), pass, register);
+  };
+  const sendChat = async () => {
+    const text = chatText.trim();
+    if (!text) return;
+    setChatText("");
+    const r = await net().call("chat", { scope, text });
+    if (!r.ok) setNote(msg(r.error));
+  };
+  const me = O.gang && O.you ? O.gang.members.find((m) => m.id === O.you.id) : null;
+  const myRole = me ? me.role : null;
+
+  return (
+    <>
+      {O.status === "online" && !O.open && O.chat.length > 0 && (
+        <div style={{ position: "fixed", left: 12, bottom: 12, zIndex: 18, maxWidth: 380, background: "rgba(0,0,0,0.45)", borderRadius: 8, padding: "6px 10px", fontFamily: "system-ui", fontSize: 12, color: "#e5e7eb", pointerEvents: "none" }}>
+          {O.chat.slice(-4).map((m, i) => (
+            <div key={m.t + "_" + i}><b style={{ color: m.scope === "gang" ? "#38bdf8" : "#c4b5fd" }}>{m.tag ? `[${m.tag}] ` : ""}{m.from}</b>: {m.text}</div>
+          ))}
+        </div>
+      )}
+      {O.open && (
+        <div style={panel} onMouseDown={(e) => e.stopPropagation()}>
+          <div style={card}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10 }}>
+              <h2 style={{ margin: 0, color: "#a78bfa" }}>ONLINE</h2>
+              <span style={{ color: O.status === "online" ? "#4ade80" : O.status === "connecting" ? "#facc15" : "#94a3b8", fontSize: 13 }}>
+                {O.status === "online" ? `● ${O.you.username} · World ${O.world.id.toUpperCase()} · ${O.world.players}/${O.world.cap}` : O.status === "connecting" ? "connecting (a sleeping server can take up to a minute)..." : "offline (story mode)"}
+              </span>
+              <span style={{ flex: 1 }} />
+              {O.status === "online" && <button style={btn(false)} onClick={() => net().logout()}>Log out</button>}
+              <button style={btn(false)} onClick={() => O.setOpen(false)}>Close [`]</button>
+            </div>
+
+            {!O.enabled && <p style={{ color: "#fca5a5" }}>No online server is configured for this build. Story mode works as usual.</p>}
+
+            {O.enabled && O.status !== "online" && (
+              <div>
+                <p style={{ color: "#94a3b8", margin: "4px 0 10px" }}>Join a persistent world with your own gang. Story mode is unaffected.</p>
+                <input style={input} placeholder="username" value={name} maxLength={16} onChange={(e) => setName(e.target.value)} />
+                <input style={input} placeholder="password" type="password" value={pass} onChange={(e) => setPass(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submitAuth(false)} />
+                <div>
+                  <button style={btn(O.status === "connecting", true)} disabled={O.status === "connecting"} onClick={() => submitAuth(false)}>Log in</button>
+                  <button style={btn(O.status === "connecting")} disabled={O.status === "connecting"} onClick={() => submitAuth(true)}>Create account</button>
+                  {net()?.hasSavedLogin() && <button style={btn(false)} onClick={() => net().resume()}>Continue as saved</button>}
+                </div>
+                {O.error && <p style={{ color: "#fca5a5" }}>{msg(O.error)}</p>}
+              </div>
+            )}
+
+            {O.status === "online" && (
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+                <div>
+                  <h3 style={{ margin: "0 0 6px", color: "#c4b5fd" }}>{O.gang ? `${O.gang.name} [${O.gang.tag}]` : "Gang"}</h3>
+                  {!O.gang && (
+                    <>
+                      <div style={{ color: "#94a3b8", fontSize: 12 }}>You are a free agent. Found a gang (max 20 members) or accept an invite.</div>
+                      <input style={input} placeholder="gang name" value={gName} maxLength={20} onChange={(e) => setGName(e.target.value)} />
+                      <input style={{ ...input, width: 70 }} placeholder="TAG" value={gTag} maxLength={4} onChange={(e) => setGTag(e.target.value.toUpperCase())} />
+                      <button style={btn(!gName || !gTag, true)} disabled={!gName || !gTag} onClick={() => act("gang:create", { name: gName, tag: gTag }, "Gang founded")}>Found gang</button>
+                      <h4 style={{ margin: "12px 0 4px" }}>Invites</h4>
+                      {O.invites.length === 0 && <div style={{ color: "#64748b", fontSize: 13 }}>none</div>}
+                      {O.invites.map((i) => (
+                        <div key={i.id} style={{ fontSize: 13 }}>
+                          <b>{i.gang}</b> [{i.tag}] from {i.from}
+                          <button style={btn(false, true)} onClick={async () => { await act("gang:accept", { inviteId: i.id }, "Joined"); }}>Accept</button>
+                          <button style={btn(false)} onClick={async () => { const r = await net().call("gang:decline", { inviteId: i.id }); if (r.ok) O.patch({ invites: r.invites }); }}>Decline</button>
+                        </div>
+                      ))}
+                    </>
+                  )}
+                  {O.gang && (
+                    <>
+                      <div style={{ color: "#94a3b8", fontSize: 12 }}>{O.gang.members.length}/{O.gang.max} members · treasury ${O.gang.treasury.toLocaleString()} · world {O.gang.worldId.toUpperCase()}</div>
+                      {O.gang.members.map((m) => (
+                        <div key={m.id} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, padding: "2px 0" }}>
+                          <span style={{ color: m.online ? "#4ade80" : "#475569" }}>●</span>
+                          <span style={{ width: 120 }}>{m.username}</span>
+                          <span style={{ color: ROLE_COL[m.role], width: 80 }}>{m.role}</span>
+                          {myRole === "boss" && m.role !== "boss" && (
+                            <select style={{ ...input, margin: 0, padding: "2px 4px" }} value={m.role} onChange={(e) => act("gang:role", { accountId: m.id, role: e.target.value })}>
+                              {["underboss", "captain", "member", "recruit"].map((r) => <option key={r} value={r}>{r}</option>)}
+                            </select>
+                          )}
+                          {(myRole === "boss" || myRole === "underboss") && m.role !== "boss" && m.id !== O.you.id && (
+                            <button style={btn(false)} onClick={() => act("gang:kick", { accountId: m.id }, "Kicked")}>Kick</button>
+                          )}
+                        </div>
+                      ))}
+                      {CAN_INVITE.includes(myRole) && (
+                        <div style={{ marginTop: 8 }}>
+                          <input style={input} placeholder="invite username" value={invName} maxLength={16} onChange={(e) => setInvName(e.target.value)} />
+                          <button style={btn(!invName, true)} disabled={!invName} onClick={async () => { const r = await act("gang:invite", { username: invName }, "Invite sent"); if (r.ok) setInvName(""); }}>Invite</button>
+                        </div>
+                      )}
+                      <button style={btn(false)} onClick={() => act("gang:leave", {}, "You left the gang")}>Leave gang</button>
+                    </>
+                  )}
+                </div>
+
+                <div>
+                  <h3 style={{ margin: "0 0 6px", color: "#c4b5fd" }}>Chat</h3>
+                  <div ref={logRef} style={{ height: 220, overflow: "auto", background: "#0b1220", border: "1px solid #1f2937", borderRadius: 8, padding: 8, fontSize: 13 }}>
+                    {O.chat.length === 0 && <div style={{ color: "#64748b" }}>no messages yet</div>}
+                    {O.chat.map((m, i) => (
+                      <div key={m.t + "_" + i}><b style={{ color: m.scope === "gang" ? "#38bdf8" : "#c4b5fd" }}>{m.scope === "gang" ? "(gang) " : ""}{m.tag ? `[${m.tag}] ` : ""}{m.from}</b>: {m.text}</div>
+                    ))}
+                  </div>
+                  <div style={{ display: "flex", marginTop: 6 }}>
+                    <select style={{ ...input, margin: "3px 3px 3px 0" }} value={scope} onChange={(e) => setScope(e.target.value)}>
+                      <option value="world">World</option>
+                      <option value="gang" disabled={!O.gang}>Gang</option>
+                    </select>
+                    <input style={{ ...input, flex: 1 }} placeholder="message, Enter to send" value={chatText} maxLength={200} onChange={(e) => setChatText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && sendChat()} />
+                  </div>
+                </div>
+              </div>
+            )}
+            {note && <div style={{ marginTop: 10, color: "#fde68a", fontSize: 13 }}>{note}</div>}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

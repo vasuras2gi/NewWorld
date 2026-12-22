@@ -5,6 +5,8 @@ import Minimap from "./Minimap.jsx";
 import WorldMap from "./WorldMap.jsx";
 import BusinessPanel from "./BusinessPanel.jsx";
 import GangPanel from "./GangPanel";
+import OnlinePanel from "./OnlinePanel";
+import { useOnline } from "../entities/store/useOnline";
 import TouchControls from "./TouchControls";
 import { lazy, Suspense } from "react";
 // Animation Studio is a PC-only dev tool: on phones it is never loaded or mounted (saves memory + CPU)
@@ -108,7 +110,7 @@ export default function HUD() {
       }}>
         <div>FPS: {fps} | Calls: {drawCalls} | {clockText} | {weatherLabel}</div>
         <div style={{ color: "#bbb", marginTop: 2 }}>
-          F: Car | Space: Jump | V: Melee | Z: Guard | X: Roll | C: Crouch | Q: Cover | E: Pickup | 1-0: Guns (2/4/5 again = more guns) | I: Scope on/off | L: Red dot on/off | H: Sword | PARKOUR: run into walls/crates (vault, climb) • jump at ledge = grab • jump twice = flip • sprint + C = slide • Jump while climbing = leap (A/D = sideways) • sprint-jump beside wall = wall-run • Jump+Back on wall = kick • C = drop | M: Map | J: Business | P: Empire | Y: Rob | /: Cheats
+          F: Car | Space: Jump | V: Melee | Z: Guard | X: Roll | C: Crouch | Q: Cover | E: Pickup | 1-0: Guns (2/4/5 again = more guns) | I: Scope on/off | L: Red dot on/off | H: Sword | PARKOUR: run into walls/crates (vault, climb) • jump at ledge = grab • jump twice = flip • sprint + C = slide • Jump while climbing = leap (A/D = sideways) • sprint-jump beside wall = wall-run • Jump+Back on wall = kick • C = drop | M: Map | J: Business | P: Empire | Y: Rob | `: Online | /: Cheats
         </div>
         <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
           {!IS_TOUCH && <button
@@ -142,6 +144,18 @@ export default function HUD() {
             }}
           >
             Cheats [/]
+          </button>
+          <button
+            onClick={() => {
+              document.exitPointerLock?.();
+              useOnline.getState().toggle();
+            }}
+            style={{
+              padding: "3px 8px", background: "#4c1d95",
+              color: "#fff", border: "none", borderRadius: 4, cursor: "pointer", fontSize: 11,
+            }}
+          >
+            Online [`]
           </button>
         </div>
       </div>
@@ -334,6 +348,7 @@ export default function HUD() {
       <WorldMap />
       <BusinessPanel />
       <GangPanel />
+      <OnlinePanel />
       <TouchControls />
     </>
   );

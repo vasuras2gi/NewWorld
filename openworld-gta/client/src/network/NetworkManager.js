@@ -1,111 +1,276 @@
 import * as THREE from 'three';
 import { io } from 'socket.io-client';
+import { useOnline } from '../entities/store/useOnline';
+
+// Multiplayer client. It is OPT-IN: nothing connects until the player logs in from the Online panel, so story mode
+// never touches the network. The server URL comes from VITE_SERVER_URL (dev falls back to localhost:5000).
+const SERVER = import.meta.env.VITE_SERVER_URL || (import.meta.env.DEV ? 'http://localhost:5000' : '');
+const TOKEN_KEY = 'openworld_online_token';
+const SEND_MS = 80; // ~12 Hz
+const FL_CAR = 1;
+const FL_SPRINT = 2;
+
+const r2 = (v) => Math.round(v * 100) / 100;
+function tagColor(tag) {
+  if (!tag) return 0x9ca3af;
+  let h = 0;
+  for (let i = 0; i < tag.length; i++) h = (h * 31 + tag.charCodeAt(i)) >>> 0;
+  return new THREE.Color().setHSL((h % 360) / 360, 0.65, 0.5).getHex();
+}
 
 export class NetworkManager {
   constructor(scene) {
     this.scene = scene;
-    // multiplayer server is optional: try a few times, then stay quiet (it used to retry forever, spamming
-    // failed requests, and buffered every 50 ms position update in memory while offline)
-    this.socket = io('http://localhost:5000', { reconnectionAttempts: 3, reconnectionDelay: 4000, timeout: 4000 });
-    this.remotePlayers = new Map(); // id -> { mesh, targetX, targetZ, targetHeading }
-    this.lastEmit = 0;
+    this.socket = null;
+    this.remote = new Map(); // sid -> avatar
+    this.lastSend = 0;
+    this.pendingSnap = null;
+    this.mySid = 0;
 
-    // Shared geometry for all remote cars (lightweight)
-    this.bodyGeo = new THREE.BoxGeometry(2.1, 0.7, 4.4);
-    this.cabinGeo = new THREE.BoxGeometry(1.75, 0.6, 2.2);
-    this.cabinMat = new THREE.MeshStandardMaterial({ color: 0x1d232a, roughness: 0.2 });
+    this.geo = {
+      body: new THREE.BoxGeometry(0.55, 0.85, 0.3),
+      head: new THREE.BoxGeometry(0.3, 0.3, 0.3),
+      leg: new THREE.BoxGeometry(0.22, 0.75, 0.25),
+      visor: new THREE.BoxGeometry(0.22, 0.08, 0.05),
+      car: new THREE.BoxGeometry(2.1, 0.7, 4.4),
+      cabin: new THREE.BoxGeometry(1.75, 0.6, 2.2),
+    };
+    this.mat = {
+      skin: new THREE.MeshStandardMaterial({ color: 0xe0b48f, roughness: 0.8 }),
+      pants: new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.9 }),
+      visor: new THREE.MeshBasicMaterial({ color: 0x111827 }),
+      cabin: new THREE.MeshStandardMaterial({ color: 0x1d232a, roughness: 0.2 }),
+    };
+    this.bodyMats = new Map(); // tag colour -> material
+    this.tagTex = new Map(); // "name|tag" -> texture
 
-    this.bindSocketEvents();
+    useOnline.getState().patch({ enabled: !!SERVER });
+    window.__NET__ = this;
   }
 
-  bindSocketEvents() {
-    this.socket.on('currentPlayers', (list) => {
-      list.forEach((p) => {
-        if (p.id !== this.socket.id) this.addRemotePlayer(p);
-      });
-    });
+  // ------------------------------------------------------------------ account
+  async _auth(path, username, password) {
+    if (!SERVER) throw new Error('no_server');
+    let res;
+    try {
+      // a sleeping free-tier host needs up to ~1 minute to wake up, so allow a long wait
+      res = await fetch(`${SERVER}/api/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username, password }), signal: AbortSignal.timeout(75000) });
+    } catch { throw new Error('server_unreachable'); }
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.error || 'failed');
+    localStorage.setItem(TOKEN_KEY, j.token);
+    return j.token;
+  }
 
-    this.socket.on('playerJoined', (p) => {
-      if (p.id !== this.socket.id) this.addRemotePlayer(p);
-    });
+  async login(username, password, register = false) {
+    const st = useOnline.getState();
+    st.patch({ status: 'connecting', error: '' });
+    try {
+      const token = await this._auth(register ? 'register' : 'login', username, password);
+      this.connect(token);
+    } catch (e) {
+      st.patch({ status: 'offline', error: e.message });
+    }
+  }
 
-    this.socket.on('playerMoved', (data) => {
-      const remote = this.remotePlayers.get(data.id);
-      if (!remote) return;
-      remote.targetX = data.x;
-      remote.targetZ = data.z;
-      remote.targetHeading = data.heading;
-    });
+  // fire-and-forget ping so a sleeping free-tier server starts waking up as soon as the panel opens
+  wake() {
+    if (!SERVER || this._wokeAt && performance.now() - this._wokeAt < 60000) return;
+    this._wokeAt = performance.now();
+    fetch(`${SERVER}/health`, { signal: AbortSignal.timeout(75000) }).catch(() => {});
+  }
 
-    this.socket.on('playerLeft', (id) => {
-      const remote = this.remotePlayers.get(id);
-      if (!remote) return;
-      this.scene.remove(remote.mesh);
-      this.remotePlayers.delete(id);
+  hasSavedLogin() { return !!localStorage.getItem(TOKEN_KEY); }
+  resume() { const t = localStorage.getItem(TOKEN_KEY); if (t) { useOnline.getState().patch({ status: 'connecting', error: '' }); this.connect(t); } }
+
+  logout() {
+    localStorage.removeItem(TOKEN_KEY);
+    this.disconnect();
+  }
+
+  // ------------------------------------------------------------------ socket
+  connect(token) {
+    this.disconnect(true);
+    const st = useOnline.getState();
+    const s = io(SERVER, { auth: { token }, transports: ['websocket'], reconnectionAttempts: 6, reconnectionDelay: 4000, timeout: 20000 });
+    this.socket = s;
+
+    s.on('connect_error', (e) => {
+      const bad = e.message === 'bad_token' || e.message === 'no_token';
+      if (bad) localStorage.removeItem(TOKEN_KEY);
+      st.patch({ status: 'offline', error: bad ? 'session_expired' : 'server_unreachable' });
+      if (bad) { s.close(); }
+    });
+    s.on('fatal', (m) => { st.patch({ status: 'offline', error: m }); });
+    s.on('kicked', () => { st.patch({ status: 'offline', error: 'logged_in_elsewhere' }); this._clearRemote(); });
+    s.on('disconnect', () => { this._clearRemote(); if (useOnline.getState().status === 'online') useOnline.getState().patch({ status: 'offline', error: 'disconnected' }); });
+
+    s.on('hello', (h) => {
+      this.mySid = h.you.sid;
+      this._clearRemote();
+      st.patch({ status: 'online', error: '', you: h.you, world: h.world, gang: h.gang, invites: h.invites, chat: [] });
+    });
+    s.on('world', (w) => {
+      const cur = useOnline.getState().world;
+      if (!cur || cur.id !== w.id) this._clearRemote(); // the server forgets what we knew only when the world changes
+      st.patch({ world: w });
+    });
+    s.on('gang:state', (g) => st.patch({ gang: g }));
+    s.on('invites', (i) => st.patch({ invites: i }));
+    s.on('chat', (m) => st.addChat(m));
+    s.on('snapback', (p) => { this.pendingSnap = p; });
+    s.on('snap', (m) => this._onSnap(m));
+  }
+
+  disconnect(keepStore = false) {
+    if (this.socket) { this.socket.removeAllListeners(); this.socket.close(); this.socket = null; }
+    this._clearRemote();
+    if (!keepStore) useOnline.getState().reset();
+  }
+
+  // ack-style call: resolves { ok, error?, ... }
+  call(event, arg = {}) {
+    return new Promise((resolve) => {
+      if (!this.socket || !this.socket.connected) return resolve({ ok: false, error: 'offline' });
+      this.socket.timeout(6000).emit(event, arg, (err, res) => resolve(err ? { ok: false, error: 'timeout' } : res));
     });
   }
 
-  addRemotePlayer(p) {
-    if (this.remotePlayers.has(p.id)) return;
+  // ------------------------------------------------------------------ remote players
+  _bodyMat(tag) {
+    const c = tagColor(tag);
+    let m = this.bodyMats.get(c);
+    if (!m) { m = new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 }); this.bodyMats.set(c, m); }
+    return m;
+  }
 
+  _tagTexture(name, tag) {
+    const key = `${name}|${tag}`;
+    let t = this.tagTex.get(key);
+    if (t) return t;
+    const cv = document.createElement('canvas');
+    cv.width = 256; cv.height = 64;
+    const g = cv.getContext('2d');
+    g.font = 'bold 30px system-ui, sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    const label = tag ? `[${tag}] ${name}` : name;
+    g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,0.85)'; g.strokeText(label, 128, 32);
+    g.fillStyle = tag ? '#' + new THREE.Color(tagColor(tag)).getHexString() : '#e5e7eb';
+    g.fillText(label, 128, 32);
+    t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace;
+    this.tagTex.set(key, t);
+    return t;
+  }
+
+  _makeAvatar(sid, name, tag) {
     const group = new THREE.Group();
-    const bodyMat = new THREE.MeshStandardMaterial({
-      color: p.color || 0x00b4d8,
-      roughness: 0.3,
-      metalness: 0.6,
-    });
-
-    const body = new THREE.Mesh(this.bodyGeo, bodyMat);
-    body.position.y = 0.65;
-    body.castShadow = true;
-
-    const cabin = new THREE.Mesh(this.cabinGeo, this.cabinMat);
-    cabin.position.set(0, 1.25, -0.2);
-    cabin.castShadow = true;
-
-    group.add(body, cabin);
-    group.position.set(p.x, 0, p.z);
-    group.rotation.y = p.heading;
-
+    const bodyMat = this._bodyMat(tag);
+    const body = new THREE.Mesh(this.geo.body, bodyMat); body.position.y = 1.18;
+    const head = new THREE.Mesh(this.geo.head, this.mat.skin); head.position.y = 1.78;
+    const visor = new THREE.Mesh(this.geo.visor, this.mat.visor); visor.position.set(0, 1.8, -0.16);
+    const legL = new THREE.Mesh(this.geo.leg, this.mat.pants); legL.position.set(-0.14, 0.38, 0);
+    const legR = new THREE.Mesh(this.geo.leg, this.mat.pants); legR.position.set(0.14, 0.38, 0);
+    const foot = new THREE.Group();
+    foot.add(body, head, visor, legL, legR);
+    const car = new THREE.Group();
+    const cb = new THREE.Mesh(this.geo.car, bodyMat); cb.position.y = 0.65;
+    const cc = new THREE.Mesh(this.geo.cabin, this.mat.cabin); cc.position.set(0, 1.25, -0.2);
+    car.add(cb, cc);
+    car.visible = false;
+    const tex = this._tagTexture(name, tag);
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+    sprite.scale.set(2.8, 0.7, 1); sprite.position.y = 2.5; sprite.renderOrder = 10;
+    group.add(foot, car, sprite);
+    group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     this.scene.add(group);
-    this.remotePlayers.set(p.id, {
-      mesh: group,
-      targetX: p.x,
-      targetZ: p.z,
-      targetHeading: p.heading,
-    });
+    const a = { sid, name, tag, group, foot, car, sprite, tx: 0, ty: 0, tz: 0, try: 0, fresh: true, inCar: false, bob: Math.random() * 6 };
+    this.remote.set(sid, a);
+    return a;
   }
 
-  // Called every frame in GameEngine.update()
-  update(delta, localCar) {
-    // 1. Emit local car position at 20Hz (every 50ms)
-    const now = performance.now();
-    if (this.socket.connected && now - this.lastEmit >= 50) {
-      this.lastEmit = now;
-      this.socket.emit('playerMove', {
-        x: localCar.mesh.position.x,
-        z: localCar.mesh.position.z,
-        heading: localCar.heading,
-      });
+  _onSnap(m) {
+    if (m.i) for (const [sid, name, tag] of m.i) if (!this.remote.has(sid)) this._makeAvatar(sid, name, tag);
+    if (m.p) {
+      for (const [sid, x, y, z, ry, fl] of m.p) {
+        const a = this.remote.get(sid);
+        if (!a) continue;
+        a.tx = x; a.ty = y; a.tz = z; a.try = ry;
+        a.inCar = (fl & FL_CAR) !== 0;
+        a.sprint = (fl & FL_SPRINT) !== 0;
+        if (a.fresh) { a.fresh = false; a.group.position.set(x, y, z); a.group.rotation.y = ry; }
+      }
+    }
+    if (m.g) for (const sid of m.g) this._removeAvatar(sid);
+  }
+
+  _removeAvatar(sid) {
+    const a = this.remote.get(sid);
+    if (!a) return;
+    this.scene.remove(a.group);
+    a.sprite.material.dispose(); // the texture is cached and shared
+    this.remote.delete(sid);
+  }
+
+  _clearRemote() { for (const sid of [...this.remote.keys()]) this._removeAvatar(sid); }
+
+  // ------------------------------------------------------------------ per frame
+  update(delta, engine) {
+    const s = this.socket;
+    const connected = !!(s && s.connected);
+
+    if (connected) {
+      const now = performance.now();
+      const car = engine.mode === 'car' && engine.car && engine.car.mesh;
+      const o = car ? engine.car.mesh : engine.player && engine.player.mesh;
+      if (o) {
+        if (this.pendingSnap) {
+          const p = this.pendingSnap; this.pendingSnap = null;
+          o.position.set(p[0], p[1], p[2]);
+        }
+        if (now - this.lastSend >= SEND_MS) {
+          this.lastSend = now;
+          const fl = (car ? FL_CAR : 0) | (engine.player && engine.player.sprintingNow ? FL_SPRINT : 0);
+          s.volatile.emit('move', [r2(o.position.x), r2(o.position.y), r2(o.position.z), r2(o.rotation.y), fl]);
+        }
+      }
     }
 
-    // 2. Smoothly interpolate remote cars at 60+ FPS
-    const lerpFactor = 1 - Math.exp(-12 * delta);
-    for (const remote of this.remotePlayers.values()) {
-      remote.mesh.position.x = THREE.MathUtils.lerp(remote.mesh.position.x, remote.targetX, lerpFactor);
-      remote.mesh.position.z = THREE.MathUtils.lerp(remote.mesh.position.z, remote.targetZ, lerpFactor);
-      remote.mesh.rotation.y = THREE.MathUtils.lerp(remote.mesh.rotation.y, remote.targetHeading, lerpFactor);
+    if (this.remote.size === 0) return;
+    const k = 1 - Math.exp(-10 * delta);
+    const cam = engine.camera ? engine.camera.position : null;
+    for (const a of this.remote.values()) {
+      const g = a.group;
+      const dx = a.tx - g.position.x, dz = a.tz - g.position.z;
+      if (dx * dx + dz * dz > 900) g.position.set(a.tx, a.ty, a.tz); // far behind -> snap
+      else {
+        g.position.x += dx * k;
+        g.position.y += (a.ty - g.position.y) * k;
+        g.position.z += dz * k;
+      }
+      let dr = a.try - g.rotation.y;
+      dr = Math.atan2(Math.sin(dr), Math.cos(dr));
+      g.rotation.y += dr * k;
+      a.foot.visible = !a.inCar;
+      a.car.visible = a.inCar;
+      if (!a.inCar) { // little walk bob while moving
+        const moving = dx * dx + dz * dz > 0.002;
+        a.bob += delta * (a.sprint ? 14 : 9);
+        a.foot.position.y = moving ? Math.abs(Math.sin(a.bob)) * 0.05 : 0;
+      }
+      if (cam) { // name tags fade out with distance
+        const d2 = (cam.x - g.position.x) ** 2 + (cam.z - g.position.z) ** 2;
+        a.sprite.visible = d2 < 70 * 70;
+      }
     }
   }
 
   destroy() {
-    this.socket.disconnect();
-    for (const remote of this.remotePlayers.values()) {
-      this.scene.remove(remote.mesh);
-    }
-    this.remotePlayers.clear();
-    this.bodyGeo.dispose();
-    this.cabinGeo.dispose();
-    this.cabinMat.dispose();
+    this.disconnect(true);
+    for (const t of this.tagTex.values()) t.dispose();
+    for (const m of this.bodyMats.values()) m.dispose();
+    Object.values(this.geo).forEach((g) => g.dispose());
+    Object.values(this.mat).forEach((m) => m.dispose());
+    if (window.__NET__ === this) delete window.__NET__;
   }
 }

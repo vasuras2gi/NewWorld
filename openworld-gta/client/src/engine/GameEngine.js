@@ -9,6 +9,7 @@ import { ChunkManager } from "../world/ChunkManager";
 import { InputManager } from "./InputManager";
 import { Car } from "../entities/Car";
 import { NetworkManager } from "../network/NetworkManager";
+import { useOnline } from "../entities/store/useOnline";
 import { Player } from "../entities/Player";
 import { FPViewModel } from "../entities/FPViewModel";
 import { DayNightCycle } from "../world/DayNightCycle";
@@ -2193,6 +2194,12 @@ export class GameEngine {
       } else if (e.code === "BracketLeft") this.adjustCamZoom(-0.12);
       else if (e.code === "BracketRight") this.adjustCamZoom(0.12);
       else if (e.code === "KeyO") this.toggleCinematic();
+      else if (e.code === "Backquote" && !e.repeat) {
+        // multiplayer panel (needs the mouse, so release the pointer lock when it opens)
+        const st = useOnline.getState();
+        st.toggle();
+        if (!st.open) document.exitPointerLock?.();
+      }
       else if ((e.code === "KeyI" || e.code === "KeyL") && !e.repeat && this.mode === "foot") {
         // I: attach / remove the SCOPE   L: attach / remove the RED DOT   (the gun falls back to its iron sights)
         const def = this.player.getActiveWeaponDef();
@@ -3337,7 +3344,7 @@ export class GameEngine {
       activePos,
       this.cameraMode === "first"
     );
-    this.network.update(delta, this.car);
+    this.network.update(delta, this);
 
     const groundCarRef =
       this.mode === "car" && !this.car.isAirborne && !this.car.isAirVehicle()

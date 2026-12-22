@@ -1,0 +1,25 @@
+// Single place for the numbers the design depends on.
+export const RULES = {
+  MAX_PLAYERS_PER_WORLD: 100,
+  MAX_GANGS_PER_WORLD: 5,
+  MAX_GANG_SIZE: 20,
+  // free agents (no gang) may only fill a world up to this, so gang members always have room to join
+  FREE_AGENT_CAP: 80,
+  TERRITORY_CAP: 0.5, // a gang may hold at most 50% of the map (enforced when territory is built)
+  AOI_RADIUS: 200, // metres a player can see other players
+  AOI_FAR: 100, // beyond this, updates are sent at half rate
+  TICK_HZ: 10,
+  MAX_SPEED: 90, // m/s sanity limit for position updates (fast cars ~60)
+  WORLD_LIMIT: 6000,
+  MOVE_PER_SEC: 40, // max 'move' messages per second per socket
+  INVITE_TTL_MS: 10 * 60 * 1000,
+};
+
+export const ROLES = ['boss', 'underboss', 'captain', 'member', 'recruit'];
+export const CAN_INVITE = new Set(['boss', 'underboss', 'captain']);
+export const CAN_KICK = new Set(['boss', 'underboss']);
+
+export const validUsername = (s) => typeof s === 'string' && /^[A-Za-z0-9_]{3,16}$/.test(s);
+export const validPassword = (s) => typeof s === 'string' && s.length >= 6 && s.length <= 72;
+export const validGangName = (s) => typeof s === 'string' && /^[A-Za-z0-9 _-]{3,20}$/.test(s.trim());
+export const validTag = (s) => typeof s === 'string' && /^[A-Z0-9]{2,4}$/.test(s);
