@@ -698,6 +698,7 @@ export class PoliceManager {
       const u = this.units[i];
       if (
         u.active &&
+        Number.isFinite(u.officer.position.x + u.officer.position.z) &&
         (u.officer.visible || u.liveRagdoll) &&
         (u.officerState === 'combat' ||
           u.officerState === 'stagger' ||

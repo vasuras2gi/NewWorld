@@ -22,6 +22,7 @@ export const WORLD_BOUNDS = {
 export const ROAD_CONFIG = {
   chunkSize: 72,
   sidewalkCenter: 26,
+  laneOffset: 4.0,       // police patrol cars read this (it was missing -> NaN car/officer positions)
   finiteChunkRadius: 21, // chunks -21..+21 cover the whole 3000m map
 };
 

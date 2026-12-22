@@ -51,7 +51,7 @@ export const WEAPON_DEFS = {
   rifle: {
     id: 'rifle', name: 'M4 ASSAULT RIFLE', isGun: true, projectileType: 'hitscan', goreSource: 'rifle', pose: 'rifle',
     fireRate: 110, damage: 24, pellets: 1, spread: 0.018, range: 115, recoil: 0.16, camKick: 0.012, knockback: 11, zoomFov: 44,
-    ammoPerPickup: 60, optics: ['dot', 'scope', 'iron'], scopeFov: 18,
+    ammoPerPickup: 60, optics: ['iron', 'dot', 'scope'], scopeFov: 18,
     muzzleFX: { color: 0xffc43d, count: 9, speed: 13, smoke: 2, shellColor: 0xfacc15, flashScale: 1.15 },
   },
   ak47: {
@@ -63,7 +63,7 @@ export const WEAPON_DEFS = {
   scar: {
     id: 'scar', name: 'SCAR-L', isGun: true, projectileType: 'hitscan', goreSource: 'rifle', pose: 'rifle',
     fireRate: 96, damage: 26, pellets: 1, spread: 0.014, range: 125, recoil: 0.17, camKick: 0.013, knockback: 12, zoomFov: 42,
-    ammoPerPickup: 60, optics: ['dot', 'scope', 'iron'], scopeFov: 16,
+    ammoPerPickup: 60, optics: ['iron', 'dot', 'scope'], scopeFov: 16,
     muzzleFX: { color: 0xffc43d, count: 9, speed: 13, smoke: 2, shellColor: 0xfacc15, flashScale: 1.15 },
   },
   smg: {
@@ -429,7 +429,7 @@ const BUILDERS = {
     k.box(M.wood, 0.034, 0.05, 0.1, 0, 0.06, 0.12);
     k.box(M.darkSteel, 0.036, 0.085, 0.01, 0, 0.026, 0.36, 0.08);
     k.box(M.blued, 0.004, 0.014, 0.006, 0, 0.1, -0.395); // front blade
-    ironRear(g, (r) => { r.box(M.blued, 0.024, 0.006, 0.03, 0, 0.096, 0.055); r.box(M.blued, 0.006, 0.022, 0.008, -0.009, 0.107, 0.06); r.box(M.blued, 0.006, 0.022, 0.008, 0.009, 0.107, 0.06); r.box(M.blued, 0.024, 0.005, 0.008, 0, 0.116, 0.06); });
+    ironRear(g, (r) => { r.box(M.blued, 0.024, 0.006, 0.03, 0, 0.096, 0.055); r.box(M.blued, 0.0028, 0.022, 0.0035, -0.009, 0.107, 0.06); r.box(M.blued, 0.0028, 0.022, 0.0035, 0.009, 0.107, 0.06); r.box(M.blued, 0.024, 0.0028, 0.0035, 0, 0.116, 0.06); });
     const info = { muzzle: [0.07, -0.44], boreR: 0.0075, iron: { y: 0.107, rear: 0.06 }, R: [0, -0.03, 0.06], L: [0, -0.02, -0.2], hip: [0.16, -0.18, -0.26], eye: 0.17 };
     finish(k, g, info);
     return info;
@@ -464,7 +464,7 @@ const BUILDERS = {
     k.box(M.polymer, 0.034, 0.03, 0.08, 0, 0.088, 0.22);
     k.box(M.rubber, 0.04, 0.085, 0.014, 0, 0.045, 0.3);
     k.box(M.darkSteel, 0.004, 0.02, 0.06, -0.019, 0.03, 0.12); // sling plate
-    ironRear(g, (r) => { r.box(M.darkSteel, 0.02, 0.008, 0.024, 0, 0.103, 0.05); r.box(M.darkSteel, 0.006, 0.02, 0.008, -0.008, 0.117, 0.055); r.box(M.darkSteel, 0.006, 0.02, 0.008, 0.008, 0.117, 0.055); r.box(M.darkSteel, 0.02, 0.006, 0.008, 0, 0.13, 0.055); });
+    ironRear(g, (r) => { r.box(M.darkSteel, 0.02, 0.008, 0.024, 0, 0.103, 0.05); r.box(M.darkSteel, 0.0028, 0.02, 0.0035, -0.008, 0.117, 0.055); r.box(M.darkSteel, 0.0028, 0.02, 0.0035, 0.008, 0.117, 0.055); r.box(M.darkSteel, 0.02, 0.0028, 0.0035, 0, 0.13, 0.055); });
     const info = { muzzle: [0.07, -0.55], boreR: 0.0065, iron: { y: 0.121, rear: 0.055 }, rail: { y: 0.1, z: -0.04 }, R: [0, -0.03, 0.06], L: [0, 0.03, -0.26], hip: [0.15, -0.17, -0.26], eye: 0.16 };
     finish(k, g, info);
     addOptics(g, info, {});
@@ -533,7 +533,7 @@ const BUILDERS = {
     k.box(M.rubber, 0.042, 0.095, 0.016, 0, 0.055, 0.275);
     k.box(M.polymer, 0.026, 0.01, 0.03, 0, 0.115, -0.265); // folded front sight base
     k.box(M.polymer, 0.004, 0.02, 0.008, 0, 0.123, -0.265);
-    ironRear(g, (r) => { r.box(M.polymer, 0.022, 0.012, 0.024, 0, 0.114, 0.04); r.box(M.polymer, 0.006, 0.02, 0.008, -0.008, 0.128, 0.045); r.box(M.polymer, 0.006, 0.02, 0.008, 0.008, 0.128, 0.045); r.box(M.polymer, 0.022, 0.006, 0.008, 0, 0.141, 0.045); });
+    ironRear(g, (r) => { r.box(M.polymer, 0.022, 0.012, 0.024, 0, 0.114, 0.04); r.box(M.polymer, 0.0028, 0.02, 0.0035, -0.008, 0.128, 0.045); r.box(M.polymer, 0.0028, 0.02, 0.0035, 0.008, 0.128, 0.045); r.box(M.polymer, 0.022, 0.0028, 0.0035, 0, 0.141, 0.045); });
     const info = { muzzle: [0.074, -0.475], boreR: 0.0065, iron: { y: 0.133, rear: 0.045 }, rail: { y: 0.108, z: -0.06 }, R: [0, -0.03, 0.06], L: [0, 0.03, -0.25], hip: [0.15, -0.17, -0.26], eye: 0.16 };
     finish(k, g, info);
     addOptics(g, info, {});
@@ -591,7 +591,7 @@ const BUILDERS = {
     k.box(M.rubber, 0.048, 0.13, 0.02, 0, 0.018, 0.355);
     k.box(M.darkSteel, 0.008, 0.04, 0.008, 0, -0.07, 0.3); // monopod
     k.box(M.darkSteel, 0.004, 0.018, 0.008, 0, 0.096, -0.62); // folding front sight
-    ironRear(g, (r) => { r.box(M.darkSteel, 0.02, 0.012, 0.02, 0, 0.098, 0.07); r.box(M.darkSteel, 0.006, 0.02, 0.006, -0.008, 0.11, 0.075); r.box(M.darkSteel, 0.006, 0.02, 0.006, 0.008, 0.11, 0.075); });
+    ironRear(g, (r) => { r.box(M.darkSteel, 0.02, 0.012, 0.02, 0, 0.098, 0.07); r.box(M.darkSteel, 0.0028, 0.02, 0.0035, -0.008, 0.11, 0.075); r.box(M.darkSteel, 0.0028, 0.02, 0.0035, 0.008, 0.11, 0.075); });
     const info = { muzzle: [0.065, -0.81], boreR: 0.009, iron: { y: 0.106, rear: 0.075 }, rail: { y: 0.092, z: -0.03 }, R: [0, -0.04, 0.06], L: [0, -0.01, -0.3], hip: [0.15, -0.17, -0.24], eye: 0.16 };
     finish(k, g, info);
     addOptics(g, info, { big: true });
@@ -686,7 +686,7 @@ const BUILDERS = {
     k.box(M.plasmaGlow, 0.052, 0.01, 0.16, 0, 0.065, 0.17);
     triggerGroup(k, M.chrome, 0.0, 0.02, 0.05);
     k.box(M.darkSteel, 0.004, 0.02, 0.006, 0, 0.114, -0.24);
-    ironRear(g, (r) => { r.box(M.darkSteel, 0.006, 0.02, 0.008, -0.008, 0.12, 0.04); r.box(M.darkSteel, 0.006, 0.02, 0.008, 0.008, 0.12, 0.04); });
+    ironRear(g, (r) => { r.box(M.darkSteel, 0.0028, 0.02, 0.0035, -0.008, 0.12, 0.04); r.box(M.darkSteel, 0.0028, 0.02, 0.0035, 0.008, 0.12, 0.04); });
     const info = { muzzle: [0.06, -0.62], boreR: 0.012, iron: { y: 0.124, rear: 0.04 }, rail: { y: 0.11, z: -0.06 }, R: [0, -0.03, 0.04], L: [0, 0.0, -0.3], hip: [0.15, -0.16, -0.28], eye: 0.2 };
     finish(k, g, info);
     addOptics(g, info, {});

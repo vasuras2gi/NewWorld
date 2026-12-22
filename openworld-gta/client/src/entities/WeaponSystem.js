@@ -291,6 +291,8 @@ export class WeaponSystem {
     const dz = charPos.z - origin.z;
     const hLenSq = dir.x * dir.x + dir.z * dir.z;
     if (hLenSq < 1e-6) return null;
+    // a NaN position would pass every comparison below and swallow all bullets as a phantom hit
+    if (!Number.isFinite(dx + dz + charPos.y)) return null;
 
     const t = (dx * dir.x + dz * dir.z) / hLenSq;
     if (t < 0.7 || t > maxDist) return null;
