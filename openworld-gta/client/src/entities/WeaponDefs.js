@@ -297,7 +297,19 @@ const MATS = {
   gold:       new THREE.MeshStandardMaterial({ color: 0xe0a82e, roughness: 0.3, metalness: 0.9 }),
 };
 
+// Weapon models are built once per type and then cloned: clones share geometry + materials, so arming an NPC,
+// dropping a pickup or a gang/family revenge wave never builds and uploads ~30 new geometries mid-fight.
+const _weaponTemplates = new Map();
 export function buildWeaponMesh(weaponId) {
+  let t = _weaponTemplates.get(weaponId);
+  if (!t) {
+    t = buildWeaponMeshRaw(weaponId);
+    _weaponTemplates.set(weaponId, t);
+  }
+  return { group: t.group.clone(), muzzleZ: t.muzzleZ };
+}
+
+function buildWeaponMeshRaw(weaponId) {
   const group = new THREE.Group();
   let muzzleZ = -0.4;
 

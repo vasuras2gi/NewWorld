@@ -109,6 +109,12 @@ export class DayNightCycle {
       this.scene.fog.near = weatherState.fogNear;
       this.scene.fog.far = weatherState.fogFar;
     }
+    if (weatherState) {
+      // dawn mist / dusk haze: the air gets thicker around sunrise and sunset, which also hides far pop-in
+      const mist = Math.max(0, 1 - Math.abs(sunHeight) / 0.32);
+      this.scene.fog.far *= 1 - 0.32 * mist;
+      this.scene.fog.near *= 1 - 0.35 * mist;
+    }
 
     this.scene.background.copy(this.currentSky);
     this.scene.fog.color.copy(this.currentSky);
@@ -152,7 +158,7 @@ export class DayNightCycle {
     const lampsOn = lampFactor > 0.05;
     const cap = this.lightCap ?? this.streetLights.length;
     for (let i = 0; i < this.streetLights.length; i++) {
-      const vis = lampsOn && i < cap;
+      const vis = lampsOn; // all-or-none: a stable point-light count = no shader recompiles (cap is applied via intensity)
       if (this.streetLights[i].visible !== vis) this.streetLights[i].visible = vis; // off by day: shaders drop the point-light loop
     }
     if (lampFactor > 0.05) {
@@ -160,7 +166,7 @@ export class DayNightCycle {
       const intensity = lampFactor * 95;
       for (let i = 0; i < this.streetLights.length; i++) {
         const lamp = nearest[i];
-        if (lamp) {
+        if (lamp && i < cap) {
           this.streetLights[i].position.set(lamp.x, (lamp.y || 0) + 5.8, lamp.z);
           this.streetLights[i].intensity = intensity;
         } else {
@@ -368,7 +374,7 @@ export class DayNightCycle {
 //       const intensity = lampFactor * 95;
 //       for (let i = 0; i < this.streetLights.length; i++) {
 //         const lamp = nearest[i];
-//         if (lamp) {
+//         if (lamp && i < cap) {
 //           this.streetLights[i].position.set(
 //             lamp.x,
 //             (lamp.y || 0) + 5.8,

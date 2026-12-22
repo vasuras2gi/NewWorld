@@ -24,6 +24,8 @@ export class PickupManager {
   spawn(pos, weaponId = 'pistol') {
     const def = WEAPON_DEFS[weaponId];
     if (!def || !def.isGun) return null;
+    // bounded: every armed NPC kill drops a gun; unbounded they piled up forever (~10-30 draw calls each)
+    while (this.pickups.length >= 10) this.collect(this.pickups[0]);
 
     const group = new THREE.Group();
     const gy = getTerrainHeight(pos.x, pos.z);
@@ -58,6 +60,7 @@ export class PickupManager {
       ringMat,
       baseY: gy,
       phase: Math.random() * Math.PI * 2,
+      age: 0,
     };
     this.pickups.push(entry);
     return entry;
@@ -89,8 +92,10 @@ export class PickupManager {
 
   update(delta) {
     this.time += delta;
-    for (let i = 0; i < this.pickups.length; i++) {
+    for (let i = this.pickups.length - 1; i >= 0; i--) {
       const p = this.pickups[i];
+      p.age = (p.age || 0) + delta;
+      if (p.age > 60) { this.collect(p); continue; }
       p.model.rotation.y += delta * 2.1;
       p.model.position.y = 0.68 + Math.sin(this.time * 3.0 + p.phase) * 0.12;
       const pulse = 0.92 + Math.sin(this.time * 4.0 + p.phase) * 0.12;

@@ -1,32 +1,20 @@
 import * as THREE from 'three';
 
 const _mat = new THREE.Matrix4();
+const _nm = new THREE.Matrix3();
 const _pos = new THREE.Vector3();
 const _quat = new THREE.Quaternion();
 const _euler = new THREE.Euler();
 const _scale = new THREE.Vector3();
 const _color = new THREE.Color();
 
+// Bakes every part straight into the output arrays (no per-part geometry clones / toNonIndexed),
+// which keeps chunk streaming cheap: the old version allocated 3 temp geometries per part.
 export function mergeColoredParts(parts) {
-  const baked = [];
   let totalVerts = 0;
-
   for (let i = 0; i < parts.length; i++) {
-    const p = parts[i];
-    const src = p.geo.index ? p.geo.toNonIndexed() : p.geo.clone();
-
-    _pos.set(p.pos?.[0] || 0, p.pos?.[1] || 0, p.pos?.[2] || 0);
-    _euler.set(p.rot?.[0] || 0, p.rot?.[1] || 0, p.rot?.[2] || 0);
-    _quat.setFromEuler(_euler);
-    _scale.set(p.scale?.[0] ?? 1, p.scale?.[1] ?? 1, p.scale?.[2] ?? 1);
-    _mat.compose(_pos, _quat, _scale);
-
-    src.applyMatrix4(_mat);
-    const posAttr = src.attributes.position;
-    const normAttr = src.attributes.normal;
-    const uvAttr = src.attributes.uv;
-    totalVerts += posAttr.count;
-    baked.push({ src, posAttr, normAttr, uvAttr, count: posAttr.count, color: p.color });
+    const g = parts[i].geo;
+    totalVerts += g.index ? g.index.count : g.attributes.position.count;
   }
 
   const positions = new Float32Array(totalVerts * 3);
@@ -34,22 +22,46 @@ export function mergeColoredParts(parts) {
   const uvs = new Float32Array(totalVerts * 2);
   const colors = new Float32Array(totalVerts * 3);
 
-  let vOffset = 0;
-  for (let i = 0; i < baked.length; i++) {
-    const b = baked[i];
-    positions.set(b.posAttr.array, vOffset * 3);
-    if (b.normAttr) normals.set(b.normAttr.array, vOffset * 3);
-    if (b.uvAttr) uvs.set(b.uvAttr.array, vOffset * 2);
+  let o = 0; // output vertex cursor
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    const g = p.geo;
+    const pa = g.attributes.position.array;
+    const na = g.attributes.normal ? g.attributes.normal.array : null;
+    const ua = g.attributes.uv ? g.attributes.uv.array : null;
+    const idx = g.index ? g.index.array : null;
+    const count = idx ? idx.length : g.attributes.position.count;
 
-    _color.setHex(b.color);
-    for (let v = 0; v < b.count; v++) {
-      const idx = (vOffset + v) * 3;
-      colors[idx] = _color.r;
-      colors[idx + 1] = _color.g;
-      colors[idx + 2] = _color.b;
+    _pos.set(p.pos?.[0] || 0, p.pos?.[1] || 0, p.pos?.[2] || 0);
+    _euler.set(p.rot?.[0] || 0, p.rot?.[1] || 0, p.rot?.[2] || 0);
+    _quat.setFromEuler(_euler);
+    _scale.set(p.scale?.[0] ?? 1, p.scale?.[1] ?? 1, p.scale?.[2] ?? 1);
+    _mat.compose(_pos, _quat, _scale);
+    _nm.getNormalMatrix(_mat);
+    const m = _mat.elements, n = _nm.elements;
+    _color.setHex(p.color);
+    const cr = _color.r, cg = _color.g, cb = _color.b;
+
+    for (let v = 0; v < count; v++) {
+      const s = idx ? idx[v] : v;
+      const s3 = s * 3, o3 = (o + v) * 3;
+      const x = pa[s3], y = pa[s3 + 1], z = pa[s3 + 2];
+      const w = 1 / (m[3] * x + m[7] * y + m[11] * z + m[15]);
+      positions[o3] = (m[0] * x + m[4] * y + m[8] * z + m[12]) * w;
+      positions[o3 + 1] = (m[1] * x + m[5] * y + m[9] * z + m[13]) * w;
+      positions[o3 + 2] = (m[2] * x + m[6] * y + m[10] * z + m[14]) * w;
+      if (na) {
+        const nx = na[s3], ny = na[s3 + 1], nz = na[s3 + 2];
+        let tx = n[0] * nx + n[3] * ny + n[6] * nz;
+        let ty = n[1] * nx + n[4] * ny + n[7] * nz;
+        let tz = n[2] * nx + n[5] * ny + n[8] * nz;
+        const l = Math.hypot(tx, ty, tz) || 1;
+        normals[o3] = tx / l; normals[o3 + 1] = ty / l; normals[o3 + 2] = tz / l;
+      }
+      if (ua) { uvs[(o + v) * 2] = ua[s * 2]; uvs[(o + v) * 2 + 1] = ua[s * 2 + 1]; }
+      colors[o3] = cr; colors[o3 + 1] = cg; colors[o3 + 2] = cb;
     }
-    vOffset += b.count;
-    b.src.dispose();
+    o += count;
   }
 
   const merged = new THREE.BufferGeometry();

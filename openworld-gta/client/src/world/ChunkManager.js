@@ -353,10 +353,20 @@ export class ChunkManager {
       this.queuedKeys.delete(next.key);
       if (!this.activeChunks.has(next.key)) {
         this.loadChunk(next.cx, next.cz, next.key, cx, cz);
+        this._freezeStatic(this.activeChunks.get(next.key));
         built++;
         if (performance.now() - t0 > maxMs) break;
       }
     }
+  }
+
+  // A chunk never moves after it is built: bake its matrices once and take the whole subtree out of the
+  // per-frame scene.updateMatrixWorld() walk (that walk over thousands of static meshes cost ~5 ms every frame).
+  _freezeStatic(group) {
+    if (!group) return;
+    group.updateMatrixWorld(true);
+    group.traverse((o) => { o.matrixAutoUpdate = false; });
+    group.matrixWorldAutoUpdate = false;
   }
 
   // seamless procedural detail (grass blades, soil specks, pebbles) multiplied over the district colours

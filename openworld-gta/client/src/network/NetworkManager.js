@@ -4,7 +4,9 @@ import { io } from 'socket.io-client';
 export class NetworkManager {
   constructor(scene) {
     this.scene = scene;
-    this.socket = io('http://localhost:5000');
+    // multiplayer server is optional: try a few times, then stay quiet (it used to retry forever, spamming
+    // failed requests, and buffered every 50 ms position update in memory while offline)
+    this.socket = io('http://localhost:5000', { reconnectionAttempts: 3, reconnectionDelay: 4000, timeout: 4000 });
     this.remotePlayers = new Map(); // id -> { mesh, targetX, targetZ, targetHeading }
     this.lastEmit = 0;
 
@@ -78,7 +80,7 @@ export class NetworkManager {
   update(delta, localCar) {
     // 1. Emit local car position at 20Hz (every 50ms)
     const now = performance.now();
-    if (now - this.lastEmit >= 50) {
+    if (this.socket.connected && now - this.lastEmit >= 50) {
       this.lastEmit = now;
       this.socket.emit('playerMove', {
         x: localCar.mesh.position.x,

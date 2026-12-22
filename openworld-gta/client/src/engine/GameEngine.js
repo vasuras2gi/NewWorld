@@ -32,6 +32,9 @@ import { isInWater, RIVER_WATER_Y } from "../world/Terrain";
 import { buildCityEnvironmentMap } from "../world/EnvironmentBuilder";
 import { PostFX } from "./PostFX";
 import { RainFX } from "../world/RainFX";
+import { AudioManager } from "./AudioManager";
+import { WEAPON_DEFS } from "../entities/WeaponDefs";
+import { RoadblockManager } from "../world/RoadblockManager";
 
 const getSurfaceY = (x, z, refY = 0) =>
   window.__SURFACE_HEIGHT__
@@ -145,6 +148,7 @@ export class GameEngine {
       30
     );
     this.ragdolls = new RagdollSystem(this.scene, 14);
+    this.audio = new AudioManager();
     this.traffic.onPlayerBikeHit = (closing) => this.crashPlayerBike(this.car.vx || 0, this.car.vz || 0, closing);
     this.traffic.onBikerDown = (c, vx, vz, killed) => this.spawnBikerRagdoll(c, vx, vz, killed);
 
@@ -188,6 +192,9 @@ export class GameEngine {
           goreOpts.explosive
         ) {
           this.triggerSlowMo(0.26, 0.72);
+        } else if (goreOpts.byPlayer && !goreOpts.isLiveKnockdown) {
+          // every kill the player makes with a gun or the car gets a short cinematic slow-mo
+          this.triggerSlowMo(src === "car" ? 0.32 : 0.38, src === "car" ? 0.6 : 0.5);
         }
       }
       return r;
@@ -211,6 +218,8 @@ export class GameEngine {
           goreOpts.explosive
         ) {
           this.triggerSlowMo(0.26, 0.72);
+        } else if (goreOpts.byPlayer) {
+          this.triggerSlowMo(src === "car" ? 0.32 : 0.38, src === "car" ? 0.6 : 0.5);
         }
       }
     };
@@ -257,7 +266,7 @@ export class GameEngine {
     this.npcs = new NPCManager(
       this.scene,
       this.chunkManager.chunkSize,
-      32,
+      this.isTouch ? 26 : 38,
       this.ragdolls
     );
     this.npcs.onEvent = (kind, payload) => {
@@ -274,6 +283,12 @@ export class GameEngine {
     this.police = new PoliceManager(this.scene, this.ragdolls);
     this.skidMarks = new SkidMarkManager(this.scene);
     this.weapons = new WeaponSystem(this.scene, this.camera);
+    {
+      const w = this.weapons, muzzle = w.emitWeaponMuzzleFX.bind(w), burst = w.spawnBurst.bind(w);
+      w.emitWeaponMuzzleFX = (def, o, f) => { if (def?.muzzleFX) this.audio?.gunshot(def.id); return muzzle(def, o, f); };
+      w.spawnBurst = (x, y, z, n) => { if (n >= 20) this.audio?.explosion(Math.min(1.4, n / 28)); else if (n >= 10) this.audio?.impact(n / 14); return burst(x, y, z, n); };
+    }
+    this.roadblocks = new RoadblockManager(this.scene, this.chunkManager);
     this.player.onFlightEvent = (type, pos, power) => {
       const y = pos.y + 0.2;
       if (type === "charge") {
@@ -332,6 +347,9 @@ export class GameEngine {
     this.studioOpen = false;
 
     this.mode = "car";
+    this._loadGame();
+    window.__RESETSAVE__ = () => { try { localStorage.removeItem("openworld_save_v1"); } catch { /* ignore */ } };
+    window.addEventListener("beforeunload", () => this._saveGame());
     this.fKeyWasPressed = false;
     this.eKeyWasPressed = false;
     this.vKeyWasPressed = false;
@@ -1146,6 +1164,7 @@ export class GameEngine {
       if (this.mode === "foot") BloodFX.groundBlood(this.player.mesh.position.x, this.player.mesh.position.y, this.player.mesh.position.z, { x: 0, z: 0 }, amount > 20 ? 2 : 1, 0.9);
     }
     this.damageFlash = 1.0;
+    this.audio?.impact(1.2);
     this.camShake = Math.max(this.camShake, 0.14);
     if (this.mode === "foot") this.player.anim.playImpact("impact_head_snap");
 
@@ -1235,6 +1254,8 @@ export class GameEngine {
         n.state !== "finisher_locked"
       ) {
         pushTarget("npc", n, n.mesh.position);
+      } else if (n.corpse) {
+        pushTarget("corpse", n, n.mesh.position); // dead bodies can be punched / kicked around
       }
     }
 
@@ -1596,6 +1617,14 @@ export class GameEngine {
       this.camShake = Math.max(this.camShake, isHeavy ? 0.4 : 0.2);
       this.hitFov = Math.max(this.hitFov, isHeavy ? 7 : 3.5);
       if (isHeavy) this.chunkManager.destruction.spawnDebris(px, target.pos.y + 0.2, pz, 6, [0.6, 0.55, 0.5], 6, dir.x, dir.z, 0.25);
+    }
+
+    if (target.type === "corpse") {
+      if (this.npcs.hitCorpse(target.ref, dir, kb, hitZone === "head" ? "head" : "torso", meleeGore, dmg)) {
+        this.weapons.spawnBlood(target.pos.x, target.pos.y + 0.3, target.pos.z, dir, isHeavy ? 10 : 6);
+        this.camShake = Math.max(this.camShake, isHeavy ? 0.16 : 0.08);
+      }
+      return;
     }
 
     if (target.type === "extra") {
@@ -2059,14 +2088,17 @@ export class GameEngine {
   }
 
   // 0 = lite (phones / tunnel), 1 = medium, 2 = full
-  setQuality(q) {
+  // auto = chosen by the adaptive FPS governor. Auto changes must never touch anything that is part of a shader's
+  // compile key (post-FX on/off = render-target output, sun shadows on/off): flipping those recompiles EVERY material
+  // in the game at once, which froze it for seconds right when the frame rate was already struggling.
+  setQuality(q, auto = false) {
     this.quality = q;
     this._lowT = 0;
     this._highT = 0;
     this._drs = 1;
     const dpr = window.devicePixelRatio || 1;
     this.renderer.setPixelRatio(q === 0 ? Math.min(dpr, 0.85) : q === 1 ? Math.min(dpr, 1) : Math.min(dpr, 1.35));
-    this.usePostFX = q >= 2; // bloom / grading passes only on HIGH (or desktop)
+    if (!auto) this.usePostFX = q >= 2; // bloom / grading passes only on HIGH (or desktop)
     if (this.scene?.fog) {
       this.scene.fog.near = q === 0 ? 45 : 90;
       this.scene.fog.far = q === 0 ? 135 : 320;
@@ -2083,7 +2115,7 @@ export class GameEngine {
     if (this.dayNight) this.dayNight.lightCap = q >= 2 ? 4 : 2;
     if (this.renderer.shadowMap) this.renderer.shadowMap.type = THREE.PCFShadowMap;
     if (this.sunLight) {
-      this.sunLight.castShadow = q > 0;
+      if (!auto) this.sunLight.castShadow = q > 0;
       const sz = q === 1 ? 1024 : 2048;
       if (this.sunLight.shadow.mapSize.x !== sz) {
         this.sunLight.shadow.mapSize.set(sz, sz);
@@ -2160,8 +2192,101 @@ export class GameEngine {
     this.renderer.domElement.addEventListener("click", this.onCanvasClick);
   }
 
+  // progress save: position, time of day, health and weapons (cash / businesses are saved by their own store)
+  _saveGame() {
+    try {
+      if (this.isWasted || this.currentInterior || this.studioOpen) return;
+      const car = this.mode === "car";
+      const p = car ? this.car.mesh.position : this.player.mesh.position;
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.z)) return;
+      const inv = {};
+      for (const [k, v] of Object.entries(this.player.inventory || {})) if (Number.isFinite(v) && v > 0) inv[k] = Math.round(v);
+      localStorage.setItem("openworld_save_v1", JSON.stringify({
+        v: 1, x: Math.round(p.x * 10) / 10, z: Math.round(p.z * 10) / 10,
+        h: car ? this.car.heading : this.player.heading || 0,
+        t: this.dayNight.time, hp: Math.round(this.playerHealth), inv,
+      }));
+    } catch { /* storage full / blocked */ }
+  }
+
+  _loadGame() {
+    try {
+      const s = JSON.parse(localStorage.getItem("openworld_save_v1") || "null");
+      if (!s || s.v !== 1 || !Number.isFinite(s.x) || !Number.isFinite(s.z)) return;
+      const y = getSurfaceY(s.x, s.z, 0);
+      this.car.mesh.position.set(s.x, y + 0.05, s.z);
+      if (Number.isFinite(s.h)) { this.car.heading = s.h; this.car.mesh.rotation.y = s.h; }
+      this.player.mesh.position.set(s.x + 3, getSurfaceY(s.x + 3, s.z, y), s.z);
+      if (Number.isFinite(s.t)) this.dayNight.time = s.t;
+      if (Number.isFinite(s.hp) && s.hp > 20) this.playerHealth = s.hp;
+      for (const [k, v] of Object.entries(s.inv || {})) if (WEAPON_DEFS[k] && Number.isFinite(v)) this.player.inventory[k] = Math.max(this.player.inventory[k] || 0, v);
+    } catch { /* corrupt save: start fresh */ }
+  }
+
+  // HITCH DETECTOR: any frame over 70 ms (after the start-up warm-up) is shown in a small box for a few seconds,
+  // split into: browser time outside the loop (GC / UI), game update, render, and shaders / geometry / textures created.
+  _reportHitch(total, gap, upd, rend, progs, geos, texs) {
+    if (!this._warmed || (this._hFrames = (this._hFrames || 0) + 1) < 60) return;
+    if (total < 70 || document.hidden) return;
+    const line = `${Math.round(total)}ms: wait(GPU/GC/UI) ${Math.round(gap)} | update ${Math.round(upd)} | render ${Math.round(rend)}` +
+      (progs ? ` | shaders+${progs}` : "") + (geos ? ` | geo+${geos}` : "") + (texs ? ` | tex+${texs}` : "") + ` | ${this.mode}`;
+    (this._hitchLog = this._hitchLog || []).push(line);
+    if (this._hitchLog.length > 6) this._hitchLog.shift();
+    window.__HITCHES__ = this._hitchLog;
+    if (!this._hitchEl) {
+      const el = document.createElement("div");
+      el.style.cssText = "position:fixed;right:8px;top:64px;z-index:9999;font:11px monospace;color:#fde68a;background:rgba(0,0,0,.72);padding:6px 8px;border-radius:4px;pointer-events:none;white-space:pre";
+      document.body.appendChild(el);
+      this._hitchEl = el;
+    }
+    this._hitchEl.textContent = "HITCH (atka):\n" + this._hitchLog.join("\n");
+    this._hitchEl.style.display = "block";
+    clearTimeout(this._hitchTO);
+    this._hitchTO = setTimeout(() => { if (this._hitchEl) this._hitchEl.style.display = "none"; }, 6000);
+  }
+
+  // One-off GPU warm-up: everything hidden until something happens (ragdoll gore parts, blood decals, muzzle
+  // flashes, interiors, vehicle FX...) is drawn once so its shaders / geometry / textures are compiled and
+  // uploaded now, instead of freezing the game the first time you e.g. run someone over.
+  _warmupGPU() {
+    // InstancedMesh gets its instanceColor buffer lazily on the first setColorAt(), which flips the shader to a
+    // different variant and recompiles it mid-game (the first blood spray / smoke puff). Create it up front.
+    for (const m of [this.ragdolls?.dropMesh, this.weapons?.bloodMesh, this.weapons?.muzzlePartMesh, this.weapons?.bulletMesh, this.vehicleFX?.smokeMesh]) {
+      if (!m || !m.isInstancedMesh || m.instanceColor) continue;
+      for (let i = 0; i < m.count; i++) m.setColorAt(i, this._white || (this._white = new THREE.Color(1, 1, 1)));
+      m.instanceColor.needsUpdate = true;
+    }
+    BloodFX.init(this.scene);
+    BloodFX.prewarm();
+    // every gun model is otherwise built (and its shaders compiled) the first time you switch to it
+    if (this.player?.ensureWeaponMesh) for (const id in WEAPON_DEFS) this.player.ensureWeaponMesh(id);
+    const saved = [];
+    this.scene.traverse((o) => {
+      if (!o.visible || o.frustumCulled) saved.push([o, o.visible, o.frustumCulled]);
+      o.visible = true;
+      o.frustumCulled = false;
+    });
+    const lights = this.dayNight?.streetLights || [];
+    const lv = lights.map((l) => l.visible);
+    try {
+      for (let pass = 0; pass < 2; pass++) { // street point lights off / on -> both shader variants get compiled
+        lights.forEach((l) => (l.visible = pass === 1));
+        this.renderer.shadowMap.needsUpdate = true;
+        if (!this.usePostFX) {
+          this.renderer.setRenderTarget(null);
+          this.renderer.render(this.scene, this.camera);
+        } else this.postFX.render({ sunDir: this.dayNight.sunDir, sunStrength: this.dayNight.sunStrength || 0, nightFactor: pass === 1 ? 1 : 0 });
+      }
+    } catch (err) { console.warn("warmup failed", err); }
+    lights.forEach((l, i) => (l.visible = lv[i]));
+    for (const [o, v, fc] of saved) { o.visible = v; o.frustumCulled = fc; }
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
   start() {
     if (this.isRunning) return;
+    if (this._warmed === undefined) this._warmed = false;
+    this._warmFrames = this._warmFrames || 0;
     this.lastTime = performance.now();
     this.isRunning = true;
     this.loop();
@@ -2170,6 +2295,11 @@ export class GameEngine {
   loop = () => {
     if (!this.isRunning) return;
     this.animationFrameId = requestAnimationFrame(this.loop);
+    if (!this._warmed && ++this._warmFrames === 40) {
+      this._warmed = true;
+      this._warmupGPU();
+      this.lastTime = performance.now();
+    }
 
     const now = performance.now();
     const rawDelta = Math.min((now - this.lastTime) / 1000, 0.05);
@@ -2193,9 +2323,22 @@ export class GameEngine {
     }
 
     const scaledDelta = this.studioOpen ? rawDelta : rawDelta * this.timeScale;
+    const _hT0 = performance.now();
+    const _hGap = _hT0 - (this._hLastEnd || _hT0); // time spent OUTSIDE the game loop since last frame (GC, React, browser)
+    const _hInfo = this.renderer.info;
+    const _hP0 = _hInfo.programs ? _hInfo.programs.length : 0, _hG0 = _hInfo.memory.geometries, _hX0 = _hInfo.memory.textures;
     this.update(scaledDelta, rawDelta);
+    const _hT1 = performance.now();
 
     this.renderer.info.reset();
+    // shadow budget: when the frame rate is below ~50 the sun shadow map is redrawn every 2nd frame (the sun barely moves;
+    // dynamic casters only lag by one frame), which removes a whole extra pass over the casters from half of the frames
+    {
+      this._shadowTick = (this._shadowTick || 0) + 1;
+      const every = this.quality === 0 ? 3 : (this._fps || 60) < 50 ? 2 : 1; // LITE (auto) keeps shadows but redraws them less often
+      this.renderer.shadowMap.autoUpdate = false;
+      if (this._shadowTick % every === 0) this.renderer.shadowMap.needsUpdate = true;
+    }
     // a larger near plane in third person keeps depth precision high at range (no z-fighting on roofs / trim)
     {
       const wantNear = this.cameraMode === "first" ? 0.08 : 0.35;
@@ -2220,6 +2363,12 @@ export class GameEngine {
       sunStrength: this.dayNight.sunStrength || 0,
     });
     this.lastDrawCalls = this.renderer.info.render.calls;
+    {
+      const end = performance.now();
+      this._hLastEnd = end;
+      this._reportHitch(end - _hT0 + _hGap, _hGap, _hT1 - _hT0, end - _hT1,
+        (_hInfo.programs ? _hInfo.programs.length : 0) - _hP0, _hInfo.memory.geometries - _hG0, _hInfo.memory.textures - _hX0);
+    }
     this.trackPerformance();
   };
 
@@ -2310,6 +2459,9 @@ export class GameEngine {
       return;
     }
 
+    // hit-stop: a tiny impact pause for punches. Capped so chained hits can't stack into a visible freeze,
+    // so a pause is never longer than ~2 frames.
+    if (this.hitStopTimer > 0.04) this.hitStopTimer = 0.04;
     if (this.hitStopTimer > 0) {
       this.hitStopTimer -= rawDelta;
       return;
@@ -2953,6 +3105,34 @@ export class GameEngine {
       this.input.isPressed("KeyT"),
       weatherState
     );
+    {
+      let pd = 999;
+      if (this.police.wantedLevel > 0) {
+        const cars = this.police.getActiveCarMeshes();
+        for (let i = 0; i < cars.length; i++) pd = Math.min(pd, Math.hypot(cars[i].position.x - activePos.x, cars[i].position.z - activePos.z));
+      }
+      this._saveT = (this._saveT || 0) + delta;
+    if (this._saveT > 10) { this._saveT = 0; this._saveGame(); }
+    // sound and roadblocks are extras: if they ever throw they must not abort the rest of update() (traffic,
+    // NPCs, ragdolls, chunks all run after this point - an audio error used to freeze all of them every frame)
+    try {
+    this.audio?.update({
+        dt: delta,
+        inCar: this.mode === "car",
+        heli: this.mode === "car" && this.car.vehicleType === "heli",
+        speedKmh: this.mode === "car" ? Math.abs(this.car.getSpeedKmh()) : 0,
+        rpm: this.car.rpm,
+        throttle: this.mode === "car" && this.input.isPressed("KeyW"),
+        rain: weatherState.rain || 0,
+        night: this.dayNight.nightFactor,
+        wantedLevel: this.police.wantedLevel,
+        policeDist: pd,
+      });
+    } catch (err) { if (!this._audioErr) { this._audioErr = true; console.warn("audio update failed", err); } }
+    try {
+      this.roadblocks?.update(delta, this.police.wantedLevel, activePos, this.mode === "car" ? this.car.heading : null, this.mode === "car" ? Math.abs(this.car.getSpeedKmh()) : 0);
+    } catch (err) { if (!this._rbErr) { this._rbErr = true; console.warn("roadblock update failed", err); } }
+    }
     // wet roads, puddles and wheel spray while it rains / after it rained
     if (!this.rainFX) this.rainFX = new RainFX(this.scene, this.chunkManager, getSurfaceY);
     {
@@ -3179,7 +3359,7 @@ export class GameEngine {
           this._qCap = this.quality - 1; // do not climb back to the level that just failed (for a while)
           this._qCapT = t + 45;
           this._drs = 1;
-          this.setQuality(this.quality - 1);
+          this.setQuality(this.quality - 1, true);
           this._lastDown = t;
           this.showToast?.(`Auto graphics: ${["LITE", "MED", "HIGH"][this.quality]}`);
         }
@@ -3196,7 +3376,7 @@ export class GameEngine {
         if (this.quality < cap) {
           this._highT = 0;
           this._qUp = t;
-          this.setQuality(cap); // straight back to the best level that is allowed
+          this.setQuality(cap, true); // straight back to the best level that is allowed
           this.showToast?.(`Auto graphics: ${["LITE", "MED", "HIGH"][this.quality]} (FPS is good)`);
         }
       }
@@ -3252,6 +3432,7 @@ export class GameEngine {
           this.dayNight.getClockString()
         );
       if (window.__GAME_STATE__) { window.__GAME_STATE__.gfx = this.quality; window.__GAME_STATE__.gfxAuto = !this._qManual; }
+      this._fps = fps;
       this.adaptiveQuality(fps, 0.12);
       this.frameCount = 0;
       this.lastStatsUpdate = now;
@@ -3259,6 +3440,8 @@ export class GameEngine {
   }
 
   destroy() {
+    this._hitchEl?.remove();
+    this._hitchEl = null;
     this.isRunning = false;
     cancelAnimationFrame(this.animationFrameId);
     clearTimeout(this.cheatToastTimer);

@@ -419,8 +419,14 @@ export class WeaponSystem {
       let hitNpc = null;
       let hitOfficerUnit = null;
 
+      let hitCorpseNpc = null;
       for (let i = 0; i < npcManager.npcs.length; i++) {
         const npc = npcManager.npcs[i];
+        if (npc.corpse && npcManager.rayTestCorpse) {
+          const cr = npcManager.rayTestCorpse(this.rayOrigin, this.rayDir, hitDist, npc);
+          if (cr) { hitDist = cr.dist; hitZone = cr.zone; hitCorpseNpc = npc; hitNpc = null; hitOfficerUnit = null; hitType = 'corpse'; }
+          continue;
+        }
         if ((!npc.mesh.visible && !npc.liveRagdoll) || npc.state === 'respawning' || npc.state === 'dying' || npc.state === 'finisher_locked') continue;
         const isOnGround = npc.state === 'downed' || npc.state === 'knockdown';
         const res = this.rayTestCharacter(
@@ -432,6 +438,7 @@ export class WeaponSystem {
           hitZone = res.zone;
           hitNpc = npc;
           hitOfficerUnit = null;
+          hitCorpseNpc = null;
           hitType = 'npc';
         }
       }
@@ -509,7 +516,7 @@ export class WeaponSystem {
       const zoneMult = hitZone === 'head' ? 3.2 : (hitZone === 'torso' ? 1.0 : 0.75);
       const finalDamage = def.damage * zoneMult;
       const knockback = def.knockback || 10;
-      const goreOpts = { sourceType: def.goreSource || player.activeWeapon };
+      const goreOpts = { sourceType: def.goreSource || player.activeWeapon, byPlayer: true };
 
       if (hitType === 'npc' && hitNpc) {
         this.spawnBlood(this.hitPoint.x, this.hitPoint.y, this.hitPoint.z, this.rayDir, isSniper || hitZone === 'head' ? 18 : 9);
@@ -523,6 +530,9 @@ export class WeaponSystem {
         const killed = wasAlive && hitNpc.hp <= 0;
         shotCrimeSev = Math.max(shotCrimeSev, killed ? 28 : 12);
         if (killed && shotCrimeType !== 'cop') shotCrimeType = 'kill';
+      } else if (hitType === 'corpse' && hitCorpseNpc) {
+        this.spawnBlood(this.hitPoint.x, this.hitPoint.y, this.hitPoint.z, this.rayDir, 10);
+        npcManager.hitCorpse(hitCorpseNpc, this.rayDir, knockback, hitZone, goreOpts, finalDamage);
       } else if (hitType === 'cop' && hitOfficerUnit) {
         this.spawnBlood(this.hitPoint.x, this.hitPoint.y, this.hitPoint.z, this.rayDir, isSniper || hitZone === 'head' ? 18 : 10);
         const wasAlive = hitOfficerUnit.hp > 0;

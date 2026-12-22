@@ -9,6 +9,7 @@ const MAX_SPLATS = 90;
 let splatGeo = null;
 let woundGeo = null;
 let dripGeo = null;
+let woundPlane = null; // shared quad for every wound decal (no per-hit geometry upload)
 const woundMats = [];
 
 function makeTex() {
@@ -46,14 +47,42 @@ function makeTex() {
 
 export const BloodFX = {
   init(sc) {
-    if (scene) return;
+    if (scene === sc) return;
+    // a new engine (e.g. React StrictMode re-mount) gets a new scene: drop decals that belong to the old one
+    splats.length = 0;
+    splatIdx = 0;
+    this._warm = false;
+    this._wt = null;
     scene = sc;
     splatTex = makeTex();
     splatGeo = new THREE.PlaneGeometry(1, 1);
     splatGeo.rotateX(-Math.PI / 2);
     woundGeo = new THREE.SphereGeometry(1, 7, 5);
     dripGeo = new THREE.BoxGeometry(0.018, 1, 0.012);
+    woundPlane = new THREE.PlaneGeometry(1, 1);
+    woundMats.length = 0;
     [0x5a0505, 0x7a0a0a, 0x8f0f0f].forEach((c) => woundMats.push(new THREE.MeshStandardMaterial({ color: c, roughness: 0.35, metalness: 0.0, emissive: 0x1a0000 })));
+  },
+
+  // Build every lazily-created asset up front (3 canvas textures, all splat meshes + materials, wound decal materials)
+  // and park one mesh of each kind in the scene, so the GPU warm-up pass compiles / uploads them before the first kill.
+  prewarm() {
+    if (!scene || this._warm) return;
+    this._warm = true;
+    const mats = this._woundTex();
+    this._warmMeshes = mats.map((mt) => {
+      const m = new THREE.Mesh(woundPlane, mt);
+      m.scale.setScalar(0.01);
+      m.position.set(0, -50, 0);
+      m.visible = false;
+      scene.add(m);
+      return m;
+    });
+    for (let i = 0; i < MAX_SPLATS; i++) {
+      this.splat(0, -50, 0, 0.01);
+      splats[i].visible = false;
+    }
+    splatIdx = 0;
   },
 
   // wet blood decal on the floor / pavement
@@ -167,7 +196,7 @@ export const BloodFX = {
     const mats = this._woundTex();
     const kind = amount > 30 ? 1 : (Math.random() < 0.3 ? 2 : 0);
     const size = Math.min(0.13, 0.04 + amount * 0.0013) * (kind === 2 ? 1.4 : 1);
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mats[kind]);
+    const m = new THREE.Mesh(woundPlane || (woundPlane = new THREE.PlaneGeometry(1, 1)), mats[kind]);
     m.scale.set(size, size, 1);
     const lp = best.worldToLocal(worldPoint.clone());
     m.position.copy(lp);
@@ -202,7 +231,7 @@ export const BloodFX = {
   clear(rig) {
     const list = rig?._wounds;
     if (!list || !list.length) return;
-    for (const m of list) { m.parent?.remove(m); m.geometry?.dispose(); }
+    for (const m of list) m.parent?.remove(m);
     list.length = 0;
   },
 };

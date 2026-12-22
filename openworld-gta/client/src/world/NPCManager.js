@@ -135,7 +135,7 @@ export class NPCManager {
     this.chunkSize = chunkSize;
     this.ragdollSystem = ragdollSystem;
     this.sidewalkOffset = ROAD_CONFIG.sidewalkCenter;
-    this.maxDist = 135;
+    this.maxDist = 105;
     this.npcs = [];
     this.tempMuzzle = new THREE.Vector3();
     this.turfScanTimer = 1.2;
@@ -278,10 +278,7 @@ export class NPCManager {
       gunMesh.rotation.x = -Math.PI / 2;
       gunMesh.visible = false;
 
-      muzzleFlash = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.1, 0),
-        new THREE.MeshBasicMaterial({ color: 0xff9933, toneMapped: false })
-      );
+      muzzleFlash = new THREE.Mesh((NPCManager._mfGeo || (NPCManager._mfGeo = new THREE.OctahedronGeometry(0.1, 0))), (NPCManager._mfMat || (NPCManager._mfMat = new THREE.MeshBasicMaterial({ color: 0xff9933, toneMapped: false }))));
       muzzleFlash.position.set(0, 0.05, built.muzzleZ);
       muzzleFlash.visible = false;
       gunMesh.add(muzzleFlash);
@@ -884,6 +881,7 @@ export class NPCManager {
     for (let i = 0; i < this.npcs.length; i++) {
       const n = this.npcs[i];
       if (n.state !== "walk" && n.state !== "respawning") continue;
+      if (n.corpse) continue;
       if (n.reinf) continue;
       const dSq = (n.mesh.position.x - seatPos.x) ** 2 + (n.mesh.position.z - seatPos.z) ** 2;
       if (dSq > maxDistSq) { maxDistSq = dSq; candidate = n; }
@@ -913,6 +911,7 @@ export class NPCManager {
     for (let i = 0; i < this.npcs.length; i++) {
       const n = this.npcs[i];
       if (n.state !== "walk" && n.state !== "respawning") continue;
+      if (n.corpse) continue;
       const dx = n.mesh.position.x - doorPos.x;
       const dz = n.mesh.position.z - doorPos.z;
       const dSq = dx * dx + dz * dz;
@@ -1109,7 +1108,28 @@ export class NPCManager {
     npc.axis = Math.random() > 0.5 ? "x" : "z";
     npc.dir = Math.random() > 0.5 ? 1 : -1;
 
-    if (npc.axis === "z") {
+    if (!initial) {
+      // balanced density: re-seed pedestrians on the nearest sidewalk lines in a 22-65 m ring around the player
+      // (they used to land 70-110 m away, so the street next to you felt empty while far streets were crowded)
+      const cs = this.chunkSize;
+      const ang = Math.random() * Math.PI * 2;
+      const rr = 28 + Math.random() * 40;
+      const tx = px + Math.cos(ang) * rr, tz = pz + Math.sin(ang) * rr;
+      if (npc.axis === "z") {
+        const x = Math.round(tx / cs) * cs + side;
+        npc.mesh.position.set(x, getWalkY(x, tz, 0), tz);
+        npc.mesh.rotation.y = npc.dir === 1 ? Math.PI : 0;
+      } else {
+        const z = Math.round(tz / cs) * cs + side;
+        npc.mesh.position.set(tx, getWalkY(tx, z, 0), z);
+        npc.mesh.rotation.y = npc.dir === 1 ? -Math.PI / 2 : Math.PI / 2;
+      }
+      const q = npc.mesh.position;
+      if (Math.hypot(q.x - px, q.z - pz) < 14) { // snapped onto the player's own spot: push it along its walking axis
+        if (npc.axis === "z") q.z += (npc.dir || 1) * 30; else q.x += (npc.dir || 1) * 30;
+        q.y = getWalkY(q.x, q.z, 0);
+      }
+    } else if (npc.axis === "z") {
       const x =
         (cx + (Math.floor(Math.random() * 3) - 1)) * this.chunkSize + side;
       const z =
@@ -1282,6 +1302,8 @@ export class NPCManager {
         if (npc.isArmed && pickupManager) {
           pickupManager.spawn(npc.mesh.position, npc.weaponId);
         }
+        liveR.rigDriven = true;
+        liveR.severed = liveR.severed || {};
         this.ragdollSystem.convertToDead(
           liveR,
           hitDir,
@@ -1289,6 +1311,7 @@ export class NPCManager {
           hitZone,
           mergedGore
         );
+        this._beginCorpse(npc, liveR);
       } else {
         this.ragdollSystem.applyImpulse(
           npc.liveRagdoll,
@@ -1439,7 +1462,7 @@ export class NPCManager {
       pickupManager.spawn(npc.mesh.position, npc.weaponId);
     }
     if (this.ragdollSystem) {
-      this.ragdollSystem.spawn(
+      const deadR = this.ragdollSystem.spawn(
         npc.mesh.position,
         npc.mesh.rotation.y,
         {
@@ -1450,9 +1473,124 @@ export class NPCManager {
         this.getAppearance(npc),
         hitZone,
         npc.rig,
-        goreOpts
+        { ...goreOpts, rigDriven: true }
       );
+      if (deadR) this._beginCorpse(npc, deadR);
     }
+  }
+
+  // ===== CORPSES: the dead NPC keeps its own character model (face, hair, clothes) and is posed every frame from
+  // the physics ragdoll, exactly like a live knockdown. Severed limbs / crushed heads are hidden on the rig and the
+  // flying piece + gore (intestines, brain, bones, veins) come from the ragdoll. State stays "respawning" so every
+  // system already treats the NPC as dead; it respawns when the body expires.
+  _beginCorpse(n, r) {
+    r.owner = n;
+    r.rigDriven = true;
+    n.corpse = r;
+    n._corpseRest = false;
+    n._corpseSev = "";
+    n.mesh.visible = true;
+    n.hpBar.group.visible = false;
+    if (n.gunMesh) n.gunMesh.visible = false;
+    n.anim.stopOverlays();
+    n.ragdollRootYaw = n.mesh.rotation.y;
+    n.corpseTrauma = 0;
+    n._corpseY = undefined;
+    r.life = 10; // left alone, a body lies for 10 s; every new hit keeps it around a bit longer
+    r.group.position.y = 0;
+    n.respawnTimer = r.life;
+    this.ragdollSystem.syncMeshes(r);
+  }
+
+  // shooting / punching / kicking / running over a dead body: physical impulse, blood, and enough damage tears it apart
+  hitCorpse(n, dir, kb = 10, zone = "torso", goreOpts = {}, dmg = 20) {
+    const r = n.corpse;
+    if (!r || !r.active || r.owner !== n || !this.ragdollSystem) return false;
+    const RS = this.ragdollSystem;
+    RS.applyImpulse(r, dir, Math.min(16, kb), zone);
+    r.muscleTimer = 0;
+    r.life = Math.min(20, Math.max(r.life, 8));
+    n.respawnTimer = r.life;
+    r.group.position.y = 0;
+    n._corpseRest = false;
+    n.corpseTrauma = (n.corpseTrauma || 0) + dmg;
+    const nIdx = zone === "head" ? 2 : zone === "lLeg" ? 10 : zone === "rLeg" ? 13 : zone === "lArm" ? 4 : zone === "rArm" ? 7 : 1;
+    const nd = r.nodes[nIdx];
+    RS.emitGoreSpray(nd.x, nd.y + 0.1, nd.z, (dir.x || 0) * 2, 1.6, (dir.z || 0) * 2, 6, false, "blood");
+    const src = goreOpts.sourceType || "pistol";
+    if (src !== "melee" && src !== "car" && (n.corpseTrauma >= 70 || src === "shotgun" || src === "sniper")) {
+      RS.applyCalibratedGore(r, zone, { x: (dir.x || 0) * kb, y: 3, z: (dir.z || 0) * kb }, { ...goreOpts, sourceType: src === "sniper" ? "rifle" : src, zoneTrauma: n.corpseTrauma + 40 });
+    }
+    RS.syncMeshes(r);
+    return true;
+  }
+
+  // ray vs the body lying on the ground (physics nodes), for bullets
+  rayTestCorpse(origin, dir, maxDist, n) {
+    const r = n.corpse;
+    if (!r || !r.active || r.owner !== n) return null;
+    let best = null;
+    for (let i = 0; i < 15; i++) {
+      const nd = r.nodes[i];
+      const ox = nd.x - origin.x, oy = nd.y - origin.y, oz = nd.z - origin.z;
+      const t = ox * dir.x + oy * dir.y + oz * dir.z;
+      if (t < 0.5 || t > maxDist || (best && t >= best.dist)) continue;
+      const px = ox - dir.x * t, py = oy - dir.y * t, pz = oz - dir.z * t;
+      const rad = Math.max(0.16, nd.radius * 1.4);
+      if (px * px + py * py + pz * pz > rad * rad) continue;
+      const zone = i === 2 ? "head" : i >= 3 && i <= 5 ? "lArm" : i >= 6 && i <= 8 ? "rArm" : i >= 9 && i <= 11 ? "lLeg" : i >= 12 ? "rLeg" : "torso";
+      best = { dist: t, zone };
+    }
+    return best;
+  }
+
+  _updateCorpse(n, delta) {
+    const r = n.corpse;
+    if (!r || !r.active || r.owner !== n || r.isLive) return false;
+    const sv = r.severed || {};
+    const key = (sv.head || r.headCrushed ? "h" : "") + (sv.lArm ? "a" : "") + (sv.rArm ? "b" : "") + (sv.lLeg ? "c" : "") + (sv.rLeg ? "d" : "");
+    if (key !== n._corpseSev) {
+      n._corpseSev = key;
+      const rig = n.rig;
+      if (rig.head) rig.head.visible = !(sv.head || r.headCrushed);
+      if (rig.leftArm) rig.leftArm.visible = !sv.lArm;
+      if (rig.rightArm) rig.rightArm.visible = !sv.rArm;
+      if (rig.leftLeg) rig.leftLeg.visible = !sv.lLeg;
+      if (rig.rightLeg) rig.rightLeg.visible = !sv.rLeg;
+    }
+    // fade out: the last second the body sinks into the ground instead of popping away
+    if (r.life < 1.1) {
+      const sink = Math.min(0.9, (1.1 - r.life) * 0.85);
+      r.group.position.y = -sink;
+      n.mesh.position.y = (n._corpseY ?? n.mesh.position.y) - sink;
+      return true;
+    }
+    if (r.sleeping && n._corpseRest) return true; // body at rest: pose is final, nothing to do
+    const info = this.ragdollSystem.getRagdollPoseInfo(r);
+    if (!info) return false;
+    const gy = getWalkY(info.x, info.z, info.y);
+    n.mesh.position.set(info.x, gy, info.z);
+    n.mesh.rotation.set(0, n.ragdollRootYaw, 0);
+    this.ragdollSystem.extractRigPose(r, info.x, gy, info.z, n.ragdollRootYaw, this._ragdollPoseBuf);
+    n.anim.applyRagdollPose(this._ragdollPoseBuf, delta);
+    n._corpseRest = !!r.sleeping;
+    n._corpseY = gy;
+    return true;
+  }
+
+  _endCorpse(n) {
+    const rig = n.rig;
+    if (rig.head) rig.head.visible = true;
+    if (rig.leftArm) rig.leftArm.visible = true;
+    if (rig.rightArm) rig.rightArm.visible = true;
+    if (rig.leftLeg) rig.leftLeg.visible = true;
+    if (rig.rightLeg) rig.rightLeg.visible = true;
+    const r = n.corpse;
+    if (r && r.owner === n) { r.owner = null; r.group.position.y = 0; this.ragdollSystem.release(r); }
+    n.corpse = null;
+    n._corpseSev = "";
+    n.mesh.visible = false;
+    BloodFX.clear(rig);
   }
 
   // ======================= VENDETTA: gang wars + family revenge =======================
@@ -1586,7 +1724,7 @@ export class NPCManager {
     const g = built.group;
     g.rotation.x = -Math.PI / 2;
     g.visible = false;
-    const mf = new THREE.Mesh(new THREE.OctahedronGeometry(0.1, 0), new THREE.MeshBasicMaterial({ color: 0xff9933, toneMapped: false }));
+    const mf = new THREE.Mesh((NPCManager._mfGeo || (NPCManager._mfGeo = new THREE.OctahedronGeometry(0.1, 0))), (NPCManager._mfMat || (NPCManager._mfMat = new THREE.MeshBasicMaterial({ color: 0xff9933, toneMapped: false }))));
     mf.position.set(0, 0.05, built.muzzleZ);
     mf.visible = false;
     g.add(mf);
@@ -1942,7 +2080,23 @@ export class NPCManager {
       if (n.anim && n.mesh) {
         const ax = n.mesh.position.x - playerPos.x, az = n.mesh.position.z - playerPos.z;
         const ad = ax * ax + az * az;
-        n.anim.stride = ad > 55 * 55 ? 3 : ad > 30 * 30 ? 2 : 1;
+        n.anim.stride = n.state === "walk" ? 1 : ad > 55 * 55 ? 3 : ad > 30 * 30 ? 2 : 1;
+        // mesh LOD: a pedestrian is ~19 meshes (hands, boots, belt, hair bits...). Beyond 42 m the tiny ones are dropped,
+        // beyond 80 m the thin limb parts too (layer 1 is never rendered, also not by the shadow camera).
+        const lod = ad > 80 * 80 ? 2 : ad > 42 * 42 ? 1 : 0;
+        if (n._lod !== lod && n.state !== "knockdown") {
+          if (!n._lodParts) {
+            n._lodParts = [];
+            n.mesh.traverse((o) => {
+              if (!o.isMesh) return;
+              const g = o.geometry;
+              n._lodParts.push({ o, tris: (g.index ? g.index.count : g.attributes.position.count) / 3 });
+            });
+          }
+          const cut = lod === 0 ? 0 : lod === 1 ? 41 : 131;
+          for (const p of n._lodParts) p.o.layers.set(p.tris < cut ? 1 : 0);
+          n._lod = lod;
+        }
       }
 
       if (n.state === "finisher_locked") {
@@ -1965,6 +2119,15 @@ export class NPCManager {
       }
 
       if (n.state === "respawning") {
+        if (n.corpse && playerCar && Math.abs(playerCar.speed) > 4 && this.clock - (n._carHitT || -9) > 0.35) {
+          const cp = playerCar.mesh.position, pp = n.mesh.position;
+          if ((cp.x - pp.x) ** 2 + (cp.z - pp.z) ** 2 < 5 && Math.abs(cp.y - pp.y) < 2.4) {
+            n._carHitT = this.clock;
+            const sg = Math.sign(playerCar.speed) || 1;
+            this.hitCorpse(n, { x: -Math.sin(playerCar.heading) * sg, z: -Math.cos(playerCar.heading) * sg }, Math.min(16, Math.abs(playerCar.speed) * 0.6), "torso", { sourceType: "car" }, 10);
+          }
+        }
+        if (n.corpse && (n.respawnTimer - delta <= 0 || !this._updateCorpse(n, delta))) this._endCorpse(n);
         n.respawnTimer -= delta;
         if (n.respawnTimer <= 0) {
           if (n.reinf) {
@@ -2615,7 +2778,7 @@ export class NPCManager {
             null,
             0,
             false,
-            { sourceType: "car" }
+            { sourceType: "car", byPlayer: true }
           );
           if (onCrime) onCrime(25);
         }
@@ -2741,7 +2904,7 @@ export class NPCManager {
             null,
             0,
             false,
-            { sourceType: "car" }
+            { sourceType: "car", byPlayer: true }
           );
           if (onCrime) onCrime(25);
         }
@@ -2775,7 +2938,7 @@ export class NPCManager {
             null,
             0,
             false,
-            { sourceType: "car" }
+            { sourceType: "car", byPlayer: true }
           );
           if (onCrime) onCrime(25);
           continue;
@@ -2787,7 +2950,7 @@ export class NPCManager {
         continue;
       }
 
-      n.mesh.visible = distToPlayer < 105;
+      n.mesh.visible = distToPlayer < 95;
       if (n.mesh.visible) {
         this.snapToGround(n, chunkManager);
         this.setShadow(n, distToPlayer < 34);

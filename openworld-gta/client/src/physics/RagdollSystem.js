@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { getTerrainHeight } from '../world/Terrain';
 
+// Real walkable surface (roads, kerbs, footpaths, bridges, plazas), not just the raw terrain under them.
+// Bodies used to sink into raised pavements and drop straight through flyovers because only terrain was tested.
+const groundY = (x, z, refY) => {
+  const f = typeof window !== 'undefined' ? window.__SURFACE_HEIGHT__ : null;
+  return f ? f(x, z, refY) : getTerrainHeight(x, z);
+};
+
 // Skeleton Node Indices:
 // 0: pelvis, 1: chest, 2: head
 // 3: lShoulder, 4: lElbow, 5: lHand
@@ -261,14 +268,14 @@ export class RagdollSystem {
     mesh.setMatrixAt(idx, this.dummy.matrix);
   }
 
-  spawnBloodPool(x, z, size = 1.1) {
+  spawnBloodPool(x, z, size = 1.1, refY = null) {
     const idx = this.poolIdx;
     this.poolIdx = (this.poolIdx + 1) % this.maxPools;
     const p = this.pools[idx];
     p.active = true;
     p.x = x + (Math.random() - 0.5) * 0.4;
     p.z = z + (Math.random() - 0.5) * 0.4;
-    p.y = getTerrainHeight(p.x, p.z) + 0.045;
+    p.y = (refY === null ? getTerrainHeight(p.x, p.z) : groundY(p.x, p.z, refY + 0.6)) + 0.045;
     p.scale = 0.22;
     p.targetScale = size + Math.random() * 0.7;
     p.rot = Math.random() * Math.PI * 2;
@@ -666,6 +673,8 @@ export class RagdollSystem {
 
   applyImpulse(r, hitDir, knockback = 10, hitZone = 'torso') {
     if (!r || !r.active) return;
+    r.sleeping = false;
+    r._still = 0;
     const kb = Math.min(20, Math.max(3, knockback));
     const ix = (hitDir.x || 0) * kb;
     const iy = 2.0 + Math.min(3.5, kb * 0.16);
@@ -745,6 +754,7 @@ export class RagdollSystem {
   }
 
   severCleanJoint(r, zone, impulseVec, crushHead = false) {
+    (r.severed || (r.severed = {}))[zone] = true;
     const breakJointAndBraces = (jointName, detachedNode = -1) => {
       for (let i = 0; i < r.constraints.length; i++) {
         const c = r.constraints[i];
@@ -939,6 +949,14 @@ export class RagdollSystem {
     const isUnconscious = !!goreOpts.isUnconscious;
 
     r.active = true;
+    // rigDriven: the dead body is the NPC's OWN character model posed from these physics nodes (same face, hair,
+    // clothes); only gore pieces and severed limbs are drawn from this ragdoll's generic meshes
+    r.rigDriven = !!goreOpts.rigDriven;
+    r.owner = null;
+    r.severed = {};
+    r.group.position.y = 0;
+    r.sleeping = false;
+    r._still = 0;
     r.isLive = isLive;
     r.isUnconscious = isUnconscious;
     r.breathPhase = Math.random() * Math.PI * 2;
@@ -991,7 +1009,7 @@ export class RagdollSystem {
         this.tempW.set(0, offY, 0);
         obj.localToWorld(this.tempW);
         outNode.x = this.tempW.x;
-        outNode.y = Math.max(getTerrainHeight(this.tempW.x, this.tempW.z) + outNode.radius, this.tempW.y);
+        outNode.y = Math.max(groundY(this.tempW.x, this.tempW.z, this.tempW.y + 0.6) + outNode.radius, this.tempW.y);
         outNode.z = this.tempW.z;
       };
       samplePart(sourceRig.pelvis, 0, r.nodes[0]);
@@ -1015,7 +1033,7 @@ export class RagdollSystem {
         const wx = pos.x + lx * cos + lz * sin;
         const wz = pos.z - lx * sin + lz * cos;
         r.nodes[i].x = wx;
-        r.nodes[i].y = Math.max(getTerrainHeight(wx, wz) + r.nodes[i].radius, baseY + ly);
+        r.nodes[i].y = Math.max(groundY(wx, wz, baseY + ly + 0.6) + r.nodes[i].radius, baseY + ly);
         r.nodes[i].z = wz;
       }
     }
@@ -1037,7 +1055,7 @@ export class RagdollSystem {
 
     if (!isLive) {
       this.applyCalibratedGore(r, hitZone, impulseVec, goreOpts);
-      this.spawnBloodPool(pos.x, pos.z, r.gutRuptured || r.headCrushed ? 2.0 : 1.05);
+      this.spawnBloodPool(pos.x, pos.z, r.gutRuptured || r.headCrushed ? 2.0 : 1.05, r.nodes[0].y);
       this.syncMeshes(r);
     }
 
@@ -1058,7 +1076,7 @@ export class RagdollSystem {
       nodes[2].vy += 14.0 * tone * strength * dt;
 
       // Near-ground hand brace OR wound-clutch gesture!
-      const chestFloor = getTerrainHeight(nodes[1].x, nodes[1].z);
+      const chestFloor = nodes[1].fy !== undefined ? nodes[1].fy - nodes[1].radius : groundY(nodes[1].x, nodes[1].z, nodes[1].y + 0.6);
       const chestHeight = nodes[1].y - chestFloor;
       const w = nodes[r.woundNode];
 
@@ -1091,6 +1109,15 @@ export class RagdollSystem {
     stepRange(0, 15, 20.5);
     if (r.gutRuptured) stepRange(15, 21, 18.0);
     if (hasVeins) stepRange(21, 25, 16.0);
+
+    // ground height looked up ONCE per node per substep (it was 8x per node per substep, ~1000 surface queries
+    // per body per frame); nodes only move millimetres inside the constraint loop so this is exact enough
+    const nEnd = hasVeins ? 25 : r.gutRuptured ? 21 : 15;
+    for (let i = 0; i < nEnd; i++) {
+      if (i >= 15 && i < 21 && !r.gutRuptured) continue;
+      const n = nodes[i];
+      n.fy = groundY(n.x, n.z, Math.max(n.y, n.py) + 0.6) + n.radius;
+    }
 
     // 8-Iteration Hard Rigid PBD Constraints
     for (let iter = 0; iter < 8; iter++) {
@@ -1155,12 +1182,13 @@ export class RagdollSystem {
         }
       }
 
+      const lastIter = iter === 7;
       const collideRange = (start, end, checkWall) => {
         for (let i = start; i < end; i++) {
           const n = nodes[i];
-          const floorY = getTerrainHeight(n.x, n.z) + n.radius;
-          if (n.y < floorY) n.y = floorY;
-          if (checkWall && chunkManager) {
+          if (n.y < n.fy) n.y = n.fy;
+          // walls: twice per substep (mid + final) instead of all 8 iterations
+          if (checkWall && chunkManager && (lastIter || iter === 3)) {
             const col = chunkManager.resolveCollision(n.x, n.z, n.radius + 0.05);
             if (col.hit) { n.x = col.x; n.z = col.z; }
           }
@@ -1175,7 +1203,7 @@ export class RagdollSystem {
     const updateVel = (start, end) => {
       for (let i = start; i < end; i++) {
         const n = nodes[i];
-        const floorY = getTerrainHeight(n.x, n.z) + n.radius + 0.015;
+        const floorY = n.fy + 0.015;
         const onGround = n.y <= floorY;
         const damp = onGround ? 0.84 : 0.99;
         n.vx = (n.x - n.px) * invDt * damp;
@@ -1296,6 +1324,21 @@ export class RagdollSystem {
         this.alignCylinder(r.veinMeshes[i], na, nb, 0.015 - i * 0.002, 0.12);
       }
     }
+
+    if (r.rigDriven) {
+      // the character's own model is the body: show generic parts only for pieces that were torn off
+      const sv = r.severed || {};
+      r.pelvisMesh.visible = false;
+      r.chestMesh.visible = false;
+      r.headMesh.visible = !!sv.head && !r.headCrushed;
+      r.lHandMesh.visible = !!sv.lArm;
+      r.rHandMesh.visible = !!sv.rArm;
+      r.lFootMesh.visible = !!sv.lLeg;
+      r.rFootMesh.visible = !!sv.rLeg;
+      const lm = r.limbMeshes;
+      const side = { lUpperArm: sv.lArm, lForearm: sv.lArm, rUpperArm: sv.rArm, rForearm: sv.rArm, lThigh: sv.lLeg, lShin: sv.lLeg, rThigh: sv.rLeg, rShin: sv.rLeg, neck: false };
+      for (const k in lm) if (lm[k].visible && !side[k]) lm[k].visible = false;
+    }
   }
 
   update(delta, chunkManager = null) {
@@ -1306,7 +1349,7 @@ export class RagdollSystem {
       steps++;
       for (let i = 0; i < this.ragdolls.length; i++) {
         const r = this.ragdolls[i];
-        if (!r.active) continue;
+        if (!r.active || r.sleeping) continue;
         this.stepSingleSubstep(r, FIXED_DT, chunkManager);
       }
     }
@@ -1354,11 +1397,25 @@ export class RagdollSystem {
           this.spawnBloodPool(
             r.nodes[0].x,
             r.nodes[0].z,
-            r.gutRuptured || r.headCrushed ? 2.2 : 1.35
+            r.gutRuptured || r.headCrushed ? 2.2 : 1.35,
+            r.nodes[0].y
           );
         }
       }
 
+      // a dead body that has come to rest stops being simulated (it used to run the full 8-iteration solver with
+      // wall + ground queries for its whole 14 s life, and a fight leaves many of them around)
+      if (r.sleeping) continue;
+      if (!r.isLive) {
+        let mx = 0;
+        for (let k = 0; k < 15; k++) {
+          const n = r.nodes[k];
+          const v = n.vx * n.vx + n.vy * n.vy + n.vz * n.vz;
+          if (v > mx) mx = v;
+        }
+        r._still = mx < 0.05 ? (r._still || 0) + delta : 0;
+        if (r._still > 0.7) r.sleeping = true;
+      }
       this.syncMeshes(r);
     }
 
@@ -1402,7 +1459,7 @@ export class RagdollSystem {
 
       d.vel.y -= 20 * delta;
       d.pos.addScaledVector(d.vel, delta);
-      const fy = getTerrainHeight(d.pos.x, d.pos.z) + 0.04;
+      const fy = groundY(d.pos.x, d.pos.z, d.pos.y + 0.4) + 0.04;
       if (d.pos.y < fy) {
         d.pos.y = fy;
         if (d.isChunk) {

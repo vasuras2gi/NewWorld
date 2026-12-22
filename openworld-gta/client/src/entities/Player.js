@@ -167,7 +167,13 @@ export class Player {
     this.muzzleFlash.visible = false;
 
     this.muzzleLight = new THREE.PointLight(0xffaa33, 0, 11);
-    this.gunSocket.add(this.muzzleTip, this.muzzleFlash, this.muzzleLight);
+    this.gunSocket.add(this.muzzleTip, this.muzzleFlash);
+    // the light lives in the scene root, always "visible" (intensity 0 when idle): if it sat under the gun it would
+    // vanish whenever the gun is holstered / the player gets in a car, changing the scene's point-light count and
+    // forcing every material in the game to recompile (a multi-frame freeze on the next shot)
+    this.muzzleLight.position.set(0, -60, 0);
+    if (this.scene) this.scene.add(this.muzzleLight);
+    else this.gunSocket.add(this.muzzleLight);
     this.rig.rHandSocket.add(this.gunSocket);
   }
 
@@ -266,7 +272,6 @@ export class Player {
         const yOff = id === "rpg" ? 0.09 : 0.06;
         this.muzzleTip.position.set(0, yOff, mesh.userData.muzzleZ);
         this.muzzleFlash.position.copy(this.muzzleTip.position);
-        this.muzzleLight.position.copy(this.muzzleTip.position);
       }
     });
   }
@@ -364,6 +369,7 @@ export class Player {
       s * (def.id === "sniper" || def.id === "rpg" ? 1.8 : 1.3),
     );
     this.muzzleLight.intensity = 14 * fScale;
+    if (this.muzzleLight.parent !== this.gunSocket) this.muzzleTip.getWorldPosition(this.muzzleLight.position);
 
     if (this.activeWeapon === "shotgun") {
       this.pumpTimer = 0.56;
@@ -632,7 +638,7 @@ export class Player {
             const dot = dist > 0.01 ? (dx / dist) * strikeFwdX + (dz / dist) * strikeFwdZ : 1;
             const locked = this.lockedTarget && this.lockedTarget.ref === t.ref;
             if (!((locked && dist < reach0 + 0.5) || (dist < reach0 && dot > arc0) || dist < 1.85)) continue;
-            const score = dot * 2 - dist * 0.5 + (locked ? 6 : 0);
+            const score = dot * 2 - dist * 0.5 + (locked ? 6 : 0) - (t.type === "corpse" ? 4 : 0);
             if (score > best) { best = score; soleIdx = i; }
           }
         }
