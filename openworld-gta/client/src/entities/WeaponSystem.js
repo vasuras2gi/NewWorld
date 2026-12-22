@@ -2,6 +2,7 @@ import { BloodFX } from "./BloodFX";
 import * as THREE from 'three';
 import { CoverSystem } from '../physics/CoverSystem';
 import { getTerrainHeight } from '../world/Terrain';
+import { getPuffTexture } from './MuzzleFX';
 
 export class WeaponSystem {
   constructor(scene, camera) {
@@ -95,6 +96,52 @@ export class WeaponSystem {
     this.muzzlePartMesh.instanceMatrix.needsUpdate = true;
     this.scene.add(this.muzzlePartMesh);
 
+    // 4b. Soft gun smoke: camera-facing puff sprites with per-instance alpha, fading out near the lens
+    this.maxSmoke = 72;
+    this.smokeIdx = 0;
+    const sg = new THREE.PlaneGeometry(1, 1);
+    this.smokeAlpha = new THREE.InstancedBufferAttribute(new Float32Array(this.maxSmoke), 1);
+    this.smokeRot = new THREE.InstancedBufferAttribute(new Float32Array(this.maxSmoke), 1);
+    this.smokeAlpha.setUsage(THREE.DynamicDrawUsage);
+    sg.setAttribute('aAlpha', this.smokeAlpha);
+    sg.setAttribute('aRot', this.smokeRot);
+    const smokeMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, fog: false,
+      uniforms: { map: { value: getPuffTexture() }, tint: { value: new THREE.Color(0xc9ced6) } },
+      vertexShader: `
+        attribute float aAlpha; attribute float aRot;
+        varying vec2 vUv; varying float vA;
+        void main(){
+          vUv = uv;
+          vec4 c = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+          float sc = length(instanceMatrix[0].xyz);
+          float cs = cos(aRot), sn = sin(aRot);
+          vec2 p = vec2(position.x * cs - position.y * sn, position.x * sn + position.y * cs) * sc;
+          c.xy += p;
+          // fade out when the puff is close to the camera so smoke never blankets the first-person view
+          vA = aAlpha * smoothstep(0.6, 2.6, length(c.xyz));
+          gl_Position = projectionMatrix * c;
+        }`,
+      fragmentShader: `
+        uniform sampler2D map; uniform vec3 tint;
+        varying vec2 vUv; varying float vA;
+        void main(){
+          float a = texture2D(map, vUv).a * vA;
+          if (a < 0.004) discard;
+          gl_FragColor = vec4(tint, a);
+        }`,
+    });
+    this.smokeMesh = new THREE.InstancedMesh(sg, smokeMat, this.maxSmoke);
+    this.smokeMesh.frustumCulled = false;
+    this.smokeMesh.renderOrder = 4;
+    this.smokes = Array.from({ length: this.maxSmoke }, () => ({
+      active: false, pos: new THREE.Vector3(), vel: new THREE.Vector3(),
+      life: 0, maxLife: 1, s0: 0.1, s1: 0.4, a0: 0.3, drag: 0.35, rise: 0.5, rot: 0, spin: 0,
+    }));
+    for (let i = 0; i < this.maxSmoke; i++) this.hideInstance(this.smokeMesh, i);
+    this.smokeMesh.instanceMatrix.needsUpdate = true;
+    this.scene.add(this.smokeMesh);
+
     // 5. Live RPG-7 Rocket Projectiles (Pool of 6)
     this.rockets = [];
     const rocketGeo = new THREE.CylinderGeometry(0.05, 0.06, 0.55, 6);
@@ -146,6 +193,20 @@ export class WeaponSystem {
     if (this.muzzlePartMesh.instanceColor) this.muzzlePartMesh.instanceColor.needsUpdate = true;
   }
 
+  spawnSmoke({ x, y, z, vx, vy, vz, life = 0.8, s0 = 0.1, s1 = 0.45, a0 = 0.3, drag = 0.35, rise = 0.5 }) {
+    const idx = this.smokeIdx;
+    this.smokeIdx = (this.smokeIdx + 1) % this.maxSmoke;
+    const p = this.smokes[idx];
+    p.active = true;
+    p.pos.set(x, y, z);
+    p.vel.set(vx, vy, vz);
+    p.life = p.maxLife = life;
+    p.s0 = s0; p.s1 = s1; p.a0 = a0; p.drag = drag; p.rise = rise;
+    p.rot = Math.random() * 6.283;
+    p.spin = (Math.random() - 0.5) * 0.9;
+    this.smokeRot.setX(idx, p.rot);
+  }
+
   // Weapon-Specific Muzzle Particle Signature (Sparks + Gun Smoke + Brass Shells + RPG Backblast!)
   emitWeaponMuzzleFX(def, origin, forwardDir) {
     const fx = def.muzzleFX;
@@ -154,7 +215,8 @@ export class WeaponSystem {
     this.rightVec.crossVectors(forwardDir, this.upVec).normalize();
 
     // 1. Directional Muzzle Flame Sparks
-    for (let i = 0; i < fx.count; i++) {
+    const sparkN = Math.max(2, Math.round(fx.count * 0.55));
+    for (let i = 0; i < sparkN; i++) {
       const spread = def.id === 'shotgun' ? 3.8 : def.id === 'sniper' ? 1.8 : 2.2;
       const spd = fx.speed * (0.55 + Math.random() * 0.75);
       this.spawnMuzzleParticle({
@@ -164,31 +226,33 @@ export class WeaponSystem {
         vz: forwardDir.z * spd + (Math.random() - 0.5) * spread,
         colorHex: i % 2 === 0 ? fx.color : 0xfff3c4,
         life: 0.08 + Math.random() * 0.10,
-        startScale: 0.25 * fx.flashScale,
-        endScale: 0.05,
+        startScale: 0.075 * fx.flashScale,
+        endScale: 0.02,
         gravity: 3,
         drag: 0.05,
       });
     }
 
-    // 2. Expanding Gunpowder Smoke Puffs
-    for (let i = 0; i < fx.smoke; i++) {
-      const isRpg = def.id === 'rpg';
-      const dirSign = isRpg && i >= fx.smoke * 0.5 ? -1.4 : 1.0; // RPG Backblast behind shooter!
-      const spd = (isRpg ? 5.5 : 2.6) * (0.5 + Math.random() * 0.7) * dirSign;
-      this.spawnMuzzleParticle({
-        x: origin.x + (isRpg && dirSign < 0 ? -forwardDir.x * 1.1 : 0),
-        y: origin.y,
-        z: origin.z + (isRpg && dirSign < 0 ? -forwardDir.z * 1.1 : 0),
-        vx: forwardDir.x * spd + (Math.random() - 0.5) * 1.8,
-        vy: 0.8 + Math.random() * 1.4,
-        vz: forwardDir.z * spd + (Math.random() - 0.5) * 1.8,
-        colorHex: isRpg ? 0x64748b : 0x94a3b8,
-        life: isRpg ? 0.65 + Math.random() * 0.35 : 0.32 + Math.random() * 0.22,
-        startScale: isRpg ? 0.9 : 0.45,
-        endScale: isRpg ? 3.4 : 1.45,
-        gravity: -1.6, // Smoke gently rises!
-        drag: 0.18,
+    // 2. Gunpowder smoke: a few thin, soft wisps (no hard blobs). RPG keeps a big backblast cloud.
+    const isRpg = def.id === 'rpg';
+    const puffs = isRpg ? 6 : Math.max(2, Math.ceil(fx.smoke * 0.7));
+    for (let i = 0; i < puffs; i++) {
+      const back = isRpg && i >= puffs * 0.5;
+      const spd = (isRpg ? 4.5 : 1.4) * (0.4 + Math.random() * 0.8) * (back ? -1.2 : 1.0);
+      const off = back ? -1.0 : 0.05 * i;
+      this.spawnSmoke({
+        x: origin.x + forwardDir.x * off,
+        y: origin.y + forwardDir.y * off,
+        z: origin.z + forwardDir.z * off,
+        vx: forwardDir.x * spd + (Math.random() - 0.5) * 0.7,
+        vy: forwardDir.y * spd * 0.6 + 0.35 + Math.random() * 0.5,
+        vz: forwardDir.z * spd + (Math.random() - 0.5) * 0.7,
+        life: isRpg ? 1.3 + Math.random() * 0.7 : 0.55 + Math.random() * 0.55,
+        s0: isRpg ? 0.4 : 0.06 + Math.random() * 0.04,
+        s1: isRpg ? 2.2 : 0.4 + Math.random() * 0.3,
+        a0: isRpg ? 0.5 : 0.34 + Math.random() * 0.2,
+        drag: 0.3,
+        rise: 0.45,
       });
     }
 
@@ -765,6 +829,41 @@ export class WeaponSystem {
     }
     if (mDirty) this.muzzlePartMesh.instanceMatrix.needsUpdate = true;
 
+    // 3b. Smoke wisps
+    let sDirty = false;
+    for (let i = 0; i < this.maxSmoke; i++) {
+      const p = this.smokes[i];
+      if (!p.active) continue;
+      sDirty = true;
+      p.life -= delta;
+      if (p.life <= 0) {
+        p.active = false;
+        this.smokeAlpha.setX(i, 0);
+        this.hideInstance(this.smokeMesh, i);
+        continue;
+      }
+      const damp = Math.pow(p.drag, delta);
+      p.vel.multiplyScalar(damp);
+      p.vel.y += p.rise * delta;
+      p.pos.addScaledVector(p.vel, delta);
+      const prog = 1 - p.life / p.maxLife;
+      const ease = 1 - (1 - prog) * (1 - prog);
+      const sc = p.s0 + (p.s1 - p.s0) * ease;
+      const fade = Math.min(1, prog / 0.12) * Math.pow(1 - prog, 1.4);
+      this.smokeAlpha.setX(i, p.a0 * fade);
+      this.smokeRot.setX(i, p.rot + p.spin * prog);
+      this.dummy.position.copy(p.pos);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.setScalar(sc);
+      this.dummy.updateMatrix();
+      this.smokeMesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    if (sDirty) {
+      this.smokeMesh.instanceMatrix.needsUpdate = true;
+      this.smokeAlpha.needsUpdate = true;
+      this.smokeRot.needsUpdate = true;
+    }
+
     // 4. Burn DoT & Flame Particles on Ignited NPCs / Cops
     if (this.burningTargets.size > 0) {
       for (const [ref, entry] of this.burningTargets.entries()) {
@@ -843,7 +942,9 @@ export class WeaponSystem {
   }
 
   destroy() {
-    this.scene.remove(this.bulletMesh, this.sparkMesh, this.bloodMesh, this.muzzlePartMesh);
+    this.scene.remove(this.bulletMesh, this.sparkMesh, this.bloodMesh, this.muzzlePartMesh, this.smokeMesh);
+    this.smokeMesh.geometry.dispose();
+    this.smokeMesh.material.dispose();
     this.rockets.forEach((r) => this.scene.remove(r.mesh));
     this.rockets[0]?.mesh.geometry.dispose();
     this.rockets[0]?.mesh.material.dispose();

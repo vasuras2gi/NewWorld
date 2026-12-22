@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { getFlashGeometry, makeFlashMaterial } from "./MuzzleFX";
 import { buildWeaponMesh, setWeaponOptic, WEAPON_DEFS } from "./WeaponDefs";
 
 // First-person weapon view model: the gun + both forearms drawn in front of the camera.
@@ -13,9 +14,9 @@ const MAT = {
   skin: new THREE.MeshStandardMaterial({ color: 0xe8b48c, roughness: 0.7, metalness: 0 }),
   sleeve: new THREE.MeshStandardMaterial({ color: 0x1f7a8c, roughness: 0.85, metalness: 0 }),
   cuff: new THREE.MeshStandardMaterial({ color: 0x175e6b, roughness: 0.9, metalness: 0 }),
-  flash: new THREE.MeshBasicMaterial({ color: 0xffdd55, toneMapped: false }),
+  flash: makeFlashMaterial(0xffdd88),
 };
-const GEO = { box: new THREE.BoxGeometry(1, 1, 1), flash: new THREE.OctahedronGeometry(0.14, 0) };
+const GEO = { box: new THREE.BoxGeometry(1, 1, 1), flash: getFlashGeometry() };
 
 function part(geo, mat, sx, sy, sz, x, y, z) {
   const m = new THREE.Mesh(geo, mat);
@@ -175,7 +176,8 @@ export class FPViewModel {
     f.visible = !!ctx.flashVisible && !scoped;
     if (f.visible) {
       if (ctx.flashMat) f.material = ctx.flashMat;
-      if (ctx.flashScale) f.scale.copy(ctx.flashScale);
+      // seen from the eye the flash sits right in front of the lens: keep it small so it never blinds the view
+      if (ctx.flashScale) f.scale.copy(ctx.flashScale).multiplyScalar(this.ads > 0.5 ? 0.38 : 0.55);
       f.rotation.z = ctx.flashRot || 0;
     }
     this.root.updateMatrixWorld(true);

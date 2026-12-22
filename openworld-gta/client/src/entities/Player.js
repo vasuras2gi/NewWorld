@@ -1,3 +1,4 @@
+import { makeFlashMaterial, getFlashGeometry } from "./MuzzleFX";
 import { seatSpec, applySeatPose } from './SeatPose';
 import * as THREE from "three";
 import { CharacterFactory } from "./CharacterFactory";
@@ -159,14 +160,9 @@ export class Player {
     this.muzzleTip = new THREE.Object3D();
     this.muzzleTip.position.set(0, 0.06, -0.5);
 
-    this.muzzleFlashMat = new THREE.MeshBasicMaterial({
-      color: 0xffdd55,
-      toneMapped: false,
-    });
-    this.muzzleFlash = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.14, 0),
-      this.muzzleFlashMat,
-    );
+    this.muzzleFlashMat = makeFlashMaterial(0xffdd88);
+    this.muzzleFlash = new THREE.Mesh(getFlashGeometry(), this.muzzleFlashMat);
+    this.muzzleFlash.renderOrder = 6;
     this.muzzleFlash.visible = false;
 
     this.muzzleLight = new THREE.PointLight(0xffaa33, 0, 11);
@@ -403,13 +399,14 @@ export class Player {
     this.muzzleFlashMat.color.setHex(fx?.color || 0xffdd55);
     this.muzzleLight.color.setHex(fx?.color || 0xffaa33);
 
-    const s = (0.75 + recoilAmount * 1.4) * fScale;
+    // small, sharp flash: size varies a little shot to shot so full-auto fire flickers instead of pulsing
+    const s = (0.62 + recoilAmount * 0.9) * fScale * (0.85 + Math.random() * 0.3);
     this.muzzleFlash.scale.set(
       s,
       s,
-      s * (def.id === "sniper" || def.id === "rpg" ? 1.8 : 1.3),
+      s * (def.id === "sniper" || def.id === "rpg" ? 1.5 : 1.1),
     );
-    this.muzzleLight.intensity = 14 * fScale;
+    this.muzzleLight.intensity = 9 * fScale * (this.fpView && this.fpView.active ? 0.3 : 1);
     if (this.muzzleLight.parent !== this.gunSocket) this.getMuzzleWorldPosition(this.muzzleLight.position);
 
     if (this.activeWeapon === "shotgun") {
