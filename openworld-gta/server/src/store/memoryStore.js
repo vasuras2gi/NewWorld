@@ -59,6 +59,7 @@ export function createMemoryStore() {
       if (!gangId) { territory.delete(k); return; }
       territory.set(k, { worldId, districtId, gangId, capturedAt: Date.now() });
     },
+    async markPaid(worldId, ids, t) { for (const id of ids) { const r = territory.get(`${worldId}|${id}`); if (r) r.paidAt = t; } },
     async clearGangTerritory(gangId) { for (const [k, t] of territory) if (t.gangId === gangId) territory.delete(k); },
     async incTreasury(gangId, amount) { const g = gangs.get(gangId); if (g) g.treasury += amount; },
 

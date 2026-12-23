@@ -17,6 +17,7 @@ export const RULES = {
   CAPTURE_SECONDS: Number(process.env.CAPTURE_SECONDS) || 120, // env override is for testing only
   CAPTURE_DECAY_PER_SEC: 2, // progress drains when nobody of the claimant gang is inside
   INCOME_INTERVAL_MS: 60_000,
+  OFFLINE_INCOME_MAX_INTERVALS: 720, // at most 12 h of income is caught up after the server slept
   INCOME_PER_VALUE: 100, // $ per district value per interval
   // combat: the server owns hp / damage / death. Clients only report which player a shot hit.
   MAX_HP: 100,

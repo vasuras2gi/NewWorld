@@ -40,10 +40,17 @@ export class Territory {
         const owners = new Map();
         for (const r of rows) {
           const g = await this.store.getGang(r.gangId);
-          if (g && BY_ID.has(r.districtId)) owners.set(r.districtId, { gangId: g.id, tag: g.tag, name: g.name });
+          if (g && BY_ID.has(r.districtId)) {
+            owners.set(r.districtId, { gangId: g.id, tag: g.tag, name: g.name });
+            // catch-up: income the gang earned while this world was not loaded (server asleep / restarted), capped
+            const since = r.paidAt || r.capturedAt || Date.now();
+            const n = Math.min(RULES.OFFLINE_INCOME_MAX_INTERVALS, Math.floor((Date.now() - since) / RULES.INCOME_INTERVAL_MS));
+            if (n > 0) await this.store.incTreasury(g.id, n * BY_ID.get(r.districtId).value * RULES.INCOME_PER_VALUE);
+          }
           else await this.store.setTerritory(worldId, r.districtId, null); // orphan (gang no longer exists)
         }
         const st = { owners, prog: new Map() };
+        await this.store.markPaid(worldId, [...owners.keys()], Date.now());
         this.state.set(worldId, st);
         return st;
       })());
@@ -162,6 +169,7 @@ export class Territory {
       if (!st || st.owners.size === 0) continue;
       const total = new Map();
       for (const [did, v] of st.owners) total.set(v.gangId, (total.get(v.gangId) || 0) + BY_ID.get(did).value * RULES.INCOME_PER_VALUE);
+      await this.store.markPaid(world.id, [...st.owners.keys()], Date.now());
       for (const [gid, amt] of total) {
         await this.store.incTreasury(gid, amt);
         this.io.to(`gang:${gid}`).emit('gang:income', { amount: amt });

@@ -113,7 +113,8 @@ ok(a.snaps.length === before, 'no snapshot spam when nobody moves (delta)');
 b.sock.emit('move', [1051, 0, 1000, 1.5, 1]);
 await sleep(300);
 ok(a.snaps.length > before, 'a move produces an update');
-b.sock.emit('move', [1500, 0, 1500, 0, 0]);
+// walk out of the area in legal hops (a 450 m teleport would be rejected by the speed check)
+for (let x = 1100; x <= 1300; x += 50) { b.sock.emit('move', [x, 0, 1000, 0, 0]); await sleep(700); }
 await sleep(300);
 ok(a.snaps.some((s) => (s.g || []).length), 'B leaving the area is reported as gone');
 

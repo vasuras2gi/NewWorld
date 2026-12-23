@@ -27,7 +27,7 @@ const inviteSchema = new mongoose.Schema({
 });
 
 const territorySchema = new mongoose.Schema({
-  worldId: String, districtId: String, gangId: String, capturedAt: { type: Number, default: () => Date.now() },
+  worldId: String, districtId: String, gangId: String, capturedAt: { type: Number, default: () => Date.now() }, paidAt: { type: Number, default: 0 },
 });
 territorySchema.index({ worldId: 1, districtId: 1 }, { unique: true });
 
@@ -72,6 +72,7 @@ export async function createMongoStore(uri) {
       if (!gangId) { await Territory.deleteOne({ worldId, districtId }); return; }
       await Territory.updateOne({ worldId, districtId }, { $set: { gangId, capturedAt: Date.now() } }, { upsert: true });
     },
+    async markPaid(worldId, ids, t) { if (ids.length) await Territory.updateMany({ worldId, districtId: { $in: ids } }, { $set: { paidAt: t } }); },
     async clearGangTerritory(gangId) { await Territory.deleteMany({ gangId }); },
     async incTreasury(gangId, amount) { if (mongoose.isValidObjectId(gangId)) await Gang.updateOne({ _id: gangId }, { $inc: { treasury: amount } }); },
 
