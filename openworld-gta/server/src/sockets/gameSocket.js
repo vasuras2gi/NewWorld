@@ -137,6 +137,10 @@ export function attachGameSocket(io, store, worlds, territory, combat) {
       const r = combat.hit(s, m);
       if (typeof ack === 'function') ack(r);
     });
+    socket.on('explode', (m, ack) => {
+      const r = combat.explode(s, m);
+      if (typeof ack === 'function') ack(r);
+    });
     socket.on('died', () => combat.localDeath(s));
     socket.on('respawned', () => combat.revive(s));
 
@@ -214,6 +218,16 @@ export function attachGameSocket(io, store, worlds, territory, combat) {
       const t = online.get(target.id);
       if (t) t.socket.emit('invites', await invitesFor(target.id));
       return { inviteId: inv.id };
+    });
+
+    handle('business:buy', async ({ district, type }) => {
+      await reload(s);
+      if (!s.account.gangId) fail('no_gang');
+      if (s.account.role !== 'boss' && s.account.role !== 'underboss') fail('no_permission');
+      const r = await territory.buyBusiness(s.world.id, s.account.gangId, district, type);
+      if (!r.ok) fail(r.error);
+      await pushGang(s.account.gangId);
+      return {};
     });
 
     handle('gang:invites', async () => ({ invites: await invitesFor(account.id) }));

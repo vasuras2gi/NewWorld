@@ -39,3 +39,19 @@ spawn protection and liveness, then computes the damage itself.
 - Events out: `hurt`, `hitmark`, `hp`, `stats`, `kill` (world feed). Snapshots set flag bit 4 for dead players.
 - Dead players cannot move, shoot or capture. Server auto-revives after 10 s. Kills pay $100 and are persisted.
 - Not yet covered: explosives, flamethrower, melee. Line-of-sight is trusted to the client (no server map).
+
+### Melee and explosives
+`hit` also accepts melee weapons (reach checked with a 4 m slack). `explode {w, x, y, z}` (rpg / grenade) makes the server find every
+player inside the blast radius, apply distance falloff, skip allies, and credit the kill to the shooter. Flamethrower is still local-only.
+
+## Businesses and raids
+A gang's boss/underboss can build a business on a district the gang owns (`business:buy {district, type}`): shop ($3k, +50% income),
+night club ($8k, +120%) or lab ($15k, +250%). The money comes out of the gang treasury (atomic, double-buys are impossible).
+Rivals can raid a district that has a business: one rival gang alone inside with no defender for 25 s steals 10% of the owner's
+treasury (max $5000), then that district is safe for 10 minutes. Income is also paid for time the server slept (max 12 h).
+
+## Load test
+`node src/test/load.mjs 100 20` runs 100 bots (moving, shooting, chatting) for 20 s in one 120 m square, the worst case for
+area-of-interest. Local result (bots and server in the same process, in-memory store): 27% of one core, event-loop lag p99 27 ms,
+110 MB RSS, ~10 snapshots/s and ~10 KB/s download per player, no errors. Free agents are capped at 80 per world so gang
+members always have room (100 players = 80 + 20 in two worlds).

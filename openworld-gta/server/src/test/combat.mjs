@@ -114,6 +114,30 @@ await a.emit('hit', { t: e.sid, w: 'pistol', z: 'torso' });
 await sleep(RULES.REGEN_DELAY_MS + 2600);
 ok(e.hps.some((h) => !h.revived && h.hp > 70), 'hp regenerates');
 
+// --- melee: only within a few metres
+const m1 = await player('brawler'); m1.at(300, 300);
+const m2 = await player('punchbag'); m2.at(302, 300);
+const m3 = await player('toofar'); m3.at(312, 300);
+await sleep(800);
+r = await m1.emit('hit', { t: m2.sid, w: 'katana', z: 'torso' }); ok(r.ok && r.dmg === 48, 'katana hit in reach: ' + JSON.stringify(r));
+r = await m1.emit('hit', { t: m3.sid, w: 'katana', z: 'torso' }); ok(!r.ok && r.error === 'range', 'katana cannot hit 12 m away');
+
+// --- explosives: everyone in the blast, falloff, no friendly fire, shooter excluded, bad weapons refused
+const e1 = await player('bomber'); e1.at(500, 500);
+const near = await player('blastnear'); near.at(502, 500);
+const mid = await player('blastmid'); mid.at(508, 500);
+const out = await player('blastout'); out.at(530, 500);
+await sleep(900);
+r = await e1.emit('explode', { w: 'rpg', x: 500, y: 0, z: 503 });
+ok(r.ok && r.hits === 2, 'rocket hits the two players inside the radius: ' + JSON.stringify(r));
+await wait();
+ok(near.hurts.length && out.hurts.length === 0, 'outside the radius is safe');
+ok(near.hurts[0].d >= mid.hurts[0].d, 'damage falls off with distance');
+r = await e1.emit('explode', { w: 'rpg', x: 500, y: 0, z: 503 }); ok(!r.ok && r.error === 'rate', 'rocket spam rate limited');
+r = await e1.emit('explode', { w: 'pistol', x: 500, y: 0, z: 503 }); ok(!r.ok, 'pistol cannot explode');
+await sleep(1900);
+r = await e1.emit('explode', { w: 'rpg', x: 900, y: 0, z: 900 }); ok(!r.ok && r.error === 'range', 'blast far from the shooter refused');
+
 // --- friendly fire
 const boss = await player('gboss'); boss.at(200, 200);
 const mate = await player('gmate'); mate.at(203, 200);

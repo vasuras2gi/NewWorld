@@ -147,6 +147,7 @@ export class NetworkManager {
     });
     s.on('hitmark', (m) => { this.hitmark = { t: performance.now(), kill: !!m.k, head: !!m.h }; this.engine?.showToast?.(m.k ? 'ELIMINATED' : (m.h ? 'HEADSHOT' : 'HIT'), 600); });
     s.on('stats', (c) => st.patch({ combat: c }));
+    s.on('raid', (r) => st.patch({ raid: { ...r, t: performance.now() } }));
     s.on('kill', (k) => st.addFeed(k));
     s.on('snap', (m) => this._onSnap(m));
   }
@@ -243,13 +244,19 @@ export class NetworkManager {
     out.length = 0;
     for (const a of this.remote.values()) {
       if (a.dead || a.fresh || (myTag && a.tag === myTag)) continue;
-      out.push({ sid: a.sid, pos: a.group.position, ry: a.group.rotation.y });
+      // one stable object per avatar (melee de-duplicates hits by reference)
+      out.push(a.shoot || (a.shoot = { sid: a.sid, pos: a.group.position, get ry() { return a.group.rotation.y; } }));
     }
     return out;
   }
 
   reportHit(sid, w, z, n) {
     if (this.socket && this.socket.connected) this.socket.emit('hit', { t: sid, w, z, n }, () => {});
+  }
+  reportExplosion(pos, w) {
+    if ((w === 'rpg' || w === 'grenade') && this.socket && this.socket.connected) {
+      this.socket.emit('explode', { w, x: r2(pos.x), y: r2(pos.y), z: r2(pos.z) }, () => {});
+    }
   }
   notifyDied() { if (this.socket && this.socket.connected) this.socket.emit('died'); }
   notifyRespawned() { if (this.socket && this.socket.connected) this.socket.emit('respawned'); }

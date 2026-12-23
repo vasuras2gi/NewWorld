@@ -15,12 +15,13 @@ const ERR = {
   too_many_requests: "Too many attempts, wait a minute", session_expired: "Session expired, log in again", logged_in_elsewhere: "Logged in from another place",
   disconnected: "Disconnected from the server", world_full: "This world is full", bad_name: "Gang name: 3-20 letters/numbers", bad_tag: "Tag: 2-4 capital letters/numbers",
   name_or_tag_taken: "Gang name or tag already taken", already_in_gang: "You are already in a gang", no_gang: "You are not in a gang", no_permission: "Your rank cannot do that",
-  no_such_player: "No player with that name", target_in_gang: "That player is already in a gang", gang_full: "Gang is full (20)", invite_invalid: "That invite is no longer valid",
+  no_such_player: "No player with that name", not_enough_money: "Gang treasury is too small", already_has_business: "That district already has a business", not_your_district: "Your gang does not own that district", bad_business: "Unknown business", target_in_gang: "That player is already in a gang", gang_full: "Gang is full (20)", invite_invalid: "That invite is no longer valid",
   slow_down: "Slow down", self: "You cannot invite yourself", offline: "Not connected", timeout: "Server did not answer",
 };
 const msg = (e) => ERR[e] || e || "";
 const ROLE_COL = { boss: "#facc15", underboss: "#fb923c", captain: "#38bdf8", member: "#e5e7eb", recruit: "#94a3b8" };
 const CAN_INVITE = ["boss", "underboss", "captain"];
+const BIZ = { shop: ["Shop", 3000, "+50%"], club: ["Night club", 8000, "+120%"], lab: ["Lab", 15000, "+250%"] };
 
 // top-centre strip: which district you are in, who owns it, and the capture bar
 function DistrictHUD() {
@@ -28,6 +29,7 @@ function DistrictHUD() {
   const owners = useOnline((s) => s.owners);
   const capture = useOnline((s) => s.capture);
   const gang = useOnline((s) => s.gang);
+  const raid = useOnline((s) => s.raid);
   const [now, setNow] = useState(0);
   useEffect(() => { const i = setInterval(() => setNow(performance.now()), 500); return () => clearInterval(i); }, []);
   if (!here) return null;
@@ -37,8 +39,9 @@ function DistrictHUD() {
   return (
     <div style={{ position: "fixed", top: 132, left: "50%", transform: "translateX(-50%)", zIndex: 17, minWidth: 260, background: "rgba(0,0,0,0.55)", border: `1px solid ${col}`, borderRadius: 8, padding: "5px 12px", fontFamily: "system-ui", fontSize: 12, color: "#e5e7eb", textAlign: "center", pointerEvents: "none" }}>
       <b>{here.name}</b> <span style={{ color: "#64748b" }}>· worth {here.value}</span>
-      <div style={{ color: col }}>{owner ? `[${owner[1]}] ${owner[2]}${gang && owner[0] === gang.id ? " (yours)" : ""}` : "Neutral"}</div>
+      <div style={{ color: col }}>{owner ? `[${owner[1]}] ${owner[2]}${gang && owner[0] === gang.id ? " (yours)" : ""}` : "Neutral"}{owner && owner[3] && BIZ[owner[3]] ? ` · ${BIZ[owner[3]][0]}` : ""}</div>
       {!owner && !gang && <div style={{ color: "#64748b" }}>join a gang to capture</div>}
+      {raid && raid.d === here.id && now - raid.t < 2500 && <div style={{ color: "#f87171", marginTop: 3 }}>RAIDING {raid.p}%</div>}
       {live && (
         <>
           <div style={{ height: 6, background: "#1f2937", borderRadius: 3, marginTop: 4 }}>
@@ -198,6 +201,22 @@ export default function OnlinePanel() {
                         <div style={{ marginTop: 8 }}>
                           <input style={input} placeholder="invite username" value={invName} maxLength={16} onChange={(e) => setInvName(e.target.value)} />
                           <button style={btn(!invName, true)} disabled={!invName} onClick={async () => { const r = await act("gang:invite", { username: invName }, "Invite sent"); if (r.ok) setInvName(""); }}>Invite</button>
+                        </div>
+                      )}
+                      {(myRole === "boss" || myRole === "underboss") && (
+                        <div style={{ marginTop: 8, borderTop: "1px solid #334155", paddingTop: 6 }}>
+                          <div style={{ color: "#94a3b8", fontSize: 12, marginBottom: 4 }}>Businesses (raidable by rivals when nobody defends)</div>
+                          {Object.entries(O.owners).filter(([, v]) => v[0] === O.gang.id).map(([did, v]) => {
+                            const d = O.districts.find((x) => x.id === did);
+                            return (
+                              <div key={did} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, marginTop: 2 }}>
+                                <span style={{ flex: 1 }}>{d ? d.name : did}{v[3] && BIZ[v[3]] ? ` · ${BIZ[v[3]][0]}` : ""}</span>
+                                {!v[3] && Object.entries(BIZ).map(([t, [nm, cost]]) => (
+                                  <button key={t} style={btn(O.gang.treasury < cost)} disabled={O.gang.treasury < cost} onClick={() => act("business:buy", { district: did, type: t }, nm + " built")}>{nm} ${cost}</button>
+                                ))}
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
                       <button style={btn(false)} onClick={() => act("gang:leave", {}, "You left the gang")}>Leave gang</button>

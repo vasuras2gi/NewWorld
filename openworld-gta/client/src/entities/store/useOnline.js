@@ -15,6 +15,7 @@ export const useOnline = create((set) => ({
   owners: {}, // districtId -> [gangId, tag, name]
   cap: 0, // max districts one gang may hold
   here: null, // district the local player stands in { id, name, owner, ... }
+  raid: null, // { d, p, n, t } while the local gang is raiding a district
   combat: null, // { hp, kills, deaths, cash } as decided by the server
   feed: [], // kill feed [{ k, kt, v, vt, w, t }]
   capture: null, // latest capture progress { d, p, c, x, b, t }

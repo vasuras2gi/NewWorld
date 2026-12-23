@@ -17,11 +17,18 @@ export const RULES = {
   CAPTURE_SECONDS: Number(process.env.CAPTURE_SECONDS) || 120, // env override is for testing only
   CAPTURE_DECAY_PER_SEC: 2, // progress drains when nobody of the claimant gang is inside
   INCOME_INTERVAL_MS: 60_000,
+  // businesses: bought by a gang on a district it owns, they multiply that district's income but can be raided
+  BUSINESSES: { shop: { name: 'Shop', cost: 3000, bonus: 0.5 }, club: { name: 'Night club', cost: 8000, bonus: 1.2 }, lab: { name: 'Lab', cost: 15000, bonus: 2.5 } },
+  RAID_SECONDS: 25, // rivals must hold the district this long with no defender inside
+  RAID_STEAL: 0.1, // share of the victim treasury
+  RAID_STEAL_CAP: 5000,
+  RAID_COOLDOWN_MS: 10 * 60_000,
   OFFLINE_INCOME_MAX_INTERVALS: 720, // at most 12 h of income is caught up after the server slept
   INCOME_PER_VALUE: 100, // $ per district value per interval
   // combat: the server owns hp / damage / death. Clients only report which player a shot hit.
   MAX_HP: 100,
   RANGE_SLACK: 10, // m of tolerance on top of the weapon range (latency, interpolation)
+  MELEE_SLACK: 4,
   HEAD_MULT: 3.2,
   LEG_MULT: 0.75,
   REGEN_DELAY_MS: 6000,

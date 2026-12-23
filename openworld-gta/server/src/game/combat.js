@@ -4,6 +4,7 @@ import { RULES } from './rules.js';
 const WEAPONS = JSON.parse(fs.readFileSync(new URL('./weapons.json', import.meta.url), 'utf8'));
 // area / damage-over-time weapons need their own server logic; until then only direct hits are accepted
 const DIRECT = new Set(['hitscan', 'sniper', 'melee']);
+const BLAST = { rpg: 13.5, grenade: 11 }; // weapon -> blast radius (m), same as the client
 
 // Server-authoritative combat. The server has no map geometry, so it cannot check line of sight: a client reports
 // "my shot hit player X in zone Z", and the server decides everything else (damage from its own weapon table,
@@ -47,7 +48,7 @@ export class Combat {
 
     // range from the positions the server knows
     const dx = target.x - s.x, dy = target.y - s.y, dz = target.z - s.z;
-    if (Math.hypot(dx, dy, dz) > def.range + RULES.RANGE_SLACK) return { ok: false, error: 'range' };
+    if (Math.hypot(dx, dy, dz) > def.range + (def.type === 'melee' ? RULES.MELEE_SLACK : RULES.RANGE_SLACK)) return { ok: false, error: 'range' };
 
     s.protUntil = 0; // shooting ends your own spawn protection
     if (now < target.protUntil) return { ok: false, error: 'protected' };
@@ -55,13 +56,47 @@ export class Combat {
     const n = Math.max(1, Math.min(def.pellets, m.n | 0 || 1));
     const mult = m.z === 'head' ? RULES.HEAD_MULT : m.z === 'torso' ? 1 : RULES.LEG_MULT;
     const dmg = Math.round(def.damage * n * mult);
+    const killed = this._hurt(s, target, dmg, m.w, now);
+    s.socket.emit('hitmark', { t: sid, d: dmg, k: killed, h: m.z === 'head' });
+    return { ok: true, dmg, killed };
+  }
+
+  _hurt(shooter, target, dmg, weapon, now) {
     target.hp = Math.max(0, target.hp - dmg);
     target.lastHurt = now;
     const killed = target.hp <= 0;
-    target.socket.emit('hurt', { hp: target.hp, d: dmg, from: s.account.username, w: m.w });
-    s.socket.emit('hitmark', { t: sid, d: dmg, k: killed, h: m.z === 'head' });
-    if (killed) this._die(target, s, m.w);
-    return { ok: true, dmg, killed };
+    target.socket.emit('hurt', { hp: target.hp, d: dmg, from: shooter.account.username, w: weapon });
+    if (killed) this._die(target, shooter, weapon);
+    return killed;
+  }
+
+  // explosives (rocket / grenade): the client says where it blew up, the server finds who stood in the blast
+  explode(s, m) {
+    const now = Date.now();
+    if (!s.world || s.dead) return { ok: false, error: 'dead' };
+    if (!m || typeof m !== 'object') return { ok: false, error: 'bad_request' };
+    const R = BLAST[m.w], def = WEAPONS[m.w];
+    if (!R || !def) return { ok: false, error: 'bad_weapon' };
+    const x = +m.x, y = +m.y, z = +m.z;
+    if (![x, y, z].every(Number.isFinite)) return { ok: false, error: 'bad_request' };
+    s.exTokens = Math.min(1, (s.exTokens ?? 1) + (now - (s.exAt || now)) / (def.fireRate * 0.8));
+    s.exAt = now;
+    if (s.exTokens < 1) return { ok: false, error: 'rate' };
+    s.exTokens -= 1;
+    if (Math.hypot(x - s.x, z - s.z) > def.range + RULES.RANGE_SLACK) return { ok: false, error: 'range' };
+    s.protUntil = 0;
+    const hits = [];
+    for (const t of s.world.sessions) {
+      if (t === s || t.dead || now < t.protUntil) continue;
+      if (s.gang && t.gang && s.gang.id === t.gang.id) continue;
+      const d = Math.hypot(t.x - x, t.y - y, t.z - z);
+      if (d > R) continue;
+      const dmg = Math.max(1, Math.round(def.damage * (1 - d / R)));
+      const killed = this._hurt(s, t, dmg, m.w, now);
+      hits.push({ t: t.sid, d: dmg, k: killed });
+    }
+    for (const h of hits) s.socket.emit('hitmark', h);
+    return { ok: true, hits: hits.length };
   }
 
   _die(v, killer, weapon) {

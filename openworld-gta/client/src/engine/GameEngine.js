@@ -1287,6 +1287,9 @@ export class GameEngine {
     const lifeT = this.getLifeTargets();
     for (let i = 0; i < lifeT.length; i++) pushTarget("extra", lifeT[i], lifeT[i].pos);
 
+    const rem = this.network.getShootables(); // real players (not allies, not downed)
+    for (let i = 0; i < rem.length; i++) pushTarget("remote", rem[i], rem[i].pos);
+
     const units = this.police.units;
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
@@ -1622,6 +1625,13 @@ export class GameEngine {
   ) {
     const meleeGore = { sourceType: "melee" };
     if (target?.pos) this.audio?.punch(!!isHeavy, target.pos);
+    if (target.type === "remote") {
+      // another real player: effects now, the server decides the damage
+      this.weapons.spawnBlood(target.pos.x, target.pos.y + 1.2, target.pos.z, dir, isHeavy ? 14 : 8);
+      this.camShake = Math.max(this.camShake, isHeavy ? 0.2 : 0.1);
+      this.network.reportHit(target.ref.sid, this.player.activeWeapon, hitZone === "head" ? "head" : "torso", 1);
+      return;
+    }
     {
       const cc = this.player.comboCount;
       const ranks = [[6, "BRUTAL!"], [12, "SAVAGE!"], [20, "UNSTOPPABLE!"], [30, "LEGENDARY!"]];
@@ -3112,6 +3122,7 @@ export class GameEngine {
 
         if (this.input.isPointerLocked && !this.player.isRolling()) {
           if (isGun && lmb) {
+            const firedWeapon = this.player.activeWeapon; // the id the blast is credited to even if you switch before impact
             const firedDef = this.weapons.tryShoot(
               this.player,
               this.npcs,
@@ -3122,7 +3133,10 @@ export class GameEngine {
               (severity, type) =>
                 this.police.reportCrime(activePos, severity, type),
               (carMesh, dmg, hp) => this.damageCarByMesh(carMesh, dmg, hp),
-              (pos, isRocket) => this.triggerExplosion(pos, isRocket)
+              (pos, isRocket) => {
+                this.triggerExplosion(pos, isRocket);
+                this.network?.reportExplosion(pos, firedWeapon);
+              }
             );
             if (firedDef) {
               this.traffic.threat = { x: activePos.x, z: activePos.z, t: this.traffic.time };
