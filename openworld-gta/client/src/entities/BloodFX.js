@@ -209,7 +209,26 @@ export const BloodFX = {
       ).normalize();
       const hit = CoverSystem.raycastCover(_o, _d, reach, w.chunkManager, cars);
       if (!hit.hit || hit.type === "ground") continue;
-      const px = _o.x + _d.x * hit.dist, py = _o.y + _d.y * hit.dist, pz = _o.z + _d.z * hit.dist;
+      let px = _o.x + _d.x * hit.dist, py = _o.y + _d.y * hit.dist, pz = _o.z + _d.z * hit.dist;
+      if (hit.type === "car" && hit.hitCar) {
+        // the cover box is a rough bounding box: find where the ray really meets the bodywork, or put nothing there
+        const rc = this._rc || (this._rc = new THREE.Raycaster());
+        rc.set(_o, _d);
+        rc.far = reach;
+        const hits = rc.intersectObject(hit.hitCar, true);
+        let h = null;
+        for (let k = 0; k < hits.length; k++) {
+          const o = hits[k].object;
+          if (o.isMesh && o.visible && hits[k].face && !(o.material && o.material.transparent)) { h = hits[k]; break; }
+        }
+        if (!h) continue;
+        px = h.point.x; py = h.point.y; pz = h.point.z;
+        _n.copy(h.face.normal).transformDirection(h.object.matrixWorld);
+        if (_n.dot(_d) > 0) _n.negate();
+        const near = 1 - h.distance / reach;
+        this._placeWall(px, py, pz, _n, hit, 0.3 + near * (0.5 + Math.random() * 0.4));
+        continue;
+      }
       if (!this._wallNormal(px, py, pz, hit, _n)) continue;
       const near = 1 - hit.dist / reach;                      // closer wall -> heavier spray
       this._placeWall(px, py, pz, _n, hit, 0.35 + near * (0.55 + Math.random() * 0.5));
@@ -218,14 +237,54 @@ export const BloodFX = {
 
   // spray a few decals away from a hit
   groundBlood(x, y, z, dir, n = 1, size = 1) {
-    const sy = typeof window !== "undefined" && window.__SURFACE_HEIGHT__ ? window.__SURFACE_HEIGHT__(x, z, y + 1) : 0;
+    const sf = typeof window !== "undefined" ? window.__SURFACE_HEIGHT__ : null;
     for (let i = 0; i < n; i++) {
       const d = 0.4 + Math.random() * 2.2;
-      this.splat(x + (dir?.x || 0) * d + (Math.random() - 0.5) * 0.8, sy, z + (dir?.z || 0) * d + (Math.random() - 0.5) * 0.8, size * (0.5 + Math.random() * 0.9));
+      const sx = x + (dir?.x || 0) * d + (Math.random() - 0.5) * 0.8;
+      const sz = z + (dir?.z || 0) * d + (Math.random() - 0.5) * 0.8;
+      // sample the floor under THIS spot (it used to reuse the victim's spot, so blood sprayed off a kerb or bridge
+      // edge hung at the old height) and never accept a surface above the wound itself (roofs, decks)
+      let sy = sf ? sf(sx, sz, y + 0.2) : 0;
+      if (sy > y - 0.15) sy = sf ? sf(sx, sz, y - 1.0) : 0;
+      if (sy > y - 0.15) continue;
+      this.splat(sx, sy, sz, size * (0.5 + Math.random() * 0.9));
+    }
+  },
+
+  // a few decals per frame: hide any that no longer have a surface under / behind them
+  _validate() {
+    const sf = typeof window !== "undefined" ? window.__SURFACE_HEIGHT__ : null;
+    const cm = this.world && this.world.chunkManager;
+    if (sf) {
+      for (let k = 0; k < 3 && splats.length; k++) {
+        const m = splats[(this._vs = ((this._vs || 0) + 1) % splats.length)];
+        if (!m || !m.visible || m.position.y < -10) continue;
+        const s = sf(m.position.x, m.position.z, m.position.y + 0.6);
+        if (m.position.y - s > 0.3) m.visible = false;
+      }
+    }
+    if (cm && wallDecals.length) {
+      for (let k = 0; k < 2; k++) {
+        const m = wallDecals[(this._vw = ((this._vw || 0) + 1) % wallDecals.length)];
+        if (!m || !m.visible || m.parent !== scene) continue;
+        const px = m.position.x, py = m.position.y, pz = m.position.z;
+        let ok = false;
+        for (const boxes of cm.getActiveColliders().values()) {
+          for (let i = 0; i < boxes.length && !ok; i++) {
+            const b = boxes[i];
+            if (px < b.minX - 0.25 || px > b.maxX + 0.25 || pz < b.minZ - 0.25 || pz > b.maxZ + 0.25) continue;
+            if (py > b.maxY + 0.25 || (b.minY !== undefined && py < b.minY - 0.25)) continue;
+            ok = true;
+          }
+          if (ok) break;
+        }
+        if (!ok) { m.visible = false; m.material.opacity = 0; }
+      }
     }
   },
 
   update(dt) {
+    this._validate();
     for (let i = 0; i < wallDecals.length; i++) {
       const m = wallDecals[i];
       if (!m || !m.visible) continue;

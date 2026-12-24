@@ -23,6 +23,7 @@ import { PickupManager } from "../world/PickupManager";
 import { StudioGizmo } from "../animation/StudioGizmo";
 import { CharacterFactory } from "../entities/CharacterFactory";
 import { AnimationController, createEmptyPose } from "../animation/AnimationController";
+import { applyBikePose } from "../entities/SeatPose";
 import { animLibrary } from "../animation/AnimationClips";
 import { WeatherSystem } from "../world/WeatherSystem";
 import { CheatManager } from "./CheatManager";
@@ -1901,10 +1902,38 @@ export class GameEngine {
     const pos = new THREE.Vector3(0, 0.95, 0.35);
     m.localToWorld(pos);
     const pick = (a) => a[Math.floor(Math.random() * a.length)];
+    // the rider's OWN character (face, hair, clothes) tumbles off the bike; it goes back on the bike afterwards
+    const rig = m.userData.driver?.userData?.rig || null;
+    let drive = null;
+    if (rig) {
+      const g = rig.group;
+      const saved = { parent: g.parent, pos: g.position.clone(), rot: g.rotation.clone(), scl: g.scale.clone() };
+      const anim = new AnimationController(rig);
+      drive = {
+        rig,
+        anim,
+        mesh: g,
+        onEnd: () => {
+          g.parent?.remove(g);
+          saved.parent?.add(g);
+          g.position.copy(saved.pos);
+          g.rotation.copy(saved.rot);
+          g.scale.copy(saved.scl);
+          g.visible = true;
+          applyBikePose(rig, 0.45, 0);
+        },
+      };
+    }
+    const ragSpawnRig = rig;
+    if (rig) this.scene.attach(rig.group);
+    // the machine falls to one side and slides on; the rider is flung out the OTHER side so he never ends up under it
+    const sd = c.fallen?.side || 1;
+    const sx = Math.cos(m.rotation.y), sz = -Math.sin(m.rotation.y);
+    pos.x -= sd * sx * 0.35; pos.z -= sd * sz * 0.35;
     this.ragdolls.spawn(
       pos,
       m.rotation.y,
-      { x: vx * 0.9, y: 4.5, z: vz * 0.9 },
+      { x: vx * 0.9 - sd * sx * 3.4, y: 4.5, z: vz * 0.9 - sd * sz * 3.4 },
       {
         shirt: pick([0x2563eb, 0x16a34a, 0xdc2626, 0xf59e0b, 0x0f766e, 0x111827]),
         pants: pick([0x1b2028, 0x1e3a8a, 0x3f3f46]),
@@ -1913,8 +1942,8 @@ export class GameEngine {
         hasGlasses: false,
       },
       "torso",
-      null,
-      { sourceType: killed ? "pistol" : "car", isUnconscious: !killed }
+      ragSpawnRig,
+      { sourceType: killed ? "pistol" : "car", isUnconscious: !killed, drive }
     );
     this.weapons.spawnBurst(m.position.x, m.position.y + 0.5, m.position.z, 8);
     this.police.reportCrime(m.position, killed ? 38 : 14, killed ? "kill" : "minor");

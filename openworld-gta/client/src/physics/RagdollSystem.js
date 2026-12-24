@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { getTerrainHeight } from '../world/Terrain';
+import { createEmptyPose } from '../animation/AnimationController';
+import { BloodFX } from '../entities/BloodFX';
 
 // Real walkable surface (roads, kerbs, footpaths, bridges, plazas), not just the raw terrain under them.
 // Bodies used to sink into raised pavements and drop straight through flyovers because only terrain was tested.
@@ -104,6 +106,7 @@ export class RagdollSystem {
     this._qTmp = new THREE.Quaternion();
     this._eTmp = new THREE.Euler(0, 0, 0, 'XYZ');
 
+    this._driveBuf = createEmptyPose();
     this.initSharedAssets();
     this.initBloodPoolsAndSprays();
 
@@ -697,7 +700,8 @@ export class RagdollSystem {
     r.isLive = false;
     r.isUnconscious = false;
     r.group.visible = true;
-    r.life = 14.0;
+    r.life = r.drive ? 8.5 : 14.0;
+    if (r.drive) { r.rigDriven = true; r.severed = r.severed || {}; r.driveRest = false; r.driveSev = ''; }
     r.spurtTimer = 2.6;
     r.poolTimer = 0.15;
     r.muscleTimer = hitZone === 'head' || goreOpts.explosive ? 0 : 0.35;
@@ -715,6 +719,7 @@ export class RagdollSystem {
 
   release(r) {
     if (!r) return;
+    this._endDrive(r);
     r.isLive = false;
     r.isUnconscious = false;
     r.active = false;
@@ -945,6 +950,7 @@ export class RagdollSystem {
 
   spawn(pos, heading, impulseVec = { x: 0, y: 3, z: 0 }, colors = {}, hitZone = 'torso', sourceRig = null, goreOpts = {}) {
     const r = this.acquireSlot();
+    if (r.drive) this._endDrive(r);
     const isLive = !!goreOpts.isLiveKnockdown;
     const isUnconscious = !!goreOpts.isUnconscious;
 
@@ -952,6 +958,9 @@ export class RagdollSystem {
     // rigDriven: the dead body is the NPC's OWN character model posed from these physics nodes (same face, hair,
     // clothes); only gore pieces and severed limbs are drawn from this ragdoll's generic meshes
     r.rigDriven = !!goreOpts.rigDriven;
+    // drive = { rig, anim, mesh, alive?, onEnd? }: the dead body is the entity's OWN character model (face, hair, outfit)
+    r.drive = goreOpts.drive || null;
+    if (r.drive) { r.rigDriven = true; r.driveYaw = heading; r.driveRest = false; r.driveSev = ''; r.driveY = undefined; }
     r.owner = null;
     r.severed = {};
     r.group.position.y = 0;
@@ -960,7 +969,7 @@ export class RagdollSystem {
     r.isLive = isLive;
     r.isUnconscious = isUnconscious;
     r.breathPhase = Math.random() * Math.PI * 2;
-    r.life = isLive ? 14.0 : 14.0;
+    r.life = r.drive && !isLive ? (isUnconscious ? 12.0 : 8.5) : 14.0;
 
     // Unconscious KO bodies go completely limp (muscleTimer = 0); conscious knockdowns brace & guard!
     const instantLimp = isUnconscious || (!isLive && (hitZone === 'head' || goreOpts.explosive || goreOpts.crushHead || goreOpts.gutRip));
@@ -1057,6 +1066,7 @@ export class RagdollSystem {
       this.applyCalibratedGore(r, hitZone, impulseVec, goreOpts);
       this.spawnBloodPool(pos.x, pos.z, r.gutRuptured || r.headCrushed ? 2.0 : 1.05, r.nodes[0].y);
       this.syncMeshes(r);
+      if (r.drive) this._driveRig(r, 0.016);
     }
 
     return r;
@@ -1341,6 +1351,61 @@ export class RagdollSystem {
     }
   }
 
+  // Poses the entity's own rig from the physics nodes (same maths NPCManager uses for its corpses)
+  _driveRig(r, delta) {
+    const d = r.drive;
+    if (!d || r.isLive || !r.active) return;
+    const rig = d.rig;
+    const mesh = d.mesh;
+    if (!rig || !mesh) return;
+    const sv = r.severed || {};
+    const key = (sv.head || r.headCrushed ? 'h' : '') + (sv.lArm ? 'a' : '') + (sv.rArm ? 'b' : '') + (sv.lLeg ? 'c' : '') + (sv.rLeg ? 'd' : '');
+    if (key !== r.driveSev) {
+      r.driveSev = key;
+      if (rig.head) rig.head.visible = !(sv.head || r.headCrushed);
+      if (rig.leftArm) rig.leftArm.visible = !sv.lArm;
+      if (rig.rightArm) rig.rightArm.visible = !sv.rArm;
+      if (rig.leftLeg) rig.leftLeg.visible = !sv.lLeg;
+      if (rig.rightLeg) rig.rightLeg.visible = !sv.rLeg;
+    }
+    mesh.visible = true;
+    if (r.life < 1.1) {
+      // last second: the body sinks instead of popping away
+      const sink = Math.min(0.9, (1.1 - r.life) * 0.85);
+      r.group.position.y = -sink;
+      mesh.position.y = (r.driveY ?? mesh.position.y) - sink;
+      return;
+    }
+    if (r.sleeping && r.driveRest) return;
+    const info = this.getRagdollPoseInfo(r);
+    if (!info) return;
+    const gy = groundY(info.x, info.z, info.y);
+    mesh.position.set(info.x, gy, info.z);
+    mesh.rotation.set(0, r.driveYaw || 0, 0);
+    this.extractRigPose(r, info.x, gy, info.z, r.driveYaw || 0, this._driveBuf);
+    d.anim.applyRagdollPose(this._driveBuf, delta);
+    r.driveRest = !!r.sleeping;
+    r.driveY = gy;
+  }
+
+  _endDrive(r) {
+    const d = r && r.drive;
+    if (!d) return;
+    r.drive = null;
+    const rig = d.rig;
+    if (rig) {
+      if (rig.head) rig.head.visible = true;
+      if (rig.leftArm) rig.leftArm.visible = true;
+      if (rig.rightArm) rig.rightArm.visible = true;
+      if (rig.leftLeg) rig.leftLeg.visible = true;
+      if (rig.rightLeg) rig.rightLeg.visible = true;
+      BloodFX.clear(rig);
+    }
+    if (d.mesh) d.mesh.visible = false;
+    r.group.position.y = 0;
+    if (d.onEnd) d.onEnd();
+  }
+
   update(delta, chunkManager = null) {
     this.accum = Math.min(0.08, this.accum + delta);
     let steps = 0;
@@ -1363,10 +1428,21 @@ export class RagdollSystem {
       if (!r.isLive) {
         r.life -= delta;
         if (r.life <= 0) {
+          this._endDrive(r);
           r.active = false;
           r.group.visible = false;
           continue;
         }
+      }
+
+      if (r.drive && !r.isLive) {
+        if (r.drive.alive && !r.drive.alive()) {
+          this._endDrive(r);
+          r.active = false;
+          r.group.visible = false;
+          continue;
+        }
+        this._driveRig(r, delta);
       }
 
       if (r.spurtTimer > 0) {
@@ -1420,9 +1496,12 @@ export class RagdollSystem {
     }
 
     let poolsDirty = false;
+    this._poolChk = ((this._poolChk || 0) + 1) % this.maxPools;
     for (let i = 0; i < this.maxPools; i++) {
       const p = this.pools[i];
       if (!p.active) continue;
+      // a pool whose floor has streamed away (bridge / platform / pavement chunk) must not hang in the air
+      if (i === this._poolChk && typeof window !== 'undefined' && window.__SURFACE_HEIGHT__ && p.y - window.__SURFACE_HEIGHT__(p.x, p.z, p.y + 0.6) > 0.3) p.life = 0;
       poolsDirty = true;
       p.life -= delta;
       if (p.life <= 0) {
@@ -1506,6 +1585,7 @@ export class RagdollSystem {
   clearAll() {
     this.ragdolls.forEach((r) => {
       if (!r.isLive) {
+        this._endDrive(r);
         r.active = false;
         r.group.visible = false;
       }

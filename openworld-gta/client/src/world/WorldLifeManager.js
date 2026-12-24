@@ -383,11 +383,11 @@ export class WorldLifeManager {
         h.look,
         hz,
         h.rig,
-        { sourceType: "pistol" }
+        { sourceType: "pistol", drive: { rig: h.rig, anim: h.anim, mesh: h.mesh, alive: () => h.dead } }
       );
     }
     if (h.ragdoll) {
-      h.mesh.visible = false;
+      // the ragdoll poses this human's own model
     } else {
       h.anim.setBase("downed_sit", 1);
     }
@@ -415,7 +415,7 @@ export class WorldLifeManager {
   }
 
   _updateHumanCore(h, dt, playerPos, chunkManager) {
-    h.anim.update(dt);
+    if (!(h.dead && h.ragdoll)) h.anim.update(dt);
     h.atkCd = Math.max(0, h.atkCd - dt);
     const p = h.mesh.position;
 

@@ -191,24 +191,27 @@ function mergeStylizedParts(parts, material) {
 const TORSO_RINGS_MALE = [
   { y: -0.095, rx: 0.010, rz: 0.010, shade: 0.76 },
   { y: -0.075, rx: 0.152, rz: 0.104, frontFlat: 0.14, backFlat: 0.10, shade: 0.90 }, // Jacket/tunic skirt hem
-  { y:  0.005, rx: 0.140, rz: 0.096, frontFlat: 0.14, shade: 0.94 }, // Hip line
-  { y:  0.105, rx: 0.128, rz: 0.090, frontFlat: 0.12, shade: 0.96 }, // Slim V-taper waist
-  { y:  0.220, rx: 0.158, rz: 0.106, frontFlat: 0.10, frontBulge: 0.012, shade: 1.01 }, // Ribcage
-  { y:  0.340, rx: 0.192, rz: 0.114, frontFlat: 0.10, frontBulge: 0.018, shade: 1.05 }, // Crisp chest
-  { y:  0.405, rx: 0.190, rz: 0.102, shade: 1.03 }, // Natural sloped shoulders
-  { y:  0.455, rx: 0.112, rz: 0.074, shade: 0.96 }, // Trapezius slope
+  { y:  0.005, rx: 0.144, rz: 0.098, frontFlat: 0.14, shade: 0.94 }, // Hip line
+  { y:  0.105, rx: 0.130, rz: 0.092, frontFlat: 0.12, shade: 0.96 }, // Waist (V-taper)
+  { y:  0.220, rx: 0.166, rz: 0.108, frontFlat: 0.10, frontBulge: 0.012, shade: 1.01 }, // Ribcage + lats
+  { y:  0.300, rx: 0.192, rz: 0.116, frontFlat: 0.08, frontBulge: 0.024, shade: 1.04 }, // Pectorals
+  { y:  0.360, rx: 0.204, rz: 0.114, frontBulge: 0.016, shade: 1.05 }, // Upper chest, widest point
+  { y:  0.408, rx: 0.198, rz: 0.102, shade: 1.03 }, // Shoulder line
+  { y:  0.440, rx: 0.150, rz: 0.086, shade: 0.99 }, // Trapezius slope
+  { y:  0.462, rx: 0.090, rz: 0.066, shade: 0.94 }, // Trapezius to neck
   { y:  0.482, rx: 0.054, rz: 0.054, shade: 0.90 }, // Collar seat
 ];
 
 const TORSO_RINGS_FEMALE = [
   { y: -0.075, rx: 0.010, rz: 0.010, shade: 0.76 },
-  { y: -0.055, rx: 0.144, rz: 0.098, shade: 0.90 },
-  { y:  0.030, rx: 0.122, rz: 0.088, shade: 0.94 },
-  { y:  0.120, rx: 0.108, rz: 0.080, shade: 0.96 },
-  { y:  0.225, rx: 0.138, rz: 0.096, frontBulge: 0.016, shade: 1.01 },
-  { y:  0.320, rx: 0.166, rz: 0.108, frontBulge: 0.038, shade: 1.05 },
-  { y:  0.398, rx: 0.162, rz: 0.090, shade: 1.02 },
-  { y:  0.448, rx: 0.098, rz: 0.066, shade: 0.94 },
+  { y: -0.055, rx: 0.150, rz: 0.100, shade: 0.90 },
+  { y:  0.030, rx: 0.130, rz: 0.090, shade: 0.94 },
+  { y:  0.120, rx: 0.100, rz: 0.076, shade: 0.96 },
+  { y:  0.225, rx: 0.134, rz: 0.094, frontBulge: 0.018, shade: 1.01 },
+  { y:  0.318, rx: 0.164, rz: 0.110, frontBulge: 0.048, shade: 1.05 },
+  { y:  0.392, rx: 0.160, rz: 0.088, shade: 1.02 },
+  { y:  0.428, rx: 0.126, rz: 0.076, shade: 0.98 },
+  { y:  0.452, rx: 0.088, rz: 0.062, shade: 0.94 },
   { y:  0.475, rx: 0.048, rz: 0.048, shade: 0.88 },
 ];
 
@@ -236,11 +239,11 @@ const BEARD_RINGS = [
 // Slender Faceted Upper Arm (Tucks seamlessly into sloped shoulder!)
 const UPPER_ARM_RINGS = [
   { y:  0.052, rx: 0.010, rz: 0.010, shade: 0.90 },
-  { y:  0.028, rx: 0.056, rz: 0.058, shade: 1.04 }, // Deltoid cap
-  { y: -0.038, rx: 0.058, rz: 0.060, shade: 1.02 },
-  { y: -0.135, rx: 0.050, rz: 0.052, shade: 0.99 }, // Short sleeve edge
-  { y: -0.158, rx: 0.043, rz: 0.045, shade: 0.96 }, // Clean step to bare arm
-  { y: -0.260, rx: 0.039, rz: 0.041, shade: 0.93 },
+  { y:  0.028, rx: 0.060, rz: 0.060, shade: 1.04 }, // Deltoid cap
+  { y: -0.038, rx: 0.062, rz: 0.064, shade: 1.03 }, // Biceps / triceps belly
+  { y: -0.135, rx: 0.052, rz: 0.054, shade: 0.99 }, // Short sleeve edge
+  { y: -0.158, rx: 0.045, rz: 0.047, shade: 0.96 }, // Clean step to bare arm
+  { y: -0.260, rx: 0.039, rz: 0.042, shade: 0.93 }, // Elbow
   { y: -0.292, rx: 0.038, rz: 0.040, shade: 0.89 },
   { y: -0.312, rx: 0.010, rz: 0.010, shade: 0.84 },
 ];
@@ -248,8 +251,8 @@ const UPPER_ARM_RINGS = [
 // Slender Faceted Forearm (Tapers cleanly to slim wrist + crisp white suit cuff!)
 const FOREARM_RINGS = [
   { y:  0.034, rx: 0.010, rz: 0.010, shade: 0.86 },
-  { y:  0.008, rx: 0.041, rz: 0.043, shade: 0.98 },
-  { y: -0.080, rx: 0.043, rz: 0.046, shade: 1.02 },
+  { y:  0.008, rx: 0.043, rz: 0.045, shade: 0.98 },
+  { y: -0.070, rx: 0.047, rz: 0.050, shade: 1.03 }, // forearm flexor belly
   { y: -0.185, rx: 0.034, rz: 0.036, shade: 0.98 },
   { y: -0.224, rx: 0.032, rz: 0.034, shade: 0.96 }, // Suit white cuff band
   { y: -0.260, rx: 0.026, rz: 0.028, shade: 0.92 }, // Slim wrist
@@ -259,10 +262,10 @@ const FOREARM_RINGS = [
 // Tall Slender Tailored Thigh
 const THIGH_RINGS = [
   { y:  0.060, rx: 0.010, rz: 0.010, shade: 0.82 },
-  { y:  0.020, rx: 0.076, rz: 0.082, shade: 0.94 },
-  { y: -0.085, rx: 0.078, rz: 0.084, shade: 1.02 },
-  { y: -0.235, rx: 0.064, rz: 0.068, shade: 1.00 },
-  { y: -0.335, rx: 0.055, rz: 0.059, shade: 0.96 }, // Knee patch ring
+  { y:  0.020, rx: 0.080, rz: 0.088, shade: 0.94 },
+  { y: -0.080, rx: 0.082, rz: 0.092, shade: 1.03 }, // quadriceps
+  { y: -0.235, rx: 0.066, rz: 0.072, shade: 1.00 },
+  { y: -0.335, rx: 0.056, rz: 0.060, shade: 0.96 }, // Knee patch ring
   { y: -0.398, rx: 0.050, rz: 0.054, shade: 0.90 },
   { y: -0.418, rx: 0.010, rz: 0.010, shade: 0.84 },
 ];
@@ -270,9 +273,9 @@ const THIGH_RINGS = [
 // Tall Slender Shin & Calf -> Cuffed Boot / Dress Shoe
 const SHIN_RINGS = [
   { y:  0.040, rx: 0.010, rz: 0.010, shade: 0.86 },
-  { y:  0.006, rx: 0.052, rz: 0.056, shade: 0.96 },
-  { y: -0.115, rx: 0.056, rz: 0.064, oz: 0.008, shade: 1.02 },
-  { y: -0.250, rx: 0.045, rz: 0.050, oz: 0.004, shade: 0.96 },
+  { y:  0.006, rx: 0.053, rz: 0.058, shade: 0.96 },
+  { y: -0.105, rx: 0.058, rz: 0.070, oz: 0.014, shade: 1.03 }, // calf muscle
+  { y: -0.250, rx: 0.042, rz: 0.048, oz: 0.004, shade: 0.96 }, // Achilles
   { y: -0.288, rx: 0.049, rz: 0.054, oz: 0.002, shade: 0.94 }, // Boot collar lip
   { y: -0.342, rx: 0.042, rz: 0.046, shade: 0.90 },
   { y: -0.362, rx: 0.010, rz: 0.010, shade: 0.84 },
@@ -331,8 +334,8 @@ export class CharacterFactory {
     ], 14);
 
     const neckGeo = createPaintedLoft([
-      { y: -0.055, rx: 0.052, rz: 0.052, shade: 0.86 },
-      { y:  0.010, rx: 0.042, rz: 0.044, shade: 0.94 },
+      { y: -0.055, rx: 0.058, rz: 0.056, shade: 0.86 },
+      { y:  0.010, rx: 0.043, rz: 0.045, shade: 0.94 },
       { y:  0.072, rx: 0.046, rz: 0.048, shade: 0.88 },
     ], 10);
 
@@ -349,9 +352,17 @@ export class CharacterFactory {
     const handPalmGeo = createPaintedLoft([
       { y:  0.000, rx: 0.025, rz: 0.027, shade: 0.94 },
       { y: -0.040, rx: 0.019, rz: 0.040, oz: -0.008, shade: 1.02 },
-      { y: -0.090, rx: 0.014, rz: 0.035, oz: -0.014, shade: 1.00 },
-      { y: -0.122, rx: 0.007, rz: 0.018, oz: -0.018, shade: 0.94 },
-    ], 6);
+      { y: -0.076, rx: 0.015, rz: 0.038, oz: -0.012, shade: 1.00 },
+      { y: -0.086, rx: 0.010, rz: 0.034, oz: -0.012, shade: 0.94 },
+    ], 8);
+    // one finger: three phalanges, hangs along -Y from the knuckle
+    const fingerGeo = createPaintedLoft([
+      { y:  0.004, rx: 0.0092, rz: 0.0092, shade: 0.98 },
+      { y: -0.020, rx: 0.0082, rz: 0.0082, shade: 1.02 },
+      { y: -0.040, rx: 0.0074, rz: 0.0074, shade: 0.98 },
+      { y: -0.058, rx: 0.0064, rz: 0.0064, shade: 0.94 },
+      { y: -0.066, rx: 0.0030, rz: 0.0030, shade: 0.90 },
+    ], 5);
 
     // Sleek Low-Poly Boot / Tailored Dress Shoe (Bottom cleanly at y = -0.41 -> World Y = 0.00!)
     const shoeGeo = createPaintedLoft([
@@ -370,6 +381,7 @@ export class CharacterFactory {
       neckGeo,
       hairShellGeo,
       handPalmGeo,
+      fingerGeo,
       shoeGeo,
       backpackBodyGeo,
       beardShellGeo,
@@ -1023,6 +1035,14 @@ export class CharacterFactory {
       const lowerParts = [
         { geo: forearmGeo, useVertexColor: true, scale: [limbScale, 1.0, limbScale] },
         { geo: g.handPalmGeo, color: finalSkin, pos: [0, -0.252, 0], scale: [limbScale, 1.0, limbScale] },
+        // four fingers (index .. little), each a touch shorter and more curled than the last, fingertips toward the palm
+        ...[[-0.026, 1.0, 0.20], [-0.009, 1.10, 0.28], [0.008, 1.04, 0.34], [0.024, 0.84, 0.42]].map(([fz, fl, curl]) => ({
+          geo: g.fingerGeo,
+          color: finalSkin,
+          pos: [0, -0.252 - 0.082 * limbScale, fz * limbScale],
+          rot: [0, 0, -side * curl],
+          scale: [limbScale, fl * limbScale, limbScale],
+        })),
         {
           geo: g.box,
           color: tintHex(finalSkin, 0.94),

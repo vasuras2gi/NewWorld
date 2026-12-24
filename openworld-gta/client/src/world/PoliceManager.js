@@ -349,7 +349,7 @@ export class PoliceManager {
         COP_APPEARANCE,
         hitZone,
         u.rig,
-        { isLiveKnockdown: true, isUnconscious: unconscious }
+        { isLiveKnockdown: true, isUnconscious: unconscious, drive: this._corpseDrive(u) }
       );
       if (u.liveRagdoll) {
         u.officer.visible = true;
@@ -784,9 +784,11 @@ export class PoliceManager {
         unit.officer.visible = false;
         unit.hpBar.group.visible = false;
         unit.respawnTimer = 9;
+        if (unit.weaponSocket) unit.weaponSocket.visible = false;
         if (unit.hasWeapon && pickupManager) {
           pickupManager.spawn(unit.officer.position, unit.weaponId);
         }
+        if (!liveR.drive) liveR.drive = this._corpseDrive(unit);
         this.ragdollSystem.convertToDead(liveR, hitDir, knockback, hitZone, mergedGore);
       } else {
         this.ragdollSystem.applyImpulse(unit.liveRagdoll, hitDir, knockback, hitZone);
@@ -865,6 +867,11 @@ export class PoliceManager {
     }
   }
 
+  // the dead officer keeps his own model (cap, face, uniform) and is posed by the physics ragdoll
+  _corpseDrive(u) {
+    return { rig: u.rig, anim: u.anim, mesh: u.officer, alive: () => u.officerState === 'dead' };
+  }
+
   finalizeOfficerDeath(unit, hitDir, knockback, hitZone, pickupManager, goreOpts = {}) {
     this.releaseLiveRagdoll(unit);
     unit.officerState = 'dead';
@@ -872,6 +879,7 @@ export class PoliceManager {
     unit.hpBar.group.visible = false;
     unit.respawnTimer = 9;
 
+    if (unit.weaponSocket) unit.weaponSocket.visible = false;
     if (unit.hasWeapon && pickupManager) pickupManager.spawn(unit.officer.position, unit.weaponId);
     if (this.ragdollSystem) {
       this.ragdollSystem.spawn(
@@ -881,7 +889,7 @@ export class PoliceManager {
         COP_APPEARANCE,
         hitZone,
         unit.rig,
-        goreOpts
+        { ...goreOpts, drive: this._corpseDrive(unit) }
       );
     }
   }

@@ -221,9 +221,9 @@ export class GangSystem {
       const d = p.lastDir, hz = p.lastZone;
       const kb = Math.min(14, 5.5 + (p.lastDmg || 20) * 0.07) * (p.lastMelee ? 1.2 : 1);
       p.group.rotation.y = p.heading;
-      p.ragdoll = rs.spawn(p.group.position, p.heading, { x: d.x * kb, y: hz === "head" ? 2.6 : 3.4, z: d.z * kb }, p.look, hz, p.rig, { sourceType: p.lastMelee ? "melee" : "pistol" });
+      p.ragdoll = rs.spawn(p.group.position, p.heading, { x: d.x * kb, y: hz === "head" ? 2.6 : 3.4, z: d.z * kb }, p.look, hz, p.rig, { sourceType: p.lastMelee ? "melee" : "pistol", drive: { rig: p.rig, anim: p.anim, mesh: p.group, alive: () => p.dead } });
     }
-    if (p.ragdoll) p.group.visible = false;
+    if (p.ragdoll) { if (p.gun) p.gun.visible = false; p.marker.visible = false; }
     else p.anim.setBase("downed_writhe", 1);
     if (p.side === "rival") {
       const G = useGang.getState();
@@ -721,7 +721,7 @@ export class GangSystem {
     const g = p.group.position;
     if (p.dead) {
       p.deadT += dt;
-      p.anim.update(dt);
+      if (!p.ragdoll) p.anim.update(dt);
       if (p.deadT > 25) { this.revive(p); p.hp = p.maxHp * 0.6; this.hooks.toast?.(`${p.name} IS BACK ON HIS FEET`); }
       return;
     }
@@ -952,7 +952,7 @@ export class GangSystem {
     const g = p.group.position;
     if (p.dead) {
       p.deadT += dt;
-      p.anim.update(dt);
+      if (!p.ragdoll) p.anim.update(dt);
       if (p.deadT > 14) {
         this.scene.remove(p.group);
         p.active = false;
