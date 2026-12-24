@@ -2315,6 +2315,7 @@ export class GameEngine {
       m.instanceColor.needsUpdate = true;
     }
     BloodFX.init(this.scene);
+    BloodFX.world = { chunkManager: this.chunkManager, cars: () => this.getAllCarMeshes() };
     BloodFX.prewarm();
     // every gun model is otherwise built (and its shaders compiled) the first time you switch to it
     if (this.player?.ensureWeaponMesh) for (const id in WEAPON_DEFS) this.player.ensureWeaponMesh(id);

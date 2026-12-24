@@ -300,6 +300,7 @@ export class WeaponSystem {
 
   spawnBlood(x, y, z, dir = { x: 0, z: 0 }, count = 14) {
     BloodFX.groundBlood(x, y, z, dir, count > 14 ? 3 : 1 + (count > 8 ? 1 : 0), count > 14 ? 1.5 : 1.0);
+    BloodFX.sprayWalls(x, y, z, dir, count); // walls / cars within reach get spatter too
     const total = Math.round(count * 1.6);
     const shades = [0x6e0606, 0x990b0b, 0xb91c1c, 0xdc143c];
     for (let i = 0; i < total; i++) {

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { CoverSystem } from "../physics/CoverSystem";
 
 // Persistent blood: ground splatters + wound stains painted on living characters.
 let scene = null;
@@ -11,6 +12,15 @@ let woundGeo = null;
 let dripGeo = null;
 let woundPlane = null; // shared quad for every wound decal (no per-hit geometry upload)
 const woundMats = [];
+// blood on walls / vehicles: a pooled ring of decals (world space on buildings, parented to the car on vehicles)
+const wallDecals = [];
+let wallIdx = 0;
+const MAX_WALL = 80;
+const _q = new THREE.Quaternion();
+const _n = new THREE.Vector3();
+const _z = new THREE.Vector3(0, 0, 1);
+const _o = new THREE.Vector3();
+const _d = new THREE.Vector3();
 
 function makeTex() {
   const S = 128;
@@ -51,6 +61,9 @@ export const BloodFX = {
     // a new engine (e.g. React StrictMode re-mount) gets a new scene: drop decals that belong to the old one
     splats.length = 0;
     splatIdx = 0;
+    wallDecals.length = 0;
+    wallIdx = 0;
+    this._wallMats = null;
     this._warm = false;
     this._wt = null;
     scene = sc;
@@ -104,6 +117,105 @@ export const BloodFX = {
     m.visible = true;
   },
 
+  // ---- blood on walls and cars -------------------------------------------------------------
+  // `world` = { chunkManager, cars: () => meshes }, set by the engine. A few rays fly out of the wound (biased along the
+  // direction the victim was hit, plus a wide fan); whatever solid thing they reach within ~3-4 m gets a spatter / runnel.
+  world: null,
+
+  _wallNormal(px, py, pz, hit, out) {
+    if (hit.type === "car" && hit.hitCar) {
+      const c = hit.hitCar, rot = c.rotation.y, cos = Math.cos(rot), sin = Math.sin(rot);
+      const dx = px - c.position.x, dz = pz - c.position.z;
+      const lx = dx * cos - dz * sin, lz = dx * sin + dz * cos;
+      const ax = Math.abs(lx) / 1.15, az = Math.abs(lz) / 2.3, ay = Math.abs(py - (c.position.y + 0.8)) / 0.78;
+      let nx = 0, ny = 0, nz = 0;
+      if (ay > ax && ay > az) ny = Math.sign(py - (c.position.y + 0.8));
+      else if (ax > az) nx = Math.sign(lx); else nz = Math.sign(lz);
+      // local -> world (inverse of the rotation above)
+      out.set(nx * cos + nz * sin, ny, -nx * sin + nz * cos);
+      return true;
+    }
+    const cm = this.world && this.world.chunkManager;
+    if (!cm) return false;
+    let best = 0.09, found = false;
+    for (const boxes of cm.getActiveColliders().values()) {
+      for (let i = 0; i < boxes.length; i++) {
+        const b = boxes[i];
+        if (px < b.minX - 0.1 || px > b.maxX + 0.1 || pz < b.minZ - 0.1 || pz > b.maxZ + 0.1) continue;
+        if (py > b.maxY + 0.1 || (b.minY !== undefined && py < b.minY - 0.1)) continue;
+        const dxm = Math.abs(px - b.minX), dxp = Math.abs(px - b.maxX), dzm = Math.abs(pz - b.minZ), dzp = Math.abs(pz - b.maxZ);
+        const m = Math.min(dxm, dxp, dzm, dzp);
+        if (m < best) {
+          best = m; found = true;
+          if (m === dxm) out.set(-1, 0, 0); else if (m === dxp) out.set(1, 0, 0); else if (m === dzm) out.set(0, 0, -1); else out.set(0, 0, 1);
+        }
+      }
+    }
+    return found;
+  },
+
+  _placeWall(px, py, pz, n, hit, size) {
+    const mats = this._wallMats || (this._wallMats = this._woundTex().map((m) => m.clone()));
+    let m = wallDecals[wallIdx];
+    if (!m) {
+      m = new THREE.Mesh(woundPlane, mats[0]);
+      m.renderOrder = 3;
+      scene.add(m);
+      wallDecals[wallIdx] = m;
+    }
+    wallIdx = (wallIdx + 1) % MAX_WALL;
+    if (m.parent && m.parent !== scene) m.parent.remove(m);
+    if (m.parent !== scene && !hit.hitCar) scene.add(m);
+    // 0 = entry/halo, 1 = spatter, 2 = runnel: spray on walls is mostly spatter and runnels
+    const r = Math.random();
+    m.material = mats[r < 0.15 ? 0 : r < 0.6 ? 1 : 2];
+    _q.setFromUnitVectors(_z, n);
+    if (hit.hitCar) {
+      const car = hit.hitCar;
+      car.add(m);
+      _o.set(px + n.x * 0.025, py + n.y * 0.025, pz + n.z * 0.025);
+      car.worldToLocal(_o);
+      m.position.copy(_o);
+      // normal into car-local space (the car only rotates about Y)
+      _d.copy(n).applyAxisAngle(THREE.Object3D.DEFAULT_UP, -car.rotation.y);
+      m.quaternion.setFromUnitVectors(_z, _d);
+    } else {
+      m.position.set(px + n.x * 0.025, py + n.y * 0.025, pz + n.z * 0.025);
+      m.quaternion.copy(_q);
+    }
+    m.rotateZ(Math.random() * 6.283);
+    m.scale.set(size, size * (m.material === mats[2] ? 1.5 : 1), 1);
+    m.material.opacity = 1;
+    m.userData.age = 0;
+    m.visible = true;
+  },
+
+  sprayWalls(x, y, z, dir, count = 9) {
+    const w = this.world;
+    if (!scene || !w || !w.chunkManager) return;
+    const cars = w.cars ? w.cars() : [];
+    const rays = count > 14 ? 8 : count > 8 ? 5 : 3;
+    const reach = count > 14 ? 4.4 : 3.4;
+    _o.set(x, y, z);
+    const bx = dir && dir.x ? dir.x : 0, bz = dir && dir.z ? dir.z : 0;
+    for (let i = 0; i < rays; i++) {
+      // half of the rays follow the hit direction, the rest fan out around the victim
+      const along = i % 2 === 0;
+      const a = Math.random() * Math.PI * 2;
+      _d.set(
+        along ? bx + (Math.random() - 0.5) * 1.1 : Math.cos(a),
+        (Math.random() - 0.35) * 0.7,
+        along ? bz + (Math.random() - 0.5) * 1.1 : Math.sin(a)
+      ).normalize();
+      const hit = CoverSystem.raycastCover(_o, _d, reach, w.chunkManager, cars);
+      if (!hit.hit || hit.type === "ground") continue;
+      const px = _o.x + _d.x * hit.dist, py = _o.y + _d.y * hit.dist, pz = _o.z + _d.z * hit.dist;
+      if (!this._wallNormal(px, py, pz, hit, _n)) continue;
+      const near = 1 - hit.dist / reach;                      // closer wall -> heavier spray
+      this._placeWall(px, py, pz, _n, hit, 0.35 + near * (0.55 + Math.random() * 0.5));
+    }
+  },
+
   // spray a few decals away from a hit
   groundBlood(x, y, z, dir, n = 1, size = 1) {
     const sy = typeof window !== "undefined" && window.__SURFACE_HEIGHT__ ? window.__SURFACE_HEIGHT__(x, z, y + 1) : 0;
@@ -114,6 +226,15 @@ export const BloodFX = {
   },
 
   update(dt) {
+    for (let i = 0; i < wallDecals.length; i++) {
+      const m = wallDecals[i];
+      if (!m || !m.visible) continue;
+      m.userData.age += dt;
+      if (m.userData.age > 150) {
+        m.material.opacity -= dt * 0.1;
+        if (m.material.opacity <= 0) { m.visible = false; if (m.parent && m.parent !== scene) m.parent.remove(m); }
+      }
+    }
     for (let i = 0; i < splats.length; i++) {
       const m = splats[i];
       if (!m || !m.visible) continue;
