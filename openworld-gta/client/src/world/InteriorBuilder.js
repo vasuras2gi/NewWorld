@@ -838,14 +838,25 @@ InteriorBuilder.buildEnterableTower = function ({
     const y0 = fy(j), y1 = fy(j + 1);
     const cx = (col[0] + col[1]) / 2, cz = (zs + ze) / 2;
     decks.push({ cx: wx + cx, cz: wz + cz, halfW: 1.1, halfL: L / 2, y0: baseY + (up ? y0 : y1), y1: baseY + (up ? y1 : y0) });
+    // open stair: thin treads + two pitched stringers + a pitched handrail with posts. (It used to be a solid wedge with
+    // a full-height wall panel on each side, so from the lobby it looked like a wall hiding the stairs.)
     const n = 14, dz = L / n, dy = (y1 - y0) / n;
     for (let i = 0; i < n; i++) {
-      const h = (i + 0.5) * dy;
+      const top = y0 + (i + 0.5) * dy;
       const zc = up ? zs + (i + 0.5) * dz : ze - (i + 0.5) * dz;
-      B(shell, i % 2 ? 0x9ca3af : 0xb6bcc6, cx, y0 + h / 2, zc, 2.2, Math.max(0.05, h), dz);
+      B(shell, i % 2 ? 0x9ca3af : 0xb6bcc6, cx, top - 0.06, zc, 2.2, 0.12, dz + 0.02);
     }
-    B(shell, trim, col[0] + 0.05, (y0 + y1) / 2 + 0.55, cz, 0.08, 0.1 + (y1 - y0), L); // rail along wall side
-    B(shell, trim, col[1] - 0.05, (y0 + y1) / 2 + 0.55, cz, 0.08, 0.1 + (y1 - y0), L);
+    const run = Math.hypot(L, y1 - y0), pitch = (up ? -1 : 1) * Math.atan2(y1 - y0, L);
+    const ym = (y0 + y1) / 2;
+    for (const sx of [col[0] + 0.06, col[1] - 0.06]) {
+      shell.push({ geo: boxGeo, color: 0x6b7280, pos: [sx, ym - 0.17, cz], rot: [pitch, 0, 0], scale: [0.1, 0.3, run] });
+      shell.push({ geo: boxGeo, color: trim, pos: [sx, ym + 0.98, cz], rot: [pitch, 0, 0], scale: [0.06, 0.06, run] });
+    }
+    for (let i = 0; i <= n; i += 2) {
+      const top = y0 + i * dy;
+      const zc = up ? zs + i * dz : ze - i * dz;
+      for (const sx of [col[0] + 0.06, col[1] - 0.06]) B(shell, trim, sx, top + 0.5, zc, 0.05, 1.0, 0.05);
+    }
     // floor-number sign at the top of each flight
     glow.push({ geo: boxGeo, color: accent, pos: [cx, y1 + 1.6, up ? ze + 0.4 : zs - 0.4], scale: [1.2, 0.3, 0.06] });
   }
