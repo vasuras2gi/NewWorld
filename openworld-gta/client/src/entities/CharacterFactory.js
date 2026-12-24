@@ -318,9 +318,9 @@ export class CharacterFactory {
     const pelvisMale = createPaintedLoft([
       { y: -0.115, rx: 0.010, rz: 0.010, shade: 0.76 },
       { y: -0.088, rx: 0.128, rz: 0.088, oz: 0.008, shade: 0.86 },
-      { y: -0.020, rx: 0.144, rz: 0.100, oz: 0.010, frontFlat: 0.12, shade: 0.98 },
-      { y:  0.060, rx: 0.138, rz: 0.096, oz: 0.004, shade: 1.00 },
-      { y:  0.100, rx: 0.128, rz: 0.088, shade: 0.92 },
+      { y: -0.020, rx: 0.144, rz: 0.092, oz: 0.008, frontFlat: 0.16, shade: 0.98 },
+      { y:  0.060, rx: 0.138, rz: 0.090, oz: 0.004, frontFlat: 0.14, shade: 1.00 }, // kept inside the shirt's front plane (pants used to poke through as a dark patch)
+      { y:  0.100, rx: 0.126, rz: 0.080, oz: 0.002, frontFlat: 0.14, shade: 0.92 },
       { y:  0.115, rx: 0.010, rz: 0.010, shade: 0.82 },
     ], 14);
 
@@ -328,8 +328,8 @@ export class CharacterFactory {
       { y: -0.115, rx: 0.010, rz: 0.010, shade: 0.76 },
       { y: -0.088, rx: 0.138, rz: 0.096, oz: 0.014, shade: 0.86 },
       { y: -0.020, rx: 0.164, rz: 0.114, oz: 0.018, shade: 0.98 },
-      { y:  0.060, rx: 0.142, rz: 0.098, oz: 0.006, shade: 0.98 },
-      { y:  0.100, rx: 0.122, rz: 0.084, shade: 0.92 },
+      { y:  0.060, rx: 0.142, rz: 0.090, oz: 0.004, frontFlat: 0.10, shade: 0.98 },
+      { y:  0.100, rx: 0.120, rz: 0.074, oz: 0, frontFlat: 0.10, shade: 0.92 },
       { y:  0.115, rx: 0.010, rz: 0.010, shade: 0.82 },
     ], 14);
 
@@ -495,19 +495,19 @@ export class CharacterFactory {
         geo: g.prism,
         color: beltLeather,
         pos: [0, 0.072, 0],
-        scale: [isFemale ? 0.270 : 0.288, 0.042, isFemale ? 0.194 : 0.204],
+        scale: [isFemale ? 0.262 : 0.280, 0.042, isFemale ? 0.150 : 0.158],
       },
       {
         geo: g.box,
         color: isAdventurer ? 0x8b7355 : buckleMetal,
-        pos: [0, 0.072, isFemale ? -0.098 : -0.104],
+        pos: [0, 0.072, isFemale ? -0.074 : -0.078],
         scale: [0.052, 0.044, 0.016],
       }]),
     ];
 
     if (!isFemale && showBelt) {
       for (const bx of [-0.10, 0.10])
-        pelvisParts.push({ geo: g.box, color: beltLeather, pos: [bx, 0.072, -0.098], scale: [0.014, 0.050, 0.012] });
+        pelvisParts.push({ geo: g.box, color: beltLeather, pos: [bx, 0.072, -0.078], scale: [0.014, 0.050, 0.012] });
     }
     pelvisParts.push(
       { geo: g.box, color: tintHex(finalPants, 0.82), pos: [-0.092, 0.012, -0.099], rot: [0, 0, -0.35], scale: [0.070, 0.012, 0.012] },
@@ -624,15 +624,15 @@ export class CharacterFactory {
       }
       if (outfit === 'tank') {
         if (y > 0.445) return finalSkin;
-        if (absX > 0.80 && y > 0.36) return finalSkin; // bare shoulders
-        if (front > 0.6 && y > 0.40 && absX < 0.34) return finalSkin; // scoop neck
+        if (absX > 0.85 && y > 0.40) return finalSkin; // bare shoulder caps
+        if (front > 0.6 && y > 0.40 && absX < 0.5) return finalSkin; // scoop neck (3 facets wide, was a 1-facet notch)
         if (y < 0.0) return tintHex(finalShirt, 0.82);
         return finalShirt;
       }
       if (outfit === 'dress') {
         if (y > 0.445) return finalSkin;
-        if (front > 0.55 && y > 0.40 && absX < 0.42) return finalSkin; // neckline
-        if (sleeveless && absX > 0.74 && y > 0.34) return finalSkin;
+        if (front > 0.55 && y > 0.40 && absX < 0.5) return finalSkin; // neckline
+        if (sleeveless && absX > 0.85 && y > 0.40) return finalSkin;
         if (y > 0.085 && y < 0.14) return tintHex(finalShirt, 0.62); // waist sash
         return finalShirt;
       }
@@ -999,7 +999,7 @@ export class CharacterFactory {
     const cuffColor = isSuit ? 0xf8fafc : tintHex(upperArmColor, 0.76);
 
     const upperArmGeo = createPaintedLoft(UPPER_ARM_RINGS, 10, (y) => {
-      if (sleeveless) return y > 0.03 ? tintHex(upperArmColor, 0.9) : finalSkin;
+      if (sleeveless) return finalSkin; // bare arm, matches the bare shoulder cap on the torso (was a shirt-coloured patch)
       if (hasLongSleeves) return upperArmColor;
       if (y > -0.128) return upperArmColor;
       if (y > -0.158) return tintHex(upperArmColor, 0.78); // Rolled short-sleeve cuff

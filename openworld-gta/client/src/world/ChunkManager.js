@@ -1481,6 +1481,48 @@ export class ChunkManager {
             pos: [lx, baseY + h + 1.65, lz],
             scale: [w * 1.12, 3.3, d * 1.12],
           });
+          // ---- villa detailing: eaves, quoins, chimney, balconies, hedges, garden lights, solar ----
+          {
+            const top = baseY + h;
+            const trimC = 0xf1e7d6, woodC = 0x6b4423, hedgeC = 0x365314, ironC = 0x1f2937;
+            // roof eave band + ridge cap
+            archParts.push(
+              { geo: p.box, color: trimC, pos: [lx, top + 0.12, lz], scale: [w + 1.0, 0.26, d + 1.0] },
+              { geo: p.box, color: woodC, pos: [lx, top - 0.1, lz], scale: [w + 0.5, 0.2, d + 0.5] }
+            );
+            // corner quoins
+            for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+              archParts.push({ geo: p.box, color: trimC, pos: [lx + sx * (w / 2 + 0.03), baseY + h / 2, lz + sz * (d / 2 + 0.03)], scale: [0.5, h, 0.5] });
+            }
+            // chimney with cap
+            const chx = lx + (r1 > 0.5 ? 1 : -1) * w * 0.26, chz = lz + (r2 > 0.5 ? 1 : -1) * d * 0.2;
+            archParts.push(
+              { geo: p.box, color: 0x9a5b3c, pos: [chx, top + 2.1, chz], scale: [0.95, 2.6, 0.95] },
+              { geo: p.box, color: 0x4b5563, pos: [chx, top + 3.5, chz], scale: [1.25, 0.2, 1.25] }
+            );
+            // side balconies on the upper floor, with iron railing
+            for (const sx of [-1, 1]) {
+              const bxp = lx + sx * (w / 2 + 0.85), by = baseY + h * 0.52;
+              archParts.push(
+                { geo: p.box, color: trimC, pos: [bxp, by, lz], scale: [1.7, 0.2, d * 0.5] },
+                { geo: p.box, color: ironC, pos: [bxp + sx * 0.78, by + 0.55, lz], scale: [0.06, 1.0, d * 0.5] },
+                { geo: p.box, color: ironC, pos: [bxp, by + 0.55, lz - d * 0.25], scale: [1.7, 1.0, 0.06] },
+                { geo: p.box, color: ironC, pos: [bxp, by + 0.55, lz + d * 0.25], scale: [1.7, 1.0, 0.06] },
+                { geo: p.box, color: woodC, pos: [bxp + sx * 0.78, by - 1.0, lz - d * 0.24], scale: [0.14, 1.9, 0.14] },
+                { geo: p.box, color: woodC, pos: [bxp + sx * 0.78, by - 1.0, lz + d * 0.24], scale: [0.14, 1.9, 0.14] }
+              );
+            }
+            // clipped hedges + planters along front/back walls, plus a garden light at each
+            for (const sz of [-1, 1]) {
+              for (const k of [-1, 1]) {
+                const hx = lx + k * w * 0.43, hz = lz + sz * (d / 2 + 1.1);
+                archParts.push({ geo: p.box, color: hedgeC, pos: [hx, baseY + 0.45, hz], scale: [w * 0.13, 0.9, 0.9] });
+                archParts.push({ geo: p.cyl, color: 0x3f6212, pos: [hx, baseY + 1.05, hz], scale: [0.7, 0.5, 0.7] });
+              }
+              archParts.push({ geo: p.cyl, color: ironC, pos: [lx, baseY + 0.5, lz + sz * (d / 2 + 2.0)], scale: [0.1, 1.0, 0.1] });
+              emissiveParts.push({ geo: p.box, color: 0xffe4a3, pos: [lx, baseY + 1.12, lz + sz * (d / 2 + 2.0)], scale: [0.26, 0.26, 0.26] });
+            }
+          }
         } else if (district === "industrial") {
           if (bx === 0 && bz === 3) {
             spawnEnterable({ type: "gang_colony", lx, lz, baseY, w: 12.4, h: 3.4, d: 11.4, doorSide: "S" });
@@ -1655,6 +1697,35 @@ export class ChunkManager {
             { geo: p.box, color: light, pos: [bx, top + rb + 1.1, bz], scale: [2.6, 2.2, 2.4] },
             { geo: p.box, color: 0x1f2937, pos: [bx, top + rb + 0.75, bz + 1.22], scale: [0.9, 1.5, 0.06] }
           );
+        }
+        // vent stacks + skylight + satellite dish + solar row: reads as a lived-in roof from above
+        for (let k = 0, nv = 1 + Math.floor(rr() * 3); k < nv; k++) {
+          const vx = lx + (rr() * 2 - 1) * mx, vz = lz + (rr() * 2 - 1) * mz;
+          archParts.push(
+            { geo: p.cyl, color: 0x6b7280, pos: [vx, top + rb + 0.55, vz], scale: [0.22, 1.1, 0.22] },
+            { geo: p.cyl, color: 0x4b5563, pos: [vx, top + rb + 1.15, vz], scale: [0.38, 0.12, 0.38] }
+          );
+        }
+        if (rr() < 0.5) {
+          const sx = lx + (rr() * 2 - 1) * mx, sz = lz + (rr() * 2 - 1) * mz;
+          archParts.push(
+            { geo: p.box, color: 0x374151, pos: [sx, top + rb + 0.14, sz], scale: [1.9, 0.28, 1.3] },
+            { geo: p.box, color: 0x9bd1e6, pos: [sx, top + rb + 0.32, sz], scale: [1.6, 0.08, 1.0] }
+          );
+        }
+        if (rr() < 0.45) {
+          const dx = lx + (rr() * 2 - 1) * mx, dz = lz + (rr() * 2 - 1) * mz;
+          archParts.push(
+            { geo: p.cyl, color: 0x9ca3af, pos: [dx, top + rb + 0.5, dz], scale: [0.1, 1.0, 0.1] },
+            { geo: p.cyl, color: 0xe5e7eb, pos: [dx, top + rb + 1.15, dz], scale: [0.8, 0.12, 0.8] }
+          );
+        }
+        if (rr() < 0.4 && w > 8) {
+          const px0 = lx + (rr() * 2 - 1) * mx * 0.4, pz0 = lz + (rr() * 2 - 1) * mz * 0.4;
+          for (let k = 0; k < 3; k++) {
+            archParts.push({ geo: p.box, color: 0x1e3a8a, pos: [px0 + (k - 1) * 1.35, top + rb + 0.34, pz0], scale: [1.25, 0.08, 2.0] });
+            archParts.push({ geo: p.box, color: 0x6b7280, pos: [px0 + (k - 1) * 1.35, top + rb + 0.15, pz0], scale: [0.12, 0.3, 0.12] });
+          }
         }
         if (h > 14 && rr() < 0.6) { // water tank on legs
           const tx = lx + (rr() * 2 - 1) * mx, tz = lz + (rr() * 2 - 1) * mz;
