@@ -315,7 +315,7 @@ export class RoadNetwork {
       polygonOffsetUnits: -3,
     });
     this.sidewalkMat = new THREE.MeshStandardMaterial({
-      color: 0xc6ccd6,
+      color: 0x99a0aa, // was 0xc6ccd6: pavements read as snow under the midday sun
       map: TextureFactory.getPavingTexture(),
       flatShading: true,
       roughness: 0.90,

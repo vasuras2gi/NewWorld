@@ -2,6 +2,7 @@ import { DestructionSystem } from "./DestructionSystem";
 import * as THREE from "three";
 import { TextureFactory } from "./TextureFactory";
 import { mergeColoredParts } from "../utils/GeometryMerger";
+import { createFacadeMaterial } from "./FacadeMaterial";
 import { getDistrict, getTown, getTerrainHeight, ROAD_CONFIG, WORLD_BOUNDS, riverInfluence, getMountainTown, MOUNTAIN_TOWNS } from "./Terrain";
 import { slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutBlock, meerutLandmarks, cityClutter, realismDetails, boundaryWalls, parkourExtras } from "./DistrictBuilders";
 import { RoadNetwork } from "./RoadNetwork";
@@ -83,7 +84,7 @@ export class ChunkManager {
       roughness: 0.92,
       metalness: 0.0,
       map: ChunkManager.makeGroundDetailTexture(),
-      color: new THREE.Color(1.22, 1.22, 1.22),
+      color: new THREE.Color(0.8, 0.8, 0.8), // was 1.22: with sun + sky light the ground read as snow
     });
 
     this.buildingGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -94,17 +95,8 @@ export class ChunkManager {
       for (let i = 8; i < 12; i++) uv.setXY(i, 82 / 512, 1 - 76 / 1024);
       uv.needsUpdate = true;
     }
-    this.buildingMat = new THREE.MeshStandardMaterial({
-      map: TextureFactory.getBuildingTexture(),
-      roughnessMap: TextureFactory.getBuildingRoughnessTexture(),
-      bumpMap: TextureFactory.getBuildingBumpTexture(),
-      bumpScale: 0.14,
-      emissive: new THREE.Color(0xffffff),
-      emissiveMap: TextureFactory.getBuildingEmissiveTexture(),
-      emissiveIntensity: 0,
-      roughness: 1.0,
-      metalness: 0.22,
-    });
+    // procedural facades: real-scale windows and a per-building architectural style (see FacadeMaterial.js)
+    this.buildingMat = createFacadeMaterial();
 
     this.archMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -473,24 +465,24 @@ export class ChunkManager {
 
     const districtPalette = {
       park: [0.34, 0.72, 0.38],
-      civic: [0.50, 0.49, 0.46],
-      mall: [0.46, 0.48, 0.52],
+      civic: [0.30, 0.29, 0.27],
+      mall: [0.27, 0.28, 0.30],
       cyberpunk: [0.16, 0.18, 0.26],
       hills: [0.42, 0.66, 0.36],
       mountains: [0.36, 0.40, 0.44],
       jungle: [0.12, 0.42, 0.18],
       forest: [0.26, 0.46, 0.24],
-      industrial: [0.40, 0.41, 0.43],
+      industrial: [0.22, 0.23, 0.24],
       grove: [0.62, 0.58, 0.50],
-      downtown: [0.42, 0.44, 0.47], // weathered concrete (was near-white under the sun)
+      downtown: [0.24, 0.25, 0.27], // weathered concrete (vertex colours are linear: 0.6 read as near-white)
       coast: [0.86, 0.78, 0.56],
       ocean: [0.16, 0.44, 0.62],
       slums: [0.46, 0.42, 0.36],
       desert: [0.88, 0.74, 0.48],
       meerut: [0.66, 0.58, 0.46],
       frost: [0.92, 0.95, 0.99],
-      monument: [0.58, 0.56, 0.51],
-    }[district] || [0.44, 0.46, 0.49];
+      monument: [0.36, 0.34, 0.30],
+    }[district] || [0.25, 0.26, 0.28];
     const townHere = district === "town" ? getTown(worldX, worldZ, 2) : null;
     if (townHere) { districtPalette[0] = townHere.ground[0]; districtPalette[1] = townHere.ground[1]; districtPalette[2] = townHere.ground[2]; }
 
@@ -1673,11 +1665,16 @@ export class ChunkManager {
     }
 
     if (buildingSlots.length > 0) {
+      // per-chunk copy of the 24-vertex box so it can carry the per-building facade attribute
+      const bGeo = this.buildingGeo.clone();
+      const facade = new Float32Array(buildingSlots.length * 2);
       const instancedBuildings = new THREE.InstancedMesh(
-        this.buildingGeo,
+        bGeo,
         this.buildingMat,
         buildingSlots.length
       );
+      instancedBuildings.userData.disposeGeo = true;
+      instancedBuildings.userData.isBuildings = true;
       instancedBuildings.castShadow = true;
       instancedBuildings.receiveShadow = true;
 
@@ -1694,9 +1691,18 @@ export class ChunkManager {
         }
         this.dummy.updateMatrix();
         instancedBuildings.setMatrixAt(i, this.dummy.matrix);
+        // style: dark cyber towers lean to glass / fins, brick-tinted slots to residential, the rest is mixed
+        const hs = Math.abs(Math.sin((worldX + b.lx) * 12.9898 + (worldZ + b.lz) * 78.233) * 43758.5453) % 1;
+        let style = hs;
+        if (b.r < 0.3) style = 0.2 + hs * 0.2 + (hs > 0.5 ? 0.6 : 0);              // glass or fins
+        else if (b.r > 0.8 && b.g < 0.8) style = 0.6 + hs * 0.2;                   // warm brick tones -> brick
+        else if (b.h < 9) style = hs < 0.5 ? 0.62 + hs * 0.3 : hs * 0.2;           // low blocks: brick / punched
+        facade[i * 2] = Math.min(0.999, style);
+        facade[i * 2 + 1] = b.enter ? -GROUND_FLOOR_H : 5.0;
         this.color.setRGB(b.r, b.g, b.b);
         instancedBuildings.setColorAt(i, this.color);
       }
+      bGeo.setAttribute("aFacade", new THREE.InstancedBufferAttribute(facade, 2));
       instancedBuildings.instanceMatrix.needsUpdate = true;
       if (instancedBuildings.instanceColor)
         instancedBuildings.instanceColor.needsUpdate = true;
@@ -1787,7 +1793,7 @@ export class ChunkManager {
     this.chunkInteriors.set(key, interiors);
     this.chunkActivities.set(key, activitySpots);
     if (buildingSlots.length > 0) {
-      const binfo = { mesh: group.children.find((c) => c.isInstancedMesh && c.count === buildingSlots.length && c.geometry === this.buildingGeo), slots: buildingSlots, group, worldX, worldZ };
+      const binfo = { mesh: group.children.find((c) => c.isInstancedMesh && c.userData.isBuildings), slots: buildingSlots, group, worldX, worldZ };
       if (binfo.mesh) {
         this.chunkBuildings.set(key, binfo);
         this.destruction.restoreChunk(binfo, colliders);

@@ -180,7 +180,8 @@ export class WeatherSystem {
     this.state.cloudColor.lerp(this.targetCloudColor, k);
 
     if (this.chunkManager && this.chunkManager.groundMat) {
-      this.chunkManager.groundMat.roughness = this.state.roadRoughness;
+      // open ground stays matte when dry (a low roughness mirrored the bright sky: pavements looked like snow); wet = glossier
+      this.chunkManager.groundMat.roughness = 0.94 - this.state.rain * 0.4;
       this.chunkManager.groundMat.metalness = 0.06 + this.state.rain * 0.24;
     }
 
