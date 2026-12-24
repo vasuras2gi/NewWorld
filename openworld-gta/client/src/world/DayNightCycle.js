@@ -139,11 +139,11 @@ export class DayNightCycle {
     );
 
     // Modulate IBL car/window reflections naturally across day, storm & night
-    this.scene.environmentIntensity = 0.28 + dayFactor * 0.82 * sunMult;
+    this.scene.environmentIntensity = 0.42 + dayFactor * 0.70 * sunMult;
 
-    const moonFloor = nightFactor * 0.42;
+    const moonFloor = nightFactor * 0.62;
     this.sunLight.intensity = (dayFactor * 1.65 + moonFloor) * sunMult + lightning * 2.8;
-    this.hemiLight.intensity = (0.56 + dayFactor * 0.30) * (0.62 + sunMult * 0.38) + lightning * 1.2;
+    this.hemiLight.intensity = (0.74 + dayFactor * 0.20) * (0.62 + sunMult * 0.38) + lightning * 1.2;
     this.hemiLight.color.lerpColors(this.nightHemiSky, this.dayHemiSky, dayFactor);
     this.hemiLight.groundColor.lerpColors(this.nightHemiGround, this.dayHemiGround, dayFactor);
 

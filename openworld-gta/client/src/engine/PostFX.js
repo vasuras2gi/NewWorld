@@ -107,6 +107,9 @@ export class PostFX {
         uSunScreen: { value: new THREE.Vector2(0.5, 0.5) },
         uSunAmt: { value: 0.0 },
         uSunTint: { value: new THREE.Color(1.0, 0.86, 0.6) },
+        uHazeColor: { value: new THREE.Color(0.6, 0.75, 0.9) },
+        uHaze: { value: 0.0022 },
+        uGlare: { value: 0.0 },
       },
       vertexShader: baseVert,
       fragmentShader: `
@@ -114,6 +117,8 @@ export class PostFX {
         uniform float uNear, uFar, uAspect, uAO, uSunAmt;
         uniform vec2 uSunScreen;
         uniform vec3 uSunTint;
+        uniform vec3 uHazeColor;
+        uniform float uHaze, uGlare;
         uniform sampler2D tScene;
         uniform sampler2D tBloom;
         uniform vec2 uTexel;
@@ -130,6 +135,7 @@ export class PostFX {
           return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
         }
 
+        float luma0(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
         float linZ(float d) { return uNear * uFar / (uFar - d * (uFar - uNear)); }
 
         // depth-only SSAO: 8 spiral taps, radius shrinks with distance, range-checked against halos
@@ -183,6 +189,18 @@ export class PostFX {
             col = acc * 0.25;
           }
 
+          // aerial perspective: distant geometry sinks into warm, sun-lit haze (depth + height cue)
+          {
+            float dH = texture2D(tDepth, vUv).r;
+            if (dH < 0.99999) {
+              float zH = linZ(dH);
+              float amt = 1.0 - exp(-zH * zH * uHaze * uHaze * 6.0 - zH * uHaze * 0.35);
+              float sunD = length((vUv - uSunScreen) * vec2(uAspect, 1.0));
+              vec3 hz = uHazeColor + uSunTint * uSunAmt * exp(-sunD * 3.2) * 0.55;
+              col = mix(col, hz * (0.55 + 0.45 * smoothstep(0.0, 1.0, luma0(col))), clamp(amt, 0.0, 0.85) * 0.55);
+            }
+          }
+
           // contact shadows in corners / under cars / where walls meet the ground
           if (uAO > 0.01) col *= ssao(vUv);
 
@@ -213,6 +231,16 @@ export class PostFX {
             col += acc * (1.0 / 8.0) * uSunAmt * 0.9 * uSunTint * 0.85;
           }
 
+          // soft sun glare / veiling flare when looking toward the sun
+          if (uSunAmt > 0.01) {
+            vec2 sd2 = (vUv - uSunScreen) * vec2(uAspect, 1.0);
+            float sdl = length(sd2);
+            float core = exp(-sdl * 9.0) * 0.42 + exp(-sdl * 2.6) * 0.16;
+            vec2 gh = (0.5 - uSunScreen) * 0.55;   // mirrored ghost across the screen centre
+            float ghost = exp(-length((vUv - (0.5 + gh)) * vec2(uAspect, 1.0)) * 11.0) * 0.12;
+            col += uSunTint * (core + ghost) * uSunAmt * uGlare;
+          }
+
           // Exposure + ACES Filmic Tone Mapping
           col = acesFilm(col * uExposure);
 
@@ -232,8 +260,9 @@ export class PostFX {
 
           // fine film grain (strongest in the dark) + gentle shadow lift for a filmic look
           float gr = fract(sin(dot(vUv * 1000.0 + uTime, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-          col += gr * (0.018 + uNight * 0.012);
-          col = max(col, vec3(0.012, 0.014, 0.02));
+          col += gr * (0.011 + uNight * 0.004);
+          // night: lift deep shadows with a cool moonlit floor so streets read instead of crushing to black
+          col = max(col, mix(vec3(0.012, 0.014, 0.02), vec3(0.030, 0.036, 0.058), uNight));
 
           // sRGB Gamma Encode
           col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
@@ -304,6 +333,8 @@ export class PostFX {
       }
     }
     U.uSunAmt.value = sunAmt;
+    U.uGlare.value = 1.0;
+    if (this.scene.fog) U.uHazeColor.value.copy(this.scene.fog.color).multiplyScalar(0.92);
     this.finalMat.uniforms.uTime.value = (performance.now() % 10000) * 0.001;
 
     r.setRenderTarget(null);
