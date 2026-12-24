@@ -700,7 +700,7 @@ export class RagdollSystem {
     r.isLive = false;
     r.isUnconscious = false;
     r.group.visible = true;
-    r.life = r.drive ? 8.5 : 14.0;
+    r.life = r.drive ? 12.0 : 14.0;
     if (r.drive) { r.rigDriven = true; r.severed = r.severed || {}; r.driveRest = false; r.driveSev = ''; }
     r.spurtTimer = 2.6;
     r.poolTimer = 0.15;
@@ -960,6 +960,7 @@ export class RagdollSystem {
     r.rigDriven = !!goreOpts.rigDriven;
     // drive = { rig, anim, mesh, alive?, onEnd? }: the dead body is the entity's OWN character model (face, hair, outfit)
     r.drive = goreOpts.drive || null;
+    r.trauma = 0;
     if (r.drive) { r.rigDriven = true; r.driveYaw = heading; r.driveRest = false; r.driveSev = ''; r.driveY = undefined; }
     r.owner = null;
     r.severed = {};
@@ -969,7 +970,7 @@ export class RagdollSystem {
     r.isLive = isLive;
     r.isUnconscious = isUnconscious;
     r.breathPhase = Math.random() * Math.PI * 2;
-    r.life = r.drive && !isLive ? (isUnconscious ? 12.0 : 8.5) : 14.0;
+    r.life = r.drive && !isLive ? (isUnconscious ? 14.0 : 12.0) : 14.0;
 
     // Unconscious KO bodies go completely limp (muscleTimer = 0); conscious knockdowns brace & guard!
     const instantLimp = isUnconscious || (!isLive && (hitZone === 'head' || goreOpts.explosive || goreOpts.crushHead || goreOpts.gutRip));
@@ -1404,6 +1405,56 @@ export class RagdollSystem {
     if (d.mesh) d.mesh.visible = false;
     r.group.position.y = 0;
     if (d.onEnd) d.onEnd();
+  }
+
+  // ---- bodies that keep their owner's own model (police, gang, crime-scene NPCs, bike riders) stay shootable ----
+  hasDriveFor(rig) {
+    for (let i = 0; i < this.ragdolls.length; i++) {
+      const r = this.ragdolls[i];
+      if (r.active && r.drive && r.drive.rig === rig) return true;
+    }
+    return false;
+  }
+
+  // nearest driven body hit by a ray (bullets); null when none
+  rayTestDriven(origin, dir, maxDist) {
+    let best = null;
+    for (let k = 0; k < this.ragdolls.length; k++) {
+      const r = this.ragdolls[k];
+      if (!r.active || !r.drive || r.isLive) continue;
+      for (let i = 0; i < 15; i++) {
+        const nd = r.nodes[i];
+        const ox = nd.x - origin.x, oy = nd.y - origin.y, oz = nd.z - origin.z;
+        const t = ox * dir.x + oy * dir.y + oz * dir.z;
+        if (t < 0.5 || t > maxDist || (best && t >= best.dist)) continue;
+        const px = ox - dir.x * t, py = oy - dir.y * t, pz = oz - dir.z * t;
+        const rad = Math.max(0.16, nd.radius * 1.4);
+        if (px * px + py * py + pz * pz > rad * rad) continue;
+        const zone = i === 2 ? 'head' : i >= 3 && i <= 5 ? 'lArm' : i >= 6 && i <= 8 ? 'rArm' : i >= 9 && i <= 11 ? 'lLeg' : i >= 12 ? 'rLeg' : 'torso';
+        best = { dist: t, zone, r };
+      }
+    }
+    return best;
+  }
+
+  // a shot / punch / car on a lying driven body: impulse, blood, and enough damage tears limbs off (same rules as NPC corpses)
+  hitDriven(r, dir, kb = 10, zone = 'torso', goreOpts = {}, dmg = 20) {
+    if (!r || !r.active || !r.drive || r.isLive) return false;
+    this.applyImpulse(r, dir, Math.min(16, kb), zone);
+    r.muscleTimer = 0;
+    r.life = Math.min(22, Math.max(r.life, 9));
+    r.driveRest = false;
+    r.group.position.y = 0;
+    r.trauma = (r.trauma || 0) + dmg;
+    const nIdx = zone === 'head' ? 2 : zone === 'lLeg' ? 10 : zone === 'rLeg' ? 13 : zone === 'lArm' ? 4 : zone === 'rArm' ? 7 : 1;
+    const nd = r.nodes[nIdx];
+    this.emitGoreSpray(nd.x, nd.y + 0.1, nd.z, (dir.x || 0) * 2, 1.6, (dir.z || 0) * 2, 6, false, 'blood');
+    const src = goreOpts.sourceType || 'pistol';
+    if (src !== 'melee' && src !== 'car' && (r.trauma >= 70 || src === 'shotgun' || src === 'sniper')) {
+      this.applyCalibratedGore(r, zone, { x: (dir.x || 0) * kb, y: 3, z: (dir.z || 0) * kb }, { ...goreOpts, sourceType: src === 'sniper' ? 'rifle' : src, zoneTrauma: r.trauma + 40 });
+    }
+    this.syncMeshes(r);
+    return true;
   }
 
   update(delta, chunkManager = null) {

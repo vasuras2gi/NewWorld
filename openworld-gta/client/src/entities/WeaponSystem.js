@@ -530,6 +530,16 @@ export class WeaponSystem {
         }
       }
 
+      // police / gang / crime-scene / bike-rider bodies lying on the ground are still shootable
+      let hitDrivenR = null;
+      if (npcManager.ragdollSystem && npcManager.ragdollSystem.rayTestDriven) {
+        const dr = npcManager.ragdollSystem.rayTestDriven(this.rayOrigin, this.rayDir, hitDist);
+        if (dr) {
+          hitDist = dr.dist; hitZone = dr.zone; hitDrivenR = dr.r;
+          hitNpc = null; hitOfficerUnit = null; hitCorpseNpc = null; hitType = 'driven';
+        }
+      }
+
       let hitExtra = null;
       if (this.lifeTargets) {
         const list = this.lifeTargets();
@@ -617,6 +627,9 @@ export class WeaponSystem {
       } else if (hitType === 'corpse' && hitCorpseNpc) {
         this.spawnBlood(this.hitPoint.x, this.hitPoint.y, this.hitPoint.z, this.rayDir, 10);
         npcManager.hitCorpse(hitCorpseNpc, this.rayDir, knockback, hitZone, goreOpts, finalDamage);
+      } else if (hitType === 'driven' && hitDrivenR) {
+        this.spawnBlood(this.hitPoint.x, this.hitPoint.y, this.hitPoint.z, this.rayDir, 10);
+        npcManager.ragdollSystem.hitDriven(hitDrivenR, this.rayDir, knockback, hitZone, goreOpts, finalDamage);
       } else if (hitType === 'cop' && hitOfficerUnit) {
         this.spawnBlood(this.hitPoint.x, this.hitPoint.y, this.hitPoint.z, this.rayDir, isSniper || hitZone === 'head' ? 18 : 10);
         const wasAlive = hitOfficerUnit.hp > 0;

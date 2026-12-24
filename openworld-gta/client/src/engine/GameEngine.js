@@ -1285,6 +1285,13 @@ export class GameEngine {
       }
     }
 
+    // bodies of police / gang / crime-scene NPCs / bike riders lying on the ground can be punched and kicked too
+    const rgs = this.ragdolls?.ragdolls;
+    if (rgs) for (let i = 0; i < rgs.length; i++) {
+      const r = rgs[i];
+      if (r.active && r.drive && !r.isLive && r.drive.mesh) pushTarget("driven", r, r.drive.mesh.position);
+    }
+
     const lifeT = this.getLifeTargets();
     for (let i = 0; i < lifeT.length; i++) pushTarget("extra", lifeT[i], lifeT[i].pos);
 
@@ -1658,6 +1665,14 @@ export class GameEngine {
 
     if (target.type === "corpse") {
       if (this.npcs.hitCorpse(target.ref, dir, kb, hitZone === "head" ? "head" : "torso", meleeGore, dmg)) {
+        this.weapons.spawnBlood(target.pos.x, target.pos.y + 0.3, target.pos.z, dir, isHeavy ? 10 : 6);
+        this.camShake = Math.max(this.camShake, isHeavy ? 0.16 : 0.08);
+      }
+      return;
+    }
+
+    if (target.type === "driven") {
+      if (this.ragdolls.hitDriven(target.ref, dir, kb, hitZone === "head" ? "head" : "torso", meleeGore, dmg)) {
         this.weapons.spawnBlood(target.pos.x, target.pos.y + 0.3, target.pos.z, dir, isHeavy ? 10 : 6);
         this.camShake = Math.max(this.camShake, isHeavy ? 0.16 : 0.08);
       }

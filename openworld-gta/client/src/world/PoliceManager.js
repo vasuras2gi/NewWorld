@@ -1309,7 +1309,8 @@ export class PoliceManager {
       }
 
       if (u.officerState === 'dead') {
-        u.respawnTimer -= delta;
+        // the body stays (and can be shot / kicked again) until its ragdoll is gone, then the slot may respawn
+        if (!(this.ragdollSystem && this.ragdollSystem.hasDriveFor(u.rig))) u.respawnTimer -= delta;
         if (u.respawnTimer <= 0 && (i < this.wantedLevel || u.isPatrolUnit)) {
           this.resetOfficerHealthAndLimbs(u);
           u.carHp = u.carMaxHp;

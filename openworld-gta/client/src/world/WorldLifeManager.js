@@ -423,7 +423,7 @@ export class WorldLifeManager {
       h.deadTimer += dt;
       if (h.ragdoll) {
         // physical ragdoll owns the body now; free the actor once it has despawned
-        if (!h.ragdoll.active || h.deadTimer > 16) {
+        if (!h.ragdoll.active || h.deadTimer > 30) {
           h.ragdoll = null;
           this.releaseHuman(h);
         }

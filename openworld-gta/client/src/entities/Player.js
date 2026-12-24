@@ -678,7 +678,7 @@ export class Player {
             const dot = dist > 0.01 ? (dx / dist) * strikeFwdX + (dz / dist) * strikeFwdZ : 1;
             const locked = this.lockedTarget && this.lockedTarget.ref === t.ref;
             if (!((locked && dist < reach0 + 0.5) || (dist < reach0 && dot > arc0) || dist < 1.85)) continue;
-            const score = dot * 2 - dist * 0.5 + (locked ? 6 : 0) - (t.type === "corpse" ? 4 : 0);
+            const score = dot * 2 - dist * 0.5 + (locked ? 6 : 0) - ((t.type === "corpse" || t.type === "driven") ? 4 : 0);
             if (score > best) { best = score; soleIdx = i; }
           }
         }

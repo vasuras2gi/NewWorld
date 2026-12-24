@@ -6,6 +6,7 @@ import { VehicleFactory } from "../entities/VehicleFactory";
 import { applySeatPose } from "../entities/SeatPose";
 import { CoverSystem } from "../physics/CoverSystem";
 import { getTerrainHeight } from "./Terrain";
+import { findPerch } from "./Perch";
 import { GANGS } from "./WorldLifeManager";
 import { useGang } from "../entities/store/useGang";
 import { useBiz } from "../entities/store/useBiz";
@@ -492,6 +493,12 @@ export class GangSystem {
         weapon: kinds[i], x, z,
       });
       this.pushOutOfWalls(p);
+      // two of the five hold a rooftop / balcony / shack top over the turf and shoot down from there
+      if (i >= 3) {
+        const cm = this.hooks.chunks;
+        const sp = findPerch(cm, cm?.chunkSize || 72, t.x, t.z, t.x, t.z, 4, 26);
+        if (sp) { p.group.position.set(sp.x, sp.y, sp.z); p.perch = true; p.perchY = sp.y; this.setWeapon(p, "rifle"); }
+      }
       p.turf = t; p.state = "guard"; p.home = { x: p.group.position.x, z: p.group.position.z };
       t.defenders.push(p);
       this.rivals.push(p);
@@ -953,7 +960,7 @@ export class GangSystem {
     if (p.dead) {
       p.deadT += dt;
       if (!p.ragdoll) p.anim.update(dt);
-      if (p.deadT > 14) {
+      if (p.deadT > 24) {
         this.scene.remove(p.group);
         p.active = false;
         const i = this.rivals.indexOf(p); if (i >= 0) this.rivals.splice(i, 1);
@@ -986,7 +993,7 @@ export class GangSystem {
       p.patrolT -= dt;
       if (p.patrolT <= 0) { p.patrolT = rr(3, 7); p.wx = p.home.x + rr(-5, 5); p.wz = p.home.z + rr(-5, 5); }
       const d = Math.hypot(p.wx - g.x, p.wz - g.z);
-      if (d > 0.8) { this.move(p, p.wx, p.wz, 1.5, dt); this.face(p, p.wx, p.wz, dt); moving = true; }
+      if (d > 0.8 && !p.perch) { this.move(p, p.wx, p.wz, 1.5, dt); this.face(p, p.wx, p.wz, dt); moving = true; }
     } else {
       if (p.scanT <= 0) {
         p.scanT = 0.4;
@@ -1007,7 +1014,9 @@ export class GangSystem {
         const d = Math.hypot(tp.x - g.x, tp.z - g.z);
         this.face(p, tp.x, tp.z, dt);
         const ideal = p.weapon === "shotgun" ? 8 : 15;
-        if (d > ideal + 2) { this.move(p, tp.x, tp.z, d > 22 ? 5.4 : 3.0, dt); moving = true; running = d > 22; }
+        const perched = p.perch && Math.abs(g.y - p.perchY) < 1.5; // rooftop gunmen hold their position
+        if (perched) { /* stay put */ }
+        else if (d > ideal + 2) { this.move(p, tp.x, tp.z, d > 22 ? 5.4 : 3.0, dt); moving = true; running = d > 22; }
         else if (d < ideal - 5) { this.move(p, g.x - (tp.x - g.x), g.z - (tp.z - g.z), 2.2, dt); moving = true; }
         aiming = d < w.range;
         // at most 3 rivals shoot at the player at once (cinematic, not a bullet hose)

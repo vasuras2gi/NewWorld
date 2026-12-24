@@ -7,6 +7,7 @@ import {
 } from "../animation/AnimationController";
 import { getTerrainHeight, getTown, ROAD_CONFIG } from "./Terrain";
 import { BloodFX } from "../entities/BloodFX";
+import { findPerch } from "./Perch";
 
 const ENEMY_MELEE_MOVES = [
   "punch_jab",
@@ -827,6 +828,7 @@ export class NPCManager {
       npc.mesh.position.z,
       npc.mesh.position.y
     );
+    if (npc.perch && npc.war) npc.mesh.position.y = npc.perchY; // rooftop gunmen stay on their roof
   }
 
   setShadow(npc, enabled) {
@@ -1639,6 +1641,7 @@ export class NPCManager {
       const n = this.npcs[i];
       if (n.gang !== gang) continue;
       n.war = false;
+      n.perch = false;
       if (n.reinf && n.state !== "respawning") {
         this.releaseLiveRagdoll(n);
         this.releaseActivity(n);
@@ -1670,8 +1673,28 @@ export class NPCManager {
     }
   }
 
+  isPerched(n) {
+    return !!n.perch && !!n.war;
+  }
+
   placeReinforcement(n, playerPos, chunkManager) {
+    n.perch = false;
     this.placeNearPlayer(n, playerPos.x, playerPos.z, false, null);
+    // about half of the gunmen take a firing position on a roof / balcony / shack top and shoot from above
+    if (chunkManager && Math.random() < 0.55) {
+      const sp = findPerch(chunkManager, this.chunkSize, playerPos.x, playerPos.z, playerPos.x, playerPos.z, 14, 36);
+      if (sp) {
+        n.mesh.position.set(sp.x, sp.y, sp.z);
+        n.perch = true;
+        n.perchY = sp.y;
+        n.baseArmed = true;
+        n.isArmed = true;
+        this.joinWar(n);
+        n.state = "aggro";
+        n.mesh.visible = true;
+        return;
+      }
+    }
     for (let tries = 0; tries < 6; tries++) {
       const a = Math.random() * Math.PI * 2;
       const r = 34 + Math.random() * 14;
@@ -1808,7 +1831,7 @@ export class NPCManager {
       if ((n.ammo <= 0 || n.seekCover || (hurt && Math.random() < delta * 0.6)) && n.coverCd <= 0) {
         n.coverCd = 3;
         n.seekCover = false;
-        const c = this.findCover(n, playerPos, chunkManager);
+        const c = this.isPerched(n) ? null : this.findCover(n, playerPos, chunkManager);
         if (c) {
           n.cover = c;
           n.tacState = "moveCover";
@@ -1925,14 +1948,16 @@ export class NPCManager {
     if (n.strafeTimer <= 0) {
       n.strafeTimer = 1.4 + Math.random() * 1.4;
       n.strafeDir = -n.strafeDir;
-      if (!n.legInjured && n.rollCooldown <= 0 && distToPlayer < 22 && Math.random() < n.skill * 0.3) {
+      if (!n.legInjured && !this.isPerched(n) && n.rollCooldown <= 0 && distToPlayer < 22 && Math.random() < n.skill * 0.3) {
         this.startCombatRoll(n, playerPos);
         return true;
       }
     }
     const sideX = -toPz / distToPlayer;
     const sideZ = toPx / distToPlayer;
-    if (distToPlayer > 17) {
+    if (this.isPerched(n)) {
+      n.anim.setBase("idle_guard", 1.0); // holds the rooftop and fires down
+    } else if (distToPlayer > 17) {
       const spd = n.legInjured ? 2.0 : 4.8;
       n.mesh.position.x += ((toPx / distToPlayer) * 0.8 + sideX * n.strafeDir * 0.5) * spd * delta;
       n.mesh.position.z += ((toPz / distToPlayer) * 0.8 + sideZ * n.strafeDir * 0.5) * spd * delta;
@@ -1949,6 +1974,7 @@ export class NPCManager {
       n.anim.setBase(n.strafeDir > 0 ? "strafe_right" : "strafe_left", 1.05);
     }
     this.snapToGround(n, chunkManager);
+    if (this.isPerched(n)) n.mesh.position.y = n.perchY; // the ground-snap would drop him back to the street
     n.anim.update(delta);
     n.rig.spine.rotation.y = -0.22 - (n.rig.pelvis.rotation.y || 0);
     n.rig.head.rotation.y = 0.22;
@@ -1961,7 +1987,7 @@ export class NPCManager {
     this.applyProceduralJointPhysics(n, delta);
 
     n.shootCooldown -= delta;
-    if (n.shootCooldown <= 0 && distToPlayer < 28 && n.ammo > 0) {
+    if (n.shootCooldown <= 0 && distToPlayer < (this.isPerched(n) ? 46 : 28) && n.ammo > 0) {
       if (!this.tryShotToken(n)) { n.shootCooldown = 0.4 + Math.random() * 0.4; return false; }
       n.shootCooldown = 0.75 + Math.random() * 0.55;
       n.isCriminal = true;

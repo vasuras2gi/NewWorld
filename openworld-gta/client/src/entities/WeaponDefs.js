@@ -721,7 +721,7 @@ export function setWeaponOptic(group, optic) {
   for (const c of group.children) {
     if (c.name === 'optic_dot') c.visible = optic === 'dot';
     else if (c.name === 'optic_scope') c.visible = optic === 'scope';
-    else if (c.name === 'iron_rear') c.visible = optic === 'iron' || !optic;
+    else if (c.name === 'iron_rear') c.visible = (optic === 'iron' || !optic) && !!group.userData.keepIron; // the rectangular rear-sight frames only stay on the tommy gun
   }
 }
 
@@ -746,6 +746,7 @@ function buildWeaponMeshRaw(weaponId) {
   const def = WEAPON_DEFS[weaponId];
   if (BUILDERS[weaponId]) {
     const info = BUILDERS[weaponId](group);
+    group.userData.keepIron = weaponId === 'tommy';
     setWeaponOptic(group, def?.optics?.[0] || 'iron');
     group.userData.muzzleZ = info.muzzle[1];
     group.userData.muzzleY = info.muzzle[0];
