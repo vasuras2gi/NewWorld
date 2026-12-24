@@ -117,6 +117,7 @@ export class WeatherSystem {
     });
     this.cloudMesh = new THREE.InstancedMesh(cloudGeo, this.cloudMat, this.cloudCount);
     this.cloudMesh.frustumCulled = false;
+    this.cloudMesh.visible = false; // the sky shader draws soft clouds now (these flat polygons looked cut-out)
 
     this.clouds = [];
     for (let i = 0; i < this.cloudCount; i++) {
