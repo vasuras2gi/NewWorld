@@ -14,6 +14,16 @@ function tintHex(hex, mult = 1.0) {
 
 const _tmpCol = new THREE.Color();
 
+function mixHex(a, b, t) {
+  const c = new THREE.Color(a).lerp(new THREE.Color(b), t);
+  return c.getHex();
+}
+function h32(n) {
+  n = Math.imul(n ^ (n >>> 15), 2246822507);
+  n = Math.imul(n ^ (n >>> 13), 3266489909);
+  return (n ^ (n >>> 16)) >>> 0;
+}
+
 // Per-Facet Painted Low-Poly Loft (Sharp Quaternius flat planes, zero blurry gradients)
 // Forward = -Z (frontness = +1), Back = +Z (frontness = -1), Right = +X (sideX = +1)
 function createPaintedLoft(rings, radialSegs = 10, colorFn = null) {
@@ -402,7 +412,7 @@ export class CharacterFactory {
       job === 'office';
     const isAdventurer =
       (isPlayer && playerPreset === 'adventurer') ||
-      (!isPlayer && !isPolice && !isFemale && job === 'citizen' && seed % 2 === 0);
+      (!isPlayer && !isPolice && !isFemale && job === 'citizen' && seed % 5 === 0);
 
     // Override authentic curated palettes for Player Suit / Adventurer so they match Poly Pizza 1:1!
     let finalShirt = shirtColor;
@@ -428,16 +438,35 @@ export class CharacterFactory {
       !isSuit &&
       (isAdventurer || isWorker || (isGang && seed % 2 === 0));
 
+    // ---- deterministic per-person variation: outfit, hairstyle, accessories ----
+    const generic = !isPlayer && !isPolice && !isWorker && !isDoctor && !isGang && !isJogger && !isSuit && !isAdventurer;
+    const look = h32(((shirtColor * 31) ^ (pantsColor * 17) ^ (hairColor * 13) ^ (skinColor * 7)) | 0);
+    const rl = (k, m) => (look >>> k) % m;
+    const outfitsM = ['tee', 'tee', 'hoodie', 'jacket', 'tank', 'henley'];
+    const outfitsF = ['tee', 'dress', 'dress', 'tank', 'jacket', 'hoodie', 'blouse'];
+    const outfit = generic ? (isFemale ? outfitsF : outfitsM)[rl(0, isFemale ? outfitsF.length : outfitsM.length)] : 'none';
+    const isDress = outfit === 'dress';
+    const lowerSkin = generic && !isDress && (outfit === 'tee' || outfit === 'tank') && rl(8, 4) === 0; // shorts
+    const sleeveless = outfit === 'tank' || (isDress && rl(12, 2) === 0);
+    const innerCol = [0xf1f5f9, 0x1f2937, 0xe5e7eb, 0x94a3b8][rl(4, 4)];
+    const jacketZip = rl(6, 3) === 0;
+    const hatKind = generic ? (rl(24, 8) === 0 ? 'cap' : rl(24, 8) === 1 ? 'beanie' : null) : null;
+    const sunglasses = generic && !hasGlasses && rl(27, 7) === 0;
+    const hasWatch = (generic || isSuit) && rl(29, 3) === 0;
+    const hasEarrings = isFemale && rl(2, 2) === 0;
+    const stubble = !isFemale && !hasBeard && !isElder && generic && rl(18, 3) === 0;
+    const hatCol = [0x1f2937, 0xb91c1c, 0x1d4ed8, 0x374151, 0x15803d, 0xf1f5f9, 0xd97706][rl(21, 7)];
     const darkTrim = 0x14171f;
     const beltLeather = isAdventurer ? 0x3e3222 : 0x1c1917;
     const buckleMetal = 0xcbd5e1;
     const goldColor = 0xfacc15;
-    const shoeColor =
+    const shoeBase =
       isPolice || isSuit
         ? 0x12151c
         : isAdventurer
           ? 0x3a3d42
           : 0x262c36;
+    const shoeColor = generic ? [0x262c36, 0xe5e7eb, 0x6b3f1d, 0x111827, 0xb91c1c][rl(16, 5)] : shoeBase;
     const limbScale = isFemale ? 0.88 : 1.0;
 
     const group = new THREE.Group();
@@ -447,9 +476,10 @@ export class CharacterFactory {
     pelvis.position.set(0, 0.84, 0);
     group.add(pelvis);
 
+    const showBelt = !generic;
     const pelvisParts = [
-      { geo: isFemale ? g.pelvisFemale : g.pelvisMale, color: finalPants },
-      {
+      { geo: isFemale ? g.pelvisFemale : g.pelvisMale, color: isDress ? finalShirt : finalPants },
+      ...(!showBelt ? [] : [{
         geo: g.prism,
         color: beltLeather,
         pos: [0, 0.072, 0],
@@ -460,11 +490,11 @@ export class CharacterFactory {
         color: isAdventurer ? 0x8b7355 : buckleMetal,
         pos: [0, 0.072, isFemale ? -0.098 : -0.104],
         scale: [0.052, 0.044, 0.016],
-      },
+      }]),
     ];
 
-    if (!isFemale) {
-      for (const bx of [-0.10, 0.10, -0.17, 0.17])
+    if (!isFemale && showBelt) {
+      for (const bx of [-0.10, 0.10])
         pelvisParts.push({ geo: g.box, color: beltLeather, pos: [bx, 0.072, -0.098], scale: [0.014, 0.050, 0.012] });
     }
     pelvisParts.push(
@@ -479,6 +509,18 @@ export class CharacterFactory {
       );
     }
 
+    if (isDress) {
+      const dc = finalShirt;
+      const skirtGeo = createPaintedLoft([
+        { y: 0.120, rx: 0.152, rz: 0.110, shade: 0.96 },
+        { y: 0.010, rx: 0.188, rz: 0.142, shade: 1.00 },
+        { y: -0.160, rx: 0.222, rz: 0.178, shade: 1.02 },
+        { y: -0.300, rx: 0.262, rz: 0.214, shade: 0.97 },
+        { y: -0.322, rx: 0.264, rz: 0.216, shade: 0.80 },
+        { y: -0.326, rx: 0.020, rz: 0.020, shade: 0.7 },
+      ], 16, (y) => (y < -0.285 ? tintHex(dc, 0.78) : (y > 0.06 ? tintHex(dc, 0.62) : dc)));
+      pelvisParts.push({ geo: skirtGeo, useVertexColor: true });
+    }
     const pelvisMesh = mergeStylizedParts(pelvisParts, this.bodyMat);
     pelvisMesh.castShadow = true;
     pelvisMesh.receiveShadow = true;
@@ -555,7 +597,40 @@ export class CharacterFactory {
         return finalShirt;
       }
 
-      if (y > 0.43) return tintHex(finalShirt, 0.80);
+      if (outfit === 'hoodie') {
+        if (y > 0.43) return tintHex(finalShirt, 0.68);
+        if (front > 0.55 && y > 0.02 && y < 0.17 && absX < 0.55) return tintHex(finalShirt, 0.84); // kangaroo pocket
+        if (front > 0.82 && y > 0.22 && y < 0.40 && absX > 0.06 && absX < 0.14) return 0xe5e7eb; // drawstrings
+        if (y < 0.0) return tintHex(finalShirt, 0.76); // ribbed hem
+        return finalShirt;
+      }
+      if (outfit === 'jacket') {
+        if (y > 0.43) return tintHex(finalShirt, 0.66);
+        if (front > 0.55 && absX < (jacketZip ? 0.035 : 0.10 + Math.max(0, y - 0.25) * 0.5)) return jacketZip ? 0x9ca3af : innerCol; // open front shows the shirt
+        if (y < 0.0) return tintHex(finalShirt, 0.80);
+        return finalShirt;
+      }
+      if (outfit === 'tank') {
+        if (y > 0.445) return finalSkin;
+        if (absX > 0.80 && y > 0.36) return finalSkin; // bare shoulders
+        if (front > 0.6 && y > 0.40 && absX < 0.34) return finalSkin; // scoop neck
+        if (y < 0.0) return tintHex(finalShirt, 0.82);
+        return finalShirt;
+      }
+      if (outfit === 'dress') {
+        if (y > 0.445) return finalSkin;
+        if (front > 0.55 && y > 0.40 && absX < 0.42) return finalSkin; // neckline
+        if (sleeveless && absX > 0.74 && y > 0.34) return finalSkin;
+        if (y > 0.085 && y < 0.14) return tintHex(finalShirt, 0.62); // waist sash
+        return finalShirt;
+      }
+      if (outfit === 'blouse') {
+        if (y > 0.445) return tintHex(finalShirt, 1.1);
+        if (front > 0.6 && y > 0.385 && absX < 0.16 + (y - 0.385) * 1.2) return finalSkin; // V-neck
+        return finalShirt;
+      }
+      if (outfit === 'henley' && front > 0.75 && y > 0.28 && absX < 0.05) return tintHex(finalShirt, 0.7);
+      if (y > 0.43) return outfit === 'tee' && front > 0.5 && absX < 0.5 ? finalSkin : tintHex(finalShirt, 0.80);
       if (isJogger && front > 0.72 && absX < 0.12) return 0xf8fafc;
       return finalShirt;
     });
@@ -606,7 +681,23 @@ export class CharacterFactory {
       });
     }
 
-    if (!isSuit && !isAdventurer) {
+    if (outfit === 'hoodie') {
+      torsoParts.push(
+        { geo: g.octa, color: tintHex(finalShirt, 0.9), pos: [0, 0.458, 0.05], scale: [0.25, 0.085, 0.18] }, // bunched hood
+        { geo: g.box, color: tintHex(finalShirt, 0.74), pos: [-0.075, 0.30, -0.109], rot: [0, 0, 0.05], scale: [0.014, 0.10, 0.012] }
+      );
+    } else if (outfit === 'jacket') {
+      torsoParts.push(
+        { geo: g.box, color: tintHex(finalShirt, 0.7), pos: [-0.052, 0.452, -0.056], rot: [0.30, 0.40, -0.26], scale: [0.074, 0.054, 0.080] },
+        { geo: g.box, color: tintHex(finalShirt, 0.7), pos: [0.052, 0.452, -0.056], rot: [0.30, -0.40, 0.26], scale: [0.074, 0.054, 0.080] },
+        { geo: g.box, color: tintHex(finalShirt, 0.78), pos: [-0.092, 0.055, -0.100], rot: [0, 0, -0.35], scale: [0.070, 0.012, 0.016] },
+        { geo: g.box, color: tintHex(finalShirt, 0.78), pos: [0.092, 0.055, -0.100], rot: [0, 0, 0.35], scale: [0.070, 0.012, 0.016] },
+        { geo: g.box, color: tintHex(finalShirt, 0.62), pos: [-0.058, 0.30, -0.110], rot: [0, 0.16, -0.2], scale: [0.026, 0.24, 0.014] },
+        { geo: g.box, color: tintHex(finalShirt, 0.62), pos: [0.058, 0.30, -0.110], rot: [0, -0.16, 0.2], scale: [0.026, 0.24, 0.014] }
+      );
+    }
+
+    if (outfit === 'none' || outfit === 'tee' || outfit === 'blouse' || outfit === 'henley') {
       // everyday-wear detail: folded collar, button placket, chest pocket with flap, hem band
       const collarCol = isPolice ? 0x0a0f1a : isDoctor ? 0xffffff : tintHex(finalShirt, isWorker ? 0.9 : 1.12);
       const lineCol = tintHex(finalShirt, 0.72);
@@ -626,7 +717,7 @@ export class CharacterFactory {
           { geo: g.box, color: tintHex(finalShirt, 0.82), pos: [0.085, 0.29, -0.109], scale: [0.066, 0.070, 0.010] }
         );
       }
-      torsoParts.push({ geo: g.box, color: tintHex(finalShirt, 0.8), pos: [0, 0.052, -0.004], scale: [0.30, 0.026, 0.222] }); // hem band
+      torsoParts.push({ geo: g.box, color: tintHex(finalShirt, 0.8), pos: [0, 0.052, -0.004], scale: isFemale ? [0.222, 0.026, 0.164] : [0.262, 0.026, 0.186] }); // hem band
     }
 
     const torsoMesh = mergeStylizedParts(torsoParts, this.bodyMat);
@@ -646,27 +737,66 @@ export class CharacterFactory {
     const headParts = [
       { geo: g.neckGeo, color: finalSkin, scale: [isFemale ? 0.88 : 1.0, 1.0, isFemale ? 0.88 : 1.0] },
       { geo: headGeo, useVertexColor: true, pos: [0, 0.02, 0], scale: [headScale, headScale, headScale] },
-      // Subtle Sculpted Nose Bridge
-      { geo: g.wedge, color: tintHex(finalSkin, 0.94), pos: [0, 0.150, -0.104], rot: [-0.22, 0, 0], scale: [0.024, 0.052, 0.032] },
-      // Clean Low-Poly Ears
-      { geo: g.box, color: tintHex(finalSkin, 0.91), pos: [-0.098, 0.160, 0.004], rot: [0, 0.18, 0.12], scale: [0.018, 0.048, 0.034] },
-      { geo: g.box, color: tintHex(finalSkin, 0.91), pos: [0.098, 0.160, 0.004], rot: [0, -0.18, -0.12], scale: [0.018, 0.048, 0.034] },
-      // Authentic Subtle Quaternius Eyes (Deep-set dark brown/charcoal eyes — NO oversized white blocks!)
-      // eyes: white, coloured iris, dark pupil, tiny catch-light, upper lid line
-      { geo: g.box, color: 0xf1f5f9, pos: [-0.040, 0.175, -0.095], scale: [0.036, 0.021, 0.010] },
-      { geo: g.box, color: 0xf1f5f9, pos: [0.040, 0.175, -0.095], scale: [0.036, 0.021, 0.010] },
-      { geo: g.box, color: irisCol, pos: [-0.039, 0.175, -0.1005], scale: [0.020, 0.020, 0.006] },
-      { geo: g.box, color: irisCol, pos: [0.039, 0.175, -0.1005], scale: [0.020, 0.020, 0.006] },
-      { geo: g.box, color: 0x0b0806, pos: [-0.039, 0.175, -0.1035], scale: [0.011, 0.011, 0.004] },
-      { geo: g.box, color: 0x0b0806, pos: [0.039, 0.175, -0.1035], scale: [0.011, 0.011, 0.004] },
-      { geo: g.box, color: 0xffffff, pos: [-0.034, 0.1795, -0.105], scale: [0.0045, 0.0045, 0.003] },
-      { geo: g.box, color: 0xffffff, pos: [0.044, 0.1795, -0.105], scale: [0.0045, 0.0045, 0.003] },
-      { geo: g.box, color: tintHex(finalSkin, 0.55), pos: [-0.040, 0.1875, -0.0985], scale: [0.040, 0.006, 0.009] },
-      { geo: g.box, color: tintHex(finalSkin, 0.55), pos: [0.040, 0.1875, -0.0985], scale: [0.040, 0.006, 0.009] },
-      // Bold Sculpted Brow Ridge / Eyebrows
-      { geo: g.box, color: tintHex(finalHair, 0.80), pos: [-0.039, 0.197, -0.100], rot: [0, 0, 0.08], scale: [0.045, 0.014, 0.018] },
-      { geo: g.box, color: tintHex(finalHair, 0.80), pos: [0.039, 0.197, -0.100], rot: [0, 0, -0.08], scale: [0.045, 0.014, 0.018] },
+      // nose: bridge, rounded tip, nostrils
+      { geo: g.wedge, color: tintHex(finalSkin, 0.95), pos: [0, 0.150, -0.104], rot: [-0.22, 0, 0], scale: [0.024, 0.054, 0.034] },
+      { geo: g.octa, color: mixHex(finalSkin, 0xd9776b, 0.16), pos: [0, 0.1295, -0.1075], scale: [0.030, 0.021, 0.026] },
+      { geo: g.box, color: tintHex(finalSkin, 0.52), pos: [-0.0105, 0.1235, -0.1045], scale: [0.0075, 0.0055, 0.006] },
+      { geo: g.box, color: tintHex(finalSkin, 0.52), pos: [0.0105, 0.1235, -0.1045], scale: [0.0075, 0.0055, 0.006] },
+      // ears with inner shading and lobes
+      { geo: g.box, color: tintHex(finalSkin, 0.93), pos: [-0.098, 0.160, 0.004], rot: [0, 0.18, 0.12], scale: [0.018, 0.050, 0.036] },
+      { geo: g.box, color: tintHex(finalSkin, 0.93), pos: [0.098, 0.160, 0.004], rot: [0, -0.18, -0.12], scale: [0.018, 0.050, 0.036] },
+      { geo: g.box, color: tintHex(finalSkin, 0.76), pos: [-0.1015, 0.162, 0.004], rot: [0, 0.18, 0.12], scale: [0.007, 0.030, 0.020] },
+      { geo: g.box, color: tintHex(finalSkin, 0.76), pos: [0.1015, 0.162, 0.004], rot: [0, -0.18, -0.12], scale: [0.007, 0.030, 0.020] },
+      { geo: g.box, color: tintHex(finalSkin, 0.97), pos: [-0.097, 0.131, 0.004], scale: [0.014, 0.012, 0.018] },
+      { geo: g.box, color: tintHex(finalSkin, 0.97), pos: [0.097, 0.131, 0.004], scale: [0.014, 0.012, 0.018] },
+      // eyes: socket shadow, white, coloured iris, pupil, catch-light, upper lid, lower lid
+      { geo: g.box, color: tintHex(finalSkin, 0.86), pos: [-0.040, 0.175, -0.0925], scale: [0.046, 0.030, 0.008] },
+      { geo: g.box, color: tintHex(finalSkin, 0.86), pos: [0.040, 0.175, -0.0925], scale: [0.046, 0.030, 0.008] },
+      { geo: g.box, color: 0xf1f5f9, pos: [-0.040, 0.175, -0.0955], scale: [0.038, 0.022, 0.010] },
+      { geo: g.box, color: 0xf1f5f9, pos: [0.040, 0.175, -0.0955], scale: [0.038, 0.022, 0.010] },
+      { geo: g.box, color: irisCol, pos: [-0.039, 0.175, -0.1010], scale: [0.021, 0.021, 0.006] },
+      { geo: g.box, color: irisCol, pos: [0.039, 0.175, -0.1010], scale: [0.021, 0.021, 0.006] },
+      { geo: g.box, color: 0x0b0806, pos: [-0.039, 0.175, -0.1040], scale: [0.011, 0.011, 0.004] },
+      { geo: g.box, color: 0x0b0806, pos: [0.039, 0.175, -0.1040], scale: [0.011, 0.011, 0.004] },
+      { geo: g.box, color: 0xffffff, pos: [-0.034, 0.1795, -0.1055], scale: [0.0045, 0.0045, 0.003] },
+      { geo: g.box, color: 0xffffff, pos: [0.044, 0.1795, -0.1055], scale: [0.0045, 0.0045, 0.003] },
+      { geo: g.box, color: isFemale ? 0x2a1a14 : tintHex(finalSkin, 0.5), pos: [-0.040, 0.1885, -0.0995], scale: [isFemale ? 0.046 : 0.040, isFemale ? 0.0085 : 0.006, 0.010] },
+      { geo: g.box, color: isFemale ? 0x2a1a14 : tintHex(finalSkin, 0.5), pos: [0.040, 0.1885, -0.0995], scale: [isFemale ? 0.046 : 0.040, isFemale ? 0.0085 : 0.006, 0.010] },
+      { geo: g.box, color: tintHex(finalSkin, 0.8), pos: [-0.040, 0.1625, -0.0975], scale: [0.034, 0.005, 0.007] },
+      { geo: g.box, color: tintHex(finalSkin, 0.8), pos: [0.040, 0.1625, -0.0975], scale: [0.034, 0.005, 0.007] },
+      // brows: arched, thinner and lighter on women
+      { geo: g.box, color: tintHex(finalHair, isFemale ? 0.7 : 0.82), pos: [-0.034, 0.197, -0.1005], rot: [0, 0, 0.05], scale: [isFemale ? 0.026 : 0.030, isFemale ? 0.008 : 0.014, 0.016] },
+      { geo: g.box, color: tintHex(finalHair, isFemale ? 0.7 : 0.82), pos: [0.034, 0.197, -0.1005], rot: [0, 0, -0.05], scale: [isFemale ? 0.026 : 0.030, isFemale ? 0.008 : 0.014, 0.016] },
+      { geo: g.box, color: tintHex(finalHair, isFemale ? 0.7 : 0.82), pos: [-0.056, 0.2005, -0.0975], rot: [0, 0.3, 0.30], scale: [isFemale ? 0.022 : 0.026, isFemale ? 0.007 : 0.012, 0.014] },
+      { geo: g.box, color: tintHex(finalHair, isFemale ? 0.7 : 0.82), pos: [0.056, 0.2005, -0.0975], rot: [0, -0.3, -0.30], scale: [isFemale ? 0.022 : 0.026, isFemale ? 0.007 : 0.012, 0.014] },
     ];
+
+    if (isFemale) {
+      // lashes (outer flick) and warm cheek blush
+      for (const sx of [-1, 1]) {
+        headParts.push(
+          { geo: g.box, color: 0x2a1a14, pos: [sx * 0.063, 0.1895, -0.0965], rot: [0, 0, sx * -0.5], scale: [0.012, 0.005, 0.008] },
+          { geo: g.box, color: mixHex(finalSkin, 0xf08a8a, 0.22), pos: [sx * 0.062, 0.135, -0.0905], scale: [0.032, 0.020, 0.007] }
+        );
+      }
+    }
+    if (isElder) {
+      headParts.push(
+        { geo: g.box, color: tintHex(finalSkin, 0.84), pos: [0, 0.214, -0.1015], scale: [0.070, 0.0035, 0.004] },
+        { geo: g.box, color: tintHex(finalSkin, 0.86), pos: [0, 0.2235, -0.1015], scale: [0.054, 0.003, 0.004] },
+        { geo: g.box, color: tintHex(finalSkin, 0.84), pos: [-0.027, 0.118, -0.098], rot: [0, 0, 0.7], scale: [0.026, 0.004, 0.005] },
+        { geo: g.box, color: tintHex(finalSkin, 0.84), pos: [0.027, 0.118, -0.098], rot: [0, 0, -0.7], scale: [0.026, 0.004, 0.005] },
+        { geo: g.box, color: tintHex(finalSkin, 0.86), pos: [-0.078, 0.172, -0.086], rot: [0, 0.6, 0.3], scale: [0.016, 0.004, 0.004] },
+        { geo: g.box, color: tintHex(finalSkin, 0.86), pos: [0.078, 0.172, -0.086], rot: [0, -0.6, -0.3], scale: [0.016, 0.004, 0.004] }
+      );
+    }
+    if (stubble) headParts.push({ geo: g.beardShellGeo, color: tintHex(finalSkin, 0.80), pos: [0, 0.017, 0], scale: [headScale * 1.004, headScale * 1.004, headScale * 1.004] });
+    if (hasEarrings) {
+      headParts.push(
+        { geo: g.octa, color: 0xfacc15, pos: [-0.099, 0.118, 0.004], scale: [0.016, 0.022, 0.016] },
+        { geo: g.octa, color: 0xfacc15, pos: [0.099, 0.118, 0.004], scale: [0.016, 0.022, 0.016] }
+      );
+    }
 
     if (hasBeard) {
       // Sculpted 3D Adventurer Full Beard + Mustache + Recessed Mouth Slot
@@ -676,9 +806,16 @@ export class CharacterFactory {
         { geo: g.box, color: tintHex(finalSkin, 0.88), pos: [0, 0.102, -0.102], scale: [0.038, 0.013, 0.010] }
       );
     } else {
+      const lipU = isFemale ? 0xc4606e : mixHex(finalSkin, 0xa8505a, 0.30);
+      const lipL = isFemale ? 0xb04a5c : mixHex(finalSkin, 0x9a4650, 0.28);
       headParts.push(
-        { geo: g.box, color: isFemale ? 0xc4606e : tintHex(finalSkin, 0.74), pos: [0, 0.107, -0.093], scale: [0.040, 0.008, 0.010] },
-        { geo: g.box, color: isFemale ? 0xa8485a : tintHex(finalSkin, 0.66), pos: [0, 0.098, -0.092], scale: [0.034, 0.009, 0.010] },
+        { geo: g.box, color: tintHex(finalSkin, 0.80), pos: [0, 0.1145, -0.0965], scale: [0.022, 0.008, 0.006] }, // philtrum shadow
+        { geo: g.box, color: lipU, pos: [0, 0.1065, -0.0940], scale: [isFemale ? 0.044 : 0.040, isFemale ? 0.009 : 0.007, 0.011] },
+        { geo: g.box, color: lipL, pos: [0, 0.0970, -0.0935], scale: [isFemale ? 0.038 : 0.034, isFemale ? 0.011 : 0.009, 0.011] },
+        { geo: g.box, color: tintHex(finalSkin, 0.62), pos: [0, 0.1020, -0.0990], scale: [0.036, 0.0025, 0.004] }, // mouth line
+        { geo: g.box, color: tintHex(finalSkin, 0.74), pos: [-0.0225, 0.1040, -0.0895], rot: [0, 0.5, 0.3], scale: [0.010, 0.006, 0.008] },
+        { geo: g.box, color: tintHex(finalSkin, 0.74), pos: [0.0225, 0.1040, -0.0895], rot: [0, -0.5, -0.3], scale: [0.010, 0.006, 0.008] },
+        { geo: g.box, color: tintHex(finalSkin, 0.93), pos: [0, 0.0765, -0.0905], scale: [0.028, 0.016, 0.008] }, // chin
         // soft cheek tone
         { geo: g.box, color: tintHex(finalSkin, isFemale ? 1.04 : 0.97), pos: [-0.060, 0.135, -0.090], scale: [0.030, 0.020, 0.008] },
         { geo: g.box, color: tintHex(finalSkin, isFemale ? 1.04 : 0.97), pos: [0.060, 0.135, -0.090], scale: [0.030, 0.020, 0.008] }
@@ -699,42 +836,139 @@ export class CharacterFactory {
         { geo: g.prism, color: 0xca8a04, pos: [0, 0.224, -0.015], scale: [0.256, 0.022, 0.282] },
         { geo: g.box, color: 0xfef08a, pos: [0, 0.312, 0], scale: [0.034, 0.034, 0.19] }
       );
-    } else if (isFemale) {
-      headParts.push(
-        { geo: g.hairShellGeo, color: finalHair, pos: [0, 0.02, 0.004], scale: [1.04, 1.03, 1.04] },
-        { geo: g.octa, color: tintHex(finalHair, 0.92), pos: [0, 0.145, 0.104], scale: [0.22, 0.26, 0.14] },
-        { geo: g.box, color: tintHex(finalHair, 0.88), pos: [-0.094, 0.140, 0.028], rot: [0, 0, 0.08], scale: [0.050, 0.19, 0.086] },
-        { geo: g.box, color: tintHex(finalHair, 0.88), pos: [0.094, 0.140, 0.028], rot: [0, 0, -0.08], scale: [0.050, 0.19, 0.086] },
-        { geo: g.box, color: tintHex(finalHair, 1.06), pos: [-0.034, 0.244, -0.086], rot: [0.22, 0.18, 0.28], scale: [0.120, 0.050, 0.064] }
-      );
     } else if (isGang) {
       headParts.push(
         { geo: g.hairShellGeo, color: tintHex(finalShirt, 0.76), pos: [0, 0.026, 0], scale: [1.05, 1.02, 1.05] },
         { geo: g.box, color: darkTrim, pos: [0, 0.224, 0.122], rot: [-0.12, 0, 0], scale: [0.170, 0.018, 0.106] }
       );
     } else {
-      // EXACT QUATERNIUS LAYERED HAIR: Front Swept Bangs + Side Locks + 5 Jagged Back Nape Spikes!
-      const hairHi = tintHex(finalHair, 1.12);
-      const hairLo = tintHex(finalHair, 0.86);
-      headParts.push(
-        { geo: g.hairShellGeo, color: finalHair, pos: [0, 0.018, 0.004], scale: [1.04, 1.04, 1.05] },
-        // Top voluminous swept quiff (Business Man / Adventurer silhouette)
-        { geo: g.box, color: hairHi, pos: [0.016, 0.286, -0.034], rot: [-0.18, 0.14, -0.22], scale: [0.155, 0.066, 0.155] },
-        // Asymmetric diagonal front bangs draping over forehead
-        { geo: g.wedge, color: hairHi, pos: [-0.044, 0.244, -0.094], rot: [0.34, 0.18, 0.56], scale: [0.076, 0.112, 0.060] },
-        { geo: g.wedge, color: finalHair, pos: [0.056, 0.236, -0.086], rot: [0.24, -0.22, -0.46], scale: [0.062, 0.092, 0.052] },
-        // Tapered side locks framing temples
-        { geo: g.wedge, color: hairLo, pos: [-0.100, 0.176, -0.010], rot: [Math.PI, 0, 0.08], scale: [0.034, 0.115, 0.052] },
-        { geo: g.wedge, color: hairLo, pos: [0.100, 0.176, -0.010], rot: [Math.PI, 0, -0.08], scale: [0.034, 0.115, 0.052] },
-        // Signature Back Nape Hair Spikes (Visible cleanly from 3rd-person camera like image_586038!)
-        { geo: g.wedge, color: hairLo, pos: [-0.076, 0.125, 0.084], rot: [Math.PI - 0.18, 0, 0.16], scale: [0.044, 0.125, 0.042] },
-        { geo: g.wedge, color: finalHair, pos: [-0.038, 0.118, 0.102], rot: [Math.PI - 0.12, 0, 0.06], scale: [0.048, 0.135, 0.044] },
-        { geo: g.wedge, color: hairLo, pos: [0.000, 0.112, 0.108], rot: [Math.PI - 0.10, 0, 0], scale: [0.050, 0.140, 0.044] },
-        { geo: g.wedge, color: finalHair, pos: [0.038, 0.118, 0.102], rot: [Math.PI - 0.12, 0, -0.06], scale: [0.048, 0.135, 0.044] },
-        { geo: g.wedge, color: hairLo, pos: [0.076, 0.125, 0.084], rot: [Math.PI - 0.18, 0, -0.16], scale: [0.044, 0.125, 0.042] }
-      );
+      const hairHi = tintHex(finalHair, 1.14);
+      const hairLo = tintHex(finalHair, 0.84);
+      const shell = (sc = 1.04, col = finalHair) => ({ geo: g.hairShellGeo, color: col, pos: [0, 0.018, 0.004], scale: [sc, sc, sc * 1.01] });
+      const fringe = (w = 1) => [
+        { geo: g.wedge, color: hairHi, pos: [-0.044, 0.244, -0.094], rot: [0.34, 0.18, 0.56], scale: [0.076 * w, 0.112, 0.060] },
+        { geo: g.wedge, color: finalHair, pos: [0.056, 0.236, -0.086], rot: [0.24, -0.22, -0.46], scale: [0.062 * w, 0.092, 0.052] },
+      ];
+      let style;
+      if (isPlayer || isAdventurer) style = 'quiff';
+      else if (isFemale) style = ['bob', 'long', 'long', 'ponytail', 'bun', 'pixie', 'bob', 'long'][rl(20, 8)];
+      else style = isElder ? 'crop' : ['quiff', 'quiff', 'crop', 'buzz', 'side', 'curly', 'long', 'quiff'][rl(20, 8)];
+      if (hatKind) style = 'hat';
+
+      if (style === 'hat') {
+        headParts.push(
+          { geo: g.box, color: tintHex(finalHair, 0.84), pos: [-0.099, 0.160, -0.030], scale: [0.016, 0.060, 0.034] },
+          { geo: g.box, color: tintHex(finalHair, 0.84), pos: [0.099, 0.160, -0.030], scale: [0.016, 0.060, 0.034] },
+          ...(isFemale ? [{ geo: g.box, color: tintHex(finalHair, 0.9), pos: [0, 0.07, 0.100], scale: [0.150, 0.250, 0.060] }] : [])
+        );
+      } else if (style === 'bob') {
+        headParts.push(
+          shell(1.04), { geo: g.octa, color: tintHex(finalHair, 0.92), pos: [0, 0.145, 0.104], scale: [0.22, 0.26, 0.14] },
+          { geo: g.box, color: tintHex(finalHair, 0.88), pos: [-0.094, 0.140, 0.028], rot: [0, 0, 0.08], scale: [0.050, 0.19, 0.086] },
+          { geo: g.box, color: tintHex(finalHair, 0.88), pos: [0.094, 0.140, 0.028], rot: [0, 0, -0.08], scale: [0.050, 0.19, 0.086] },
+          { geo: g.box, color: tintHex(finalHair, 1.06), pos: [-0.034, 0.244, -0.086], rot: [0.22, 0.18, 0.28], scale: [0.120, 0.050, 0.064] }
+        );
+      } else if (style === 'long') {
+        headParts.push(
+          shell(1.05),
+          { geo: g.box, color: tintHex(finalHair, 0.9), pos: [0, 0.07, 0.094], scale: [0.205, 0.40, 0.070] },
+          { geo: g.octa, color: tintHex(finalHair, 0.86), pos: [0, -0.115, 0.098], scale: [0.20, 0.17, 0.080] },
+          { geo: g.box, color: tintHex(finalHair, 0.88), pos: [-0.096, 0.07, 0.020], rot: [0, 0, 0.05], scale: [0.046, 0.30, 0.100] },
+          { geo: g.box, color: tintHex(finalHair, 0.88), pos: [0.096, 0.07, 0.020], rot: [0, 0, -0.05], scale: [0.046, 0.30, 0.100] },
+          { geo: g.box, color: hairHi, pos: [0, 0.272, -0.050], rot: [-0.10, 0, 0], scale: [0.150, 0.050, 0.140] },
+          ...fringe(1.05)
+        );
+      } else if (style === 'ponytail') {
+        headParts.push(
+          shell(1.04), ...fringe(1.0),
+          { geo: g.box, color: tintHex(finalHair, 0.95), pos: [0, 0.266, -0.020], rot: [-0.10, 0, 0], scale: [0.150, 0.046, 0.150] },
+          { geo: g.box, color: 0xdc2626, pos: [0, 0.205, 0.108], scale: [0.050, 0.030, 0.040] },
+          { geo: g.box, color: tintHex(finalHair, 0.9), pos: [0, 0.120, 0.152], rot: [0.28, 0, 0], scale: [0.060, 0.200, 0.058] },
+          { geo: g.wedge, color: hairLo, pos: [0, 0.000, 0.172], rot: [Math.PI - 0.30, 0, 0], scale: [0.066, 0.110, 0.052] }
+        );
+      } else if (style === 'bun') {
+        headParts.push(
+          shell(1.04), ...fringe(0.9),
+          { geo: g.octa, color: tintHex(finalHair, 0.96), pos: [0, 0.322, 0.030], scale: [0.120, 0.100, 0.120] },
+          { geo: g.box, color: 0xfacc15, pos: [0, 0.282, 0.030], scale: [0.092, 0.012, 0.092] },
+          { geo: g.box, color: hairLo, pos: [-0.100, 0.150, 0.030], scale: [0.020, 0.090, 0.060] },
+          { geo: g.box, color: hairLo, pos: [0.100, 0.150, 0.030], scale: [0.020, 0.090, 0.060] }
+        );
+      } else if (style === 'pixie') {
+        headParts.push(
+          shell(1.05), ...fringe(1.15),
+          { geo: g.box, color: hairHi, pos: [0, 0.270, -0.040], rot: [-0.14, 0, 0], scale: [0.150, 0.050, 0.150] },
+          { geo: g.box, color: hairLo, pos: [-0.100, 0.165, 0.010], scale: [0.026, 0.080, 0.060] },
+          { geo: g.box, color: hairLo, pos: [0.100, 0.165, 0.010], scale: [0.026, 0.080, 0.060] }
+        );
+      } else if (style === 'crop') {
+        headParts.push(
+          shell(1.035), { geo: g.box, color: hairHi, pos: [0, 0.236, -0.090], rot: [0.30, 0, 0], scale: [0.170, 0.040, 0.050] },
+          { geo: g.box, color: hairLo, pos: [-0.099, 0.165, -0.034], scale: [0.016, 0.070, 0.036] },
+          { geo: g.box, color: hairLo, pos: [0.099, 0.165, -0.034], scale: [0.016, 0.070, 0.036] }
+        );
+      } else if (style === 'buzz') {
+        headParts.push(shell(1.0, tintHex(finalHair, 0.66)), { geo: g.box, color: tintHex(finalHair, 0.6), pos: [0, 0.232, -0.098], scale: [0.150, 0.016, 0.014] });
+      } else if (style === 'side') {
+        headParts.push(
+          shell(1.04), { geo: g.box, color: hairHi, pos: [0, 0.284, -0.012], rot: [-0.06, 0.06, 0], scale: [0.170, 0.052, 0.190] },
+          { geo: g.box, color: hairHi, pos: [-0.040, 0.248, -0.090], rot: [0.28, 0.12, 0.40], scale: [0.130, 0.046, 0.070] },
+          { geo: g.box, color: tintHex(finalHair, 0.6), pos: [0.046, 0.298, -0.040], scale: [0.006, 0.010, 0.120] },
+          { geo: g.box, color: hairLo, pos: [-0.100, 0.165, -0.030], scale: [0.018, 0.075, 0.040] },
+          { geo: g.box, color: hairLo, pos: [0.100, 0.165, -0.030], scale: [0.018, 0.075, 0.040] }
+        );
+      } else if (style === 'curly') {
+        headParts.push(shell(1.03));
+        for (let i = 0; i < 7; i++) {
+          const an = (i / 7) * Math.PI * 2 + 0.3;
+          headParts.push({ geo: g.octa, color: i % 2 ? hairHi : finalHair, pos: [Math.cos(an) * 0.076, 0.262, Math.sin(an) * 0.082], scale: [0.092, 0.086, 0.092] });
+        }
+        headParts.push(
+          { geo: g.octa, color: hairHi, pos: [0, 0.318, 0], scale: [0.110, 0.080, 0.110] },
+          { geo: g.octa, color: finalHair, pos: [-0.040, 0.300, -0.060], scale: [0.080, 0.070, 0.080] },
+          { geo: g.octa, color: finalHair, pos: [0.040, 0.300, -0.060], scale: [0.080, 0.070, 0.080] }
+        );
+      } else {
+        // 'quiff': layered swept hair, bangs, side locks, back nape spikes
+        headParts.push(
+          shell(1.04),
+          { geo: g.box, color: hairHi, pos: [0.016, 0.286, -0.034], rot: [-0.18, 0.14, -0.22], scale: [0.155, 0.066, 0.155] },
+          ...fringe(1.0),
+          { geo: g.wedge, color: hairLo, pos: [-0.100, 0.176, -0.010], rot: [Math.PI, 0, 0.08], scale: [0.034, 0.115, 0.052] },
+          { geo: g.wedge, color: hairLo, pos: [0.100, 0.176, -0.010], rot: [Math.PI, 0, -0.08], scale: [0.034, 0.115, 0.052] },
+          { geo: g.wedge, color: hairLo, pos: [-0.076, 0.125, 0.084], rot: [Math.PI - 0.18, 0, 0.16], scale: [0.044, 0.125, 0.042] },
+          { geo: g.wedge, color: finalHair, pos: [-0.038, 0.118, 0.102], rot: [Math.PI - 0.12, 0, 0.06], scale: [0.048, 0.135, 0.044] },
+          { geo: g.wedge, color: hairLo, pos: [0.000, 0.112, 0.108], rot: [Math.PI - 0.10, 0, 0], scale: [0.050, 0.140, 0.044] },
+          { geo: g.wedge, color: finalHair, pos: [0.038, 0.118, 0.102], rot: [Math.PI - 0.12, 0, -0.06], scale: [0.048, 0.135, 0.044] },
+          { geo: g.wedge, color: hairLo, pos: [0.076, 0.125, 0.084], rot: [Math.PI - 0.18, 0, -0.16], scale: [0.044, 0.125, 0.042] }
+        );
+      }
+
+      // hats sit on top of the cropped hair
+      if (hatKind === 'cap') {
+        headParts.push(
+          { geo: g.hairShellGeo, color: hatCol, pos: [0, 0.034, 0.004], scale: [1.10, 1.02, 1.10] },
+          { geo: g.box, color: tintHex(hatCol, 0.8), pos: [0, 0.234, -0.134], rot: [0.12, 0, 0], scale: [0.168, 0.014, 0.100] },
+          { geo: g.box, color: tintHex(hatCol, 1.25), pos: [0, 0.318, 0.004], scale: [0.020, 0.012, 0.020] }
+        );
+      } else if (hatKind === 'beanie') {
+        headParts.push(
+          { geo: g.hairShellGeo, color: hatCol, pos: [0, 0.042, 0.004], scale: [1.12, 1.07, 1.12] },
+          { geo: g.prism, color: tintHex(hatCol, 0.8), pos: [0, 0.222, 0.004], scale: [0.222, 0.044, 0.234] },
+          { geo: g.octa, color: tintHex(hatCol, 1.2), pos: [0, 0.358, 0.004], scale: [0.050, 0.044, 0.050] }
+        );
+      }
     }
 
+    if (sunglasses) {
+      headParts.push(
+        { geo: g.box, color: 0x0b0f14, pos: [-0.042, 0.176, -0.108], scale: [0.056, 0.030, 0.012] },
+        { geo: g.box, color: 0x0b0f14, pos: [0.042, 0.176, -0.108], scale: [0.056, 0.030, 0.012] },
+        { geo: g.box, color: 0x1f2937, pos: [0, 0.180, -0.110], scale: [0.030, 0.007, 0.008] },
+        { geo: g.box, color: 0x1f2937, pos: [-0.092, 0.178, -0.050], scale: [0.006, 0.007, 0.100] },
+        { geo: g.box, color: 0x1f2937, pos: [0.092, 0.178, -0.050], scale: [0.006, 0.007, 0.100] }
+      );
+    }
     if (hasGlasses && !isPlayer && !isAdventurer && !isSuit && !hasBeard) {
       headParts.push(
         { geo: g.box, color: 0x1e293b, pos: [-0.040, 0.175, -0.108], scale: [0.048, 0.026, 0.010] },
@@ -748,11 +982,12 @@ export class CharacterFactory {
     head.add(headMesh);
 
     // ==================== 4. SLENDER FACETED ARMS, CRISP CUFFS & STYLIZED HANDS ====================
-    const hasLongSleeves = isSuit || isGang || isDoctor || isJogger;
+    const hasLongSleeves = (isSuit || isGang || isDoctor || isJogger || outfit === 'hoodie' || outfit === 'jacket' || outfit === 'henley') && !sleeveless;
     const upperArmColor = isDoctor ? 0xf1f5f9 : isSuit ? suitCol : isGang ? tintHex(finalShirt, 0.86) : finalShirt;
     const cuffColor = isSuit ? 0xf8fafc : tintHex(upperArmColor, 0.76);
 
     const upperArmGeo = createPaintedLoft(UPPER_ARM_RINGS, 10, (y) => {
+      if (sleeveless) return y > 0.03 ? tintHex(upperArmColor, 0.9) : finalSkin;
       if (hasLongSleeves) return upperArmColor;
       if (y > -0.128) return upperArmColor;
       if (y > -0.158) return tintHex(upperArmColor, 0.78); // Rolled short-sleeve cuff
@@ -797,6 +1032,12 @@ export class CharacterFactory {
         },
       ];
 
+      if (hasWatch && side === -1) {
+        lowerParts.push(
+          { geo: g.box, color: 0x1f2937, pos: [0, -0.205, 0], scale: [0.072 * limbScale, 0.016, 0.076 * limbScale] },
+          { geo: g.box, color: 0xcbd5e1, pos: [0, -0.205, -0.037 * limbScale], scale: [0.026, 0.016, 0.006] }
+        );
+      }
       const lowerMesh = mergeStylizedParts(lowerParts, this.bodyMat);
       elbow.add(lowerMesh);
 
@@ -813,12 +1054,15 @@ export class CharacterFactory {
     // ==================== 5. TALL SLENDER LEGS, CARGO POCKETS & SLEEK BOOTS ====================
     const hasCargo = isAdventurer || isGang || isWorker;
     const thighGeo = createPaintedLoft(THIGH_RINGS, 12, (y, front) => {
+      if (isDress) return finalSkin;
+      if (lowerSkin) return y > -0.165 ? finalPants : (y > -0.185 ? tintHex(finalPants, 0.8) : finalSkin);
       if (hasCargo && y < -0.315 && y > -0.405 && front > 0.25) return tintHex(finalPants, 0.76); // Knee patch
       return finalPants;
     });
 
     const shinGeo = createPaintedLoft(SHIN_RINGS, 12, (y) => {
       if (y < -0.270) return shoeColor; // Crisp boot collar / trouser cuff
+      if (isDress || lowerSkin) return y < -0.245 ? 0xf1f5f9 : finalSkin; // bare shin, white sock line
       return finalPants;
     });
 
