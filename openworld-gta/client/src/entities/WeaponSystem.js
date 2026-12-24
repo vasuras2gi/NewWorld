@@ -807,6 +807,24 @@ export class WeaponSystem {
       }
 
       // Flamethrower Fireball Collision & Ignition!
+      if (p.isFlameDmg && this.remoteTargets && this.onRemoteHit) {
+        // real players in the flames: report at most ~8 times a second per target, the server decides the damage
+        const rl = this.remoteTargets();
+        const now = performance.now();
+        for (let r = 0; r < rl.length; r++) {
+          const t = rl[r];
+          const dx = t.pos.x - p.pos.x, dz = t.pos.z - p.pos.z, dy = t.pos.y + 1 - p.pos.y;
+          if (dx * dx + dz * dz < 1.45 && Math.abs(dy) < 1.6) {
+            this._flameAt = this._flameAt || new Map();
+            if (now - (this._flameAt.get(t.sid) || 0) > 120) {
+              this._flameAt.set(t.sid, now);
+              this.onRemoteHit(t.sid, 'flamethrower', 'torso', 1);
+            }
+            p.isFlameDmg = false;
+            break;
+          }
+        }
+      }
       if (p.isFlameDmg) {
         if (npcManager) {
           for (let n = 0; n < npcManager.npcs.length; n++) {

@@ -122,6 +122,11 @@ await sleep(800);
 r = await m1.emit('hit', { t: m2.sid, w: 'katana', z: 'torso' }); ok(r.ok && r.dmg === 48, 'katana hit in reach: ' + JSON.stringify(r));
 r = await m1.emit('hit', { t: m3.sid, w: 'katana', z: 'torso' }); ok(!r.ok && r.error === 'range', 'katana cannot hit 12 m away');
 
+// --- flamethrower: short range only
+r = await m1.emit('hit', { t: m2.sid, w: 'flamethrower', z: 'torso' }); ok(r.ok && r.dmg === 11, 'flame touch: ' + JSON.stringify(r));
+await sleep(300);
+r = await m1.emit('hit', { t: m3.sid, w: 'flamethrower', z: 'head' }); ok(r.ok, 'flame reaches 12 m (16 m weapon range + slack): ' + JSON.stringify(r));
+
 // --- explosives: everyone in the blast, falloff, no friendly fire, shooter excluded, bad weapons refused
 const e1 = await player('bomber'); e1.at(500, 500);
 const near = await player('blastnear'); near.at(502, 500);

@@ -3,7 +3,7 @@ import { RULES } from './rules.js';
 
 const WEAPONS = JSON.parse(fs.readFileSync(new URL('./weapons.json', import.meta.url), 'utf8'));
 // area / damage-over-time weapons need their own server logic; until then only direct hits are accepted
-const DIRECT = new Set(['hitscan', 'sniper', 'melee']);
+const DIRECT = new Set(['hitscan', 'sniper', 'melee', 'flame']);
 const BLAST = { rpg: 13.5, grenade: 11 }; // weapon -> blast radius (m), same as the client
 
 // Server-authoritative combat. The server has no map geometry, so it cannot check line of sight: a client reports
@@ -40,7 +40,8 @@ export class Combat {
     if (s.gang && target.gang && s.gang.id === target.gang.id) return { ok: false, error: 'friendly' };
 
     // fire-rate budget: a small burst, refilled at 80% of the weapon's rate of fire (cheaters cannot out-shoot the weapon)
-    const refill = (now - s.tokAt) / (def.fireRate * 0.8);
+    // flames are reported per touch (client throttles to ~120 ms per target), not per trigger pull
+    const refill = (now - s.tokAt) / (def.type === 'flame' ? 100 : def.fireRate * 0.8);
     s.tokens = Math.min(RULES.HIT_BUCKET, s.tokens + refill);
     s.tokAt = now;
     if (s.tokens < 1) return { ok: false, error: 'rate' };

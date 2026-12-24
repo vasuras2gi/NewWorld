@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { io } from 'socket.io-client';
 import { useOnline } from '../entities/store/useOnline';
 import { tagColor } from './tagColor';
+import { VehicleFactory } from '../entities/VehicleFactory';
 
 // Multiplayer client. It is OPT-IN: nothing connects until the player logs in from the Online panel, so story mode
 // never touches the network. The server URL comes from VITE_SERVER_URL (dev falls back to localhost:5000).
@@ -203,10 +204,7 @@ export class NetworkManager {
     const legR = new THREE.Mesh(this.geo.leg, this.mat.pants); legR.position.set(0.14, 0.38, 0);
     const foot = new THREE.Group();
     foot.add(body, head, visor, legL, legR);
-    const car = new THREE.Group();
-    const cb = new THREE.Mesh(this.geo.car, bodyMat); cb.position.y = 0.65;
-    const cc = new THREE.Mesh(this.geo.cabin, this.mat.cabin); cc.position.set(0, 1.25, -0.2);
-    car.add(cb, cc);
+    const car = new THREE.Group(); // the real vehicle model is built the first time this player drives (lazy)
     car.visible = false;
     const tex = this._tagTexture(name, tag);
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
@@ -325,6 +323,12 @@ export class NetworkManager {
       let dr = a.try - g.rotation.y;
       dr = Math.atan2(Math.sin(dr), Math.cos(dr));
       g.rotation.y += dr * k;
+      if (a.inCar && !a.carBuilt) {
+        a.carBuilt = true;
+        const model = VehicleFactory.createVehicle('sports', tagColor(a.tag), { sharedLights: true });
+        model.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+        a.car.add(model);
+      }
       a.foot.visible = !a.inCar;
       a.car.visible = a.inCar;
       // a downed player lies flat on the ground
