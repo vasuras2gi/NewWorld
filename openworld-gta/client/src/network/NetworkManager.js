@@ -3,6 +3,7 @@ import { io } from 'socket.io-client';
 import { useOnline } from '../entities/store/useOnline';
 import { tagColor } from './tagColor';
 import { VehicleFactory } from '../entities/VehicleFactory';
+import { CharacterFactory } from '../entities/CharacterFactory';
 
 // Multiplayer client. It is OPT-IN: nothing connects until the player logs in from the Online panel, so story mode
 // never touches the network. The server URL comes from VITE_SERVER_URL (dev falls back to localhost:5000).
@@ -196,14 +197,17 @@ export class NetworkManager {
 
   _makeAvatar(sid, name, tag) {
     const group = new THREE.Group();
-    const bodyMat = this._bodyMat(tag);
-    const body = new THREE.Mesh(this.geo.body, bodyMat); body.position.y = 1.18;
-    const head = new THREE.Mesh(this.geo.head, this.mat.skin); head.position.y = 1.78;
-    const visor = new THREE.Mesh(this.geo.visor, this.mat.visor); visor.position.set(0, 1.8, -0.16);
-    const legL = new THREE.Mesh(this.geo.leg, this.mat.pants); legL.position.set(-0.14, 0.38, 0);
-    const legR = new THREE.Mesh(this.geo.leg, this.mat.pants); legR.position.set(0.14, 0.38, 0);
+    // a real sculpted character in the gang's colour (procedurally animated below), not a capsule
+    let h = 0; for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+    const SKIN = [0xf1c29b, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac];
+    const HAIR = [0x1c1614, 0x3b2618, 0x6b4423, 0x111111, 0xa0522d];
+    const rig = CharacterFactory.createHumanoid({
+      role: 'npc', gender: 'male', job: 'citizen',
+      shirtColor: tag ? tagColor(tag) : 0x64748b, pantsColor: 0x1f2937,
+      skinColor: SKIN[h % SKIN.length], hairColor: HAIR[(h >> 3) % HAIR.length],
+    });
     const foot = new THREE.Group();
-    foot.add(body, head, visor, legL, legR);
+    foot.add(rig.group);
     const car = new THREE.Group(); // the real vehicle model is built the first time this player drives (lazy)
     car.visible = false;
     const tex = this._tagTexture(name, tag);
@@ -212,7 +216,7 @@ export class NetworkManager {
     group.add(foot, car, sprite);
     group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     this.scene.add(group);
-    const a = { sid, name, tag, group, foot, car, sprite, tx: 0, ty: 0, tz: 0, try: 0, fresh: true, inCar: false, bob: Math.random() * 6 };
+    const a = { sid, name, tag, group, foot, car, sprite, rig, tx: 0, ty: 0, tz: 0, try: 0, fresh: true, inCar: false, bob: Math.random() * 6 };
     this.remote.set(sid, a);
     return a;
   }
@@ -264,6 +268,7 @@ export class NetworkManager {
     if (!a) return;
     this.scene.remove(a.group);
     a.sprite.material.dispose(); // the texture is cached and shared
+    if (a.rig) a.rig.group.traverse((m) => { if (m.isMesh && m.geometry) m.geometry.dispose(); }); // per-character geometry; the material is shared
     this.remote.delete(sid);
   }
 
@@ -336,10 +341,17 @@ export class NetworkManager {
       a.lie = (a.lie || 0) + (lie - (a.lie || 0)) * k;
       a.foot.rotation.x = -a.lie * 1.5;
       if (a.dead) { a.foot.position.y = 0.25 * a.lie; a.sprite.visible = false; continue; }
-      if (!a.inCar) { // little walk bob while moving
+      if (!a.inCar && a.rig) { // procedural walk / run cycle, eased in and out
         const moving = dx * dx + dz * dz > 0.002;
-        a.bob += delta * (a.sprint ? 14 : 9);
-        a.foot.position.y = moving ? Math.abs(Math.sin(a.bob)) * 0.05 : 0;
+        a.walk = (a.walk || 0) + ((moving ? 1 : 0) - (a.walk || 0)) * Math.min(1, delta * 8);
+        a.bob += delta * (a.sprint ? 11 : 7.5);
+        const w = a.walk, amp = (a.sprint ? 0.85 : 0.55) * w, sn = Math.sin(a.bob);
+        const r = a.rig;
+        r.leftLeg.rotation.x = sn * amp; r.rightLeg.rotation.x = -sn * amp;
+        r.lKnee.rotation.x = Math.max(0, -sn) * amp * 1.1; r.rKnee.rotation.x = Math.max(0, sn) * amp * 1.1;
+        r.leftArm.rotation.x = -sn * amp * 0.8; r.rightArm.rotation.x = sn * amp * 0.8;
+        r.lElbow.rotation.x = -0.25 * w - 0.1; r.rElbow.rotation.x = -0.25 * w - 0.1;
+        a.foot.position.y = Math.abs(Math.cos(a.bob)) * 0.04 * w;
       }
       if (cam) { // name tags fade out with distance
         const d2 = (cam.x - g.position.x) ** 2 + (cam.z - g.position.z) ** 2;

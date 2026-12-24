@@ -292,6 +292,15 @@ export class CharacterFactory {
       roughness: 0.80,
       metalness: 0.04,
     });
+    // cinematic rim light: a soft cool edge on every character so people read clearly against busy streets
+    this.bodyMat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        `#include <dithering_fragment>
+        float rimF = 1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
+        gl_FragColor.rgb += vec3(0.80, 0.88, 1.0) * pow(rimF, 3.0) * 0.14;`
+      );
+    };
 
     const pelvisMale = createPaintedLoft([
       { y: -0.115, rx: 0.010, rz: 0.010, shade: 0.76 },
@@ -300,7 +309,7 @@ export class CharacterFactory {
       { y:  0.060, rx: 0.138, rz: 0.096, oz: 0.004, shade: 1.00 },
       { y:  0.100, rx: 0.128, rz: 0.088, shade: 0.92 },
       { y:  0.115, rx: 0.010, rz: 0.010, shade: 0.82 },
-    ], 10);
+    ], 14);
 
     const pelvisFemale = createPaintedLoft([
       { y: -0.115, rx: 0.010, rz: 0.010, shade: 0.76 },
@@ -309,13 +318,13 @@ export class CharacterFactory {
       { y:  0.060, rx: 0.142, rz: 0.098, oz: 0.006, shade: 0.98 },
       { y:  0.100, rx: 0.122, rz: 0.084, shade: 0.92 },
       { y:  0.115, rx: 0.010, rz: 0.010, shade: 0.82 },
-    ], 10);
+    ], 14);
 
     const neckGeo = createPaintedLoft([
       { y: -0.055, rx: 0.052, rz: 0.052, shade: 0.86 },
       { y:  0.010, rx: 0.042, rz: 0.044, shade: 0.94 },
       { y:  0.072, rx: 0.046, rz: 0.048, shade: 0.88 },
-    ], 8);
+    ], 10);
 
     // Sculpted Hair Cranium Dome (Pairs with jagged nape spikes & front swept fringe!)
     const hairShellGeo = createPaintedLoft([
@@ -324,7 +333,7 @@ export class CharacterFactory {
       { y: 0.262, rx: 0.104, rz: 0.114, oz: 0.008, shade: 1.06 },
       { y: 0.296, rx: 0.064, rz: 0.072, oz: 0.006, shade: 1.04 },
       { y: 0.308, rx: 0.010, rz: 0.010, oz: 0.006, shade: 0.98 },
-    ], 10);
+    ], 14);
 
     // Stylized Tapered Quaternius Open Hand Blade
     const handPalmGeo = createPaintedLoft([
@@ -340,10 +349,10 @@ export class CharacterFactory {
       { y: -0.382, rx: 0.050, rz: 0.116, oz: -0.044, frontFlat: 0.14, shade: 0.96 },
       { y: -0.348, rx: 0.045, rz: 0.088, oz: -0.022, shade: 1.02 },
       { y: -0.320, rx: 0.044, rz: 0.050, oz:  0.004, shade: 0.95 },
-    ], 8);
+    ], 10);
 
-    const backpackBodyGeo = createPaintedLoft(BACKPACK_RINGS, 8);
-    const beardShellGeo = createPaintedLoft(BEARD_RINGS, 10);
+    const backpackBodyGeo = createPaintedLoft(BACKPACK_RINGS, 12);
+    const beardShellGeo = createPaintedLoft(BEARD_RINGS, 14);
 
     this.geos = {
       pelvisMale,
@@ -486,7 +495,7 @@ export class CharacterFactory {
     const stripeDark = tintHex(finalShirt, 0.84);
     const stripeLight = tintHex(finalShirt, 1.08);
 
-    const torsoGeo = createPaintedLoft(torsoRings, 12, (y, front, sx) => {
+    const torsoGeo = createPaintedLoft(torsoRings, 16, (y, front, sx) => {
       const absX = Math.abs(sx);
 
       if (isSuit) {
@@ -632,7 +641,7 @@ export class CharacterFactory {
 
     const headScale = isFemale ? 0.96 : 1.04;
     const irisCol = [0x4a2f1c, 0x3b5f8a, 0x3f6b45, 0x7a5a2a][Math.abs((finalShirt | 0) ^ (finalHair | 0) ^ (finalSkin | 0)) % 4];
-    const headGeo = createPaintedLoft(HEAD_RINGS, 10, () => finalSkin);
+    const headGeo = createPaintedLoft(HEAD_RINGS, 14, () => finalSkin);
 
     const headParts = [
       { geo: g.neckGeo, color: finalSkin, scale: [isFemale ? 0.88 : 1.0, 1.0, isFemale ? 0.88 : 1.0] },
@@ -743,14 +752,14 @@ export class CharacterFactory {
     const upperArmColor = isDoctor ? 0xf1f5f9 : isSuit ? suitCol : isGang ? tintHex(finalShirt, 0.86) : finalShirt;
     const cuffColor = isSuit ? 0xf8fafc : tintHex(upperArmColor, 0.76);
 
-    const upperArmGeo = createPaintedLoft(UPPER_ARM_RINGS, 6, (y) => {
+    const upperArmGeo = createPaintedLoft(UPPER_ARM_RINGS, 10, (y) => {
       if (hasLongSleeves) return upperArmColor;
       if (y > -0.128) return upperArmColor;
       if (y > -0.158) return tintHex(upperArmColor, 0.78); // Rolled short-sleeve cuff
       return finalSkin; // Clean bare arm below short sleeve
     });
 
-    const forearmGeo = createPaintedLoft(FOREARM_RINGS, 6, (y) => {
+    const forearmGeo = createPaintedLoft(FOREARM_RINGS, 10, (y) => {
       if (!hasLongSleeves) return finalSkin;
       if (y < -0.232) return finalSkin;
       if (y < -0.192) return cuffColor; // Crisp white suit shirt cuff peeking out!
@@ -803,12 +812,12 @@ export class CharacterFactory {
 
     // ==================== 5. TALL SLENDER LEGS, CARGO POCKETS & SLEEK BOOTS ====================
     const hasCargo = isAdventurer || isGang || isWorker;
-    const thighGeo = createPaintedLoft(THIGH_RINGS, 8, (y, front) => {
+    const thighGeo = createPaintedLoft(THIGH_RINGS, 12, (y, front) => {
       if (hasCargo && y < -0.315 && y > -0.405 && front > 0.25) return tintHex(finalPants, 0.76); // Knee patch
       return finalPants;
     });
 
-    const shinGeo = createPaintedLoft(SHIN_RINGS, 8, (y) => {
+    const shinGeo = createPaintedLoft(SHIN_RINGS, 12, (y) => {
       if (y < -0.270) return shoeColor; // Crisp boot collar / trouser cuff
       return finalPants;
     });
