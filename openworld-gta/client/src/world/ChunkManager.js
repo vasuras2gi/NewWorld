@@ -2,6 +2,7 @@ import { DestructionSystem } from "./DestructionSystem";
 import * as THREE from "three";
 import { TextureFactory } from "./TextureFactory";
 import { mergeColoredParts } from "../utils/GeometryMerger";
+import { applyArchWeathering } from "./ArchWeathering";
 import { createFacadeMaterial } from "./FacadeMaterial";
 import { getDistrict, getTown, getTerrainHeight, ROAD_CONFIG, WORLD_BOUNDS, riverInfluence, getMountainTown, MOUNTAIN_TOWNS } from "./Terrain";
 import { slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutBlock, meerutLandmarks, cityClutter, realismDetails, boundaryWalls, parkourExtras } from "./DistrictBuilders";
@@ -110,6 +111,8 @@ export class ChunkManager {
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     });
+
+    applyArchWeathering(this.archMat);
 
     this.lampMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -468,14 +471,14 @@ export class ChunkManager {
     const colors = new Float32Array(pos.count * 3);
 
     const districtPalette = {
-      park: [0.34, 0.72, 0.38],
+      park: [0.27, 0.46, 0.15],
       civic: [0.30, 0.29, 0.27],
       mall: [0.27, 0.28, 0.30],
       cyberpunk: [0.16, 0.18, 0.26],
-      hills: [0.42, 0.66, 0.36],
+      hills: [0.31, 0.43, 0.16],
       mountains: [0.36, 0.40, 0.44],
       jungle: [0.12, 0.42, 0.18],
-      forest: [0.26, 0.46, 0.24],
+      forest: [0.17, 0.31, 0.12],
       industrial: [0.22, 0.23, 0.24],
       grove: [0.62, 0.58, 0.50],
       downtown: [0.24, 0.25, 0.27], // weathered concrete (vertex colours are linear: 0.6 read as near-white)

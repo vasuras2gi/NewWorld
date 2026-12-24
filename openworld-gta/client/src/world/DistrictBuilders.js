@@ -33,12 +33,20 @@ function helpers(ctx) {
 // ------------------------------------------------------------------------------------
 //  FAVELA / SLUMS  - patchwork stacked shacks, tin roofs, water tanks, laundry, power lines
 // ------------------------------------------------------------------------------------
+const shadeC = (c, f) => {
+  const r = Math.min(255, Math.round(((c >> 16) & 255) * f)), g = Math.min(255, Math.round(((c >> 8) & 255) * f)), b = Math.min(255, Math.round((c & 255) * f));
+  return (r << 16) | (g << 8) | b;
+};
+
 export function slumBlock(ctx, lx, lz, seed) {
   const rnd = makeRng(seed);
   const { p, worldX, worldZ, clear, height } = ctx;
   const { B, D, G, C, solid } = helpers(ctx);
-  const pal = [0x0ea5a5, 0xe11d74, 0xd97706, 0x84cc16, 0xb45309, 0x94a3b8, 0x7c3aed, 0xf97316, 0x64748b, 0xdc2626, 0x38bdf8, 0xfacc15];
-  const roofs = [0x9a3412, 0x475569, 0x1d4ed8, 0x78716c, 0x0f766e, 0x7f1d1d];
+  // weathered paint / plaster instead of neon: the saturated colours live on doors, shutters and laundry only
+  const pal = [0xc9b79c, 0xb08968, 0x8fa3a0, 0xc97b63, 0xa7a58f, 0xd4b483, 0x8d9db6, 0xb5655a, 0x9aa88a, 0xcfc3ad, 0xbfa58a, 0x9b8f86];
+  const accent = [0x0e7490, 0xb91c1c, 0xca8a04, 0x15803d, 0x1d4ed8, 0xea580c, 0x7c3aed];
+  const cloth = [0xe11d74, 0xfacc15, 0x38bdf8, 0xffffff, 0xf97316, 0x84cc16];
+  const roofs = [0x9a3412, 0x6b7280, 0x3b5a7a, 0x78716c, 0x4d7c6f, 0x7f2d2d, 0x8a6b3c];
   const placed = [];
   const n = 3 + Math.floor(rnd() * 3);
 
@@ -56,32 +64,95 @@ export function slumBlock(ctx, lx, lz, seed) {
     const y = height(wx, wz);
     const h = 2.6 + rnd() * 3.6;
     const wall = pick(rnd, pal);
+    const trim = shadeC(wall, 0.72);
+    const ac = pick(rnd, accent);
+    const fz = z - d / 2; // front face (-z)
     B(0x57534e, x, y - 1.2, z, w + 0.1, 3.4, d + 0.1); // foundation hides the slope gap
     B(wall, x, y + h / 2, z, w, h, d);
+    B(shadeC(wall, 0.62), x, y + 0.28, z, w + 0.06, 0.56, d + 0.06); // damp, darker plinth
+    // exposed brick where the plaster fell off (front + side)
+    if (rnd() > 0.35) B(0xa4553f, x + (rnd() - 0.5) * w * 0.4, y + h * (0.35 + rnd() * 0.25), fz - 0.015, 0.9 + rnd() * 1.1, 0.7 + rnd() * 0.9, 0.04);
+    if (rnd() > 0.5) B(0xa4553f, x + w / 2 + 0.015, y + h * 0.4, z + (rnd() - 0.5) * d * 0.4, 0.04, 0.8 + rnd(), 1.0 + rnd());
+    // corner pilasters + roofline band
+    for (const sx of [-1, 1]) B(trim, x + sx * (w / 2 - 0.1), y + h / 2, fz - 0.03, 0.22, h, 0.12);
+    B(trim, x, y + h - 0.12, fz - 0.04, w + 0.12, 0.24, 0.12);
     let top = y + h;
     let tw = w;
     let td = d;
+    let upper = false;
 
     if (rnd() > 0.45) {
       const h2 = 2.2 + rnd() * 2.0;
       tw = w * (0.7 + rnd() * 0.25);
       td = d * (0.7 + rnd() * 0.25);
-      B(pick(rnd, pal), x + (rnd() - 0.5) * (w - tw), top + h2 / 2, z + (rnd() - 0.5) * (d - td), tw, h2, td);
+      const uw = pick(rnd, pal);
+      const ux = x + (rnd() - 0.5) * (w - tw), uz = z + (rnd() - 0.5) * (d - td);
+      B(uw, ux, top + h2 / 2, uz, tw, h2, td);
+      B(shadeC(uw, 0.72), ux, top + h2 - 0.1, uz - td / 2 - 0.03, tw + 0.1, 0.2, 0.1);
+      // upper-storey window + a slab balcony with a pipe railing
+      const bz = uz - td / 2;
+      G(rnd() > 0.5 ? 0xfde68a : 0x7dd3fc, ux - tw * 0.22, top + h2 * 0.58, bz - 0.05, 0.75, 0.75, 0.05);
+      B(trim, ux - tw * 0.22, top + h2 * 0.58, bz - 0.03, 0.95, 0.95, 0.04);
+      B(0x78716c, ux + tw * 0.2, top + 0.06, bz - 0.5, Math.min(tw * 0.45, 2.2), 0.14, 1.0);
+      D(0x44403c, ux + tw * 0.2, top + 0.6, bz - 0.98, Math.min(tw * 0.45, 2.2), 0.05, 0.05);
+      for (let k = -1; k <= 1; k += 1) D(0x44403c, ux + tw * 0.2 + k * Math.min(tw * 0.2, 1.0), top + 0.35, bz - 0.98, 0.05, 0.6, 0.05);
       top += h2;
+      upper = true;
+      D(pick(rnd, cloth), ux + tw * 0.2, top - h2 + 0.55, bz - 0.99, 0.9, 0.55, 0.03); // laundry over the railing
     }
-    // corrugated tin roof (tilted)
-    B(pick(rnd, roofs), x, top + 0.16, z, tw + 0.8, 0.2, td + 0.8, [0.06, 0, (rnd() - 0.5) * 0.18]);
-    // door + windows (dark, with warm glow)
-    D(0x1c1917, x, y + 1.0, z - d / 2 - 0.04, 0.9, 2.0, 0.08);
-    G(rnd() > 0.5 ? 0xfde68a : 0x7dd3fc, x + w * 0.28, y + h * 0.62, z - d / 2 - 0.05, 0.8, 0.7, 0.06);
-    if (w > 4.8) G(0xfde68a, x - w * 0.28, y + h * 0.62, z - d / 2 - 0.05, 0.8, 0.7, 0.06);
-    // graffiti panel
-    if (rnd() > 0.7) G(pick(rnd, [0xff2d95, 0x39ff14, 0x00e5ff, 0xffe600]), x + w / 2 + 0.05, y + 1.8, z, 0.06, 1.1, d * 0.6);
+
+    // roof: corrugated tin sheets with ribs, overhang and a rusty patch
+    const rc = pick(rnd, roofs);
+    const rrot = [0.06, 0, (rnd() - 0.5) * 0.18];
+    B(rc, x, top + 0.16, z, tw + 0.8, 0.2, td + 0.8, rrot);
+    for (let k = -Math.floor(tw / 0.6) / 2; k <= Math.floor(tw / 0.6) / 2; k += 1) D(shadeC(rc, 0.85), x + k * 0.6, top + 0.3, z, 0.07, 0.07, td + 0.8, rrot);
+    if (rnd() > 0.5) B(0x8a4b2a, x + (rnd() - 0.5) * tw * 0.5, top + 0.275, z + (rnd() - 0.5) * td * 0.4, 1.1, 0.03, 1.0, rrot); // rust patch
+    // stones / tyres holding the sheets down
+    for (let k = 0; k < 3; k++) C(p.cyl, 0x1c1917, x + (rnd() - 0.5) * tw * 0.8, top + 0.4, z + (rnd() - 0.5) * td * 0.8, 0.55, 0.22, 0.55, null, ctx.detail);
+
+    // door: frame, leaf, step and a small awning
+    const dx = x + (rnd() - 0.5) * w * 0.3;
+    B(trim, dx, y + 1.05, fz - 0.03, 1.15, 2.1, 0.08);
+    D(ac, dx, y + 1.0, fz - 0.07, 0.9, 2.0, 0.06);
+    D(0xfde68a, dx + 0.3, y + 1.0, fz - 0.11, 0.06, 0.06, 0.04); // handle
+    B(0x78716c, dx, y + 0.08, fz - 0.38, 1.5, 0.16, 0.7);
+    if (rnd() > 0.5) B(pick(rnd, roofs), dx, y + 2.35, fz - 0.45, 1.7, 0.08, 1.0, [0.22, 0, 0]);
+
+    // windows: frame + sill + glass + (often) shutters and a grille
+    const wxs = w > 4.8 ? [-0.3, 0.3] : [dx > x ? -0.3 : 0.3];
+    for (const wf of wxs) {
+      const wxp = x + w * wf;
+      if (Math.abs(wxp - dx) < 1.2) continue;
+      const wy = y + h * 0.62;
+      B(trim, wxp, wy, fz - 0.03, 1.05, 0.95, 0.08);
+      G(rnd() > 0.5 ? 0xfde68a : 0x7dd3fc, wxp, wy, fz - 0.07, 0.78, 0.68, 0.04);
+      B(0xd6d3d1, wxp, wy - 0.52, fz - 0.14, 1.2, 0.08, 0.28);
+      D(0x1c1917, wxp, wy, fz - 0.1, 0.04, 0.7, 0.03);
+      D(0x1c1917, wxp, wy, fz - 0.1, 0.8, 0.04, 0.03);
+      if (rnd() > 0.45) for (const s of [-1, 1]) D(ac, wxp + s * 0.62, wy, fz - 0.1, 0.42, 0.86, 0.05, [0, s * 0.5, 0]);
+    }
+    // side wall: drainpipe, split AC unit, meter box, cables
+    if (rnd() > 0.4) D(0x57534e, x + w / 2 + 0.07, y + h / 2, z + d * 0.3, 0.1, h, 0.1);
+    if (rnd() > 0.45) {
+      D(0xe5e7eb, x - w / 2 - 0.2, y + h * 0.55, z + (rnd() - 0.5) * d * 0.5, 0.4, 0.34, 0.8);
+      C(p.cyl, 0x4b5563, x - w / 2 - 0.42, y + h * 0.55, z, 0.3, 0.04, 0.3, [0, 0, Math.PI / 2], ctx.detail);
+    }
+    if (rnd() > 0.5) D(0x6b7280, x + w * 0.35, y + 1.5, fz - 0.1, 0.3, 0.42, 0.14);
+    if (rnd() > 0.5) D(0x111827, x, y + h * 0.82, fz - 0.2, w * 1.1, 0.035, 0.035, [0, 0, (rnd() - 0.5) * 0.12]);
+    // front clutter
+    const cl = rnd();
+    if (cl < 0.25) { B(0x1d4ed8, x + w * 0.38, y + 0.55, fz - 0.7, 0.7, 1.1, 0.7); D(0x93c5fd, x + w * 0.38, y + 1.15, fz - 0.7, 0.6, 0.06, 0.6); } // water drum
+    else if (cl < 0.5) { D(0x78350f, x - w * 0.38, y + 0.3, fz - 0.6, 0.9, 0.6, 0.5); D(0x15803d, x - w * 0.38, y + 0.8, fz - 0.6, 0.5, 0.45, 0.5); } // crate with plant
+    else if (cl < 0.7) { D(0xdc2626, x + w * 0.35, y + 0.28, fz - 0.55, 0.5, 0.56, 0.5); D(0xdc2626, x + w * 0.35 + 0.55, y + 0.28, fz - 0.55, 0.5, 0.56, 0.5); } // plastic stools
+
+    // unfinished top: rebar poking out
+    if (!upper && rnd() > 0.55) for (const sx of [-1, 1]) for (const sz of [-1, 1]) D(0x44403c, x + sx * (w / 2 - 0.2), top + 0.9, z + sz * (d / 2 - 0.2), 0.05, 1.7, 0.05);
 
     // rooftop clutter
     const rr = rnd();
     if (rr < 0.35) {
       C(p.cyl, 0x1d4ed8, x + tw * 0.25, top + 1.0, z, 1.5, 1.7, 1.5, null, ctx.arch); // water tank
+      C(p.cyl, 0x1e40af, x + tw * 0.25, top + 1.9, z, 1.56, 0.1, 1.56, null, ctx.arch); // lid rim
       B(0x44403c, x + tw * 0.25, top + 0.45, z, 1.6, 0.5, 1.6);
     } else if (rr < 0.6) {
       C(p.cyl, 0xe5e7eb, x - tw * 0.2, top + 0.65, z + td * 0.15, 1.3, 0.2, 1.3, [0.5, 0, 0.3]); // sat dish
@@ -89,8 +160,8 @@ export function slumBlock(ctx, lx, lz, seed) {
     } else if (rr < 0.8) {
       B(0x78350f, x, top + 0.9, z, 0.2, 1.8, 0.2);
       B(0x78350f, x, top + 1.6, z, 1.8, 0.12, 0.12);
-      D(pick(rnd, pal), x + 0.5, top + 1.2, z, 0.9, 0.5, 0.05); // laundry
-      D(pick(rnd, pal), x - 0.4, top + 1.15, z, 0.6, 0.7, 0.05);
+      D(pick(rnd, cloth), x + 0.5, top + 1.2, z, 0.9, 0.5, 0.05); // laundry
+      D(pick(rnd, cloth), x - 0.4, top + 1.15, z, 0.6, 0.7, 0.05);
     } else {
       G(0xff7a1a, x + w * 0.3, top + 0.3, z + td * 0.3, 0.5, 0.5, 0.5); // roof barrel fire
     }
@@ -1106,7 +1177,7 @@ export function realismDetails(ctx, lx, lz, seed, district) {
 // ------------------------------------------------------------------------------------
 const WALL_STYLE = {
   meerut: { h: 1.9, col: 0xe7d9b8, cap: 0x9a3412, pillar: 0xd6c39a, p: 0.55 },
-  slums: { h: 2.2, col: 0x0ea5a5, cap: 0x475569, pillar: 0x64748b, p: 0.5, vary: [0x0ea5a5, 0xe11d74, 0xd97706, 0x94a3b8, 0x7c3aed] },
+  slums: { h: 2.2, col: 0x8a8f86, cap: 0x475569, pillar: 0x64748b, p: 0.5, vary: [0x9a8f7e, 0x8a6f5a, 0x7d8f8c, 0xa9714f, 0x8b93a0, 0x6f7f6a] },
   industrial: { h: 2.4, col: 0x6b7280, cap: 0x1f2937, pillar: 0x4b5563, p: 0.6, mesh: true },
   cyberpunk: { h: 1.15, col: 0x1e293b, cap: 0x22d3ee, pillar: 0x0f172a, p: 0.4, glow: true },
   desert: { h: 1.6, col: 0xd9b382, cap: 0xb98f5f, pillar: 0xc9a06c, p: 0.5 },

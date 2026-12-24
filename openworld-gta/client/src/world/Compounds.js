@@ -105,6 +105,22 @@ export function buildCompound(kind, ctx, spawnEnterable, cx, cz) {
     const wall = (x0, x1, z0, z1) => {
       const cxm = (x0 + x1) / 2, czm = (z0 + z1) / 2, w = Math.abs(x1 - x0) + (x0 === x1 ? T : 0), d = Math.abs(z1 - z0) + (z0 === z1 ? T : 0);
       block(STONE, cxm, czm, w, d, WH);
+      {
+        // masonry detailing: battered plinth, string course, arrow slits, machicolation corbels under the parapet
+        B(STONE_D, cxm, cy + 0.8, czm, w + 0.7, 1.6, d + 0.7);
+        B(0xb3b9c3, cxm, cy + WH * 0.56, czm, w + 0.18, 0.28, d + 0.18);
+        B(0x7b818c, cxm, cy + WH - 0.05, czm, w + 0.5, 0.3, d + 0.5);
+        const hz = z0 === z1, ln = hz ? w : d, os = hz ? Math.sign(czm) || 1 : Math.sign(cxm) || 1;
+        for (let t = -ln / 2 + 3; t < ln / 2 - 1; t += 5.2) {
+          const sxp = hz ? cxm + t : cxm + os * (T / 2 + 0.05), szp = hz ? czm + os * (T / 2 + 0.05) : czm + t;
+          D(0x1c1917, sxp, cy + 5.0, szp, hz ? 0.32 : 0.1, 1.5, hz ? 0.1 : 0.32);
+          D(0x57534e, sxp, cy + 5.0, szp - (hz ? 0 : 0), hz ? 0.7 : 0.06, 1.9, hz ? 0.06 : 0.7);
+        }
+        for (let t = -ln / 2 + 1.2; t < ln / 2; t += 2.6) {
+          const mx = hz ? cxm + t : cxm + os * (T / 2 + 0.2), mz = hz ? czm + os * (T / 2 + 0.2) : czm + t;
+          D(0x858b96, mx, cy + WH - 0.55, mz, 0.7, 0.8, 0.7);
+        }
+      }
       const horiz = z0 === z1, len = horiz ? w : d;
       for (let t = -len / 2 + 1.2; t < len / 2; t += 2.6) {
         for (const side of [-1, 1]) {
@@ -122,6 +138,12 @@ export function buildCompound(kind, ctx, spawnEnterable, cx, cz) {
     solid(0, E, 6.2, T / 2 + 0.1, cy + WH + 1.0, cy + 5.6);
     // drawbridge + torches + banners
     B(0x78350f, 0, cy + 0.12, E + 5, 8.6, 0.26, 10);
+    // raised portcullis: iron grid hanging in the top of the gate arch + heavy lintel stones
+    for (let t = -5.2; t <= 5.2; t += 0.8) D(0x292524, t, cy + 7.6, E + 0.3, 0.12, 4.0, 0.12);
+    for (let k = 0; k < 3; k++) D(0x292524, 0, cy + 6.0 + k * 1.5, E + 0.3, 11.0, 0.14, 0.14);
+    for (let t = -5.2; t <= 5.2; t += 0.8) D(0x292524, t, cy + 5.45, E + 0.3, 0.1, 0.5, 0.1);
+    for (let k = -5; k <= 5; k++) B(k % 2 ? 0x8b919b : 0xa1a7b1, k * 1.2, cy + WH + 0.5, E + 1.25, 1.18, 1.0, 0.25);
+    for (let i = 0; i < 6; i++) D(0x5b3a1e, -3.6 + i * 1.44, cy + 0.3, E + 5, 1.34, 0.05, 9.8); // drawbridge planks
     for (const s of [-1, 1]) {
       G(0xc2410c, s * 4.6, cy + 3.6, E + 1.4, 0.3, 0.5, 0.3);
       B(0x57534e, s * 4.6, cy + 2.6, E + 1.4, 0.2, 2.6, 0.2);
@@ -135,6 +157,14 @@ export function buildCompound(kind, ctx, spawnEnterable, cx, cz) {
       arch.push({ geo: p.roofPyramid, color: 0x7f1d1d, pos: [sx * E, cy + 19.6, sz * E], scale: [10.0, 6.0, 10.0] });
       G(0xb7791f, sx * E, cy + 11, sz * E + sz * 4.35, 0.5, 1.1, 0.1);
       G(0xb7791f, sx * E + sx * 4.35, cy + 11, sz * E, 0.1, 1.1, 0.5);
+      // stone bands, outward arrow slits, flag on the spire
+      for (const by of [4.5, 12.5]) Cy(0x7b818c, sx * E, cy + by, sz * E, 9.0, 0.4);
+      for (let a = 0; a < 8; a++) {
+        const an = a * Math.PI / 4 + 0.39;
+        D(0x1c1917, sx * E + Math.cos(an) * 4.35, cy + 8.2, sz * E + Math.sin(an) * 4.35, 0.18, 1.6, 0.18, [0, -an, 0]);
+      }
+      B(0x44403c, sx * E, cy + 24.4, sz * E, 0.1, 3.2, 0.1);
+      B(0xb91c1c, sx * E + 0.95, cy + 25.3, sz * E, 1.8, 1.0, 0.05);
     }
     // great keep
     block(0x8b8f98, 0, -8, 20, 18, 21);
@@ -146,6 +176,18 @@ export function buildCompound(kind, ctx, spawnEnterable, cx, cz) {
     for (let t = -9; t <= 9; t += 2.4) for (const zz of [-17, 1]) D(0xb6bcc6, t, cy + 21.6, zz + (zz < -8 ? 0.3 : -0.3), 1.1, 1.2, 1.1);
     for (let f = 0; f < 3; f++) for (let k = -6; k <= 6; k += 4) G(0xb7791f, k, cy + 5 + f * 6, 1.07, 0.7, 1.3, 0.1);
     B(0x44403c, 0, cy + 2.2, 1.3, 4.0, 4.4, 0.3); // keep door
+    // keep: buttresses, window frames & sills, door arch with iron studs, hanging banners, string courses
+    for (const bx of [-8.6, 8.6]) { B(STONE_D, bx, cy + 9, 1.45, 1.4, 18, 0.9); B(0x7b818c, bx, cy + 18.2, 1.45, 1.7, 0.4, 1.2); }
+    for (const sd of [-1, 1]) for (const bz of [-14, -8, -2]) { B(STONE_D, sd * 10.4, cy + 8, bz, 0.9, 16, 1.2); B(0x7b818c, sd * 10.4, cy + 16.2, bz, 1.2, 0.4, 1.5); }
+    for (const by of [7.5, 14.5]) B(0xb3b9c3, 0, cy + by, -8, 20.5, 0.35, 18.5);
+    for (let f = 0; f < 3; f++) for (let k = -6; k <= 6; k += 4) {
+      B(0x57534e, k, cy + 5 + f * 6, 1.02, 1.15, 1.75, 0.08);
+      B(0xc8ced8, k, cy + 4.1 + f * 6, 1.25, 1.6, 0.18, 0.5);
+      D(0x1c1917, k, cy + 5 + f * 6, 1.12, 0.06, 1.3, 0.05);
+    }
+    B(0x57534e, 0, cy + 4.7, 1.35, 4.8, 0.7, 0.4);
+    for (const sx of [-1, 1]) { B(0x57534e, sx * 2.5, cy + 2.4, 1.35, 0.7, 4.8, 0.4); for (let k = 0; k < 4; k++) D(0x292524, sx * 1.0, cy + 0.8 + k * 0.95, 1.5, 0.16, 0.16, 0.1); }
+    for (const sx of [-1, 1]) B(0x991b1b, sx * 5.2, cy + 10.5, 1.12, 1.6, 4.2, 0.08);
     // keep steps (climbable)
     for (let i = 0; i < 4; i++) { block(0x9ca3af, 0, 2.6 + i * 0.0 + (3 - i) * 0.9, 9 - i * 1.2, 1.2, 0.5 * (i + 1)); }
     // courtyard: well, stalls, crates, cannon, hay
