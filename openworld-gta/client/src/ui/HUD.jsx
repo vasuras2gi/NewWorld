@@ -17,6 +17,14 @@ const IS_TOUCH = (() => {
 })();
 const AnimationStudio = IS_TOUCH ? null : lazy(() => import("./AnimationStudio.jsx"));
 
+const BTN = { padding: "3px 9px", background: "rgba(15,23,42,0.72)", color: "#e2e8f0", border: "1px solid rgba(148,163,184,0.35)", borderRadius: 999, cursor: "pointer", fontSize: 11, fontFamily: "system-ui, sans-serif", backdropFilter: "blur(4px)" };
+const HELP = [
+  ["ON FOOT", [["W A S D", "Move"], ["Shift", "Sprint"], ["Space", "Jump"], ["C", "Crouch / slide"], ["X", "Roll"], ["Q", "Take cover"], ["E", "Pick up"], ["F", "Enter / steal car"]]],
+  ["COMBAT", [["LMB", "Shoot / punch"], ["RMB", "Aim / kick"], ["V", "Melee"], ["Z", "Guard"], ["1 - 0", "Weapons (press again for more)"], ["H", "Sword"], ["I", "Scope on / off"], ["L", "Red dot on / off"]]],
+  ["PARKOUR", [["Run at wall", "Vault / climb"], ["Jump at ledge", "Grab"], ["Jump x2", "Flip"], ["Sprint + C", "Slide"], ["Sprint-jump by wall", "Wall-run"], ["Jump + Back", "Wall kick"]]],
+  ["WORLD", [["M", "Map"], ["J", "Business"], ["P", "Empire"], ["Y", "Rob"], ["U", "Crew"], ["Tab", "1st / 3rd person"], ["`", "Online (gang world)"], ["/", "Cheats"]]],
+];
+
 export default function HUD() {
   const fps = useGameStore((s) => s.fps);
   const drawCalls = useGameStore((s) => s.drawCalls);
@@ -60,6 +68,19 @@ export default function HUD() {
     window.__GFXMODE__?.(next);
   };
   const [cheatInput, setCheatInput] = useState("");
+  // controls sheet: shown once on the very first visit, then only on F1
+  const [showHelp, setShowHelp] = useState(() => !localStorage.getItem("seenControls"));
+  const [showStats, setShowStats] = useState(() => localStorage.getItem("showStats") === "1");
+  useEffect(() => { localStorage.setItem("seenControls", "1"); }, []);
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.code === "F1") { e.preventDefault(); setShowHelp((v) => !v); }
+      else if (e.code === "F3") { e.preventDefault(); setShowStats((v) => { localStorage.setItem("showStats", v ? "0" : "1"); return !v; }); }
+      else if (e.code === "Escape") setShowHelp(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const cheatInputRef = useRef(null);
 
   const toggleStudio = (nextState) => {
@@ -101,64 +122,46 @@ export default function HUD() {
 
   return (
     <>
-      {/* Top-Left Debug + Controls */}
-      <div className="hud-info" style={{
-        position: "fixed", top: 12, left: 12, padding: "8px 12px",
-        background: "rgba(0, 0, 0, 0.65)", color: "#00ff88",
-        fontFamily: "monospace", fontSize: "12px", borderRadius: "6px",
-        userSelect: "none", lineHeight: 1.45,
-      }}>
-        <div>FPS: {fps} | Calls: {drawCalls} | {clockText} | {weatherLabel}</div>
-        <div style={{ color: "#bbb", marginTop: 2 }}>
-          F: Car | Space: Jump | V: Melee | Z: Guard | X: Roll | C: Crouch | Q: Cover | E: Pickup | 1-0: Guns (2/4/5 again = more guns) | I: Scope on/off | L: Red dot on/off | H: Sword | PARKOUR: run into walls/crates (vault, climb) • jump at ledge = grab • jump twice = flip • sprint + C = slide • Jump while climbing = leap (A/D = sideways) • sprint-jump beside wall = wall-run • Jump+Back on wall = kick • C = drop | M: Map | J: Business | P: Empire | Y: Rob | `: Online | /: Cheats
+      {/* Top-left: clean clock / weather line, small pill buttons. Controls live behind F1, stats behind F3. */}
+      <div className="hud-info" style={{ position: "fixed", top: 12, left: 12, userSelect: "none", fontFamily: "system-ui, sans-serif" }}>
+        <div style={{ color: "#f8fafc", fontSize: 15, fontWeight: 600, letterSpacing: 0.5, textShadow: "0 1px 3px rgba(0,0,0,0.8)" }}>
+          {clockText} <span style={{ color: "#cbd5e1", fontWeight: 400, fontSize: 12, letterSpacing: 1.5, textTransform: "uppercase" }}>· {weatherLabel}</span>
         </div>
-        <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
-          {!IS_TOUCH && <button
-            onClick={() => toggleStudio()}
-            style={{
-              padding: "3px 8px", background: "#0284c7",
-              color: "#fff", border: "none", borderRadius: 4, cursor: "pointer", fontSize: 11,
-            }}
-          >
-            {studioOpen ? "Close Anim Studio [B]" : "Anim Studio [B]"}
+        {showStats && <div style={{ color: "#86efac", fontFamily: "monospace", fontSize: 11, marginTop: 2, textShadow: "0 1px 2px #000" }}>FPS {fps} · draw calls {drawCalls}</div>}
+        <div style={{ display: "flex", gap: 5, marginTop: 6, flexWrap: "wrap" }}>
+          <button onClick={() => setShowHelp((v) => !v)} style={BTN}>Controls [F1]</button>
+          {!IS_TOUCH && <button onClick={() => toggleStudio()} style={BTN}>{studioOpen ? "Close Studio [B]" : "Anim Studio [B]"}</button>}
+          {!IS_TOUCH && <button onClick={cycleGfx} title="Graphics: AUTO adapts to your FPS; LOW / MED / HIGH are fixed" style={BTN}>
+            GFX {gfxMode === "auto" ? "AUTO" : ["LOW", "MED", "HIGH"][gfxMode]}{gfxMode === "auto" ? ` · ${["LOW", "MED", "HIGH"][gfxNow]}` : ""}
           </button>}
-          {!IS_TOUCH && <button
-            onClick={cycleGfx}
-            title="Graphics: AUTO adapts to your FPS; LOW / MED / HIGH are fixed"
-            style={{
-              padding: "3px 8px", background: gfxMode === "auto" ? "#15803d" : "#b45309",
-              color: "#fff", border: "none", borderRadius: 4, cursor: "pointer", fontSize: 11,
-            }}
-          >
-            GFX: {gfxMode === "auto" ? "AUTO" : ["LOW", "MED", "HIGH"][gfxMode]}{gfxMode === "auto" ? ` (${["LOW", "MED", "HIGH"][gfxNow]})` : ""}
-          </button>}
-          <button
-            onClick={() => {
-              document.exitPointerLock?.();
-              setCheatOpen((p) => !p);
-              setTimeout(() => cheatInputRef.current?.focus(), 20);
-            }}
-            style={{
-              padding: "3px 8px", background: "#7c3aed",
-              color: "#fff", border: "none", borderRadius: 4, cursor: "pointer", fontSize: 11,
-            }}
-          >
-            Cheats [/]
-          </button>
-          <button
-            onClick={() => {
-              document.exitPointerLock?.();
-              useOnline.getState().toggle();
-            }}
-            style={{
-              padding: "3px 8px", background: "#4c1d95",
-              color: "#fff", border: "none", borderRadius: 4, cursor: "pointer", fontSize: 11,
-            }}
-          >
-            Online [`]
-          </button>
+          <button onClick={() => { document.exitPointerLock?.(); setCheatOpen((p) => !p); setTimeout(() => cheatInputRef.current?.focus(), 20); }} style={BTN}>Cheats [/]</button>
+          <button onClick={() => { document.exitPointerLock?.(); useOnline.getState().toggle(); }} style={{ ...BTN, borderColor: "rgba(167,139,250,0.6)" }}>Online [`]</button>
         </div>
       </div>
+
+      {showHelp && (
+        <div onClick={() => setShowHelp(false)} style={{ position: "fixed", inset: 0, zIndex: 40, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(2,6,23,0.55)", backdropFilter: "blur(3px)", fontFamily: "system-ui, sans-serif" }}>
+          <div onClick={(e) => e.stopPropagation()} style={{ width: "min(860px, 92vw)", maxHeight: "86vh", overflow: "auto", background: "rgba(15,23,42,0.92)", border: "1px solid rgba(148,163,184,0.25)", borderRadius: 14, padding: "18px 22px", color: "#e2e8f0", boxShadow: "0 20px 60px rgba(0,0,0,0.5)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 10 }}>
+              <div style={{ fontSize: 18, fontWeight: 700, letterSpacing: 1 }}>CONTROLS</div>
+              <div style={{ fontSize: 12, color: "#94a3b8" }}>F1 / click outside to close · F3 shows FPS</div>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))", gap: "14px 22px" }}>
+              {HELP.map(([title, rows]) => (
+                <div key={title}>
+                  <div style={{ fontSize: 11, color: "#fbbf24", letterSpacing: 2, marginBottom: 4 }}>{title}</div>
+                  {rows.map(([k, d]) => (
+                    <div key={k + d} style={{ display: "flex", gap: 8, fontSize: 13, padding: "2px 0" }}>
+                      <span style={{ minWidth: 92, color: "#f8fafc", fontFamily: "monospace", fontSize: 12, background: "rgba(148,163,184,0.15)", borderRadius: 4, padding: "0 6px", textAlign: "center" }}>{k}</span>
+                      <span style={{ color: "#cbd5e1" }}>{d}</span>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* GTA Classic Cheat Activated Toast Banner */}
       {cheatToast && (

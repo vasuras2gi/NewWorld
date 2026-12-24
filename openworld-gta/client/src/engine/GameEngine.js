@@ -2288,6 +2288,9 @@ export class GameEngine {
     (this._hitchLog = this._hitchLog || []).push(line);
     if (this._hitchLog.length > 6) this._hitchLog.shift();
     window.__HITCHES__ = this._hitchLog;
+    // the on-screen box is a developer tool: only with ?debug in the URL (the log above is always kept)
+    if (this._showHitches === undefined) this._showHitches = /[?&]debug\b/.test(window.location.search);
+    if (!this._showHitches) return;
     if (!this._hitchEl) {
       const el = document.createElement("div");
       el.style.cssText = "position:fixed;right:8px;top:64px;z-index:9999;font:11px monospace;color:#fde68a;background:rgba(0,0,0,.72);padding:6px 8px;border-radius:4px;pointer-events:none;white-space:pre";

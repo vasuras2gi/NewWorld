@@ -144,14 +144,47 @@ export class ChunkManager {
 
     this.lightConeGeo = new THREE.ConeGeometry(4.2, 6.4, 12, 1, true);
     this.lightConeGeo.translate(0, 3.2, 0);
-    this.lightConeMat = new THREE.MeshBasicMaterial({
-      map: TextureFactory.getLightConeTexture(),
-      color: 0xffcf7d,
+    // soft volumetric lamp beam: bright under the lamp, fading to nothing at the ground and at the silhouette edges
+    // (a flat textured cone read as a solid orange pyramid, especially through bloom)
+    this.lightConeMat = new THREE.ShaderMaterial({
+      uniforms: { uOpacity: { value: 0 }, uColor: { value: new THREE.Color(0xffd28a) } },
+      vertexShader: `
+        varying float vH; varying vec3 vN; varying vec3 vV;
+        void main() {
+          vec4 p = vec4(position, 1.0);
+          vec3 n = normal;
+          #ifdef USE_INSTANCING
+            p = instanceMatrix * p;
+            n = mat3(instanceMatrix) * n;
+          #endif
+          vec4 mv = modelViewMatrix * p;
+          vH = position.y / 6.4;
+          vN = normalize(normalMatrix * n);
+          vV = normalize(-mv.xyz);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `
+        uniform float uOpacity; uniform vec3 uColor;
+        varying float vH; varying vec3 vN; varying vec3 vV;
+        void main() {
+          float facing = abs(dot(normalize(vN), normalize(vV)));
+          float edge = pow(facing, 2.2);
+          float h = clamp(vH, 0.0, 1.0);
+          float vert = h * h * (0.35 + 0.65 * h);
+          float a = uOpacity * edge * vert * 0.55;
+          if (a < 0.003) discard;
+          gl_FragColor = vec4(uColor, a);
+        }`,
       transparent: true,
-      opacity: 0,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       depthWrite: false,
+      fog: false,
+    });
+    // DayNightCycle drives .opacity: keep the uniform in step
+    Object.defineProperty(this.lightConeMat, "opacity", {
+      get() { return this.uniforms.uOpacity.value; },
+      set(v) { if (this.uniforms) this.uniforms.uOpacity.value = v; },
     });
 
     this.prims = {
@@ -411,11 +444,11 @@ export class ChunkManager {
     }
     for (let i = 0; i < 2600; i++) { // grass blades / specks
       const v = 120 + Math.floor(rnd() * 135);
-      wrapDot(rnd() * S, rnd() * S, 1 + rnd() * 1.5, 2 + rnd() * 4, `rgba(${v},${v},${v},0.5)`);
+      wrapDot(rnd() * S, rnd() * S, 1 + rnd() * 1.5, 2 + rnd() * 4, `rgba(${v},${v},${v},0.28)`);
     }
     for (let i = 0; i < 160; i++) { // pebbles
       const v = 200 + Math.floor(rnd() * 55);
-      wrapDot(rnd() * S, rnd() * S, 2, 2, `rgba(${v},${v},${v},0.7)`);
+      wrapDot(rnd() * S, rnd() * S, 2, 2, `rgba(${v},${v},${v},0.4)`);
     }
     const tex = new THREE.CanvasTexture(c);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
@@ -440,24 +473,24 @@ export class ChunkManager {
 
     const districtPalette = {
       park: [0.34, 0.72, 0.38],
-      civic: [0.76, 0.74, 0.68],
-      mall: [0.68, 0.72, 0.78],
+      civic: [0.50, 0.49, 0.46],
+      mall: [0.46, 0.48, 0.52],
       cyberpunk: [0.16, 0.18, 0.26],
       hills: [0.42, 0.66, 0.36],
       mountains: [0.36, 0.40, 0.44],
       jungle: [0.12, 0.42, 0.18],
       forest: [0.26, 0.46, 0.24],
-      industrial: [0.54, 0.57, 0.62],
+      industrial: [0.40, 0.41, 0.43],
       grove: [0.62, 0.58, 0.50],
-      downtown: [0.62, 0.65, 0.70],
+      downtown: [0.42, 0.44, 0.47], // weathered concrete (was near-white under the sun)
       coast: [0.86, 0.78, 0.56],
       ocean: [0.16, 0.44, 0.62],
       slums: [0.46, 0.42, 0.36],
       desert: [0.88, 0.74, 0.48],
       meerut: [0.66, 0.58, 0.46],
       frost: [0.92, 0.95, 0.99],
-      monument: [0.80, 0.78, 0.72],
-    }[district] || [0.62, 0.65, 0.70];
+      monument: [0.58, 0.56, 0.51],
+    }[district] || [0.44, 0.46, 0.49];
     const townHere = district === "town" ? getTown(worldX, worldZ, 2) : null;
     if (townHere) { districtPalette[0] = townHere.ground[0]; districtPalette[1] = townHere.ground[1]; districtPalette[2] = townHere.ground[2]; }
 
