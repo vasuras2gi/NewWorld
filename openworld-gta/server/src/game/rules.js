@@ -23,6 +23,7 @@ export const RULES = {
   RAID_STEAL: 0.1, // share of the victim treasury
   RAID_STEAL_CAP: 5000,
   RAID_COOLDOWN_MS: 10 * 60_000,
+  RAID_LOOT_MS: 10 * 60_000, // a raided business produces no bonus income for this long
   OFFLINE_INCOME_MAX_INTERVALS: 720, // at most 12 h of income is caught up after the server slept
   INCOME_PER_VALUE: 100, // $ per district value per interval
   // combat: the server owns hp / damage / death. Clients only report which player a shot hit.

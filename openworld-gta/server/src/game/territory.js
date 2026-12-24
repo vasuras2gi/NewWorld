@@ -15,8 +15,8 @@ export function districtAt(x, z) {
 export const maxDistrictsPerGang = () => Math.floor(DISTRICTS.length * RULES.TERRITORY_CAP);
 
 // Server-authoritative territory: capture is permanent (no recapture), a gang may hold at most TERRITORY_CAP of the map.
-export function distIncome(did, biz) {
-  const bonus = biz && RULES.BUSINESSES[biz] ? RULES.BUSINESSES[biz].bonus : 0;
+export function distIncome(did, biz, looted = false) {
+  const bonus = biz && !looted && RULES.BUSINESSES[biz] ? RULES.BUSINESSES[biz].bonus : 0;
   return Math.round(BY_ID.get(did).value * RULES.INCOME_PER_VALUE * (1 + bonus));
 }
 
@@ -81,7 +81,7 @@ export class Territory {
   incomePerInterval(worldId, gangId) {
     const st = this.state.get(worldId);
     let sum = 0;
-    if (st) for (const [did, v] of st.owners) if (v.gangId === gangId) sum += distIncome(did, v.biz);
+    if (st) for (const [did, v] of st.owners) if (v.gangId === gangId) sum += distIncome(did, v.biz, Date.now() < (v.lootedUntil || 0));
     return sum;
   }
 
@@ -206,8 +206,9 @@ export class Territory {
     if (!g) return;
     const amt = Math.min(RULES.RAID_STEAL_CAP, Math.floor(g.treasury * RULES.RAID_STEAL));
     if (amt > 0 && (await this.store.spendTreasury(own.gangId, amt))) await this.store.incTreasury(raid.gangId, amt);
+    own.lootedUntil = Date.now() + RULES.RAID_LOOT_MS;
     const d = BY_ID.get(did);
-    this.io.to(`world:${world.id}`).emit('chat', { from: 'SYSTEM', tag: null, scope: 'world', t: Date.now(), text: `[${raid.tag}] ${raid.name} raided the ${RULES.BUSINESSES[own.biz].name} in ${d.name} and took $${amt} from [${own.tag}] ${own.name}` });
+    this.io.to(`world:${world.id}`).emit('chat', { from: 'SYSTEM', tag: null, scope: 'world', t: Date.now(), text: `[${raid.tag}] ${raid.name} raided the ${RULES.BUSINESSES[own.biz].name} in ${d.name} and took $${amt} from [${own.tag}] ${own.name} (business shut for 10 min)` });
     this.io.to(`gang:${own.gangId}`).emit('gang:income', { amount: -amt });
     this.io.to(`gang:${raid.gangId}`).emit('gang:income', { amount: amt });
   }
@@ -231,7 +232,7 @@ export class Territory {
       const st = this.state.get(world.id);
       if (!st || st.owners.size === 0) continue;
       const total = new Map();
-      for (const [did, v] of st.owners) total.set(v.gangId, (total.get(v.gangId) || 0) + distIncome(did, v.biz));
+      for (const [did, v] of st.owners) total.set(v.gangId, (total.get(v.gangId) || 0) + distIncome(did, v.biz, Date.now() < (v.lootedUntil || 0)));
       await this.store.markPaid(world.id, [...st.owners.keys()], Date.now());
       for (const [gid, amt] of total) {
         await this.store.incTreasury(gid, amt);

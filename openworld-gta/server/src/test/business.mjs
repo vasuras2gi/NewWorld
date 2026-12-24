@@ -87,6 +87,7 @@ const afterB = (await srv.store.getGang(B.gangId)).treasury;
 const steal = Math.min(RULES.RAID_STEAL_CAP, Math.floor(before * RULES.RAID_STEAL));
 ok(before - afterA === steal && afterB - beforeB === steal, `raid moved $${steal}: A -${before - afterA}, B +${afterB - beforeB}`);
 ok(B.chats.some((c) => c.from === 'SYSTEM' && /raided/.test(c.text)), 'raid announced');
+ok(srv.territory.incomePerInterval(A.hello.world.id, A.gangId) === d.value * RULES.INCOME_PER_VALUE, 'a raided business loses its bonus for a while');
 await sleep(3500);
 ok((await srv.store.getGang(A.gangId)).treasury === afterA, 'cooldown: no second raid straight away');
 
