@@ -27,27 +27,47 @@ function tintHex(hex, mult = 1.0) {
 
 // Extrudes a 2D side-profile [z, y] along X-width with crisp automotive bevels!
 // Front = -Z, Rear = +Z, Up = +Y
+// Chaikin corner cutting on a closed outline: rounds every corner (bumpers, roof line, wheel arches)
+function chaikinClosed(pts, iters = 2) {
+  let p = pts;
+  for (let k = 0; k < iters; k++) {
+    const out = [];
+    for (let i = 0; i < p.length; i++) {
+      const a = p[i], b = p[(i + 1) % p.length];
+      out.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
+    }
+    p = out;
+  }
+  return p;
+}
+
 function createSideExtrude(pointsZY, width, bevel = 0.07) {
+  const pts = chaikinClosed(pointsZY, 2);
   const shape = new THREE.Shape();
-  shape.moveTo(pointsZY[0][0], pointsZY[0][1]);
-  for (let i = 1; i < pointsZY.length; i++) {
-    shape.lineTo(pointsZY[i][0], pointsZY[i][1]);
+  shape.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) {
+    shape.lineTo(pts[i][0], pts[i][1]);
   }
   shape.closePath();
 
-  const innerW = Math.max(0.05, width - bevel * 2);
+  // fuller, rounder flanks: the bevel is what curves the body sides in from the widest point
+  const bv = Math.min(bevel * 2.0, width * 0.18);
+  const innerW = Math.max(0.05, width - bv * 2);
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth: innerW,
-    bevelEnabled: bevel > 0,
-    bevelThickness: bevel,
-    bevelSize: bevel * 0.72,
-    bevelSegments: 3,
+    bevelEnabled: bv > 0,
+    bevelThickness: bv,
+    bevelSize: bv * 0.6,
+    bevelSegments: 4,
     curveSegments: 6,
   });
   geo.translate(0, 0, -innerW * 0.5);
   // Rotate -90 deg around Y -> shapeX maps to +Z (front=-Z, rear=+Z), depth maps to X!
   geo.rotateY(-Math.PI / 2);
-  return geo;
+  // smooth shading across the rounded profile, crisp only at real creases
+  const smooth = toCreasedNormals(geo, Math.PI / 5);
+  geo.dispose();
+  return smooth;
 }
 
 const _m4 = new THREE.Matrix4();

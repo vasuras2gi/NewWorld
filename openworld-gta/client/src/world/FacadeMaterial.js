@@ -85,8 +85,9 @@ export function createFacadeMaterial() {
 
           if (abs(vFacN.y) > 0.5) {
             // roof: plain concrete with gravel-like breakup
+            // roof: neutral weathered concrete (not the facade tint: dark towers had near-black roofs)
             float g = fHash(floor(p * 2.3) + vFacSeed);
-            diffuseColor.rgb *= 0.62 + g * 0.06;
+            diffuseColor.rgb = vec3(0.27, 0.28, 0.30) * (0.92 + g * 0.12); // faces the sun fully: keep the albedo low
           } else if (p.y < -0.2) {
             // foundation below the street
             diffuseColor.rgb *= 0.55;

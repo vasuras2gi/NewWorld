@@ -105,6 +105,10 @@ export class ChunkManager {
       bumpScale: 0.035,
       roughness: 0.76,
       metalness: 0.14,
+      // trim / parapets / cornices hug the building boxes: win depth ties instead of flickering at distance
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     });
 
     this.lampMat = new THREE.MeshStandardMaterial({
@@ -1607,7 +1611,7 @@ export class ChunkManager {
         if (!b.dress || h < 6 || w < 5 || d < 5) continue;
         let seed = Math.abs(Math.sin((worldX + lx) * 12.9898 + (worldZ + lz) * 78.233) * 43758.5453);
         const rr = () => ((seed = (seed * 16807 + 11) % 2147483647) / 2147483647);
-        const light = hexOf(b.r, b.g, b.b, 0.85, 0.2);
+        const light = hexOf(b.r, b.g, b.b, 0.5, 0.3); // trim always reads as stone (dark towers had near-black parapets)
         const dark = hexOf(b.r, b.g, b.b, 0.5, 0.0);
         const top = baseY + h;
         const rb = b.capped ? 0.7 : 0; // roof clutter sits on the cap when the building has one
@@ -1619,8 +1623,10 @@ export class ChunkManager {
         archParts.push(
           { geo: p.box, color: light, pos: [lx, top + ph / 2, lz - d / 2 - 0.05], scale: [w + 0.5, ph, pt] },
           { geo: p.box, color: light, pos: [lx, top + ph / 2, lz + d / 2 + 0.05], scale: [w + 0.5, ph, pt] },
-          { geo: p.box, color: light, pos: [lx - w / 2 - 0.05, top + ph / 2, lz], scale: [pt, ph, d - 0.2] },
-          { geo: p.box, color: light, pos: [lx + w / 2 + 0.05, top + ph / 2, lz], scale: [pt, ph, d - 0.2] }
+          // side walls run INTO the front / back walls (their end caps used to sit exactly on the front wall's
+          // inner face -> coplanar z-fighting flicker at every roof corner)
+          { geo: p.box, color: light, pos: [lx - w / 2 - 0.05, top + ph / 2 - 0.01, lz], scale: [pt, ph - 0.02, d + 0.1] },
+          { geo: p.box, color: light, pos: [lx + w / 2 + 0.05, top + ph / 2 - 0.01, lz], scale: [pt, ph - 0.02, d + 0.1] }
         );
         // corner pilasters (stone quoins) give the box a structural frame
         if (h > 9) {
