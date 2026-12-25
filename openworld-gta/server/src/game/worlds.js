@@ -57,6 +57,7 @@ export class World {
         if (!set) continue;
         for (const o of set) {
           if (o === s) continue;
+          if ((o.map || 'classic') !== (s.map || 'classic')) continue; // players on another map are not "near"
           const ddx = o.x - s.x, ddz = o.z - s.z;
           const d2 = ddx * ddx + ddz * ddz;
           if (d2 <= r2) { o._d2 = d2; out.push(o); }

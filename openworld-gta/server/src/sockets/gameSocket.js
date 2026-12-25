@@ -77,6 +77,7 @@ export function attachGameSocket(io, store, worlds, territory, combat) {
 
     const s = {
       socket, account, world: null, sid: 0, known: null, sent: null, cell: 0,
+      map: socket.handshake.auth && socket.handshake.auth.map === 'bay' ? 'bay' : 'classic',
       x: 0, y: 0, z: 0, ry: 0, fl: 0, seq: 0, hasPos: false, lastMove: 0, moveWin: 0, moveCnt: 0, chatTokens: 4, chatAt: Date.now(),
       gang: null,
     };

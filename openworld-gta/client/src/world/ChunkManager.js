@@ -4,7 +4,7 @@ import { TextureFactory } from "./TextureFactory";
 import { mergeColoredParts } from "../utils/GeometryMerger";
 import { applyArchWeathering } from "./ArchWeathering";
 import { createFacadeMaterial } from "./FacadeMaterial";
-import { getDistrict, getTown, getTerrainHeight, ROAD_CONFIG, WORLD_BOUNDS, riverInfluence, getMountainTown, MOUNTAIN_TOWNS } from "./Terrain";
+import { isBeachAt, getDistrict, getTown, getTerrainHeight, ROAD_CONFIG, WORLD_BOUNDS, riverInfluence, getMountainTown, MOUNTAIN_TOWNS } from "./Terrain";
 import { createWaterMaterial } from "./WaterSurface";
 import { chainCompile, addWorldPos } from "../engine/GfxShared";
 import { slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutBlock, meerutLandmarks, cityClutter, realismDetails, boundaryWalls, parkourExtras } from "./DistrictBuilders";
@@ -524,6 +524,7 @@ export class ChunkManager {
       meerut: [0.66, 0.58, 0.46],
       frost: [0.92, 0.95, 0.99],
       monument: [0.36, 0.34, 0.30],
+      airport: [0.33, 0.34, 0.35],
     }[district] || [0.25, 0.26, 0.28];
     const townHere = district === "town" ? getTown(worldX, worldZ, 2) : null;
     if (townHere) { districtPalette[0] = townHere.ground[0]; districtPalette[1] = townHere.ground[1]; districtPalette[2] = townHere.ground[2]; }
@@ -536,8 +537,7 @@ export class ChunkManager {
       const h = getTerrainHeight(wx, wz);
       pos.setY(i, h);
 
-      const isBeach =
-        Math.max(Math.abs(wx), Math.abs(wz)) > WORLD_BOUNDS.coastStart - 30;
+      const isBeach = isBeachAt(wx, wz);
       let baseCol = isBeach ? [0.86, 0.78, 0.56] : districtPalette;
 
       if (h > 32) {
@@ -1110,6 +1110,18 @@ export class ChunkManager {
 
     // ==================== OCEAN & COAST EARLY RETURNS ====================
     if (district === "ocean") {
+      this.scene.add(group);
+      this.activeChunks.set(key, group);
+      this.chunkColliders.set(key, colliders);
+      this.chunkLamps.set(key, []);
+      this.chunkMeta.set(key, { cx, cz, detailMesh: null });
+      this.chunkInteriors.set(key, interiors);
+      this.chunkActivities.set(key, activitySpots);
+      return;
+    }
+
+    // airport site (Bayview): flat apron now, terminal / runways come in the next phase
+    if (district === "airport") {
       this.scene.add(group);
       this.activeChunks.set(key, group);
       this.chunkColliders.set(key, colliders);

@@ -13,6 +13,21 @@
 //                         S  (+z)
 // =====================================================================================
 
+import * as BAYMAP from "./maps/BayMap";
+
+// Which world is loaded: chosen on the start screen (localStorage "ow_map"), "?map=bay|classic" overrides.
+// Decided once at module load: switching maps reloads the page, so every system is built for one world.
+export const ACTIVE_MAP = (() => {
+  try {
+    const q = new URLSearchParams(window.location.search).get("map");
+    if (q === "bay" || q === "classic") return q;
+    return window.localStorage.getItem("ow_map") === "bay" ? "bay" : "classic";
+  } catch {
+    return "classic";
+  }
+})();
+const BAY = ACTIVE_MAP === "bay";
+
 export const WORLD_BOUNDS = {
   halfSize: 1500,       // 3000m x 3000m island (-1500 .. +1500)
   coastStart: 1390,
@@ -27,7 +42,7 @@ export const ROAD_CONFIG = {
 };
 
 // Alpine towns perched on levelled mountain plateaus (each gets a ring road + main street)
-export const MOUNTAIN_TOWNS = [
+export const MOUNTAIN_TOWNS = BAY ? BAYMAP.MOUNTAIN_TOWNS : [
   { id: "pinehaven", name: "PINEHAVEN VILLAGE", x: -430, z: -1090, r: 100 },
   { id: "alpenglow", name: "ALPENGLOW HAMLET", x: -860, z: -1100, r: 95 },
   { id: "summit", name: "SUMMIT LODGE", x: -20, z: -1300, r: 80 },
@@ -42,7 +57,7 @@ export function getMountainTown(x, z, pad = 0) {
   }
   return null;
 }
-export const MEERUT_BOX = { x: -1150, z: 1080, hx: 140, hz: 150 };
+export const MEERUT_BOX = BAY ? { x: 99999, z: 99999, hx: 1, hz: 1 } : { x: -1150, z: 1080, hx: 140, hz: 150 };
 const MEERUT_Y = 1.6;
 export function inMeerut(x, z, pad = 0) {
   return Math.abs(x - MEERUT_BOX.x) < MEERUT_BOX.hx + pad && Math.abs(z - MEERUT_BOX.z) < MEERUT_BOX.hz + pad;
@@ -54,7 +69,7 @@ function meerutMask(x, z) {
 }
 
 // ---- themed towns (3x3 chunks each, centred on a chunk centre) ----
-export const TOWNS = [
+export const TOWNS = BAY ? BAYMAP.TOWNS : [
   { id: "santorini", name: "SANTORINI CLIFFS", theme: "santorini", x: 1116, z: 1116, hx: 108, hz: 108, ground: [0.74, 0.70, 0.60] },
   { id: "westgulch", name: "DUSTY GULCH", theme: "westgulch", x: -468, z: 1188, hx: 108, hz: 108, ground: [0.85, 0.70, 0.46] },
   { id: "tuscan", name: "TOSCANA VILLAGE", theme: "tuscan", x: 36, z: -684, hx: 108, hz: 108, ground: [0.60, 0.70, 0.36] },
@@ -88,6 +103,7 @@ export function getAreaName(x, z) {
   if (t) return t.name;
   const tw = getTown(x, z, 10);
   if (tw) return tw.name;
+  if (BAY) return BAYMAP.areaName(x, z);
   if (inMeerut(x, z)) {
     if (Math.hypot(x + 1115, z - 1040) < 40) return "GHANTAGHAR CHOWK";
     if (Math.hypot(x + 1030, z - 1115) < 30) return "SURYA SAROVAR";
@@ -99,7 +115,7 @@ export function getAreaName(x, z) {
   return null;
 }
 
-export const DISTRICT_NAMES = {
+export const DISTRICT_NAMES = BAY ? BAYMAP.DISTRICT_NAMES : {
   meerut: "RANGPUR - SADAR BAZAAR",
   town: "TOWN",
   alptown: "MOUNTAIN TOWN",
@@ -131,6 +147,11 @@ export function getDistrict(cx, cz) {
   const wx = (cx + 0.5) * ROAD_CONFIG.chunkSize;
   const wz = (cz + 0.5) * ROAD_CONFIG.chunkSize;
   const maxAbs = Math.max(Math.abs(wx), Math.abs(wz));
+  if (BAY) {
+    if (getMountainTown(wx, wz, 22)) return "alptown";
+    if (getTown(wx, wz, 1)) return "town";
+    return BAYMAP.district(cx, cz, wx, wz, ROAD_CONFIG.chunkSize);
+  }
 
   if (maxAbs > WORLD_BOUNDS.coastStart + 40) return "ocean";
   if (maxAbs > WORLD_BOUNDS.coastStart - 50) return "coast";
@@ -184,35 +205,48 @@ const R2_Z0 = -240;
 const R2_Z1 = 420;
 
 // LAKE (Vinewood hills)
-export const LAKES = [{ x: 360, z: -610, r: 125, level: -0.1 }];
+export const LAKES = BAY ? BAYMAP.LAKES : [{ x: 360, z: -610, r: 125, level: -0.1 }];
+
+// every river / canal as one generic description: axis "x" = runs west-east (z = centre(x)), "z" = north-south
+const CLASSIC_RIVERS = [
+  { id: "r1", axis: "x", center: r1Center, slope: r1Slope, half: r1Half, t0: -(WORLD_BOUNDS.coastStart - 20), t1: WORLD_BOUNDS.coastStart - 20, springFade: 0 },
+  { id: "r2", axis: "z", center: r2Center, slope: r2Slope, half: r2Half, t0: R2_Z0, t1: R2_Z1, springFade: 90 },
+];
+export const RIVERS = BAY ? BAYMAP.RIVERS : CLASSIC_RIVERS;
+
+// is this point a beach (sand colour on the ground)?
+export function isBeachAt(x, z) {
+  return BAY ? BAYMAP.isBeachAt(x, z) : Math.max(Math.abs(x), Math.abs(z)) > WORLD_BOUNDS.coastStart - 30;
+}
 
 export function getRiverSamples(step = 12) {
-  const out = { r1: [], r2: [], lakes: LAKES };
-  const lim = WORLD_BOUNDS.coastStart - 20;
-  for (let x = -lim; x <= lim; x += step) out.r1.push({ x, z: r1Center(x), hw: r1Half(x) });
-  for (let z = R2_Z0; z <= R2_Z1; z += step) out.r2.push({ x: r2Center(z), z, hw: r2Half(z) });
+  const out = { r1: [], r2: [], lakes: LAKES, list: [] };
+  for (const R of RIVERS) {
+    const samples = [];
+    for (let t = R.t0; t <= R.t1; t += step) {
+      samples.push(R.axis === "x" ? { x: t, z: R.center(t), hw: R.half(t) } : { x: R.center(t), z: t, hw: R.half(t) });
+    }
+    out.list.push({ id: R.id, axis: R.axis, samples });
+  }
+  out.r1 = out.list[0] ? out.list[0].samples : [];
+  out.r2 = out.list[1] ? out.list[1].samples : [];
   return out;
 }
 
 // Returns {depth01 (0..1 carve strength), d, hw}
 function riverCarve(x, z) {
   let best = 0;
-  // R1
-  {
-    const c = r1Center(x);
-    const s = r1Slope(x);
-    const d = Math.abs(z - c) / Math.sqrt(1 + s * s);
-    const hw = r1Half(x);
-    if (d < hw + 10) best = Math.max(best, 1 - smoothstep(hw * 0.55, hw + 9, d));
-  }
-  // R2 (fades in at its spring in the north)
-  if (z > R2_Z0 - 40 && z < R2_Z1 + 30) {
-    const c = r2Center(z);
-    const s = r2Slope(z);
-    const d = Math.abs(x - c) / Math.sqrt(1 + s * s);
-    const hw = r2Half(z);
+  for (let i = 0; i < RIVERS.length; i++) {
+    const R = RIVERS[i];
+    const t = R.axis === "x" ? x : z;
+    const o = R.axis === "x" ? z : x;
+    if (t < R.t0 - 40 || t > R.t1 + 30) continue;
+    const c = R.center(t);
+    const sl = R.slope(t);
+    const d = Math.abs(o - c) / Math.sqrt(1 + sl * sl);
+    const hw = R.half(t);
     if (d < hw + 10) {
-      const spring = smoothstep(R2_Z0, R2_Z0 + 90, z);
+      const spring = R.springFade > 0 ? smoothstep(R.t0, R.t0 + R.springFade, t) : 1;
       best = Math.max(best, (1 - smoothstep(hw * 0.55, hw + 9, d)) * spring);
     }
   }
@@ -259,6 +293,7 @@ export function riverInfluence(x, z) {
 
 // ===================================== TERRAIN HEIGHT =====================================
 function baseTerrain(x, z) {
+  if (BAY) return BAYMAP.baseTerrain(x, z);
   const edgeDist = Math.max(Math.abs(x), Math.abs(z));
   const coastFade = 1 - smoothstep(1250, WORLD_BOUNDS.coastStart, edgeDist);
   let h = 0;
@@ -393,12 +428,12 @@ function applyPlateaus(x, z, h) {
 
 export function getTerrainHeight(x, z) {
   const edgeDist = Math.max(Math.abs(x), Math.abs(z));
-  if (edgeDist > WORLD_BOUNDS.coastStart) {
+  if (!BAY && edgeDist > WORLD_BOUNDS.coastStart) {
     const drop = smoothstep(WORLD_BOUNDS.coastStart, WORLD_BOUNDS.halfSize, edgeDist);
     return -drop * 6.5;
   }
   let h = baseTerrain(x, z);
-  if (z > 850 && x < -900) { const mm = meerutMask(x, z); if (mm > 0) h = h * (1 - mm) + MEERUT_Y * mm; }
+  if (!BAY && z > 850 && x < -900) { const mm = meerutMask(x, z); if (mm > 0) h = h * (1 - mm) + MEERUT_Y * mm; }
   if (z < -520) h = applyPlateaus(x, z, h);
   h = applyTowns(x, z, h);
   if (corrAny) h = corridorHeight(x, z, h);

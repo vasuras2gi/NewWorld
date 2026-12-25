@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ACTIVE_MAP } from '../world/Terrain';
 import { io } from 'socket.io-client';
 import { useOnline } from '../entities/store/useOnline';
 import { tagColor } from './tagColor';
@@ -90,7 +91,7 @@ export class NetworkManager {
   connect(token) {
     this.disconnect(true);
     const st = useOnline.getState();
-    const s = io(SERVER, { auth: { token }, transports: ['websocket'], reconnectionAttempts: 6, reconnectionDelay: 4000, timeout: 20000 });
+    const s = io(SERVER, { auth: { token, map: ACTIVE_MAP }, transports: ['websocket'], reconnectionAttempts: 6, reconnectionDelay: 4000, timeout: 20000 });
     this.socket = s;
 
     s.on('connect_error', (e) => {

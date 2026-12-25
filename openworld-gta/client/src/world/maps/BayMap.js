@@ -1,0 +1,372 @@
+// =====================================================================================
+//  BAYVIEW — the second world (3000m x 3000m, origin = Bayview Central)
+//
+//                               N (-z)
+//     ┌───────────────────────────────────────────────────────────────┐
+//     │  SILVERPEAK RANGE  · Pinecrest · Highmoor · Cloudrest · Stonebrook │
+//     │  FROSTVALE (snow) │  CREST HILLS + lake  │  hills east · Sakura    │
+//     │ ~~~~~ NORTH CANAL (z≈-460) from the river to the east coast ~~~~~ │
+//     │ WESTWOOD │ NEON     ║S  BAYVIEW CENTRAL      │ PORT OF BAYVIEW     │
+//     │ FOREST   │ QUARTER  ║I  (ring highway)       │ (docks, cranes)     │
+//     │ Nordic   │          ║L                       │                     │
+//     │          │ SOUTHSHORE ╚═╗ bay promenade       │                     │
+//     │ AIRPORT  │ SUBURBS      ║  ~~~ CORAL BAY ~~~ │ FAVELA HEIGHTS      │
+//     │ (Phase 2)│ ═════════════╩══ BAY BRIDGE ══════│ Santorini cliffs    │
+//     └──────────────────────────────── ocean ────────────────────────────┘
+//                               S (+z)
+//  Everything here is data + pure functions: Terrain.js / RoadNetwork.js pick it up when the
+//  player chose this map on the start screen (localStorage "ow_map" = "bay").
+// =====================================================================================
+
+const ss = (a, b, x) => {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+export const BAY_NAME = "BAYVIEW";
+
+// ------------------------------------------------------------------ coastline
+export const BAY = { cx: 250, cz: 960, rx: 620, rz: 440 }; // Coral Bay (ellipse, opens to the southern ocean)
+export const AIRPORT = { x0: -1290, x1: -780, z0: 820, z1: 1220, y: 1.0 }; // reclaimed land (built in phase 2)
+
+// signed distance to the shore in metres (positive = land)
+export function landSdf(x, z) {
+  const edge = Math.max(Math.abs(x), Math.abs(z));
+  const wob = 38 * Math.sin(x * 0.004 + 1.3) + 26 * Math.sin(z * 0.0053 + 0.4) + 14 * Math.sin((x + z) * 0.011);
+  let sdf = 1385 + wob - edge;
+  // the bay: an ellipse cut into the south coast
+  const ex = (x - BAY.cx) / BAY.rx, ez = (z - BAY.cz) / BAY.rz;
+  const e = Math.sqrt(ex * ex + ez * ez);
+  const bw = 16 * Math.sin(x * 0.013 + 0.7) + 10 * Math.sin(z * 0.021);
+  sdf = Math.min(sdf, (e - 1) * Math.min(BAY.rx, BAY.rz) + bw);
+  // reclaimed airport platform always stays land
+  const ab = Math.max(AIRPORT.x0 - x, x - AIRPORT.x1, AIRPORT.z0 - z, z - AIRPORT.z1);
+  sdf = Math.max(sdf, 40 - Math.max(0, ab));
+  return sdf;
+}
+
+export function isBeachAt(x, z) {
+  const s = landSdf(x, z);
+  return s < 45 && !(x > AIRPORT.x0 - 30 && x < AIRPORT.x1 + 30 && z > AIRPORT.z0 - 30 && z < AIRPORT.z1 + 30);
+}
+
+// ------------------------------------------------------------------ rivers / canal / lake
+export const RIVER_WATER_Y = -1.0;
+// Silver River: springs in the Silverpeak range, runs south past Bayview Central's west side and bends
+// east into the bay.  x = f(z)
+const silverCenter = (z) => -520 + 60 * Math.sin(z * 0.004) + 25 * Math.sin(z * 0.011) + 220 * ss(300, 820, z);
+const silverSlope = (z) => {
+  const e = 1.5;
+  return (silverCenter(z + e) - silverCenter(z - e)) / (2 * e);
+};
+// North Canal: leaves the river and runs east to the sea.  z = g(x)
+const canalCenter = (x) => -462 + 25 * Math.sin(x * 0.006) + 10 * Math.sin(x * 0.017);
+const canalSlope = (x) => 25 * 0.006 * Math.cos(x * 0.006) + 10 * 0.017 * Math.cos(x * 0.017);
+
+export const RIVERS = [
+  { id: "silver", axis: "z", center: silverCenter, slope: silverSlope, half: (z) => 18 + 4 * Math.sin(z * 0.008), t0: -1250, t1: 860, springFade: 90 },
+  { id: "canal", axis: "x", center: canalCenter, slope: canalSlope, half: () => 12, t0: -560, t1: 1395, springFade: 0 },
+];
+export const LAKES = [{ x: 650, z: -700, r: 105, level: -0.1 }];
+
+// ------------------------------------------------------------------ settlements
+export const MOUNTAIN_TOWNS = [
+  { id: "pinecrest", name: "PINECREST VILLAGE", x: -760, z: -1130, r: 95 },
+  { id: "highmoor", name: "HIGHMOOR TOWN", x: -150, z: -1240, r: 95 },
+  { id: "cloudrest", name: "CLOUDREST LODGE", x: 420, z: -1180, r: 85 },
+  { id: "stonebrook", name: "STONEBROOK", x: 980, z: -1090, r: 95 },
+];
+// themed towns: 3x3 chunks each, centred on a chunk centre (36 + 72k)
+export const TOWNS = [
+  { id: "santorini", name: "SANTORINI CLIFFS", theme: "santorini", x: 1188, z: 1188, hx: 108, hz: 108, ground: [0.74, 0.70, 0.60] },
+  { id: "tuscan", name: "TOSCANA VILLAGE", theme: "tuscan", x: 36, z: -684, hx: 108, hz: 108, ground: [0.60, 0.70, 0.36] },
+  { id: "nordic", name: "NORDHAVEN", theme: "nordic", x: -1188, z: -108, hx: 108, hz: 108, ground: [0.40, 0.55, 0.30] },
+  { id: "sakura", name: "SAKURA GARDENS", theme: "sakura", x: 1116, z: -684, hx: 108, hz: 108, ground: [0.62, 0.66, 0.50] },
+];
+
+export const DISTRICT_NAMES = {
+  town: "TOWN",
+  alptown: "MOUNTAIN TOWN",
+  downtown: "BAYVIEW CENTRAL",
+  monument: "LIBERTY PLAZA",
+  mall: "BAYVIEW GALLERIA",
+  civic: "CIVIC CENTRE",
+  park: "CENTRAL PARK",
+  cyberpunk: "NEON QUARTER",
+  industrial: "PORT OF BAYVIEW",
+  grove: "SOUTHSHORE & RIVERSIDE",
+  slums: "FAVELA HEIGHTS",
+  hills: "CREST HILLS",
+  mountains: "SILVERPEAK RANGE",
+  frost: "FROSTVALE",
+  forest: "WESTWOOD FOREST",
+  airport: "BAYVIEW INTERNATIONAL (UNDER CONSTRUCTION)",
+  coast: "CORAL BAY SHORE",
+  ocean: "CORAL BAY",
+  meerut: "OLD MARKET",
+  desert: "DUNES",
+  jungle: "WILDWOOD",
+};
+
+export function areaName(x, z) {
+  if (Math.abs(z - 480) < 60 && x > -150 && x < 650) return "BAY PROMENADE";
+  if (Math.abs(z - 952) < 40 && x > -440 && x < 940) return "CORAL BAY BRIDGE";
+  return null;
+}
+
+// ------------------------------------------------------------------ terrain (before towns / plateaus / corridors / rivers)
+export function baseTerrain(x, z) {
+  let h = 0;
+  // Silverpeak range (north band, higher and craggier in the west)
+  const nBlend = ss(-880, -1020, z);
+  if (nBlend > 0.001) {
+    const ridge1 = Math.abs(Math.sin(x * 0.008 + z * 0.005)) * 42;
+    const ridge2 = Math.abs(Math.cos(x * 0.013 - z * 0.012)) * 26;
+    const detail = Math.sin(x * 0.028) * Math.cos(z * 0.028) * 6.0;
+    const west = 1 + 0.35 * ss(-300, -1100, x);
+    h = Math.max(h, (14 + ridge1 + ridge2 + detail) * west * nBlend);
+  }
+  // Crest Hills / Frostvale rolling ridges north of the canal
+  if (z < -480) {
+    const b = ss(-480, -580, z);
+    const ridge = 6.5 + Math.sin(x * 0.014) * 3.8 + Math.cos(z * 0.016) * 2.8 + Math.sin((x + z) * 0.009) * 2.2;
+    h = Math.max(h, Math.max(0, ridge * b));
+  }
+  // Westwood forest swell
+  if (x < -1120) h = Math.max(h, (3 + Math.sin(x * 0.02) * 2 + Math.cos(z * 0.017) * 2) * ss(-1120, -1220, x));
+  // Favela Heights: one big terraced hill on the south-east peninsula
+  if (z > 440 && x > 860) {
+    const b = ss(440, 560, z) * ss(860, 960, x);
+    const dd = Math.hypot(x - 1130, z - 900);
+    const hill = 30 * Math.exp(-(dd * dd) / (2 * 260 * 260));
+    const tq = hill / 2.4, tf = Math.floor(tq);
+    const terr = (tf + ss(0.1, 1.0, tq - tf)) * 2.4 * 0.45 + hill * 0.55;
+    h = Math.max(h, terr * b);
+  }
+  // lake bowl in Crest Hills
+  for (const L of LAKES) {
+    const d = Math.hypot(x - L.x, z - L.z);
+    if (d < L.r + 80) {
+      h = h + (1.2 - h) * ss(L.r + 80, L.r + 30, d);
+      h -= 3.2 * (1 - ss(L.r * 0.4, L.r, d));
+    }
+  }
+  // airport platform: dead flat
+  {
+    const ab = Math.max(AIRPORT.x0 - x, x - AIRPORT.x1, AIRPORT.z0 - z, z - AIRPORT.z1);
+    if (ab < 40) h = h + (AIRPORT.y - h) * (1 - ss(0, 40, ab));
+  }
+  // coast: beaches slope gently into the sea (gives the water shader real shallows)
+  const sdf = landSdf(x, z);
+  if (sdf < 90) {
+    const beach = Math.min(h, 0.4);
+    h = h + (beach - h) * (1 - ss(20, 90, sdf));
+    if (sdf < 0) h = h + (-7 - h) * ss(0, -160, sdf);
+  }
+  return h;
+}
+
+// ------------------------------------------------------------------ districts (towns / mountain towns are checked by Terrain first)
+export function district(cx, cz, wx, wz, cs) {
+  // ocean only when the whole chunk is water; any chunk touching land is coast (it builds ground)
+  const h = cs * 0.5;
+  const s0 = landSdf(wx, wz);
+  const sMax = Math.max(s0, landSdf(wx - h, wz - h), landSdf(wx + h, wz - h), landSdf(wx - h, wz + h), landSdf(wx + h, wz + h));
+  if (sMax < -12) return "ocean";
+  if (wx > AIRPORT.x0 - 20 && wx < AIRPORT.x1 + 20 && wz > AIRPORT.z0 - 20 && wz < AIRPORT.z1 + 20) return "airport";
+  if (s0 < 55) return "coast";
+
+  if (wz < -880) return "mountains";
+  if (wz < -540) return wx < -650 ? "frost" : "hills";
+  if (wx < -1120) return "forest";
+
+  // Bayview Central landmarks (same chunks as the classic core)
+  if (cx === 0 && cz === 2) return "monument";
+  if (cx === 0 && cz === 1) return "park";
+  if (cx === -1 && cz === 0) return "mall";
+  if (cx === 1 && cz === 0) return "civic";
+
+  if (wz >= 440) {
+    if (wx > 860) return "slums";
+    return "grove"; // Southshore suburbs + bay-side neighbourhoods
+  }
+  if (wx < -640) return "cyberpunk";
+  if (wx < -380) return "grove"; // riverside
+  if (wx > 420) return "industrial";
+  if (wz > 330) return "grove"; // waterfront blocks between the ring and the promenade
+  if (wz < -420) return "grove";
+  return "downtown";
+}
+
+// ------------------------------------------------------------------ gameplay anchors
+export const GANG_TURFS = [
+  { id: "t_slums", gang: "crimson", x: 1000, z: 690, r: 46, name: "CRIMSON KINGS - FAVELA TURF" },
+  { id: "t_harbor", gang: "azure", x: 760, z: 60, r: 46, name: "AZURE WOLVES - PORT TURF" },
+  { id: "t_neon", gang: "violet", x: -850, z: 70, r: 46, name: "VIOLET SYNDICATE - NEON TURF" },
+  { id: "t_desert", gang: "gold", x: -700, z: 640, r: 46, name: "GOLD CARTEL - SOUTHSHORE TURF" },
+  { id: "t_bazaar", gang: "viper", x: 960, z: -380, r: 46, name: "VERDANT VIPERS - CANAL TURF" },
+];
+
+// cheat-menu teleports: [x, z, label]
+export const TELEPORTS = {
+  TPDOWNTOWN: [0, 35, "BAYVIEW CENTRAL"],
+  TPSLUMS: [1000, 690, "FAVELA HEIGHTS"],
+  TPHARBOR: [760, 60, "PORT OF BAYVIEW"],
+  TPNEON: [-850, 70, "NEON QUARTER"],
+  TPDESERT: [-700, 640, "SOUTHSHORE"],
+  TPJUNGLE: [-1250, 300, "WESTWOOD FOREST"],
+  TPFROST: [-860, -700, "FROSTVALE"],
+  TPTOWN: [-760, -1130, "PINECREST VILLAGE"],
+  TPMOUNTAIN: [-40, -980, "SILVERPEAK PASS"],
+  TPLAKE: [500, -700, "CREST LAKE"],
+  TPRIVER: [-520, 64, "SILVER RIVER BRIDGE"],
+  TPBAZAAR: [250, 470, "BAY PROMENADE"],
+  TPAIRPORT: [-1000, 900, "AIRPORT SITE"],
+};
+
+// businesses: [kind, name, x, z]
+export const BUSINESS_SPOTS = [
+  ["house", "PARK APARTMENT", -231.4, 150], ["hotel", "BAYVIEW GRAND HOTEL", 180, 180], ["bank", "BAYVIEW CENTRAL BANK", -180, -60],
+  ["club", "PROMENADE CLUB", 150, 470], ["shop", "BEACH SHACK", 350, 470],
+  ["club", "NEON NIGHTS", -775, 100], ["dealer", "ALLEY DEALER", -925, -100], ["house", "SKY LOFT", -775, -100], ["shop", "NIGHT MART", -925, 100], ["bank", "QUARTER CREDIT", -1075, 100],
+  ["warehouse", "PIER 7 WAREHOUSE", 660, 100], ["buyer", "DOCK SMUGGLER", 660, -100], ["chop", "PORTSIDE AUTO", 1060, 100], ["shop", "DOCKSIDE SHOP", 860, -100],
+  ["dealer", "FAVELA DEALER", 1000, 690], ["house", "FAVELA HOUSE", 1016, 707], ["fence", "HILL FENCE", 984, 672],
+  ["house", "SOUTHSHORE HOUSE", -775, 580], ["gunshop", "SOUTHSHORE ARMS", -925, 700], ["buyer", "SOUTHSHORE CAR BUYER", -775, 700],
+  ["hotel", "FROSTVALE LODGE", -860, -700], ["house", "SNOW CABIN", -845, -720],
+  ["house", "CREST VILLA", 450, -640], ["warehouse", "CARGO HANGAR", -1000, 950],
+];
+
+// ------------------------------------------------------------------ roads
+// rn: RoadNetwork (splineRoad / lineRoad / buildRoadFromStations / buildGullyNetwork... ), H: helpers from RoadNetwork.js
+export function buildBayRoads(rn, junctions, H) {
+  const hw = { width: 20.0, sidewalkW: 1.8, hasDivider: true, hasSideWalls: false, variant: "highway", junctions };
+  const av = (w = 13.0) => ({ width: w, sidewalkW: 1.5, hasDivider: false, hasSideWalls: false, variant: "avenue", junctions });
+  const tr = (w = 7.5, variant = "dirt") => ({ width: w, sidewalkW: 0.4, hasDivider: false, hasSideWalls: false, variant, junctions });
+  const g = (name) => ({ width: 6.0, sidewalkW: 0.7, hasDivider: false, hasSideWalls: false, variant: "gully", junctions, name });
+
+  // mountains first: their graded corridors reshape the terrain the other roads sample
+  bayMountainNetwork(rn, junctions);
+
+  // ---------------- HIGHWAYS ----------------
+  rn.splineRoad([[340, 60], [520, 66], [700, 40], [880, 60], [1060, 90], [1240, 70], [1340, 70]], { ...hw, name: "hwy_east_port" });
+  rn.splineRoad([[-340, 60], [-470, 64], [-600, 52], [-800, 70], [-1000, 56], [-1180, 40], [-1330, 30]], { ...hw, name: "hwy_west_neon" });
+  rn.splineRoad([[0, -340], [0, -470], [-20, -600], [20, -760], [0, -880]], { ...av(14), name: "hwy_north_crest" });
+  // south-west motorway: neon -> Southshore -> airport -> bay bridge
+  rn.splineRoad([[-1180, 40], [-1150, 250], [-1100, 450], [-1080, 650], [-1020, 800], [-860, 890], [-640, 930], [-430, 950]], { ...hw, name: "hwy_southwest" });
+  // CORAL BAY BRIDGE: 1.36 km elevated deck across the bay mouth
+  rn.buildRoadFromStations(H.buildStraightStations(-430, 950, 930, 950, 6.0), {
+    name: "coral_bay_bridge", width: 18, sidewalkW: 1.4, closed: false, elevPeak: 14.0,
+    rampStart: 0.0, rampTop: 0.1, rampDownStart: 0.9, rampEnd: 1.0,
+    hasDivider: true, hasSideWalls: true, isFlyover: true, variant: "highway", junctions,
+  });
+  // south-east: bridge -> Favela Heights -> port
+  rn.splineRoad([[930, 950], [1000, 820], [985, 650], [965, 450], [960, 200]], { ...hw, name: "hwy_southeast" });
+
+  // ---------------- BAY PROMENADE (north shore of the bay) ----------------
+  rn.splineRoad([[-240, 340], [-260, 420], [-150, 470], [0, 478], [150, 470], [300, 462], [450, 455], [600, 440], [760, 400], [880, 350]], { ...av(14), name: "bay_promenade" });
+
+  // ---------------- NEON QUARTER + SOUTHSHORE: long north-south avenues tie both together ----------------
+  [-700, -850, -1000].forEach((x) => rn.lineRoad(x, -380, x, 820, { ...av(12), variant: "neon", name: `neon_ns_${x}` }));
+  [-300, -150, 200, 330].forEach((z) => rn.lineRoad(-640, z, -1120, z, { ...av(12), variant: "neon", name: `neon_ew_${z}` }));
+  rn.buildRoadFromStations(H.buildStraightStations(-380, -70, -1120, -70, 6.0), {
+    name: "neon_elevated_express", width: 18, sidewalkW: 1.4, closed: false, elevPeak: 10.0,
+    rampStart: 0.03, rampTop: 0.14, rampDownStart: 0.86, rampEnd: 0.97,
+    hasDivider: true, hasSideWalls: true, isFlyover: true, variant: "neon", junctions,
+  });
+  [520, 640, 760].forEach((z) => rn.lineRoad(-1060, z, -480, z, { ...av(12), name: `southshore_ew_${z}` }));
+
+  // ---------------- PORT OF BAYVIEW ----------------
+  [-200, -60, 200, 330].forEach((z) => rn.lineRoad(420, z, 1300, z, { ...av(15), name: `port_ew_${z}` }));
+  [560, 760, 1160].forEach((x) => rn.lineRoad(x, -250, x, 400, { ...av(15), name: `port_ns_${x}` }));
+  // canal crossing up into the eastern hills / Sakura Gardens
+  rn.splineRoad([[960, 200], [960, -250], [960, -430], [980, -560], [1060, -640], [1116, -700]], { ...av(13), name: "port_north_link" });
+
+  // ---------------- FAVELA HEIGHTS: alleys winding up the hill ----------------
+  const alleys = [
+    [[900, 520], [960, 640], [900, 760], [980, 890], [930, 1010], [1000, 1120]],
+    [[1100, 560], [1050, 700], [1150, 810], [1080, 950], [1170, 1060], [1140, 1180]],
+    [[900, 700], [1000, 690], [1100, 760], [1220, 740], [1300, 810]],
+    [[920, 900], [1020, 960], [1120, 1000], [1240, 980]],
+    [[1260, 600], [1230, 760], [1300, 900]],
+    [[950, 560], [1080, 640], [1200, 600], [1300, 660]],
+  ];
+  alleys.forEach((pts, i) => rn.splineRoad(pts, { ...tr(6.4, "gully"), name: `favela_alley_${i}` }));
+
+  // ---------------- NORTH: Crest Hills, lake ring, Frostvale, west coast ----------------
+  rn.splineRoad([[20, -700], [200, -680], [380, -690], [500, -700]], { ...av(12), name: "crest_lake_road" });
+  {
+    const L = LAKES[0], R = L.r + 45, ring = [];
+    for (let k = 0; k <= 16; k++) { const a = (k / 16) * Math.PI * 2; ring.push([L.x + Math.cos(a) * R, L.z + Math.sin(a) * R]); }
+    rn.splineRoad(ring, { width: 10.5, sidewalkW: 0.9, hasDivider: false, hasSideWalls: false, variant: "avenue", junctions, name: "lake_scenic_ring" });
+  }
+  rn.splineRoad([[-600, -560], [-450, -600], [-300, -570], [-150, -620], [-20, -600]], { ...av(11), name: "crest_hill_road" });
+  rn.splineRoad([[-850, -380], [-860, -560], [-840, -700], [-800, -860], [-780, -1040]], { ...av(11), name: "frostvale_road" });
+  rn.splineRoad([[-1330, 30], [-1250, -120], [-1250, -380], [-1120, -560], [-980, -640], [-860, -700]], { ...av(12), name: "westwood_coast_road" });
+  rn.splineRoad([[-1330, 30], [-1300, 300], [-1270, 560], [-1230, 760]], { ...tr(8.5, "avenue"), name: "west_beach_road" });
+
+  // ---------------- a little driving fun ----------------
+  rn.addRamp(620, -150, Math.PI * 1.5, 12, 20, 4.2);
+  rn.addRamp(860, 280, Math.PI, 12, 22, 5.0);
+  [[-900, 64, Math.PI * 0.5], [800, 66, Math.PI * 1.5]].forEach(([x, z, yaw]) => {
+    const px = Math.cos(yaw), pz = -Math.sin(yaw);
+    rn.addBoostPad(x + px * 6.6, z + pz * 6.6, yaw);
+    rn.addBoostPad(x - px * 6.6, z - pz * 6.6, yaw + Math.PI);
+  });
+
+  // ---------------- alleys in every city, then join / cap every loose end ----------------
+  [-180, -60, 60, 180].forEach((x) => {
+    rn.lineRoad(x, -113, x, -7, g(`gully_nn_${x}`));
+    rn.lineRoad(x, 247, x, 333, g(`gully_ss_${x}`));
+  });
+  [-60, 60, 180].forEach((z) => rn.lineRoad(-240, z, 240, z, g(`gully_ew_${z}`)));
+  [-775, -925].forEach((x) => rn.lineRoad(x, -300, x, 330, g(`neon_lane_${x}`)));
+  [-225, 265].forEach((z) => rn.lineRoad(-640, z, -1120, z, g(`neon_alley_${z}`)));
+  [660, 860, 1060].forEach((x) => rn.lineRoad(x, -200, x, 330, g(`port_lane_${x}`)));
+  [-130, 265].forEach((z) => rn.lineRoad(420, z, 1300, z, g(`port_alley_${z}`)));
+  [580, 700].forEach((z) => rn.lineRoad(-1060, z, -480, z, g(`southshore_lane_${z}`)));
+  rn.resolveDeadEnds(junctions);
+}
+
+function bayMountainNetwork(rn, junctions) {
+  const mt = (w = 9.5) => ({ width: w, sidewalkW: 0.8, hasDivider: false, hasSideWalls: false, variant: "avenue", junctions, grade: true });
+  const T = Object.fromEntries(MOUNTAIN_TOWNS.map((t) => [t.id, t]));
+  const ringR = (t) => Math.min(58, t.r * 0.6);
+  const ringPt = (t, fx, fz) => {
+    const dx = fx - t.x, dz = fz - t.z, d = Math.hypot(dx, dz) || 1;
+    return [t.x + (dx / d) * ringR(t), t.z + (dz / d) * ringR(t)];
+  };
+  // Silverpeak pass: long graded S-curves from the Crest Hills up to Highmoor
+  const sp = [];
+  const z0 = -880, z1 = -1180;
+  for (let z = z0; z >= z1; z -= 20) {
+    const t = (z0 - z) / (z0 - z1);
+    const env = Math.min(1, t * 5) * Math.min(1, (1 - t) * 5);
+    sp.push([-60 * t + 88 * Math.sin(t * Math.PI * 2 * 1.2) * env, z]);
+  }
+  sp.push(ringPt(T.highmoor, -60, -1180));
+  rn.splineRoad(sp, { ...mt(11), name: "silverpeak_pass" });
+
+  MOUNTAIN_TOWNS.forEach((t) => {
+    const R = ringR(t);
+    const ring = [];
+    for (let k = 0; k <= 14; k++) {
+      const a = (k / 14) * Math.PI * 2;
+      ring.push([t.x + Math.cos(a) * R, t.z + Math.sin(a) * R]);
+    }
+    rn.splineRoad(ring, { ...mt(9), name: `${t.id}_ring` });
+    rn.lineRoad(t.x - R, t.z, t.x + R, t.z, { ...mt(9.5), name: `${t.id}_main_ew` });
+    rn.lineRoad(t.x, t.z - R, t.x, t.z + R, { ...mt(9.5), name: `${t.id}_main_ns` });
+    [-0.45, 0.45].forEach((f, i) => {
+      const hx = Math.sqrt(1 - f * f) * R;
+      rn.lineRoad(t.x - hx, t.z + f * R, t.x + hx, t.z + f * R, { ...mt(5.6), variant: "gully", sidewalkW: 0.6, name: `${t.id}_alley_${i}` });
+      rn.lineRoad(t.x + f * R, t.z - hx, t.x + f * R, t.z + hx, { ...mt(5.6), variant: "gully", sidewalkW: 0.6, name: `${t.id}_lane_${i}` });
+    });
+  });
+
+  const ep = (a, b) => ringPt(a, b.x, b.z);
+  rn.splineRoad([ep(T.highmoor, T.pinecrest), [-300, -1230], [-480, -1190], [-640, -1150], ep(T.pinecrest, T.highmoor)], { ...mt(9), name: "link_highmoor_pinecrest" });
+  rn.splineRoad([ep(T.highmoor, T.cloudrest), [40, -1250], [200, -1230], [330, -1200], ep(T.cloudrest, T.highmoor)], { ...mt(9), name: "link_highmoor_cloudrest" });
+  rn.splineRoad([ep(T.cloudrest, T.stonebrook), [560, -1170], [720, -1130], [880, -1100], ep(T.stonebrook, T.cloudrest)], { ...mt(9), name: "link_cloudrest_stonebrook" });
+  rn.splineRoad([[-780, -1040], ringPt(T.pinecrest, -780, -1040)], { ...mt(10), name: "link_pinecrest_frost" });
+  rn.splineRoad([ringPt(T.stonebrook, 1100, -760), [1040, -940], [1100, -820], [1116, -790]], { ...mt(10), name: "link_stonebrook_sakura" });
+}

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { getTerrainHeight, registerBridgeZone, riverInfluence, registerRoadCorridor, enableCorridors, MOUNTAIN_TOWNS } from './Terrain';
+import { getTerrainHeight, registerBridgeZone, riverInfluence, registerRoadCorridor, enableCorridors, MOUNTAIN_TOWNS, ACTIVE_MAP } from './Terrain';
+import { buildBayRoads } from './maps/BayMap';
 import { TextureFactory } from './TextureFactory';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -607,7 +608,8 @@ export class RoadNetwork {
     this.signalJunctions = [];
     for (let xi = 0; xi < gridXs.length; xi++) for (let zi = 0; zi < gridZs.length; zi++) this.signalJunctions.push({ x: gridXs[xi], z: gridZs[zi] });
 
-    this.buildWorldRoads(junctions);
+    if (ACTIVE_MAP === 'bay') buildBayRoads(this, junctions, { buildStraightStations });
+    else this.buildWorldRoads(junctions);
   }
 
   buildRoadFromStations(

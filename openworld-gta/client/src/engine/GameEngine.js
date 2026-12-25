@@ -32,7 +32,7 @@ import { getDistrict, DISTRICT_NAMES, getTerrainHeight, getAreaName } from "../w
 import { WorldLifeManager } from "../world/WorldLifeManager";
 import { WaterSystem } from "../world/WaterSystem";
 import { GFX } from "./GfxShared";
-import { isInWater, RIVER_WATER_Y } from "../world/Terrain";
+import { isInWater, RIVER_WATER_Y, ACTIVE_MAP } from "../world/Terrain";
 import { buildCityEnvironmentMap } from "../world/EnvironmentBuilder";
 import { PostFX } from "./PostFX";
 import { RainFX } from "../world/RainFX";
@@ -44,6 +44,9 @@ const getSurfaceY = (x, z, refY = 0) =>
   window.__SURFACE_HEIGHT__
     ? window.__SURFACE_HEIGHT__(x, z, refY)
     : getTerrainHeight(x, z);
+
+// each world keeps its own save (a position from one map is meaningless on the other)
+const SAVE_KEY = ACTIVE_MAP === "bay" ? "openworld_save_bay_v1" : "openworld_save_v1";
 
 export class GameEngine {
   constructor(container) {
@@ -374,7 +377,8 @@ export class GameEngine {
 
     this.mode = "car";
     this._loadGame();
-    window.__RESETSAVE__ = () => { try { localStorage.removeItem("openworld_save_v1"); } catch { /* ignore */ } };
+    window.__RESETSAVE__ = () => { try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ } };
+    window.__SAVE_NOW__ = () => this._saveGame();
     window.addEventListener("beforeunload", () => this._saveGame());
     this.fKeyWasPressed = false;
     this.eKeyWasPressed = false;
@@ -2346,7 +2350,7 @@ export class GameEngine {
       if (!Number.isFinite(p.x) || !Number.isFinite(p.z)) return;
       const inv = {};
       for (const [k, v] of Object.entries(this.player.inventory || {})) if (Number.isFinite(v) && v > 0) inv[k] = Math.round(v);
-      localStorage.setItem("openworld_save_v1", JSON.stringify({
+      localStorage.setItem(SAVE_KEY, JSON.stringify({
         v: 1, x: Math.round(p.x * 10) / 10, z: Math.round(p.z * 10) / 10,
         h: car ? this.car.heading : this.player.heading || 0,
         t: this.dayNight.time, hp: Math.round(this.playerHealth), inv,
@@ -2356,7 +2360,7 @@ export class GameEngine {
 
   _loadGame() {
     try {
-      const s = JSON.parse(localStorage.getItem("openworld_save_v1") || "null");
+      const s = JSON.parse(localStorage.getItem(SAVE_KEY) || "null");
       if (!s || s.v !== 1 || !Number.isFinite(s.x) || !Number.isFinite(s.z)) return;
       const y = getSurfaceY(s.x, s.z, 0);
       this.car.mesh.position.set(s.x, y + 0.05, s.z);

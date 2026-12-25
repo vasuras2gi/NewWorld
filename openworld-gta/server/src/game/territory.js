@@ -108,6 +108,7 @@ export class Territory {
       const inDistrict = new Map(); // session -> district
       for (const s of world.sessions) {
         if (!s.hasPos) continue;
+        if ((s.map || 'classic') !== 'classic') continue; // territory districts are laid out on the classic map
         const d = districtAt(s.x, s.z);
         if (!d) continue;
         inDistrict.set(s, d);

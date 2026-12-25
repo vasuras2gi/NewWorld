@@ -1,22 +1,34 @@
-import { useEffect, useRef } from 'react';
-import { GameEngine } from './engine/GameEngine';
-import HUD from './ui/HUD';
+import { lazy, Suspense, useState } from 'react';
+import MapSelect from './ui/MapSelect';
+
+const GameRoot = lazy(() => import('./GameRoot'));
+
+// ?map=bay|classic skips the start screen (links, tests)
+const urlMap = (() => {
+  try {
+    const q = new URLSearchParams(window.location.search).get('map');
+    return q === 'bay' || q === 'classic' ? q : null;
+  } catch {
+    return null;
+  }
+})();
 
 export default function App() {
-  const containerRef = useRef(null);
+  const [chosen, setChosen] = useState(urlMap);
 
-  useEffect(() => {
-    if (!containerRef.current) return;
-    const engine = new GameEngine(containerRef.current);
-    engine.start();
-
-    return () => engine.destroy();
-  }, []);
-
+  if (!chosen) {
+    return (
+      <MapSelect
+        onPlay={(id) => {
+          try { localStorage.setItem('ow_map', id); } catch { /* ignore */ }
+          setChosen(id);
+        }}
+      />
+    );
+  }
   return (
-    <div style={{ width: '100vw', height: '100vh', overflow: 'hidden', position: 'relative' }}>
-      <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
-      <HUD />
-    </div>
+    <Suspense fallback={<div style={{ position: 'fixed', inset: 0, background: '#070b12', color: '#94a3b8', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui', letterSpacing: 4 }}>LOADING {chosen === 'bay' ? 'BAYVIEW' : 'CLASSIC ISLAND'}…</div>}>
+      <GameRoot />
+    </Suspense>
   );
 }

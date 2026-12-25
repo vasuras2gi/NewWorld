@@ -16,8 +16,7 @@ export class WaterSystem {
     this.lakeMats = [];
 
     const s = getRiverSamples(12);
-    this.group.add(this.ribbon(s.r1, this.matX));
-    this.group.add(this.ribbon(s.r2, this.matZ));
+    for (const r of s.list) this.group.add(this.ribbon(r.samples, r.axis === "x" ? this.matX : this.matZ));
 
     for (let i = 0; i < LAKES.length; i++) {
       const L = LAKES[i];
@@ -44,8 +43,7 @@ export class WaterSystem {
         }
         return d;
       };
-      this.reflection.sources.push({ level: RIVER_WATER_Y, distance: near(s.r1) });
-      this.reflection.sources.push({ level: RIVER_WATER_Y, distance: near(s.r2) });
+      for (const r of s.list) this.reflection.sources.push({ level: RIVER_WATER_Y, distance: near(r.samples) });
       for (const L of LAKES) this.reflection.sources.push({ level: L.level, distance: (x, z) => Math.hypot(x - L.x, z - L.z) - L.r });
       this.reflection.sources.push({
         level: WORLD_BOUNDS.waterLevel,

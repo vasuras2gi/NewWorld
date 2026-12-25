@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { getTerrainHeight } from '../world/Terrain';
+import { getTerrainHeight, ACTIVE_MAP } from '../world/Terrain';
+import { TELEPORTS as BAY_TELEPORTS } from '../world/maps/BayMap';
 import { FIGHT_STYLES, STYLE_IDS } from '../animation/FightStyles';
 
 export const CHEAT_LIST = [
@@ -68,6 +69,15 @@ export const CHEAT_LIST = [
   { code: 'FOG',        label: 'Dense Fog',      desc: 'Heavy Atmospheric Fog',                  category: 'World' },
 ];
 
+// Bayview: teleport entries carry this map's place names, plus the airport site
+if (ACTIVE_MAP === 'bay') {
+  for (const c of CHEAT_LIST) {
+    const t = BAY_TELEPORTS[c.code];
+    if (t) { c.label = `Teleport: ${t[2].split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ')}`; c.desc = 'Bayview'; }
+  }
+  CHEAT_LIST.push({ code: 'TPAIRPORT', label: 'Teleport: Airport Site', desc: 'Bayview International (phase 2)', category: 'Teleport' });
+}
+
 export class CheatManager {
   constructor(engine, onToast) {
     this.engine = engine;
@@ -92,7 +102,7 @@ export class CheatManager {
       'BIKE', 'PLANE', 'HELI', 'MONSTER', 'SPORTS', 'POLICE',
       'WEAPONS', 'GUNS', 'AMMO', 'GODMODE', 'HEAL', 'REPAIR', 'FLIP',
       'WANTED', 'CLEAR', 'NOCOPS', 'NEVERWANTED', 'RAAT', 'DIN',
-      'TPDESERT', 'TPSLUMS', 'TPJUNGLE', 'TPNEON', 'TPHARBOR', 'TPFROST', 'TPTOWN', 'TPBAZAAR', 'TPMOUNTAIN', 'TPLAKE', 'TPRIVER', 'TPDOWNTOWN',
+      'TPDESERT', 'TPSLUMS', 'TPJUNGLE', 'TPNEON', 'TPHARBOR', 'TPFROST', 'TPTOWN', 'TPBAZAAR', 'TPMOUNTAIN', 'TPLAKE', 'TPRIVER', 'TPDOWNTOWN', 'TPAIRPORT',
       'FLY', 'SLOWMO', 'SHOCKWAVE', 'THOR', 'HULK', 'DEMON', 'HORDE', 'BOSS', 'CRIME', 'FIGHT', 'DOJO', 'RAGE', 'COLLAPSE', 'DUEL',
       'RAIN', 'STORM', 'SUNNY', 'SUPERJUMP', 'SUPERSPEED', 'SUPERPUNCH',
     ];
@@ -336,7 +346,7 @@ export class CheatManager {
       }
 
       case 'TPDESERT': case 'TPSLUMS': case 'TPJUNGLE': case 'TPNEON': case 'TPHARBOR':
-      case 'TPFROST': case 'TPTOWN': case 'TPBAZAAR': case 'TPMOUNTAIN': case 'TPLAKE': case 'TPRIVER': case 'TPDOWNTOWN': {
+      case 'TPFROST': case 'TPTOWN': case 'TPBAZAAR': case 'TPMOUNTAIN': case 'TPLAKE': case 'TPRIVER': case 'TPDOWNTOWN': case 'TPAIRPORT': {
         const spots = {
           TPDESERT: [120, 770, 'SUNSTRIP CASINO CITY'],
           TPSLUMS: [706, 528, 'FAVELA SLUMS'],
@@ -351,7 +361,9 @@ export class CheatManager {
           TPRIVER: [0, 440, 'AQUA VERDE BRIDGE'],
           TPDOWNTOWN: [0, 30, 'METRO CENTRAL'],
         };
-        const [tx, tz, name] = spots[code];
+        const pick = ACTIVE_MAP === 'bay' ? BAY_TELEPORTS[code] : spots[code];
+        if (!pick) { this.onToast('No such place on this map'); return true; }
+        const [tx, tz, name] = pick;
         const y = (window.__SURFACE_HEIGHT__ ? window.__SURFACE_HEIGHT__(tx, tz, 100) : getTerrainHeight(tx, tz)) + 0.6;
         if (e.mode === 'car') {
           e.car.mesh.position.set(tx, y, tz);

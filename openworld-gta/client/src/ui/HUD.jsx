@@ -136,6 +136,7 @@ export default function HUD() {
           </button>}
           <button onClick={() => { document.exitPointerLock?.(); setCheatOpen((p) => !p); setTimeout(() => cheatInputRef.current?.focus(), 20); }} style={BTN}>Cheats [/]</button>
           <button onClick={() => { document.exitPointerLock?.(); useOnline.getState().toggle(); }} style={{ ...BTN, borderColor: "rgba(167,139,250,0.6)" }}>Online [`]</button>
+          <button onClick={() => { if (window.confirm("Change world? Your progress on this map is saved.")) { try { window.__SAVE_NOW__?.(); } catch { /* ignore */ } window.location.href = window.location.pathname; } }} style={{ ...BTN, borderColor: "rgba(56,189,248,0.6)" }}>World</button>
         </div>
       </div>
 
