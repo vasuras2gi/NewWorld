@@ -29,6 +29,9 @@ export class DayNightCycle {
     this.currentSky = new THREE.Color();
 
     this.sunColorDay = new THREE.Color(0xfff1d6);
+    this.sunColorGolden = new THREE.Color(0xffb066); // low sun: long golden light
+    this._sunCol = new THREE.Color();
+    this.dayHemiGroundWarm = new THREE.Color(0x4a3b2c); // sunlit ground bouncing warm light into the shadows
     this.moonColorNight = new THREE.Color(0x8bb4f0);
 
     this.dayHemiSky = new THREE.Color(0xddeeff);
@@ -74,7 +77,9 @@ export class DayNightCycle {
     this.sunLight.position.set(lightX, lightY, playerZ + 40);
     this.sunLight.target.position.set(playerX, 0, playerZ);
     this.sunLight.target.updateMatrixWorld();
-    this.sunLight.color.lerpColors(this.moonColorNight, this.sunColorDay, dayFactor);
+    // sun colour follows its elevation: golden near the horizon, warm white at noon
+    this._sunCol.lerpColors(this.sunColorGolden, this.sunColorDay, THREE.MathUtils.smoothstep(sunHeight, 0.06, 0.6));
+    this.sunLight.color.lerpColors(this.moonColorNight, this._sunCol, dayFactor);
 
     if (sunHeight > 0.2) {
       this.currentSky.copy(this.daySky);
@@ -148,7 +153,7 @@ export class DayNightCycle {
     this.sunLight.intensity = (dayFactor * 1.65 * L.sun + moonFloor) * sunMult + lightning * 2.8;
     this.hemiLight.intensity = (0.74 + dayFactor * 0.20) * (0.62 + sunMult * 0.38) * (1 + (L.hemi - 1) * dayFactor) + lightning * 1.2;
     this.hemiLight.color.lerpColors(this.nightHemiSky, this.dayHemiSky, dayFactor);
-    this.hemiLight.groundColor.lerpColors(this.nightHemiGround, this.dayHemiGround, dayFactor);
+    this.hemiLight.groundColor.lerpColors(this.nightHemiGround, this.dayHemiGroundWarm, dayFactor);
 
     const lampFactor = Math.max(nightFactor, weatherState ? weatherState.rain * 0.75 : 0);
     this.chunkManager.buildingMat.emissiveIntensity = lampFactor * 1.85;

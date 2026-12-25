@@ -25,6 +25,14 @@ export class PostFX {
     this.bloomRT1 = new THREE.WebGLRenderTarget(Math.max(1, w >> 1), Math.max(1, h >> 1), rtOpts);
     this.bloomRT2 = new THREE.WebGLRenderTarget(Math.max(1, w >> 1), Math.max(1, h >> 1), rtOpts);
 
+    // eye adaptation: scene log-luminance at 64x64 (mipmapped down to 1x1 on the GPU), smoothed over time in a
+    // 1x1 ping-pong pair. No CPU readback, a few hundred pixels of work per frame.
+    this.lumRT = new THREE.WebGLRenderTarget(64, 64, { type: THREE.HalfFloatType, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, depthBuffer: false });
+    this.lumRT.texture.generateMipmaps = true;
+    this.adaptRT = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false }));
+    this.adaptIdx = 0;
+    this._lastT = performance.now();
+
     this.quadGeo = new THREE.PlaneGeometry(2, 2);
     this.orthoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
@@ -35,6 +43,40 @@ export class PostFX {
         gl_Position = vec4(position.xy, 0.0, 1.0);
       }
     `;
+
+    // log luminance (centre-weighted: what you look at matters most; the sky is down-weighted so a bright sky
+    // does not plunge the street into darkness)
+    this.lumMat = new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: this.sceneRT.texture }, tDepth: { value: this.sceneRT.depthTexture } },
+      vertexShader: baseVert,
+      fragmentShader: `
+        uniform sampler2D tDiffuse, tDepth;
+        varying vec2 vUv;
+        void main() {
+          vec3 c = texture2D(tDiffuse, vUv).rgb;
+          float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+          float sky = step(0.99999, texture2D(tDepth, vUv).r);
+          float w = mix(1.0, 0.35, sky) * (1.0 - 0.6 * smoothstep(0.25, 0.75, length(vUv - 0.5)));
+          gl_FragColor = vec4(log(l + 1e-3) * w, w, 0.0, 1.0);
+        }
+      `,
+    });
+    this.adaptMat = new THREE.ShaderMaterial({
+      uniforms: { tLum: { value: this.lumRT.texture }, tPrev: { value: null }, uK: { value: 0.05 } },
+      vertexShader: baseVert,
+      fragmentShader: `
+        uniform sampler2D tLum, tPrev;
+        uniform float uK;
+        varying vec2 vUv;
+        void main() {
+          vec2 s = textureLod(tLum, vec2(0.5), 7.0).rg;
+          float cur = s.x / max(s.y, 1e-3);
+          float prev = texture2D(tPrev, vec2(0.5)).r;
+          if (prev == 0.0) prev = cur;
+          gl_FragColor = vec4(mix(prev, cur, uK), 0.0, 0.0, 1.0);
+        }
+      `,
+    });
 
     // Pass 1: Bright-Pass Extraction + Horizontal Blur
     this.bloomHMat = new THREE.ShaderMaterial({
@@ -126,6 +168,11 @@ export class PostFX {
         uGamma: { value: 1.0 },
         uFogStart: { value: 0.0 },
         uShafts: { value: 1.0 },
+        tAdapt: { value: null },
+        uAdaptKey: { value: 0.15 },
+        uAdaptAmt: { value: 0.55 },
+        uAdaptMin: { value: 0.72 },
+        uAdaptMax: { value: 2.0 },
       },
       vertexShader: baseVert,
       fragmentShader: `
@@ -139,6 +186,8 @@ export class PostFX {
         uniform vec3 uCamPos, uSunW;
         uniform float uSunStr, uVol, uVolDens, uVolH, uRays;
         uniform float uSat, uContrast, uWarm, uGamma, uFogStart, uShafts;
+        uniform sampler2D tAdapt;
+        uniform float uAdaptKey, uAdaptAmt, uAdaptMin, uAdaptMax;
         uniform sampler2D tScene;
         uniform sampler2D tBloom;
         uniform vec2 uTexel;
@@ -310,7 +359,10 @@ export class PostFX {
           }
 
           // Exposure + ACES Filmic Tone Mapping
-          col = acesFilm(col * uExposure);
+          // eye adaptation: partial (uAdaptAmt) so bright and dark scenes still feel bright and dark
+          float avgL = exp(texture2D(tAdapt, vec2(0.5)).r);
+          float eye = clamp(pow(uAdaptKey / max(avgL, 1e-3), uAdaptAmt), uAdaptMin, uAdaptMax);
+          col = acesFilm(col * uExposure * eye);
 
           // Cinematic S-Curve Contrast & Vibrance (eliminates washed-out grey!)
           col = pow(max(col, vec3(0.0)), vec3(uGamma));
@@ -343,6 +395,10 @@ export class PostFX {
       `,
     });
 
+    this.lumScene = new THREE.Scene();
+    this.lumScene.add(new THREE.Mesh(this.quadGeo, this.lumMat));
+    this.adaptScene = new THREE.Scene();
+    this.adaptScene.add(new THREE.Mesh(this.quadGeo, this.adaptMat));
     this.bloomHScene = new THREE.Scene();
     this.bloomHScene.add(new THREE.Mesh(this.quadGeo, this.bloomHMat));
     this.bloomVScene = new THREE.Scene();
@@ -376,6 +432,22 @@ export class PostFX {
     // 1. Render 3D World to HDR Buffer
     r.setRenderTarget(this.sceneRT);
     r.render(this.scene, this.camera);
+
+    // 1b. eye adaptation: luminance -> mip chain -> time-smoothed 1x1
+    {
+      const now = performance.now();
+      const dt = Math.min(0.1, Math.max(0.001, (now - this._lastT) / 1000));
+      this._lastT = now;
+      r.setRenderTarget(this.lumRT);
+      r.render(this.lumScene, this.orthoCam);
+      const src = this.adaptRT[this.adaptIdx], dst = this.adaptRT[1 - this.adaptIdx];
+      this.adaptMat.uniforms.tPrev.value = src.texture;
+      this.adaptMat.uniforms.uK.value = 1 - Math.exp(-dt * 1.6); // ~0.6 s to adapt, like the eye leaving a tunnel
+      r.setRenderTarget(dst);
+      r.render(this.adaptScene, this.orthoCam);
+      this.adaptIdx = 1 - this.adaptIdx;
+      this.finalMat.uniforms.tAdapt.value = dst.texture;
+    }
 
     // 2. Half-Res Bloom Pass H & V
     r.setRenderTarget(this.bloomRT1);
@@ -423,7 +495,10 @@ export class PostFX {
       U.uHaze.value = 0.0022 * L.haze;
       U.uAO.value = L.ao;
       U.uWarm.value = L.warm * (1 - nightFactor * 0.6);
-      U.uGamma.value = L.gamma;
+      // night: let the eye open up and soften the contrast curve so streets read instead of crushing to black
+      U.uGamma.value = L.gamma + (1.0 - L.gamma) * nightFactor;
+      U.uContrast.value = L.contrast * (1 - 0.45 * nightFactor);
+      U.uAdaptMax.value = 1.7 + 0.8 * nightFactor;
       U.uFogStart.value = L.fogStart;
       U.uShafts.value = L.shafts;
     }
@@ -439,6 +514,10 @@ export class PostFX {
     this.sceneRT.dispose();
     this.bloomRT1.dispose();
     this.bloomRT2.dispose();
+    this.lumRT.dispose();
+    this.adaptRT.forEach((t) => t.dispose());
+    this.lumMat.dispose();
+    this.adaptMat.dispose();
     this.quadGeo.dispose();
     this.bloomHMat.dispose();
     this.bloomVMat.dispose();
