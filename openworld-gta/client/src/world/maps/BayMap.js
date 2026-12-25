@@ -27,6 +27,34 @@ export const BAY_NAME = "BAYVIEW";
 
 // ------------------------------------------------------------------ coastline
 export const BAY = { cx: 250, cz: 960, rx: 620, rz: 440 }; // Coral Bay (ellipse, opens to the southern ocean)
+// carried over from the first world, replanned for Bayview (all boxes are chunk-aligned, 72 m chunks)
+export const MEERUT_BOX = { x: -845, z: 645, hx: 140, hz: 150 };           // RANGPUR - SADAR BAZAAR (old market quarter in Southshore)
+export const DESERT_BOX = { x0: -720, x1: -432, z0: 792, z1: 1296 };       // SUNSTRIP casino city between the airport and the bay
+export const JUNGLE_BOX = { x0: 216, x1: 504, z0: -864, z1: -540 };        // EMERALD JUNGLE & stilt-hut villages in the Crest Hills
+export const TEMPLE_CHUNK = { cx: 4, cz: -11 };                            // jungle temple pyramid
+// elevated metro: one line from the east pier to the airport (the builder snaps stations onto the path)
+export const METRO = {
+  name: "BAYLINE",
+  color: 0x2563eb,
+  cornerR: 60,
+  path: [[1290, -200], [-1000, -200], [-1000, 812], [-1160, 812]],
+  stations: [
+    { name: "EAST PIER", x: 1230, z: -200 },
+    { name: "PORT OF BAYVIEW", x: 860, z: -200 },
+    { name: "HARBOR GATE", x: 480, z: -200 },
+    { name: "BAYVIEW CENTRAL", x: 0, z: -200 },
+    { name: "RIVERSIDE", x: -440, z: -200 },
+    { name: "NEON QUARTER", x: -850, z: -200 },
+    { name: "NEON SOUTH", x: -1000, z: 130 },
+    { name: "SOUTHSHORE", x: -1000, z: 400 },
+    { name: "SADAR BAZAAR", x: -1000, z: 640 },
+    { name: "BAYVIEW AIRPORT", x: -1110, z: 812 },
+  ],
+};
+export function metroStationAt(x, z) {
+  for (const s of METRO.stations) if (Math.hypot(x - s.x, z - s.z) < 70) return s.name + " METRO";
+  return null;
+}
 export const AIRPORT = { x0: -1290, x1: -780, z0: 820, z1: 1220, y: 1.0 }; // reclaimed land (built in phase 2)
 
 // signed distance to the shore in metres (positive = land)
@@ -100,17 +128,28 @@ export const DISTRICT_NAMES = {
   mountains: "SILVERPEAK RANGE",
   frost: "FROSTVALE",
   forest: "WESTWOOD FOREST",
-  airport: "BAYVIEW INTERNATIONAL (UNDER CONSTRUCTION)",
+  airport: "BAYVIEW INTERNATIONAL AIRPORT",
   coast: "CORAL BAY SHORE",
   ocean: "CORAL BAY",
-  meerut: "OLD MARKET",
-  desert: "DUNES",
-  jungle: "WILDWOOD",
+  meerut: "RANGPUR - SADAR BAZAAR",
+  desert: "SUNSTRIP CASINO CITY",
+  jungle: "EMERALD JUNGLE & RUINS",
 };
 
 export function areaName(x, z) {
+  const ms = metroStationAt(x, z);
+  if (ms) return ms;
   if (Math.abs(z - 480) < 60 && x > -150 && x < 650) return "BAY PROMENADE";
   if (Math.abs(z - 952) < 40 && x > -440 && x < 940) return "CORAL BAY BRIDGE";
+  const mx = x - MEERUT_BOX.x, mz = z - MEERUT_BOX.z;
+  if (Math.abs(mx) < MEERUT_BOX.hx && Math.abs(mz) < MEERUT_BOX.hz) {
+    if (Math.hypot(mx - 35, mz + 40) < 40) return "GHANTAGHAR CHOWK";
+    if (Math.hypot(mx - 120, mz - 35) < 30) return "SURYA SAROVAR";
+    if (mx > 80) return "STATION ROAD";
+    if (mx < -85) return "PURANI GALI";
+    if (mz < -80) return "SADAR BAZAAR";
+    return "MANDI BAZAAR";
+  }
   return null;
 }
 
@@ -142,6 +181,26 @@ export function baseTerrain(x, z) {
     const tq = hill / 2.4, tf = Math.floor(tq);
     const terr = (tf + ss(0.1, 1.0, tq - tf)) * 2.4 * 0.45 + hill * 0.55;
     h = Math.max(h, terr * b);
+  }
+  // Emerald jungle: undulating mounds + a levelled temple plateau
+  {
+    const jd = Math.max(JUNGLE_BOX.x0 - x, x - JUNGLE_BOX.x1, JUNGLE_BOX.z0 - z, z - JUNGLE_BOX.z1);
+    if (jd < 50) {
+      const b = 1 - ss(0, 50, jd);
+      const mounds = 5.5 + Math.sin(x * 0.016) * 3.6 + Math.cos(z * 0.019) * 3.2 + Math.sin((x - z) * 0.011) * 2.2;
+      h = h + (Math.max(h, mounds) - h) * b;
+      const td = Math.hypot(x - (TEMPLE_CHUNK.cx + 0.5) * 72, z - (TEMPLE_CHUNK.cz + 0.5) * 72);
+      if (td < 70) h = h + (9 - h) * (1 - ss(32, 70, td));
+    }
+  }
+  // Sunstrip dunes: soft sand swells (the boulevards are levelled by their road corridors)
+  {
+    const dd = Math.max(DESERT_BOX.x0 - x, x - DESERT_BOX.x1, DESERT_BOX.z0 - z, z - DESERT_BOX.z1);
+    if (dd < 40) {
+      const b = 1 - ss(0, 40, dd);
+      const dune = 1.2 * Math.sin(x * 0.021 + z * 0.012) + 0.9 * Math.sin(z * 0.031 - x * 0.011) + 0.5 * Math.sin(x * 0.07) * Math.cos(z * 0.06);
+      h = h + (Math.max(0.5, 1.6 + dune) - h) * b;
+    }
   }
   // lake bowl in Crest Hills
   for (const L of LAKES) {
@@ -181,6 +240,9 @@ export function district(cx, cz, wx, wz, cs) {
   if (wx > AIRPORT.x0 - 20 && wx < AIRPORT.x1 + 20 && wz > AIRPORT.z0 - 20 && wz < AIRPORT.z1 + 20) return "airport";
   if (s0 < 55) return "coast";
 
+  if (wx > DESERT_BOX.x0 && wx < DESERT_BOX.x1 && wz > DESERT_BOX.z0 && wz < DESERT_BOX.z1) return "desert";
+  if (wx > JUNGLE_BOX.x0 && wx < JUNGLE_BOX.x1 && wz > JUNGLE_BOX.z0 && wz < JUNGLE_BOX.z1) return "jungle";
+
   if (wz < -880) return "mountains";
   if (wz < -540) return wx < -650 ? "frost" : "hills";
   if (wx < -1120) return "forest";
@@ -218,14 +280,15 @@ export const TELEPORTS = {
   TPSLUMS: [1130, 700, "FAVELA HEIGHTS"],
   TPHARBOR: [760, 60, "PORT OF BAYVIEW"],
   TPNEON: [-850, 70, "NEON QUARTER"],
-  TPDESERT: [-700, 640, "SOUTHSHORE"],
-  TPJUNGLE: [-1250, 300, "WESTWOOD FOREST"],
+  TPDESERT: [-580, 1000, "SUNSTRIP CASINO CITY"],
+  TPJUNGLE: [340, -690, "EMERALD JUNGLE"],
   TPFROST: [-860, -700, "FROSTVALE"],
   TPTOWN: [-760, -1130, "PINECREST VILLAGE"],
   TPMOUNTAIN: [-40, -980, "SILVERPEAK PASS"],
   TPLAKE: [500, -700, "CREST LAKE"],
   TPRIVER: [-520, 64, "SILVER RIVER BRIDGE"],
-  TPBAZAAR: [250, 470, "BAY PROMENADE"],
+  TPBAZAAR: [-815, 600, "SADAR BAZAAR"],
+  TPPROMENADE: [250, 470, "BAY PROMENADE"],
   TPAIRPORT: [-1000, 900, "AIRPORT SITE"],
 };
 
@@ -329,6 +392,25 @@ export function buildBayRoads(rn, junctions, H) {
   [660, 860, 1060].forEach((x) => rn.lineRoad(x, -200, x, 330, g(`port_lane_${x}`)));
   [-130, 265].forEach((z) => rn.lineRoad(420, z, 1300, z, g(`port_alley_${z}`)));
   [580, 700].forEach((z) => rn.lineRoad(-1060, z, -480, z, g(`southshore_lane_${z}`)));
+
+  // ---------------- BAYVIEW INTERNATIONAL: terminal forecourt road off the south-west motorway ----------------
+  rn.splineRoad([[-1010, 806], [-1050, 836], [-1120, 838], [-1250, 838]], { ...av(14), name: "airport_access" });
+
+  // ---------------- SADAR BAZAAR (old market): Station Road + Mandi Road run on the Southshore avenues, tight galis between them ----------------
+  [560, 725].forEach((z) => rn.lineRoad(-985, z, -715, z, g(`meerut_gali_ew_${z}`)));
+  [-930, -770].forEach((x) => rn.lineRoad(x, 500, x, 790, g(`meerut_gali_ns_${x}`)));
+
+  // ---------------- SUNSTRIP CASINO CITY ----------------
+  rn.lineRoad(-580, 800, -580, 1290, { ...av(16), name: "sunstrip_boulevard" });
+  rn.lineRoad(-470, 840, -470, 1280, { ...av(12), name: "sunstrip_east_road" }); // closes the grid so no street dead-ends at the shore
+  [1010, 1150].forEach((z) => rn.lineRoad(-720, z, -470, z, { ...av(14), name: `sunstrip_cross_${z}` }));
+  [-660, -520].forEach((x) => rn.lineRoad(x, 860, x, 1280, g(`sunstrip_lane_${x}`)));
+  [1080, 1220].forEach((z) => rn.lineRoad(-720, z, -470, z, g(`sunstrip_alley_${z}`)));
+
+  // ---------------- EMERALD JUNGLE: dirt trails off the Crest Lake road ----------------
+  rn.splineRoad([[250, -690], [290, -760], [370, -830], [460, -790], [490, -700]], { ...tr(8.0), name: "jungle_trail_a" });
+  rn.splineRoad([[330, -690], [350, -620], [430, -570], [490, -560]], { ...tr(7.0), name: "jungle_trail_b" });
+  rn.splineRoad([[250, -690], [250, -780], [300, -850]], { ...tr(6.5), name: "jungle_trail_c" });
   rn.resolveDeadEnds(junctions);
 }
 

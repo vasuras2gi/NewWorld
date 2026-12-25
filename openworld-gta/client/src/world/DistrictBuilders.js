@@ -1,3 +1,4 @@
+import { MEERUT_BOX } from './Terrain';
 // =====================================================================================
 //  Per-district architecture generators. Each builder fills the chunk's shared part lists:
 //    arch   -> always-visible coloured boxes (merged, 1 draw call)
@@ -18,7 +19,7 @@ export function makeRng(seed) {
 
 const pick = (rnd, arr) => arr[Math.floor(rnd() * arr.length) % arr.length];
 
-function helpers(ctx) {
+export function helpers(ctx) {
   const { p, arch, detail, glow, colliders, worldX, worldZ } = ctx;
   return {
     B: (color, x, y, z, sx, sy, sz, rot) => arch.push({ geo: p.box, color, pos: [x, y, z], scale: [sx, sy, sz], rot }),
@@ -827,13 +828,14 @@ export function meerutBlock(ctx, lx, lz, seed, r) {
 export function meerutLandmarks(ctx) {
   const { p, worldX, worldZ, height } = ctx;
   const { B, D, G, C, solid } = helpers(ctx);
+  const OX = MEERUT_BOX.x + 1150, OZ = MEERUT_BOX.z - 1080; // the old market moved: classic coordinates -> this world's
   const half = 36;
   const inChunk = (wx, wz, m = 0) => Math.abs(wx - worldX) < half + m && Math.abs(wz - worldZ) < half + m;
   const at = (wx, wz) => ({ lx: wx - worldX, lz: wz - worldZ, y: height(wx, wz) });
 
   // GHANTAGHAR (clock tower) on a paved chowk
-  if (inChunk(-1115, 1040, 10)) {
-    const { lx, lz, y } = at(-1115, 1040);
+  if (inChunk(-1115 + OX, 1040 + OZ, 10)) {
+    const { lx, lz, y } = at(-1115 + OX, 1040 + OZ);
     C(p.cyl, 0xcfc3a8, lx, y + 0.12, lz, 34, 0.24, 34);
     C(p.cyl, 0xb9ad92, lx, y + 0.3, lz, 22, 0.2, 22);
     B(0xb4533a, lx, y + 3, lz, 9, 6, 9);
@@ -858,8 +860,8 @@ export function meerutLandmarks(ctx) {
     solid(lx, lz, 4.8, 4.8, y + 32);
   }
   // SURAJ KUND: stepped water tank with a small shrine
-  if (inChunk(-1030, 1115, 10)) {
-    const { lx, lz, y } = at(-1030, 1115);
+  if (inChunk(-1030 + OX, 1115 + OZ, 10)) {
+    const { lx, lz, y } = at(-1030 + OX, 1115 + OZ);
     B(0xd6c7a1, lx, y + 0.3, lz, 26, 0.6, 20);
     B(0xc7b68a, lx, y + 0.55, lz, 23, 0.3, 17);
     B(0xb9a679, lx, y + 0.75, lz, 20, 0.3, 14);
@@ -871,8 +873,8 @@ export function meerutLandmarks(ctx) {
     solid(lx - 9, lz, 2.2, 2.2, y + 8);
   }
   // DARGAH / JAMA MASJID style dome complex
-  if (inChunk(-1260, 1040, 12)) {
-    const { lx, lz, y } = at(-1260, 1040);
+  if (inChunk(-1260 + OX, 1040 + OZ, 12)) {
+    const { lx, lz, y } = at(-1260 + OX, 1040 + OZ);
     B(0xf1ead8, lx, y + 3.4, lz, 17, 6.8, 13);
     B(0x15803d, lx, y + 7.0, lz, 17.4, 0.4, 13.4);
     C(p.dome, 0xf8fafc, lx, y + 7.0, lz, 9.5, 6.5, 9.5);
@@ -886,8 +888,8 @@ export function meerutLandmarks(ctx) {
     solid(lx, lz, 8.5, 6.5, y + 12);
   }
   // CANTT GATE across Delhi Road (pillars only are solid)
-  if (inChunk(-1015, 1075, 14)) {
-    const { lx, lz, y } = at(-1015, 1075);
+  if (inChunk(-1015 + OX, 1075 + OZ, 14)) {
+    const { lx, lz, y } = at(-1015 + OX, 1075 + OZ);
     for (const s of [-1, 1]) {
       B(0xf1ead8, lx, y + 5.5, lz + s * 11.5, 3.2, 11, 3.2);
       B(0xea580c, lx, y + 11.3, lz + s * 11.5, 3.6, 0.6, 3.6);
@@ -901,8 +903,8 @@ export function meerutLandmarks(ctx) {
   }
   // street poles + sagging wire bundles along Delhi Road and Hapur Road
   const poles = [];
-  for (let x = -1290; x <= -1030; x += 36) poles.push([x, 1075 + 8.8, 1, 0]);
-  for (let z = 940; z <= 1220; z += 36) poles.push([-1155 + 8.8, z, 0, 1]);
+  for (let x = -1290; x <= -1030; x += 36) poles.push([x + OX, 1075 + 8.8 + OZ, 1, 0]);
+  for (let z = 940; z <= 1220; z += 36) poles.push([-1155 + 8.8 + OX, z + OZ, 0, 1]);
   poles.forEach(([wx, wz, ax, az]) => {
     if (!inChunk(wx, wz)) return;
     const { lx, lz, y } = at(wx, wz);

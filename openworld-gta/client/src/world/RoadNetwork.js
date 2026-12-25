@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getTerrainHeight, registerBridgeZone, riverInfluence, registerRoadCorridor, enableCorridors, MOUNTAIN_TOWNS, ACTIVE_MAP } from './Terrain';
 import { buildBayRoads } from './maps/BayMap';
+import { buildMetro } from './Metro';
 import { finishDeadEnds } from './DeadEnds';
 import { TextureFactory } from './TextureFactory';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -102,7 +103,7 @@ const _scl = new THREE.Vector3();
 const _v = new THREE.Vector3();
 const _col = new THREE.Color();
 
-function mergeFlatParts(parts, material) {
+export function mergeFlatParts(parts, material) {
   if (!parts.length) return null;
   let total = 0;
   for (let i = 0; i < parts.length; i++) {
@@ -614,7 +615,7 @@ export class RoadNetwork {
     this.signalJunctions = [];
     for (let xi = 0; xi < gridXs.length; xi++) for (let zi = 0; zi < gridZs.length; zi++) this.signalJunctions.push({ x: gridXs[xi], z: gridZs[zi] });
 
-    if (ACTIVE_MAP === 'bay') buildBayRoads(this, junctions, { buildStraightStations });
+    if (ACTIVE_MAP === 'bay') { buildBayRoads(this, junctions, { buildStraightStations }); buildMetro(this); }
     else this.buildWorldRoads(junctions);
   }
 

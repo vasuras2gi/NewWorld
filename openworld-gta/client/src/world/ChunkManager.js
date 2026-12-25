@@ -4,10 +4,11 @@ import { TextureFactory } from "./TextureFactory";
 import { mergeColoredParts } from "../utils/GeometryMerger";
 import { applyArchWeathering } from "./ArchWeathering";
 import { createFacadeMaterial } from "./FacadeMaterial";
-import { isBeachAt, getDistrict, getTown, getTerrainHeight, ROAD_CONFIG, WORLD_BOUNDS, riverInfluence, getMountainTown, MOUNTAIN_TOWNS } from "./Terrain";
+import { isBeachAt, getDistrict, getTown, getTerrainHeight, ROAD_CONFIG, WORLD_BOUNDS, riverInfluence, getMountainTown, MOUNTAIN_TOWNS, TEMPLE_CHUNK } from "./Terrain";
 import { createWaterMaterial } from "./WaterSurface";
 import { chainCompile, addWorldPos } from "../engine/GfxShared";
 import { autoSolidify, clearRoadProps } from "./AutoCollide";
+import { airportChunk } from "./AirportBuilder";
 import { slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutBlock, meerutLandmarks, cityClutter, realismDetails, boundaryWalls, parkourExtras } from "./DistrictBuilders";
 import { RoadNetwork } from "./RoadNetwork";
 import { compoundKind, buildCompound } from "./Compounds";
@@ -1121,8 +1122,22 @@ export class ChunkManager {
       return;
     }
 
-    // airport site (Bayview): flat apron now, terminal / runways come in the next phase
+    // Bayview International: runway, taxiways, terminal, tower, hangars, aircraft
     if (district === "airport") {
+      airportChunk({
+        p, arch: archParts, detail: detailParts, glow: emissiveParts, colliders, worldX, worldZ,
+        palm: addPalmTree,
+      });
+      if (archParts.length > 0) {
+        const archMesh = new THREE.Mesh(mergeColoredParts(archParts), this.archMat);
+        archMesh.userData.disposeGeo = true;
+        group.add(archMesh);
+      }
+      if (emissiveParts.length > 0) {
+        const neonMesh = new THREE.Mesh(mergeColoredParts(emissiveParts), this.lampMat);
+        neonMesh.userData.disposeGeo = true;
+        group.add(neonMesh);
+      }
       this.scene.add(group);
       this.activeChunks.set(key, group);
       this.chunkColliders.set(key, colliders);
@@ -1179,7 +1194,7 @@ export class ChunkManager {
       addOutdoorActivity("crowd_gather",  3.0, 10.0,  Math.PI * 0.3, "social_talk");
     }
 
-    if (district === "jungle" && cx === -9 && cz === 11) {
+    if (district === "jungle" && cx === TEMPLE_CHUNK.cx && cz === TEMPLE_CHUNK.cz) {
       hasCenterLandmark = true;
       const cy = getTerrainHeight(worldX, worldZ);
       [26, 20, 14, 8].forEach((sz, tier) => {

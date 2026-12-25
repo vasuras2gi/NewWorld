@@ -57,7 +57,8 @@ export function getMountainTown(x, z, pad = 0) {
   }
   return null;
 }
-export const MEERUT_BOX = BAY ? { x: 99999, z: 99999, hx: 1, hz: 1 } : { x: -1150, z: 1080, hx: 140, hz: 150 };
+export const MEERUT_BOX = BAY ? BAYMAP.MEERUT_BOX : { x: -1150, z: 1080, hx: 140, hz: 150 };
+export const TEMPLE_CHUNK = BAY ? BAYMAP.TEMPLE_CHUNK : { cx: -9, cz: 11 };
 const MEERUT_Y = 1.6;
 export function inMeerut(x, z, pad = 0) {
   return Math.abs(x - MEERUT_BOX.x) < MEERUT_BOX.hx + pad && Math.abs(z - MEERUT_BOX.z) < MEERUT_BOX.hz + pad;
@@ -149,6 +150,7 @@ export function getDistrict(cx, cz) {
   const maxAbs = Math.max(Math.abs(wx), Math.abs(wz));
   if (BAY) {
     if (getMountainTown(wx, wz, 22)) return "alptown";
+    if (inMeerut(wx, wz, -20)) return "meerut";
     if (getTown(wx, wz, 1)) return "town";
     return BAYMAP.district(cx, cz, wx, wz, ROAD_CONFIG.chunkSize);
   }
