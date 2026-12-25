@@ -212,7 +212,7 @@ export class Car {
     }
   }
 
-  swapVehicle(type = 'sports', colorHex = 0xe63946, hp = null) {
+  swapVehicle(type = 'sports', colorHex = 0xe63946, hp = null, variant = 'sport') {
     this.bikeDown = 0;
     if (this.modelRoot) {
       this.mesh.remove(this.modelRoot);
@@ -246,8 +246,10 @@ export class Car {
     this.rpm = 850;
     this.autoRightTimer = 0;
 
+    this.bikeVariant = variant;
     this.modelRoot = VehicleFactory.createVehicle(this.vehicleType, colorHex, {
       sharedLights: false,
+      variant,
     });
     VehicleFactory.applyVisualDamage(this.modelRoot, this.hp / this.maxHp);
     this.mesh.add(this.modelRoot);

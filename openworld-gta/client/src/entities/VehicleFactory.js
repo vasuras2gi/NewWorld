@@ -78,6 +78,19 @@ const _scl = new THREE.Vector3();
 const _v = new THREE.Vector3();
 const _col = new THREE.Color();
 
+const _up = new THREE.Vector3(0, 1, 0);
+const _dirv = new THREE.Vector3();
+const _qq = new THREE.Quaternion();
+const _ee = new THREE.Euler();
+// cylinder part running from point a to point b (diameter d) for mergeVehicleParts
+function tubePart(cyl, a, b, d, color) {
+  _dirv.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const len = _dirv.length();
+  _qq.setFromUnitVectors(_up, _dirv.normalize());
+  _ee.setFromQuaternion(_qq, 'XYZ');
+  return { geo: cyl, color, pos: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], rot: [_ee.x, _ee.y, _ee.z], scale: [d, len, d] };
+}
+
 // Self-contained high-speed non-indexed merger -> crisp faceted normals + zero draw-call bloat!
 const _rbCache = new Map();
 function roundedPanel(sx, sy, sz) {
@@ -321,63 +334,183 @@ export class VehicleFactory {
     };
   }
 
-  static createBike(colorHex, sharedLights) {
+  // ---- motorcycles: three real-world styles (sport / cruiser / classic roadster) ---------------------
+  // every variant keeps the same rider contact points (seat ~0.88, grips ~(Â±0.4,1.04,-0.6), pegs ~(Â±0.26,0.36,0.08))
+  // so the player / NPC rider pose fits all of them. Front = -Z.
+  static bikeGeo(name) {
+    this._bg = this._bg || {};
+    if (this._bg[name]) return this._bg[name];
+    const P = {
+      // sport: full fairing (nose + screen + belly pan), tank, tail cowl
+      sportFairing: [[-1.02, 0.88], [-0.97, 0.97], [-0.86, 1.03], [-0.74, 1.16], [-0.60, 1.14], [-0.52, 1.01], [-0.47, 0.86], [-0.52, 0.70], [-0.66, 0.64], [-0.80, 0.72], [-0.92, 0.78]],
+      sportTank: [[-0.58, 1.00], [-0.46, 1.09], [-0.20, 1.14], [0.06, 1.10], [0.24, 1.00], [0.26, 0.88], [0.06, 0.74], [-0.30, 0.70], [-0.52, 0.80]],
+      sportTail: [[0.12, 0.88], [0.40, 0.86], [0.78, 0.92], [1.02, 1.03], [1.16, 1.08], [1.22, 1.02], [1.08, 0.90], [0.80, 0.80], [0.40, 0.76], [0.14, 0.78]],
+      // cruiser / classic: teardrop tank, deep fenders
+      tearTank: [[-0.62, 0.98], [-0.50, 1.08], [-0.22, 1.16], [0.10, 1.12], [0.26, 1.00], [0.16, 0.88], [-0.14, 0.82], [-0.46, 0.84]],
+      roadTank: [[-0.50, 1.00], [-0.38, 1.09], [-0.14, 1.12], [0.12, 1.07], [0.18, 0.96], [0.0, 0.88], [-0.30, 0.86], [-0.46, 0.90]],
+      fenderF: [[-1.28, 0.62], [-1.22, 0.78], [-1.06, 0.86], [-0.86, 0.84], [-0.70, 0.74], [-0.70, 0.66], [-0.86, 0.76], [-1.06, 0.78], [-1.20, 0.66]],
+      fenderR: [[0.52, 0.80], [0.70, 0.86], [1.00, 0.86], [1.24, 0.74], [1.34, 0.60], [1.26, 0.60], [1.16, 0.70], [0.98, 0.78], [0.70, 0.78]],
+    };
+    const W = { sportFairing: 0.32, sportTank: 0.28, sportTail: 0.19, tearTank: 0.34, roadTank: 0.28, fenderF: 0.20, fenderR: 0.26 };
+    this._bg[name] = createSideExtrude(P[name], W[name], 0.05);
+    return this._bg[name];
+  }
+
+  static bikeWheel(variant, front) {
+    this._bw = this._bw || {};
+    const k = variant + (front ? 'F' : 'R');
+    if (this._bw[k]) return this._bw[k];
+    const cfg = {
+      sport: { rim: 0x2a313b, cal: 0xe11d48, wf: 0.15, wr: 0.20 },
+      cruiser: { rim: 0xe2e8f0, cal: 0x4b5563, wf: 0.14, wr: 0.22 },
+      classic: { rim: 0xc5ccd6, cal: 0x4b5563, wf: 0.13, wr: 0.17 },
+    }[variant];
+    this._bw[k] = buildDetailedWheelGeo(0.35, front ? cfg.wf : cfg.wr, cfg.rim, cfg.cal);
+    return this._bw[k];
+  }
+
+  static createBike(colorHex, sharedLights, variant = 'sport') {
+    if (!['sport', 'cruiser', 'classic'].includes(variant)) variant = 'sport';
     const g = this.geos;
     const m = this.mats;
     const root = new THREE.Group();
     const bodyGroup = new THREE.Group();
     root.add(bodyGroup);
 
-    const trimHex = 0x14181f;
-    const metalHex = 0x94a3b8;
-    const bodyMesh = new THREE.Mesh(
-      mergeVehicleParts([
-        // Sculpted Extruded Superbike Racing Fairing & Tank!
-        { geo: g.bikeFairing, color: colorHex },
-        // Racing Stripe & Seat Pad
-        { geo: g.box, color: 0xf8fafc, pos: [0, 0.98, -0.35], rot: [-0.22, 0, 0], scale: [0.16, 0.04, 0.55] },
-        { geo: g.box, color: trimHex, pos: [0, 0.85, 0.28], rot: [0.06, 0, 0], scale: [0.34, 0.11, 0.62] },
-        // Exposed Engine Block, Swingarm & Twin Chrome Exhausts
-        { geo: g.box, color: 0x262d38, pos: [0, 0.48, -0.05], scale: [0.38, 0.34, 0.58] },
-        { geo: g.box, color: metalHex, pos: [-0.14, 0.38, 0.50], scale: [0.06, 0.08, 0.82] },
-        { geo: g.box, color: metalHex, pos: [0.14, 0.38, 0.50], scale: [0.06, 0.08, 0.82] },
-        { geo: g.cyl, color: metalHex, pos: [-0.24, 0.52, 0.62], rot: [Math.PI / 2 - 0.24, 0, 0], scale: [0.10, 0.82, 0.10] },
-        { geo: g.cyl, color: metalHex, pos: [0.24, 0.52, 0.62], rot: [Math.PI / 2 - 0.24, 0, 0], scale: [0.10, 0.82, 0.10] },
-        // Gold USD Front Forks + Clip-On Handlebars + Mirrors
-        { geo: g.cyl, color: 0xfacc15, pos: [-0.13, 0.66, -0.82], rot: [-0.36, 0, 0], scale: [0.055, 0.76, 0.055] },
-        { geo: g.cyl, color: 0xfacc15, pos: [0.13, 0.66, -0.82], rot: [-0.36, 0, 0], scale: [0.055, 0.76, 0.055] },
-        { geo: g.box, color: trimHex, pos: [0, 1.03, -0.62], scale: [0.84, 0.045, 0.055] },
-        { geo: g.box, color: 0x0f172a, pos: [-0.42, 1.03, -0.62], scale: [0.14, 0.058, 0.058] },
-        { geo: g.box, color: 0x0f172a, pos: [0.42, 1.03, -0.62], scale: [0.14, 0.058, 0.058] },
-        // detailing: tail cowl, fenders, headlight cowl, brake discs/calipers, chain, plate, pegs, radiator, side panels
-        { geo: g.box, color: colorHex, pos: [0, 0.98, 0.78], rot: [-0.18, 0, 0], scale: [0.30, 0.14, 0.62] },
-        { geo: g.box, color: colorHex, pos: [0, 0.74, 1.02], rot: [0.12, 0, 0], scale: [0.2, 0.05, 0.5] },
-        { geo: g.box, color: colorHex, pos: [0, 0.68, -1.0], rot: [-0.08, 0, 0], scale: [0.2, 0.05, 0.56] },
-        { geo: g.box, color: trimHex, pos: [0, 0.96, -1.06], scale: [0.36, 0.26, 0.22] },
-        { geo: g.cyl, color: 0xcbd5e1, pos: [-0.07, 0.35, -0.96], rot: [0, 0, Math.PI / 2], scale: [0.5, 0.02, 0.5] },
-        { geo: g.box, color: 0xdc2626, pos: [-0.1, 0.5, -0.9], scale: [0.04, 0.1, 0.14] },
-        { geo: g.cyl, color: 0xcbd5e1, pos: [0.07, 0.35, 0.94], rot: [0, 0, Math.PI / 2], scale: [0.42, 0.02, 0.42] },
-        { geo: g.box, color: 0x1f2937, pos: [0.11, 0.4, 0.62], scale: [0.02, 0.04, 0.72] },
-        { geo: g.box, color: 0xf8fafc, pos: [0, 0.66, 1.2], rot: [0.5, 0, 0], scale: [0.18, 0.1, 0.02] },
-        { geo: g.box, color: metalHex, pos: [-0.26, 0.36, 0.08], scale: [0.05, 0.03, 0.22] },
-        { geo: g.box, color: metalHex, pos: [0.26, 0.36, 0.08], scale: [0.05, 0.03, 0.22] },
-        { geo: g.box, color: 0x111827, pos: [0, 0.62, -0.5], scale: [0.3, 0.3, 0.1] },
-        { geo: g.box, color: colorHex, pos: [-0.2, 0.7, -0.1], scale: [0.04, 0.3, 0.7] },
-        { geo: g.box, color: colorHex, pos: [0.2, 0.7, -0.1], scale: [0.04, 0.3, 0.7] },
-        { geo: g.box, color: 0x0f172a, pos: [-0.42, 1.08, -0.62], rot: [0, 0, 0.5], scale: [0.02, 0.14, 0.02] },
-        { geo: g.box, color: 0x0f172a, pos: [0.42, 1.08, -0.62], rot: [0, 0, -0.5], scale: [0.02, 0.14, 0.02] },
-      ]),
-      m.bodySports
-    );
+    const trim = 0x12161d, black = 0x0b0e13, steel = 0xaab3c0, chrome = 0xdfe5ec, gold = 0xe0a526, rubber = 0x1a1d22;
+    const tube = (a, b, d, color) => tubePart(g.cyl, a, b, d, color);
+    const disc = (x, y, z, d, th, color) => ({ geo: g.cyl, color, pos: [x, y, z], rot: [0, 0, Math.PI / 2], scale: [d, th, d] });
+    const box = (x, y, z, sx, sy, sz, color, rot) => ({ geo: g.box, color, pos: [x, y, z], rot, scale: [sx, sy, sz] });
+    const parts = [];
+    const AX_F = [0, 0.35, -0.96], AX_R = [0, 0.35, 0.94];
+
+    // ---- shared running gear ----
+    // swingarm (aluminium) + chain + sprockets
+    for (const s of [-1, 1]) parts.push(tube([s * 0.14, 0.48, 0.30], [s * 0.115, 0.35, 0.94], variant === 'sport' ? 0.075 : 0.06, variant === 'sport' ? 0xc3cad4 : trim));
+    parts.push(tube([0.10, 0.47, 0.30], [0.10, 0.35, 0.94], 0.022, 0x2b3038));
+    parts.push(tube([0.10, 0.37, 0.30], [0.10, 0.31, 0.94], 0.022, 0x2b3038));
+    parts.push(disc(0.095, 0.35, 0.94, 0.24, 0.02, steel), disc(0.095, 0.42, 0.30, 0.13, 0.02, steel));
+    // brake rotors + calipers
+    parts.push(disc(-0.085, 0.35, -0.96, 0.40, 0.014, 0xc9d0d9), disc(0.085, 0.35, -0.96, 0.40, 0.014, 0xc9d0d9));
+    parts.push(disc(-0.075, 0.35, 0.94, 0.28, 0.014, 0xc9d0d9));
+    parts.push(box(0.105, 0.50, -0.90, 0.045, 0.10, 0.10, variant === 'sport' ? 0xe11d48 : 0x4b5563));
+    parts.push(box(-0.105, 0.50, -0.90, 0.045, 0.10, 0.10, variant === 'sport' ? 0xe11d48 : 0x4b5563));
+    // foot pegs, rear brake pedal, side stand bracket
+    parts.push(box(-0.27, 0.36, 0.08, 0.06, 0.03, 0.22, steel), box(0.27, 0.36, 0.08, 0.06, 0.03, 0.22, steel));
+    parts.push(tube([-0.14, 0.44, 0.1], [-0.27, 0.37, 0.08], 0.03, trim), tube([0.14, 0.44, 0.1], [0.27, 0.37, 0.08], 0.03, trim));
+    // number plate on a short tail hanger
+    parts.push(box(0, 0.80, 1.40, 0.22, 0.14, 0.015, 0xf4f4ee, [0.55, 0, 0]));
+
+    let lensGeo, lensPos, tailPos, tailGeo;
+
+    if (variant === 'sport') {
+      parts.push({ geo: this.bikeGeo('sportFairing'), color: colorHex });
+      parts.push({ geo: this.bikeGeo('sportTank'), color: colorHex, shade: 0.92 });
+      parts.push({ geo: this.bikeGeo('sportTail'), color: colorHex, shade: 0.74 });
+      // contrast: dark belly pan + engine bottom, white tank stripe, seat
+      parts.push(box(0, 0.47, -0.04, 0.30, 0.30, 0.48, 0x2a313c)); // crankcase
+      parts.push({ geo: g.box, color: 0x3a424d, pos: [0, 0.70, -0.16], rot: [-0.3, 0, 0], scale: [0.24, 0.22, 0.34] }); // cylinder head
+      parts.push(box(0, 0.30, -0.02, 0.22, 0.07, 0.40, 0x1a1f27)); // sump
+      parts.push(tube([0.06, 0.68, -0.40], [0.17, 0.34, -0.26], 0.05, steel)); // exhaust headers
+      parts.push(tube([-0.06, 0.68, -0.40], [-0.17, 0.34, -0.26], 0.05, steel));
+      for (const s of [-1, 1]) parts.push(tube([s * 0.13, 0.96, -0.66], [s * 0.12, 0.60, 0.30], 0.06, 0xc3cad4)); // frame spars
+      parts.push(box(0, 1.135, -0.18, 0.06, 0.018, 0.50, 0xf8fafc, [0.03, 0, 0]));
+      parts.push(box(0, 0.865, 0.42, 0.27, 0.07, 0.70, trim, [0.02, 0, 0]));
+      parts.push(box(0, 0.93, 0.98, 0.19, 0.05, 0.36, trim, [-0.2, 0, 0]));
+      // fork: black sliders + gold USD stanchions, triple clamp, clip-ons, mirrors
+      for (const s of [-1, 1]) {
+        parts.push(tube([s * 0.10, 0.35, -0.96], [s * 0.095, 0.66, -0.84], 0.085, trim));
+        parts.push(tube([s * 0.095, 0.66, -0.84], [s * 0.085, 1.00, -0.70], 0.06, gold));
+        parts.push(tube([s * 0.075, 1.0, -0.70], [s * 0.41, 1.04, -0.60], 0.032, trim));
+        parts.push(tube([s * 0.36, 1.035, -0.61], [s * 0.45, 1.045, -0.585], 0.042, rubber));
+        parts.push(tube([s * 0.30, 1.12, -0.70], [s * 0.32, 1.22, -0.68], 0.018, trim));
+        parts.push(box(s * 0.34, 1.235, -0.67, 0.12, 0.07, 0.02, 0x9fb3c8));
+      }
+      parts.push(box(0, 0.99, -0.72, 0.30, 0.05, 0.10, trim));
+      // front mudguard + underseat exhaust with steel can, rear shock, radiator duct
+      parts.push({ geo: this.bikeGeo('fenderF'), color: colorHex });
+      parts.push(tube([0.17, 0.34, -0.26], [0.20, 0.38, 0.62], 0.06, steel));
+      parts.push(tube([0.20, 0.40, 0.55], [0.17, 0.62, 1.20], 0.12, 0xb7c0cc));
+      parts.push(tube([0.17, 0.62, 1.20], [0.165, 0.635, 1.235], 0.085, black));
+      parts.push(tube([0, 0.50, 0.46], [0, 0.82, 0.30], 0.06, 0xe11d48));
+      parts.push(box(0, 0.60, -0.50, 0.22, 0.20, 0.05, 0x0f172a));
+      lensGeo = new THREE.BoxGeometry(0.24, 0.07, 0.05); lensPos = [0, 0.925, -1.025];
+      tailGeo = new THREE.BoxGeometry(0.24, 0.06, 0.05); tailPos = [0, 1.02, 1.30];
+      // windscreen
+      const glassMesh = new THREE.Mesh(mergeVehicleParts([{ geo: g.box, color: 0xffffff, pos: [0, 1.20, -0.69], rot: [0.95, 0, 0], scale: [0.30, 0.22, 0.025] }]), m.glass);
+      bodyGroup.add(glassMesh);
+    } else if (variant === 'cruiser') {
+      // teardrop tank, wide pull-back bars, deep valanced fenders, V-twin, twin chrome pipes
+      parts.push({ geo: this.bikeGeo('tearTank'), color: colorHex });
+      parts.push({ geo: this.bikeGeo('fenderF'), color: colorHex });
+      parts.push({ geo: this.bikeGeo('fenderR'), color: colorHex });
+      parts.push(box(0, 0.855, 0.34, 0.36, 0.08, 0.56, trim, [0.04, 0, 0]));
+      parts.push(box(0, 0.925, 0.50, 0.30, 0.06, 0.26, 0x2b1d14, [-0.1, 0, 0]));
+      // V-twin: two finned cylinders over a crankcase
+      parts.push(box(0, 0.42, -0.03, 0.34, 0.30, 0.40, 0x2a313b));
+      for (const [zz, rx] of [[-0.20, -0.55], [0.14, 0.55]]) {
+        parts.push({ geo: g.cyl, color: 0x6b7280, pos: [0, 0.62, zz], rot: [rx, 0, 0], scale: [0.20, 0.30, 0.20] });
+        for (let f = 0; f < 4; f++) {
+          const t = 0.03 + f * 0.05;
+          parts.push({ geo: g.cyl, color: steel, pos: [0, 0.62 + Math.cos(rx) * t, zz + Math.sin(rx) * t], rot: [rx, 0, 0], scale: [0.27, 0.014, 0.27] });
+        }
+      }
+      parts.push(box(0, 0.80, -0.04, 0.13, 0.08, 0.16, 0x9aa4b0));
+      // chrome forks with shrouds, bars, round mirrors
+      for (const s of [-1, 1]) {
+        parts.push(tube([s * 0.10, 0.35, -0.96], [s * 0.095, 0.62, -0.80], 0.07, chrome));
+        parts.push(tube([s * 0.095, 0.62, -0.80], [s * 0.085, 1.0, -0.64], 0.055, chrome));
+        parts.push(tube([s * 0.07, 0.99, -0.66], [s * 0.20, 1.13, -0.56], 0.03, chrome));
+        parts.push(tube([s * 0.20, 1.13, -0.56], [s * 0.42, 1.06, -0.60], 0.03, chrome));
+        parts.push(tube([s * 0.36, 1.07, -0.59], [s * 0.46, 1.055, -0.595], 0.042, rubber));
+        parts.push(tube([s * 0.30, 1.10, -0.585], [s * 0.34, 1.21, -0.57], 0.016, chrome));
+        parts.push({ geo: g.cyl, color: chrome, pos: [s * 0.36, 1.225, -0.565], rot: [Math.PI / 2, 0, 0], scale: [0.10, 0.025, 0.10] });
+      }
+      parts.push(tube([0, 0.96, -0.74], [0, 1.0, -0.66], 0.2, black)); // headlight nacelle
+      parts.push({ geo: g.cyl, color: chrome, pos: [0, 0.97, -0.92], rot: [Math.PI / 2, 0, 0], scale: [0.30, 0.16, 0.30] });
+      // twin pipes on the right + twin chrome shocks
+      parts.push(tube([0.23, 0.47, -0.26], [0.29, 0.57, 1.18], 0.10, chrome));
+      parts.push(tube([0.21, 0.35, -0.24], [0.25, 0.41, 1.14], 0.11, chrome));
+      parts.push(tube([0.26, 0.57, 1.18], [0.265, 0.575, 1.22], 0.075, black));
+      for (const s of [-1, 1]) parts.push(tube([s * 0.19, 0.42, 0.94], [s * 0.18, 0.82, 0.70], 0.05, chrome));
+      lensGeo = new THREE.CylinderGeometry(0.115, 0.115, 0.05, 14); lensGeo.rotateX(Math.PI / 2); lensPos = [0, 0.97, -1.0];
+      tailGeo = new THREE.BoxGeometry(0.18, 0.07, 0.05); tailPos = [0, 0.80, 1.38];
+    } else {
+      // classic roadster (single-cylinder, round lamp, flat seat, chrome pipe)
+      parts.push({ geo: this.bikeGeo('roadTank'), color: colorHex });
+      parts.push(box(0, 1.125, -0.17, 0.05, 0.016, 0.34, 0xf8fafc, [0.03, 0, 0]));
+      parts.push(box(0, 0.865, 0.45, 0.30, 0.07, 0.86, trim, [0.0, 0, 0]));
+      parts.push({ geo: this.bikeGeo('fenderF'), color: 0xc5ccd6 });
+      parts.push({ geo: this.bikeGeo('fenderR'), color: 0xc5ccd6 });
+      // single-cylinder engine: finned barrel + head over a crankcase
+      parts.push(box(0, 0.44, -0.02, 0.32, 0.28, 0.44, 0x2f3640));
+      parts.push({ geo: g.cyl, color: 0x6b7280, pos: [0, 0.70, -0.10], rot: [-0.22, 0, 0], scale: [0.20, 0.34, 0.20] });
+      for (let f = 0; f < 5; f++) parts.push({ geo: g.cyl, color: steel, pos: [0, 0.60 + f * 0.05, -0.10 - f * 0.011], rot: [-0.22, 0, 0], scale: [0.27, 0.014, 0.27] });
+      parts.push(box(0, 0.88, -0.17, 0.22, 0.10, 0.22, 0x3a424d));
+      // forks, wide flat bars, mirrors
+      for (const s of [-1, 1]) {
+        parts.push(tube([s * 0.10, 0.35, -0.96], [s * 0.095, 0.64, -0.82], 0.07, chrome));
+        parts.push(tube([s * 0.095, 0.64, -0.82], [s * 0.085, 1.0, -0.68], 0.055, steel));
+        parts.push(tube([s * 0.07, 1.0, -0.68], [s * 0.42, 1.04, -0.60], 0.03, chrome));
+        parts.push(tube([s * 0.36, 1.035, -0.61], [s * 0.46, 1.045, -0.585], 0.042, rubber));
+        parts.push(tube([s * 0.28, 1.04, -0.62], [s * 0.30, 1.16, -0.62], 0.016, chrome));
+        parts.push({ geo: g.cyl, color: chrome, pos: [s * 0.30, 1.18, -0.62], rot: [Math.PI / 2, 0, 0], scale: [0.09, 0.02, 0.09] });
+      }
+      parts.push({ geo: g.cyl, color: chrome, pos: [0, 0.95, -0.88], rot: [Math.PI / 2, 0, 0], scale: [0.27, 0.15, 0.27] });
+      parts.push(tube([0, 0.93, -0.80], [0, 0.99, -0.69], 0.14, black));
+      // single pipe + twin shocks
+      parts.push(tube([0.20, 0.38, -0.22], [0.225, 0.42, 0.7], 0.085, chrome));
+      parts.push(tube([0.225, 0.43, 0.55], [0.23, 0.50, 1.22], 0.13, chrome));
+      parts.push(tube([0.23, 0.50, 1.22], [0.23, 0.505, 1.26], 0.09, black));
+      for (const s of [-1, 1]) parts.push(tube([s * 0.17, 0.42, 0.94], [s * 0.16, 0.84, 0.74], 0.05, steel));
+      lensGeo = new THREE.CylinderGeometry(0.105, 0.105, 0.05, 14); lensGeo.rotateX(Math.PI / 2); lensPos = [0, 0.95, -0.97];
+      tailGeo = new THREE.BoxGeometry(0.16, 0.06, 0.05); tailPos = [0, 0.86, 1.31];
+    }
+
+    const bodyMesh = new THREE.Mesh(mergeVehicleParts(parts), m.bodySports);
     bodyMesh.castShadow = true;
     bodyMesh.receiveShadow = true;
     bodyGroup.add(bodyMesh);
-
-    const glassMesh = new THREE.Mesh(
-      mergeVehicleParts([{ geo: g.box, color: 0xffffff, pos: [0, 1.12, -0.80], rot: [0.72, 0, 0], scale: [0.34, 0.30, 0.045] }]),
-      m.glass
-    );
-    bodyGroup.add(glassMesh);
 
     const headLightMat = sharedLights
       ? m.sharedHead
@@ -386,10 +519,10 @@ export class VehicleFactory {
       ? m.sharedTailDim
       : new THREE.MeshStandardMaterial({ color: 0x991111, emissive: 0xff1111, emissiveIntensity: 0.45 });
 
-    const headLightMesh = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.08), headLightMat);
-    headLightMesh.position.set(0, 0.84, -1.12);
-    const tailLightMesh = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.09, 0.08), brakeLightMat);
-    tailLightMesh.position.set(0, 0.88, 1.10);
+    const headLightMesh = new THREE.Mesh(lensGeo, headLightMat);
+    headLightMesh.position.set(...lensPos);
+    const tailLightMesh = new THREE.Mesh(tailGeo, brakeLightMat);
+    tailLightMesh.position.set(...tailPos);
     bodyGroup.add(headLightMesh, tailLightMesh);
 
     const wheels = [];
@@ -397,7 +530,7 @@ export class VehicleFactory {
     [[0, 0.35, -0.96, true], [0, 0.35, 0.94, false]].forEach(([wx, wy, wz, isFront]) => {
       const pivot = new THREE.Group();
       pivot.position.set(wx, wy, wz);
-      const wheelMesh = new THREE.Mesh(this.bikeWheelGeo, m.wheel);
+      const wheelMesh = new THREE.Mesh(this.bikeWheel(variant, isFront), m.wheel);
       pivot.add(wheelMesh);
       root.add(pivot);
       wheels.push(wheelMesh);
@@ -406,6 +539,7 @@ export class VehicleFactory {
 
     root.userData = {
       type: 'bike',
+      variant,
       colorHex,
       bodyGroup,
       bodyMesh,
@@ -879,10 +1013,10 @@ export class VehicleFactory {
   static createVehicle(
     type = 'sedan',
     colorHex = 0xe63946,
-    { redSirenMat = null, blueSirenMat = null, sharedLights = false } = {}
+    { redSirenMat = null, blueSirenMat = null, sharedLights = false, variant = 'sport' } = {}
   ) {
     this.initAssets();
-    if (type === 'bike') return this.createBike(colorHex, sharedLights);
+    if (type === 'bike') return this.createBike(colorHex, sharedLights, variant);
     if (type === 'truck') return this.createTruck(colorHex, sharedLights);
     if (type === 'plane') return this.createPlane(colorHex, sharedLights);
     if (type === 'heli') return this.createHelicopter(colorHex, sharedLights);

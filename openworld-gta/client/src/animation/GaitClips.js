@@ -174,10 +174,10 @@ export function buildGaitClips() {
     sway: 0.012, legZ: 0.015, arm: 0.55, armBias: 0.12, armLag: 0.03, armOut: 0.11, armTwist: 0.1, elbow: 1.35, elbowAmp: 0.22,
   });
   const run = buildGait({
-    id: "run", name: "Sprint (gait data)", duration: 0.56, flight: 0.07, toeOff: 0.17,
-    hip: [[0, 30], [0.05, 18], [0.11, -6], [0.17, -26], [0.25, -12], [0.36, 26], [0.48, 60], [0.59, 72], [0.7, 66], [0.81, 50], [0.92, 38]],
-    knee: [[0, 14], [0.05, 24], [0.11, 20], [0.17, 14], [0.25, 70], [0.36, 118], [0.48, 124], [0.59, 98], [0.7, 60], [0.81, 30], [0.92, 20]],
-    yaw: 0.1, roll: 0.04, thorax: 0.16, lean: -0.2, leanBob: 0.025, pelvisTilt: -0.1, tiltBob: 0.025, headX: 0.06,
+    id: "run", name: "Sprint (gait data)", duration: 0.56, flight: 0.09, toeOff: 0.17,
+    hip: [[0, 24], [0.05, 11], [0.11, -8], [0.17, -28], [0.25, -20], [0.36, 10], [0.46, 34], [0.55, 45], [0.64, 46], [0.74, 41], [0.84, 35], [0.93, 29]],
+    knee: [[0, 10], [0.05, 20], [0.11, 17], [0.17, 10], [0.25, 62], [0.36, 112], [0.48, 122], [0.59, 98], [0.7, 60], [0.81, 30], [0.92, 16]],
+    yaw: 0.1, roll: 0.04, thorax: 0.16, lean: -0.34, leanBob: 0.025, pelvisTilt: -0.07, tiltBob: 0.025, headX: 0.2,
     sway: 0.008, legZ: 0.02, arm: 0.9, armBias: 0.18, armLag: 0.02, armOut: 0.12, armTwist: 0.12, elbow: 1.42, elbowAmp: 0.32,
   });
   return { walk, jog, run, idle: buildIdle() };

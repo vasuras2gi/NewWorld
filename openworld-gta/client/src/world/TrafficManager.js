@@ -56,8 +56,10 @@ export class TrafficManager {
     const colorHex =
       type === 'taxi' ? 0xf5b800 : PAINT_COLORS[index % PAINT_COLORS.length];
     const spec = VEHICLE_SPECS[type];
+    // bikes come in three real-world styles (sport / cruiser / classic roadster)
     const mesh = VehicleFactory.createVehicle(type, colorHex, {
       sharedLights: false,
+      variant: ['sport', 'cruiser', 'classic'][(Math.floor(index / 12) + Math.floor((index % 12) / 4)) % 3],
     });
     if (type === 'bike') VehicleFactory.addBikeRider(mesh);
     this.scene.add(mesh);
@@ -303,6 +305,7 @@ export class TrafficManager {
       type: car.type,
       colorHex: car.colorHex,
       hp: car.hp,
+      variant: car.mesh.userData.variant || 'sport',
       pos: car.mesh.position.clone(),
       heading: car.mesh.rotation.y,
     };

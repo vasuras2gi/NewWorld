@@ -2140,7 +2140,7 @@ export class GameEngine {
         this.car.mesh.position.copy(info.pos);
         this.car.heading = info.heading;
         this.car.mesh.rotation.y = info.heading;
-        this.car.swapVehicle(info.type, info.colorHex, info.hp);
+        this.car.swapVehicle(info.type, info.colorHex, info.hp, info.variant);
       } else if (seq.kind === "police") {
         const info = this.police.completeHijack(seq.ref);
         this.car.mesh.position.copy(info.pos);
