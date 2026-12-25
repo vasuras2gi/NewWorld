@@ -93,6 +93,7 @@ export function clearRoadProps(partLists, colliders, worldX, worldZ, prims, grou
     let w = 0;
     for (let i = 0; i < parts.length; i++) {
       const pt = parts[i];
+      if (pt.keep) { parts[w++] = pt; continue; }
       let drop = false;
       if (pt.geo === box || pt.geo === cyl) {
         const sc = pt.scale || [1, 1, 1];
@@ -110,6 +111,7 @@ export function clearRoadProps(partLists, colliders, worldX, worldZ, prims, grou
   let cw = 0;
   for (let i = 0; i < colliders.length; i++) {
     const b = colliders[i];
+    if (b.keep) { colliders[cw++] = b; continue; }
     const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
     if (b.minY === undefined && b.maxX - b.minX < 12 && b.maxZ - b.minZ < 12 && rn.isNearCurvedRoad(cx, cz, edgePad)) { removed++; continue; }
     colliders[cw++] = b;

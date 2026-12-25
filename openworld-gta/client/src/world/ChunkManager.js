@@ -9,6 +9,7 @@ import { createWaterMaterial } from "./WaterSurface";
 import { chainCompile, addWorldPos } from "../engine/GfxShared";
 import { autoSolidify, clearRoadProps } from "./AutoCollide";
 import { airportChunk } from "./AirportBuilder";
+import { landmarkChunk } from "./Landmarks";
 import { slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutBlock, meerutLandmarks, cityClutter, realismDetails, boundaryWalls, parkourExtras } from "./DistrictBuilders";
 import { RoadNetwork } from "./RoadNetwork";
 import { compoundKind, buildCompound } from "./Compounds";
@@ -1211,6 +1212,8 @@ export class ChunkManager {
       );
       colliders.push({ minX: worldX - 13, maxX: worldX + 13, minZ: worldZ - 13, maxZ: worldZ + 13, maxY: 45 });
     }
+
+    landmarkChunk({ p, arch: archParts, glow: emissiveParts, colliders, worldX, worldZ }, this.roadNetwork);
 
     if (district === "mountains" && cx === 0 && cz === -14) {
       hasCenterLandmark = true;

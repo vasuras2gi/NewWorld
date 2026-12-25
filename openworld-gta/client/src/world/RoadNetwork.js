@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getTerrainHeight, registerBridgeZone, riverInfluence, registerRoadCorridor, enableCorridors, MOUNTAIN_TOWNS } from './Terrain';
 import { buildBayRoads } from './maps/BayMap';
 import { buildMetro } from './Metro';
+import { resolveLandmarks } from './Landmarks';
 import { finishDeadEnds } from './DeadEnds';
 import { TextureFactory } from './TextureFactory';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -617,6 +618,7 @@ export class RoadNetwork {
 
     buildBayRoads(this, junctions, { buildStraightStations });
     buildMetro(this);
+    resolveLandmarks(this);
   }
 
   buildRoadFromStations(
