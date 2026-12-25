@@ -1114,14 +1114,23 @@ export class CharacterFactory {
 
       const shinParts = [
         { geo: shinGeo, useVertexColor: true, scale: [isFemale ? 0.92 : 1.0, 1.0, isFemale ? 0.92 : 1.0] },
-        { geo: g.shoeGeo, color: shoeColor },
-        { geo: g.box, color: tintHex(shoeColor, 0.65), pos: [0, -0.400, -0.046], scale: [0.100, 0.018, 0.238] },
       ];
 
       const shinMesh = mergeStylizedParts(shinParts, this.bodyMat);
       knee.add(shinMesh);
 
-      return { thigh, knee };
+      // real ankle hinge: the shoe pitches on its own (heel strike, flat stance, toe-off)
+      const ANK = -0.335;
+      const ankle = new THREE.Group();
+      ankle.position.set(0, ANK, 0);
+      knee.add(ankle);
+      const footMesh = mergeStylizedParts([
+        { geo: g.shoeGeo, color: shoeColor, pos: [0, -ANK, 0] },
+        { geo: g.box, color: tintHex(shoeColor, 0.65), pos: [0, -0.400 - ANK, -0.046], scale: [0.100, 0.018, 0.238] },
+      ], this.bodyMat);
+      ankle.add(footMesh);
+
+      return { thigh, knee, ankle };
     };
 
     const leftLegBuilt = buildLeg(-1);
@@ -1141,6 +1150,8 @@ export class CharacterFactory {
       lKnee: leftLegBuilt.knee,
       rightLeg: rightLegBuilt.thigh,
       rKnee: rightLegBuilt.knee,
+      lAnkle: leftLegBuilt.ankle,
+      rAnkle: rightLegBuilt.ankle,
       shadowMeshes: [torsoMesh, pelvisMesh],
     };
   }

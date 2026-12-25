@@ -1692,9 +1692,9 @@ export class Player {
         : !this.isGrounded
           ? -0.08
           : isSprinting
-            ? -0.1
+            ? -0.05
             : horizSpd > 0.8
-              ? -0.04
+              ? -0.015
               : 0;
     const targetBankZ =
       this.rollTimer > 0

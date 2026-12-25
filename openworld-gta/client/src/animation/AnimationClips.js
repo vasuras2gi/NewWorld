@@ -3,6 +3,7 @@ import { buildSwordClips } from "./SwordClips";
 import { buildLocomotionClips } from "./LocomotionClips";
 import { buildComboMoves } from "./ComboMoves";
 import { buildParkourClips } from "./ParkourClips";
+import { buildGaitClips } from "./GaitClips";
 export const CURVE_PRESETS = {
   linear: { label: "Linear", pts: [0.25, 0.25, 0.75, 0.75] },
   smooth: { label: "Smooth", pts: [0.42, 0.0, 0.58, 1.0] },
@@ -175,61 +176,6 @@ const GUARD_POSE = POSE_TEMPLATES.guard.pose;
 
 const DEFAULT_CLIPS = {
   // ==================== LOCOMOTION ====================
-  idle: {
-    id: "idle",
-    name: "Idle (Relaxed)",
-    category: "locomotion",
-    mask: "full",
-    duration: 2.0,
-    loop: true,
-    keys: [
-      {
-        t: 0.0,
-        pose: {
-          pelvisY: 0.84,
-          spine: [-0.03, 0, 0],
-          leftArm: [0.06, 0, -0.06],
-          lElbow: [0.24, 0, 0],
-          rightArm: [0.06, 0, 0.06],
-          rElbow: [0.24, 0, 0],
-          leftLeg: [0.05, 0, 0],
-          lKnee: [-0.1, 0, 0],
-          rightLeg: [-0.05, 0, 0],
-          rKnee: [-0.1, 0, 0],
-        },
-      },
-      {
-        t: 0.5,
-        pose: {
-          pelvisY: 0.858,
-          spine: [0.01, 0, 0],
-          leftArm: [0.09, 0, -0.08],
-          lElbow: [0.28, 0, 0],
-          rightArm: [0.09, 0, 0.08],
-          rElbow: [0.28, 0, 0],
-          leftLeg: [0.04, 0, 0],
-          lKnee: [-0.07, 0, 0],
-          rightLeg: [-0.04, 0, 0],
-          rKnee: [-0.07, 0, 0],
-        },
-      },
-      {
-        t: 1.0,
-        pose: {
-          pelvisY: 0.84,
-          spine: [-0.03, 0, 0],
-          leftArm: [0.06, 0, -0.06],
-          lElbow: [0.24, 0, 0],
-          rightArm: [0.06, 0, 0.06],
-          rElbow: [0.24, 0, 0],
-          leftLeg: [0.05, 0, 0],
-          lKnee: [-0.1, 0, 0],
-          rightLeg: [-0.05, 0, 0],
-          rKnee: [-0.1, 0, 0],
-        },
-      },
-    ],
-  },
   idle_guard: {
     id: "idle_guard",
     name: "Combat Guard Stance",
@@ -259,186 +205,6 @@ const DEFAULT_CLIPS = {
         },
       },
       { t: 1.0, pose: GUARD_POSE },
-    ],
-  },
-  walk: {
-    id: "walk",
-    name: "Walk Cycle",
-    category: "locomotion",
-    mask: "full",
-    duration: 0.72,
-    loop: true,
-    keys: [
-      {
-        t: 0.0,
-        pose: {
-          pelvisY: 0.83,
-          pelvis: [0, 0.08, 0],
-          spine: [-0.07, -0.12, 0],
-          leftLeg: [0.48, 0, 0],
-          lKnee: [-0.16, 0, 0],
-          rightLeg: [-0.44, 0, 0],
-          rKnee: [-0.3, 0, 0],
-          leftArm: [-0.38, 0, -0.05],
-          lElbow: [0.26, 0, 0],
-          rightArm: [0.4, 0, 0.05],
-          rElbow: [0.52, 0, 0],
-        },
-      },
-      {
-        t: 0.25,
-        pose: {
-          pelvisY: 0.87,
-          pelvis: [0, 0, 0.03],
-          spine: [-0.05, 0, -0.03],
-          leftLeg: [0.05, 0, 0],
-          lKnee: [-0.08, 0, 0],
-          rightLeg: [0.16, 0, 0],
-          rKnee: [-0.76, 0, 0],
-          leftArm: [0, 0, -0.05],
-          lElbow: [0.32, 0, 0],
-          rightArm: [0, 0, 0.05],
-          rElbow: [0.32, 0, 0],
-        },
-      },
-      {
-        t: 0.5,
-        pose: {
-          pelvisY: 0.83,
-          pelvis: [0, -0.08, 0],
-          spine: [-0.07, 0.12, 0],
-          leftLeg: [-0.44, 0, 0],
-          lKnee: [-0.3, 0, 0],
-          rightLeg: [0.48, 0, 0],
-          rKnee: [-0.16, 0, 0],
-          leftArm: [0.4, 0, -0.05],
-          lElbow: [0.52, 0, 0],
-          rightArm: [-0.38, 0, 0.05],
-          rElbow: [0.26, 0, 0],
-        },
-      },
-      {
-        t: 0.75,
-        pose: {
-          pelvisY: 0.87,
-          pelvis: [0, 0, -0.03],
-          spine: [-0.05, 0, 0.03],
-          leftLeg: [0.16, 0, 0],
-          lKnee: [-0.76, 0, 0],
-          rightLeg: [0.05, 0, 0],
-          rKnee: [-0.08, 0, 0],
-          leftArm: [0, 0, -0.05],
-          lElbow: [0.32, 0, 0],
-          rightArm: [0, 0, 0.05],
-          rElbow: [0.32, 0, 0],
-        },
-      },
-      {
-        t: 1.0,
-        pose: {
-          pelvisY: 0.83,
-          pelvis: [0, 0.08, 0],
-          spine: [-0.07, -0.12, 0],
-          leftLeg: [0.48, 0, 0],
-          lKnee: [-0.16, 0, 0],
-          rightLeg: [-0.44, 0, 0],
-          rKnee: [-0.3, 0, 0],
-          leftArm: [-0.38, 0, -0.05],
-          lElbow: [0.26, 0, 0],
-          rightArm: [0.4, 0, 0.05],
-          rElbow: [0.52, 0, 0],
-        },
-      },
-    ],
-  },
-  run: {
-    id: "run",
-    name: "Sprint Run",
-    category: "locomotion",
-    mask: "full",
-    duration: 0.5,
-    loop: true,
-    keys: [
-      {
-        t: 0.0,
-        pose: {
-          pelvisY: 0.8,
-          pelvis: [0, 0.14, 0],
-          spine: [-0.26, -0.2, 0],
-          leftLeg: [0.88, 0, 0],
-          lKnee: [-0.3, 0, 0],
-          rightLeg: [-0.74, 0, 0],
-          rKnee: [-0.68, 0, 0],
-          leftArm: [-0.78, 0, -0.08],
-          lElbow: [1.18, 0, 0],
-          rightArm: [0.86, 0, 0.08],
-          rElbow: [1.32, 0, 0],
-        },
-      },
-      {
-        t: 0.25,
-        pose: {
-          pelvisY: 0.89,
-          pelvis: [0, 0, 0.05],
-          spine: [-0.22, 0, -0.05],
-          leftLeg: [0.04, 0, 0],
-          lKnee: [-0.18, 0, 0],
-          rightLeg: [0.42, 0, 0],
-          rKnee: [-1.32, 0, 0],
-          leftArm: [0, 0, -0.08],
-          lElbow: [1.12, 0, 0],
-          rightArm: [0, 0, 0.08],
-          rElbow: [1.12, 0, 0],
-        },
-      },
-      {
-        t: 0.5,
-        pose: {
-          pelvisY: 0.8,
-          pelvis: [0, -0.14, 0],
-          spine: [-0.26, 0.2, 0],
-          leftLeg: [-0.74, 0, 0],
-          lKnee: [-0.68, 0, 0],
-          rightLeg: [0.88, 0, 0],
-          rKnee: [-0.3, 0, 0],
-          leftArm: [0.86, 0, -0.08],
-          lElbow: [1.32, 0, 0],
-          rightArm: [-0.78, 0, 0.08],
-          rElbow: [1.18, 0, 0],
-        },
-      },
-      {
-        t: 0.75,
-        pose: {
-          pelvisY: 0.89,
-          pelvis: [0, 0, -0.05],
-          spine: [-0.22, 0, 0.05],
-          leftLeg: [0.42, 0, 0],
-          lKnee: [-1.32, 0, 0],
-          rightLeg: [0.04, 0, 0],
-          rKnee: [-0.18, 0, 0],
-          leftArm: [0, 0, -0.08],
-          lElbow: [1.12, 0, 0],
-          rightArm: [0, 0, 0.08],
-          rElbow: [1.12, 0, 0],
-        },
-      },
-      {
-        t: 1.0,
-        pose: {
-          pelvisY: 0.8,
-          pelvis: [0, 0.14, 0],
-          spine: [-0.26, -0.2, 0],
-          leftLeg: [0.88, 0, 0],
-          lKnee: [-0.3, 0, 0],
-          rightLeg: [-0.74, 0, 0],
-          rKnee: [-0.68, 0, 0],
-          leftArm: [-0.78, 0, -0.08],
-          lElbow: [1.18, 0, 0],
-          rightArm: [0.86, 0, 0.08],
-          rElbow: [1.32, 0, 0],
-        },
-      },
     ],
   },
   jump: {
@@ -2347,6 +2113,12 @@ const DEFAULT_CLIPS = {
 
 // const LEGACY_STORAGE_KEY = "openworld_custom_anims_v2";
 
+// walk / run / sprint / idle come from measured human gait curves (GaitClips)
+Object.assign(DEFAULT_CLIPS, buildGaitClips());
+// metres travelled per cycle at speed 1: the controller matches playback to ground speed
+for (const [id, stride] of [["strafe_left", 1.5], ["strafe_right", 1.5], ["walk_back", 1.4], ["crouch_walk", 1.2], ["limp_walk", 0.9]]) {
+  if (DEFAULT_CLIPS[id]) DEFAULT_CLIPS[id].stride = stride;
+}
 Object.assign(DEFAULT_CLIPS, buildPremiumClips(CURVE_PRESETS, GUARD_POSE));
 {
   const up = buildHandUpgrades(CURVE_PRESETS, GUARD_POSE);

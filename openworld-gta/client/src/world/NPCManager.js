@@ -360,10 +360,10 @@ export class NPCManager {
       dir: 1,
       baseSpeed:
         age === "elder"
-          ? 1.55
+          ? 1.05
           : prof.job === "jogger"
             ? 4.4
-            : 2.3 + Math.random() * 1.0,
+            : 1.3 + Math.random() * 0.55, // real pedestrian pace (was 2.3-3.3, a jog)
       vx: 0,
       vz: 0,
       staggerTimer: 0,

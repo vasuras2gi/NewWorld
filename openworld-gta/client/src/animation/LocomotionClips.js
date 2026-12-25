@@ -38,7 +38,8 @@ function blendClip(id, name, A, B, w, speedDur) {
     const p = i / 8;
     keys.push({ t: p, pose: mixPose(samplePose(A, p), samplePose(B, p), w) });
   }
-  return { id, name, category: "locomotion", mask: "full", duration: speedDur ?? (A.duration + B.duration) / 2, loop: true, keys };
+  const stride = A.stride && B.stride ? A.stride + (B.stride - A.stride) * w : undefined;
+  return { id, name, category: "locomotion", mask: "full", duration: speedDur ?? (A.duration + B.duration) / 2, loop: true, stride, keys };
 }
 
 // lower a standing pose into a crouched one (deeper knees, pelvis down, torso hunched)
@@ -54,24 +55,26 @@ function crouchify(clip, id, name) {
     if (p.rKnee) p.rKnee = [p.rKnee[0] * 0.85 - 0.55, p.rKnee[1], p.rKnee[2]];
     return { ...k, pose: p };
   });
-  return { ...clip, id, name, keys, duration: clip.duration * 1.12 };
+  return { ...clip, id, name, keys, duration: clip.duration * 1.12, stride: clip.stride ? clip.stride * 0.8 : undefined };
 }
 
 export function buildLocomotionClips(C, GUARD, base) {
   const clips = {};
-  const { walk, walk_back, strafe_left, strafe_right, crouch_walk } = base;
+  const { walk, jog, walk_back, strafe_left, strafe_right, crouch_walk } = base;
   if (!walk || !walk_back || !strafe_left || !strafe_right) return clips;
   const dur = 0.58;
   const add = (c) => { clips[c.id] = c; };
+  const fwd = jog || walk; // the player's default pace is a run
 
   // ---- 8-way standing set (fwd / back / left / right already exist) ----
-  add(blendClip("walk_fl", "Walk Forward-Left", walk, strafe_left, 0.5, dur));
-  add(blendClip("walk_fr", "Walk Forward-Right", walk, strafe_right, 0.5, dur));
+  add(blendClip("walk_fl", "Run Forward-Left", fwd, strafe_left, 0.5, dur));
+  add(blendClip("walk_fr", "Run Forward-Right", fwd, strafe_right, 0.5, dur));
   add(blendClip("walk_bl", "Backpedal Left", walk_back, strafe_left, 0.5, dur));
   add(blendClip("walk_br", "Backpedal Right", walk_back, strafe_right, 0.5, dur));
 
-  // ---- 8-way crouch set ----
-  const std = { f: walk, b: walk_back, l: strafe_left, r: strafe_right, fl: clips.walk_fl, fr: clips.walk_fr, bl: clips.walk_bl, br: clips.walk_br };
+  // ---- 8-way crouch set (from the walking cycle, not the run) ----
+  const cfl = blendClip("_cfl", "", walk, strafe_left, 0.5, dur), cfr = blendClip("_cfr", "", walk, strafe_right, 0.5, dur);
+  const std = { f: walk, b: walk_back, l: strafe_left, r: strafe_right, fl: cfl, fr: cfr, bl: clips.walk_bl, br: clips.walk_br };
   for (const d of Object.keys(std)) {
     if (d === "f" && crouch_walk) continue; // keep the authored forward crouch walk
     add(crouchify(std[d], `crouch_walk_${d}`, `Crouch Walk ${d.toUpperCase()}`));
