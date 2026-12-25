@@ -281,18 +281,19 @@ export class AnimationController {
   }
 
   // faster movement = longer AND quicker strides (like real people), not just a faster loop
-  scaleGait(pose, amp) {
+  scaleGait(pose, amp, clip) {
     if (Math.abs(amp - 1) < 0.01) return;
+    const lm = clip.legMean ?? 0, am = clip.armMean ?? 0;
     const kneeAmp = 1 + (amp - 1) * 0.6;
-    pose.leftLeg[0] *= amp;
-    pose.rightLeg[0] *= amp;
+    // widen the swing around the cycle's mean: back leg extends further, not just thighs forward
+    pose.leftLeg[0] = lm + (pose.leftLeg[0] - lm) * amp;
+    pose.rightLeg[0] = lm + (pose.rightLeg[0] - lm) * amp;
     pose.lKnee[0] *= kneeAmp;
     pose.rKnee[0] *= kneeAmp;
-    pose.leftArm[0] *= amp;
-    pose.rightArm[0] *= amp;
+    pose.leftArm[0] = am + (pose.leftArm[0] - am) * amp;
+    pose.rightArm[0] = am + (pose.rightArm[0] - am) * amp;
     pose.pelvis[1] *= amp;
     pose.spine[1] *= amp;
-    pose.pelvisY = 0.84 - (0.84 - pose.pelvisY) * amp;
   }
 
   applyScrub(clip, normT) {
@@ -409,7 +410,7 @@ export class AnimationController {
     else base.time = Math.min(base.time, baseClip.duration);
 
     this.sampleClip(baseClip, base.time / Math.max(0.01, baseClip.duration), this.finalPose);
-    if (baseClip.gait) this.scaleGait(this.finalPose, this._amp);
+    if (baseClip.gait) this.scaleGait(this.finalPose, this._amp, baseClip);
 
     const prev = this.layers.prevBase;
     if (prev.clipId && prev.fade > 0.001) {
@@ -419,7 +420,7 @@ export class AnimationController {
       else prev.time = Math.min(prev.time, prevClip.duration);
 
       this.sampleClip(prevClip, prev.time / Math.max(0.01, prevClip.duration), this.prevPose);
-      if (prevClip.gait) this.scaleGait(this.prevPose, this._amp);
+      if (prevClip.gait) this.scaleGait(this.prevPose, this._amp, prevClip);
       this.blendPose(this.finalPose, this.prevPose, 'full', prev.fade);
 
       prev.fade = Math.max(0, prev.fade - dt / prev.fadeDur);

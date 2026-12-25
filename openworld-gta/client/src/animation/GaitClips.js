@@ -39,7 +39,10 @@ function periodic(table) {
 
 // vertical distance pelvis-origin -> sole for one leg (foot kept flat by the ankle)
 function reach(hWorld, flex, legZ, pelvisZ, side) {
-  const vert = (THIGH * Math.cos(hWorld) + SHIN * Math.cos(hWorld - flex)) * Math.cos(legZ + pelvisZ) + FOOT;
+  // push-off: heel lifts and the body rides up on the ball of the foot (matches the ankle rule)
+  const shin = hWorld - flex;
+  const onToes = hWorld < -0.05 && shin < 0 ? 0.15 * Math.sin(-shin * 0.36) : 0;
+  const vert = (THIGH * Math.cos(hWorld) + SHIN * Math.cos(shin)) * Math.cos(legZ + pelvisZ) + FOOT + onToes;
   return HIP_DROP - side * HIP_X * Math.sin(pelvisZ) + vert;
 }
 const footFwd = (h, flex) => THIGH * Math.sin(h) + SHIN * Math.sin(h - flex);
@@ -116,7 +119,9 @@ function buildGait(o) {
     };
     keys.push({ t: i / N, pose });
   }
-  return { id: o.id, name: o.name, category: "locomotion", mask: "full", duration: o.duration, loop: true, gait: true, stride: r3(stride), keys };
+  const legMean = r3(keys.slice(0, N).reduce((a, k) => a + k.pose.leftLeg[0], 0) / N);
+  const armMean = r3(o.armBias);
+  return { id: o.id, name: o.name, category: "locomotion", mask: "full", duration: o.duration, loop: true, gait: true, stride: r3(stride), legMean, armMean, keys };
 }
 
 // relaxed standing: weight settles on one leg (contrapposto), shifts across, breathing, glances
@@ -162,16 +167,16 @@ export function buildGaitClips() {
     sway: 0.022, legZ: 0, arm: 0.3, armBias: 0.04, armLag: 0.04, armOut: 0.07, armTwist: 0.04, elbow: 0.3, elbowAmp: 0.14,
   });
   const jog = buildGait({
-    id: "jog", name: "Run (gait data)", duration: 0.74, flight: 0.035, toeOff: 0.25,
-    hip: [[0, 32], [0.06, 22], [0.13, 6], [0.2, -8], [0.25, -14], [0.34, -4], [0.45, 16], [0.56, 36], [0.68, 46], [0.8, 44], [0.91, 36]],
-    knee: [[0, 16], [0.06, 36], [0.13, 32], [0.2, 20], [0.25, 16], [0.34, 48], [0.45, 86], [0.56, 104], [0.68, 84], [0.8, 46], [0.91, 22]],
+    id: "jog", name: "Run (gait data)", duration: 0.74, flight: 0.055, toeOff: 0.25,
+    hip: [[0, 28], [0.06, 20], [0.13, 4], [0.2, -14], [0.25, -24], [0.32, -20], [0.42, 0], [0.54, 26], [0.66, 38], [0.78, 38], [0.9, 32]],
+    knee: [[0, 10], [0.06, 22], [0.13, 20], [0.2, 12], [0.25, 12], [0.32, 40], [0.42, 82], [0.54, 100], [0.66, 78], [0.78, 40], [0.9, 18]],
     yaw: 0.09, roll: 0.045, thorax: 0.12, lean: -0.12, leanBob: 0.02, pelvisTilt: -0.07, tiltBob: 0.02, headX: 0.04,
     sway: 0.012, legZ: 0.015, arm: 0.55, armBias: 0.12, armLag: 0.03, armOut: 0.11, armTwist: 0.1, elbow: 1.35, elbowAmp: 0.22,
   });
   const run = buildGait({
-    id: "run", name: "Sprint (gait data)", duration: 0.56, flight: 0.05, toeOff: 0.17,
-    hip: [[0, 38], [0.05, 22], [0.11, -2], [0.17, -18], [0.26, 0], [0.37, 36], [0.48, 64], [0.59, 76], [0.7, 70], [0.81, 55], [0.92, 42]],
-    knee: [[0, 22], [0.05, 40], [0.11, 30], [0.17, 22], [0.26, 72], [0.37, 118], [0.48, 124], [0.59, 100], [0.7, 62], [0.81, 34], [0.92, 24]],
+    id: "run", name: "Sprint (gait data)", duration: 0.56, flight: 0.07, toeOff: 0.17,
+    hip: [[0, 30], [0.05, 18], [0.11, -6], [0.17, -26], [0.25, -12], [0.36, 26], [0.48, 60], [0.59, 72], [0.7, 66], [0.81, 50], [0.92, 38]],
+    knee: [[0, 14], [0.05, 24], [0.11, 20], [0.17, 14], [0.25, 70], [0.36, 118], [0.48, 124], [0.59, 98], [0.7, 60], [0.81, 30], [0.92, 20]],
     yaw: 0.1, roll: 0.04, thorax: 0.16, lean: -0.2, leanBob: 0.025, pelvisTilt: -0.1, tiltBob: 0.025, headX: 0.06,
     sway: 0.008, legZ: 0.02, arm: 0.9, armBias: 0.18, armLag: 0.02, armOut: 0.12, armTwist: 0.12, elbow: 1.42, elbowAmp: 0.32,
   });
