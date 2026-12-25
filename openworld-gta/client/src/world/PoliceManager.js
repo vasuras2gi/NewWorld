@@ -405,6 +405,22 @@ export class PoliceManager {
     unit.car.rotation.set(sl.pitch, yaw, sl.roll);
   }
 
+  // a police car is a 4.6 m box, not a circle: test three circles along its axis so a corner never ends up inside a wall
+  carWorldCollide(car, cm) {
+    const sin = Math.sin(car.rotation.y), cos = Math.cos(car.rotation.y);
+    let sx = 0, sz = 0, n = 0;
+    for (let pass = 0; pass < 2; pass++) {
+      sx = 0; sz = 0; n = 0;
+      for (const o of [-1.9, 0, 1.9]) {
+        const x = car.position.x + sin * o, z = car.position.z + cos * o;
+        const r = cm.resolveCollision(x, z, 1.3, car.position.y);
+        if (r.hit) { sx += r.x - x; sz += r.z - z; n++; }
+      }
+      if (!n) break;
+      car.position.x += sx / n; car.position.z += sz / n;
+    }
+  }
+
   snapCarToTerrain(car, delta, moveDist = 0) {
     const gy = getTerrainHeight(car.position.x, car.position.z);
     car.position.y = THREE.MathUtils.lerp(car.position.y, gy, 1 - Math.exp(-16 * delta));
@@ -987,6 +1003,13 @@ export class PoliceManager {
           b.active = false;
           this.hideBullet(i);
           if (weaponSystem) weaponSystem.spawnBurst(blocked.point.x, blocked.point.y, blocked.point.z, 5);
+          if (weaponSystem && weaponSystem.onBulletHole) {
+            if (blocked.type === 'car' && blocked.hitCar) {
+              const dd = b.pos.clone().sub(this.prevBulletPos); const dl = dd.length() || 1; dd.divideScalar(dl);
+              const ex = weaponSystem.exactCarHit(blocked.hitCar, this.prevBulletPos, dd, dl + 1);
+              if (ex) weaponSystem.onBulletHole(ex.point, ex.normal, ex.glass ? 'glass' : 'metal', blocked.hitCar);
+            } else if (blocked.normal) weaponSystem.onBulletHole(blocked.point, blocked.normal, blocked.type === 'building' ? 'concrete' : 'ground', null);
+          }
           continue;
         }
       }
@@ -1281,8 +1304,7 @@ export class PoliceManager {
           u.car.rotation.y = u.patrolDir === 1 ? -Math.PI / 2 : Math.PI / 2;
         }
         if (chunkManager) {
-          const col = chunkManager.resolveCollision(u.car.position.x, u.car.position.z, 2.0);
-          if (col.hit) { u.car.position.x = col.x; u.car.position.z = col.z; }
+          this.carWorldCollide(u.car, chunkManager);
         }
         this.snapCarToTerrain(u.car, delta, patrolStep);
 
@@ -1409,8 +1431,7 @@ export class PoliceManager {
           u.car.position.x += (cdx / carDist) * step;
           u.car.position.z += (cdz / carDist) * step;
           if (chunkManager) {
-            const col = chunkManager.resolveCollision(u.car.position.x, u.car.position.z, 2.0);
-            if (col.hit) { u.car.position.x = col.x; u.car.position.z = col.z; }
+            this.carWorldCollide(u.car, chunkManager);
           }
           this.snapCarToTerrain(u.car, delta, step);
         } else {

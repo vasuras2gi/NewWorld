@@ -47,7 +47,7 @@ const byName = (n) => DISTRICTS.find((d) => d.name === n);
 // ---- static map
 ok(DISTRICTS.length === 64, '64 districts');
 const metro = districtAt(10, 10);
-ok(metro && metro.name.startsWith('Metro Central'), 'districtAt(0,0) is Metro Central: ' + (metro && metro.name));
+ok(metro && metro.name.startsWith('Bayview Central'), 'districtAt(0,0) is Bayview Central: ' + (metro && metro.name));
 ok(districtAt(99999, 0) === null, 'outside the map is no district');
 ok(maxDistrictsPerGang() === 32, '50% of 64 = 32 districts');
 

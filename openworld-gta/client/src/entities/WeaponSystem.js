@@ -652,10 +652,20 @@ export class WeaponSystem {
         e.zones[hitZone] = (e.zones[hitZone] || 0) + 1;
         shotCrimeSev = Math.max(shotCrimeSev, 8);
       } else if (hitType === 'surface') {
+        let holeKind = coverHit.type === 'building' ? 'concrete' : coverHit.type === 'ground' ? 'ground' : 'metal';
+        let holeNormal = coverHit.normal;
+        let glassHit = false;
+        if (coverHit.type === 'car' && coverHit.hitCar) {
+          // the car's hit box is bigger than the car: find where the bullet really meets the bodywork / glass
+          const ex = this.exactCarHit(coverHit.hitCar, this.rayOrigin, this.rayDir, hitDist + 1.2);
+          if (ex) { this.hitPoint.copy(ex.point); holeNormal = ex.normal; glassHit = ex.glass; holeKind = ex.glass ? 'glass' : 'metal'; }
+          else holeNormal = null; // passed through the empty corner of the box: no mark floating in the air
+        }
         this.onSurfaceHit?.(this.hitPoint, isSniper);
         this.spawnBurst(this.hitPoint.x, this.hitPoint.y, this.hitPoint.z, isSniper ? 14 : (p === 0 ? 8 : 3));
+        if (holeNormal && this.onBulletHole) this.onBulletHole(this.hitPoint, holeNormal, holeKind, coverHit.type === 'car' ? coverHit.hitCar : null);
         if (coverHit.type === 'car' && coverHit.hitCar && onCarHit) {
-          onCarHit(coverHit.hitCar, def.damage * (isSniper ? 0.75 : 0.45), this.hitPoint);
+          onCarHit(coverHit.hitCar, def.damage * (isSniper ? 0.75 : 0.45), this.hitPoint, glassHit);
         }
       }
     }
@@ -669,6 +679,28 @@ export class WeaponSystem {
     }
     if (onCrime) onCrime(shotCrimeSev > 0 ? shotCrimeSev : 3, shotCrimeType);
     return def;
+  }
+
+  // real ray vs the car's own meshes (the cover test only uses a box): { point, normal, glass } in world space, or null
+  exactCarHit(car, origin, dir, maxDist) {
+    if (!this._rc) { this._rc = new THREE.Raycaster(); this._nm = new THREE.Matrix3(); }
+    const rc = this._rc;
+    rc.set(origin, dir); rc.near = 0.02; rc.far = maxDist;
+    car.updateWorldMatrix(true, true);
+    const hits = rc.intersectObject(car, true);
+    const glass = car.userData && car.userData.glassMesh;
+    for (let i = 0; i < hits.length; i++) {
+      const h = hits[i], o = h.object;
+      if (!o.isMesh || !o.visible || o.isInstancedMesh) continue;
+      if (o.userData && o.userData.isBulletHole) continue;
+      if (o.material && o.material.opacity !== undefined && o.material.opacity < 0.05) continue;
+      const n = h.face ? h.face.normal.clone().transformDirection(o.matrixWorld) : dir.clone().negate();
+      if (n.dot(dir) > 0) n.negate();
+      let isGlass = false;
+      if (glass) for (let p = o; p; p = p.parent) { if (p === glass) { isGlass = true; break; } if (p === car) break; }
+      return { point: h.point.clone(), normal: n, glass: isGlass };
+    }
+    return null;
   }
 
   updateParticles(list, mesh, delta, gravity) {

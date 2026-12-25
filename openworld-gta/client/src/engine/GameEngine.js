@@ -4,6 +4,7 @@ import { GangSystem } from "../world/GangSystem";
 import { executeMonster, canExecute } from "../world/MonsterBrain";
 import * as THREE from "three";
 import { BloodFX } from "../entities/BloodFX";
+import { BulletHoles } from "../entities/BulletHoles";
 import { useGameStore } from "../entities/store/useGameStore";
 import { ChunkManager } from "../world/ChunkManager";
 import { InputManager } from "./InputManager";
@@ -313,6 +314,8 @@ export class GameEngine {
       this.npcs.onGunshot = shot;
       this.police.onGunshot = shot;
       w.onSurfaceHit = (pt, big) => this.audio?.impact(big ? 1.3 : 0.8, { x: pt.x, y: pt.y, z: pt.z });
+      this.holes = new BulletHoles(this.scene);
+      w.onBulletHole = (pt, n, kind, car) => this.holes.add(pt, n, kind, car);
     }
     this.roadblocks = new RoadblockManager(this.scene, this.chunkManager);
     this.player.onFlightEvent = (type, pos, power) => {
@@ -1034,9 +1037,10 @@ export class GameEngine {
     this.police.reportCrime(pos, 45, "kill");
   }
 
-  damageCarByMesh(carMesh, amount, hitPoint = null) {
-    if (hitPoint) {
-      const gh = VehicleFactory.glassHit(carMesh, hitPoint);
+  damageCarByMesh(carMesh, amount, hitPoint = null, glass = undefined) {
+    if (hitPoint && glass !== false) {
+      const gh = VehicleFactory.glassHit(carMesh, hitPoint, glass === true);
+      if (gh === 2) this.holes?.hideGlassOn(carMesh);
       if (gh) {
         this.weapons.spawnBurst(hitPoint.x, hitPoint.y, hitPoint.z, gh === 2 ? 22 : 5); // glass chips / shards
         if (gh === 2) this.showToast("WINDOW SHATTERED");
@@ -2624,6 +2628,7 @@ export class GameEngine {
       }
 
       this.weapons.update(delta);
+      this.holes?.update(delta, this.mode === "car" ? this.car.mesh.position : this.player.mesh.position);
       BloodFX.update(delta);
       if (this.playerHealth >= 98 && this.player.rig._wounds?.length) BloodFX.clear(this.player.rig);
       this.ragdolls.update(delta, this.chunkManager);
@@ -3561,7 +3566,7 @@ export class GameEngine {
       chunkManager: this.chunkManager,
       carMeshes: allCarMeshes,
       pickupManager: this.pickups,
-      onCarHit: (carMesh, dmg, hp) => this.damageCarByMesh(carMesh, dmg, hp),
+      onCarHit: (carMesh, dmg, hp, gl) => this.damageCarByMesh(carMesh, dmg, hp, gl),
       onExplosion: (pos, isRocket) => this.triggerExplosion(pos, isRocket),
     });
     this.police.update(

@@ -108,12 +108,32 @@ export class CoverSystem {
     let hitType = 'none';
     let hitCar = null;
 
-    // 1. Ground plane
+    let hitBox = null;
+    // 1. Ground: march the real surface (terrain, roads, decks) instead of the y = 0 plane, so shots on hills / flyovers
+    //    stop on the surface they hit instead of in the air above or under it
     if (dir.y < -0.001) {
-      const tGround = -origin.y / dir.y;
-      if (tGround > 0.1 && tGround < bestDist) {
-        bestDist = tGround;
-        hitType = 'ground';
+      const sf = typeof window !== 'undefined' ? window.__SURFACE_HEIGHT__ : null;
+      if (sf) {
+        let t = 0.1, prevT = 0.1;
+        const lim = Math.min(bestDist, 420);
+        for (let it = 0; it < 90 && t < lim; it++) {
+          const y = origin.y + dir.y * t;
+          const gy = sf(origin.x + dir.x * t, origin.z + dir.z * t, y + 0.6);
+          if (y <= gy + 0.02) {
+            let lo = prevT, hi = t;
+            for (let k = 0; k < 6; k++) {
+              const mid = (lo + hi) / 2, ym = origin.y + dir.y * mid;
+              if (ym <= sf(origin.x + dir.x * mid, origin.z + dir.z * mid, ym + 0.6) + 0.02) hi = mid; else lo = mid;
+            }
+            if (hi < bestDist) { bestDist = hi; hitType = 'ground'; }
+            break;
+          }
+          prevT = t;
+          t += Math.max(0.5, Math.min(10, ((y - gy) / -dir.y) * 0.55));
+        }
+      } else {
+        const tGround = -origin.y / dir.y;
+        if (tGround > 0.1 && tGround < bestDist) { bestDist = tGround; hitType = 'ground'; }
       }
     }
 
@@ -127,6 +147,7 @@ export class CoverSystem {
           if (t < bestDist) {
             bestDist = t;
             hitType = 'building';
+            hitBox = boxes[i];
           }
         }
       }
@@ -144,7 +165,21 @@ export class CoverSystem {
       }
     }
 
-    return { hit: hitType !== 'none', dist: bestDist, type: hitType, hitCar };
+    let normal = null;
+    if (hitType === 'ground') normal = { x: 0, y: 1, z: 0 };
+    else if (hitType === 'building' && hitBox) {
+      const px = origin.x + dir.x * bestDist, py = origin.y + dir.y * bestDist, pz = origin.z + dir.z * bestDist;
+      const top = hitBox.maxY !== undefined ? hitBox.maxY : (hitBox.top !== undefined ? hitBox.top : 52);
+      const c = [
+        [Math.abs(px - hitBox.minX), -1, 0, 0], [Math.abs(px - hitBox.maxX), 1, 0, 0],
+        [Math.abs(pz - hitBox.minZ), 0, 0, -1], [Math.abs(pz - hitBox.maxZ), 0, 0, 1],
+        [Math.abs(py - top) * 1.0, 0, 1, 0],
+      ];
+      let b = c[0];
+      for (let i = 1; i < c.length; i++) if (c[i][0] < b[0]) b = c[i];
+      normal = { x: b[1], y: b[2], z: b[3] };
+    }
+    return { hit: hitType !== 'none', dist: bestDist, type: hitType, hitCar, normal };
   }
 
   // Segment check for flying enemy bullets (blocks bullets behind cars & walls)
@@ -159,6 +194,8 @@ export class CoverSystem {
       return {
         point: from.clone().addScaledVector(dir, res.dist),
         type: res.type,
+        normal: res.normal,
+        hitCar: res.hitCar,
       };
     }
     return null;

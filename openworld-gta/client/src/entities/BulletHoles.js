@@ -1,0 +1,116 @@
+// Bullet-hole / crack decals. Pooled quads laid flat on the surface that was actually hit (wall, ground, car body, car glass).
+// World decals fade after a while and hide when far away (their chunk may be unloaded); car decals ride along on the car.
+import * as THREE from 'three';
+
+const POOL = 220;
+const Z = new THREE.Vector3(0, 0, 1);
+
+function mkTex(kind) {
+  const S = 64, c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const cx = S / 2, cy = S / 2;
+  const jag = (r, n, col, w) => {
+    g.strokeStyle = col; g.lineWidth = w;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 6.283 + Math.random() * 0.5;
+      g.beginPath(); g.moveTo(cx, cy);
+      let x = cx, y = cy;
+      for (let k = 1; k <= 3; k++) { x += Math.cos(a + (Math.random() - 0.5) * 0.5) * r / 3; y += Math.sin(a + (Math.random() - 0.5) * 0.5) * r / 3; g.lineTo(x, y); }
+      g.stroke();
+    }
+  };
+  if (kind === 'glass') {
+    jag(26, 9, 'rgba(235,245,255,0.95)', 1.4);
+    g.strokeStyle = 'rgba(235,245,255,0.8)'; g.lineWidth = 1;
+    for (let r = 8; r < 24; r += 8) { g.beginPath(); for (let i = 0; i <= 10; i++) { const a = (i / 10) * 6.283, rr = r + (Math.random() - 0.5) * 3; i ? g.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr) : g.moveTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); } g.stroke(); }
+    g.fillStyle = 'rgba(8,12,18,0.95)'; g.beginPath(); g.arc(cx, cy, 2.2, 0, 6.283); g.fill();
+  } else if (kind === 'concrete') {
+    const gr = g.createRadialGradient(cx, cy, 1, cx, cy, 20); gr.addColorStop(0, 'rgba(20,18,16,0.9)'); gr.addColorStop(0.45, 'rgba(70,64,58,0.55)'); gr.addColorStop(1, 'rgba(200,195,185,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, 20, 0, 6.283); g.fill();
+    jag(18, 6, 'rgba(40,36,32,0.55)', 1);
+    g.fillStyle = 'rgba(8,8,8,0.95)'; g.beginPath(); g.arc(cx, cy, 2.6, 0, 6.283); g.fill();
+  } else if (kind === 'metal') {
+    g.fillStyle = 'rgba(210,214,220,0.55)'; g.beginPath(); g.arc(cx, cy, 7, 0, 6.283); g.fill();
+    jag(11, 7, 'rgba(230,235,240,0.7)', 1);
+    g.fillStyle = 'rgba(10,10,12,0.95)'; g.beginPath(); g.arc(cx, cy, 3, 0, 6.283); g.fill();
+  } else { // ground / asphalt: small dark pit with chips
+    const gr = g.createRadialGradient(cx, cy, 1, cx, cy, 12); gr.addColorStop(0, 'rgba(10,10,10,0.85)'); gr.addColorStop(1, 'rgba(60,60,60,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, 12, 0, 6.283); g.fill();
+    for (let i = 0; i < 6; i++) { g.fillStyle = 'rgba(160,160,160,0.6)'; g.fillRect(cx + (Math.random() - 0.5) * 22, cy + (Math.random() - 0.5) * 22, 1.5, 1.5); }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+export class BulletHoles {
+  constructor(scene) {
+    this.scene = scene;
+    this.geo = new THREE.PlaneGeometry(1, 1);
+    this.mats = {};
+    for (const k of ['glass', 'concrete', 'metal', 'ground']) {
+      this.mats[k] = new THREE.MeshBasicMaterial({ map: mkTex(k), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: true });
+    }
+    this.sizes = { glass: 0.34, concrete: 0.3, metal: 0.18, ground: 0.26 };
+    this.pool = [];
+    for (let i = 0; i < POOL; i++) {
+      const m = new THREE.Mesh(this.geo, this.mats.concrete);
+      m.visible = false; m.frustumCulled = true; m.renderOrder = 5;
+      m.userData = { age: 0, car: null };
+      scene.add(m);
+      this.pool.push(m);
+    }
+    this.next = 0;
+    this._q = new THREE.Quaternion();
+    this._v = new THREE.Vector3();
+    this._acc = 0;
+  }
+
+  // point/normal in world space; parent = a car mesh to ride along with (or null)
+  add(point, normal, kind, parent = null) {
+    if (!point || !normal) return;
+    const m = this.pool[this.next];
+    this.next = (this.next + 1) % POOL;
+    if (m.parent !== this.scene) { m.parent?.remove(m); this.scene.add(m); }
+    m.material = this.mats[kind] || this.mats.concrete;
+    const n = this._v.copy(normal).normalize();
+    this._q.setFromUnitVectors(Z, n);
+    const roll = new THREE.Quaternion().setFromAxisAngle(Z, Math.random() * 6.283);
+    this._q.multiply(roll);
+    const s = (this.sizes[kind] || 0.25) * (0.8 + Math.random() * 0.5);
+    m.scale.set(s, s, 1);
+    const wp = new THREE.Vector3().copy(point).addScaledVector(n, 0.015);
+    if (parent) {
+      parent.updateWorldMatrix(true, false);
+      parent.add(m);
+      m.position.copy(parent.worldToLocal(wp));
+      const pq = new THREE.Quaternion(); parent.getWorldQuaternion(pq);
+      m.quaternion.copy(pq.invert().multiply(this._q));
+      m.scale.set(s / (parent.scale.x || 1), s / (parent.scale.y || 1), 1);
+    } else {
+      m.position.copy(wp);
+      m.quaternion.copy(this._q);
+    }
+    m.userData.age = 0; m.userData.car = parent;
+    m.visible = true;
+  }
+
+  hideGlassOn(car) {
+    for (const m of this.pool) if (m.userData.car === car && m.material === this.mats.glass) m.visible = false;
+  }
+
+  update(dt, playerPos) {
+    this._acc += dt;
+    if (this._acc < 0.5) return;
+    const step = this._acc; this._acc = 0;
+    for (const m of this.pool) {
+      if (!m.visible) continue;
+      const u = m.userData;
+      u.age += step;
+      if (u.car) { if (!u.car.parent || !u.car.visible) m.visible = false; continue; } // car gone / respawned: drop its marks
+      if (u.age > 240) { m.visible = false; continue; }
+      if (playerPos && (Math.abs(m.position.x - playerPos.x) > 230 || Math.abs(m.position.z - playerPos.z) > 230)) m.visible = false; // chunk unloaded
+    }
+  }
+}

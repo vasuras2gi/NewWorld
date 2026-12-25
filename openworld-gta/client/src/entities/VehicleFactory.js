@@ -789,13 +789,13 @@ export class VehicleFactory {
   }
 
   // bullet holes / spider-web cracks on the windows; after enough hits the glass shatters
-  static glassHit(mesh, worldPoint) {
+  static glassHit(mesh, worldPoint, countOnly = false) {
     const ud = mesh?.userData;
     if (!ud || !ud.glassMesh || ud.glassBroken) return 0;
     const local = mesh.worldToLocal(worldPoint.clone());
     const ly = local.y - (ud.liftY || 0);
     if (ly < 0.75 || ly > 1.6 || Math.abs(local.x) > 1.2 || Math.abs(local.z) > 2.2) return 0;
-    if (!VehicleFactory._crackMat) {
+    if (!countOnly && !VehicleFactory._crackMat) {
       const S = 128, c = document.createElement('canvas');
       c.width = c.height = S;
       const g = c.getContext('2d');
@@ -817,6 +817,11 @@ export class VehicleFactory {
       const tex = new THREE.CanvasTexture(c);
       VehicleFactory._crackMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
       VehicleFactory._crackGeo = new THREE.PlaneGeometry(0.34, 0.34);
+    }
+    if (countOnly) {
+      ud.glassHits++;
+      if (ud.glassHits >= 6) { ud.glassBroken = true; ud.glassMesh.visible = false; for (const x of ud.glassDecals) x.visible = false; return 2; }
+      return 1;
     }
     const d = new THREE.Mesh(VehicleFactory._crackGeo, VehicleFactory._crackMat);
     const sideHit = Math.abs(local.x) > 0.7 && Math.abs(local.x) > Math.abs(local.z) * 0.45;
