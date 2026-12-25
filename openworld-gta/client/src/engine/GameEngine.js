@@ -31,6 +31,7 @@ import { VehicleFX, VehicleFactory } from "../entities/VehicleFactory";
 import { getDistrict, DISTRICT_NAMES, getTerrainHeight, getAreaName } from "../world/Terrain";
 import { WorldLifeManager } from "../world/WorldLifeManager";
 import { WaterSystem } from "../world/WaterSystem";
+import { GFX } from "./GfxShared";
 import { isInWater, RIVER_WATER_Y } from "../world/Terrain";
 import { buildCityEnvironmentMap } from "../world/EnvironmentBuilder";
 import { PostFX } from "./PostFX";
@@ -323,7 +324,7 @@ export class GameEngine {
       }
     };
     this.flightFovKick = 0;
-    this.water = new WaterSystem(this.scene);
+    this.water = new WaterSystem(this.scene, this.renderer);
     this.waterTimer = 0;
     this.wetTime = 0;
     this.chunkManager.destruction.shakeCb = (v) => {
@@ -2149,6 +2150,17 @@ export class GameEngine {
     return true;
   }
 
+  // volumetric fog / god-ray parameters for the post pass: denser at sunrise & sunset, in rain and in fog weather
+  _volFogParams() {
+    const f = GFX.flags, q = this.quality;
+    const k = f.volFog ? (q >= 2 ? 1 : q === 1 ? 0.7 : 0.4) : 0;
+    const ws = this._weatherState;
+    const low = 1 - Math.min(1, Math.abs(this.dayNight.sunDir.y) / 0.32); // 1 at the horizon
+    const weather = ws ? Math.min(4.5, Math.max(0.8, 275 / Math.max(40, ws.fogFar || 275))) : 1;
+    const night = this.dayNight.nightFactor || 0;
+    return { k, dens: 0.0032 * weather * (1 + 0.9 * low) * (1 - 0.25 * night), rays: f.rays && q >= 2 ? 1 : 0 };
+  }
+
   initScene() {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x87ceeb);
@@ -2193,6 +2205,7 @@ export class GameEngine {
       window.__GAME_STATE__ && (window.__GAME_STATE__.gfxAuto = !this._qManual);
     };
     window.__SETQUALITY__ = (q, manual = false) => { if (manual) this._qManual = true; this.setQuality(q); };
+    window.__GFX__ = GFX; // A/B switches: __GFX__.flags.reflection = false ...
     if (this.isTouch) this.setQuality(1); // phones start in the light preset
   }
 
@@ -2202,6 +2215,7 @@ export class GameEngine {
   // in the game at once, which froze it for seconds right when the frame rate was already struggling.
   setQuality(q, auto = false) {
     this.quality = q;
+    GFX.setQuality(q);
     this._lowT = 0;
     this._highT = 0;
     this._drs = 1;
@@ -2224,6 +2238,7 @@ export class GameEngine {
     if (this.dayNight) this.dayNight.lightCap = q >= 2 ? 4 : 2;
     if (this.renderer.shadowMap) this.renderer.shadowMap.type = THREE.PCFShadowMap;
     if (this.sunLight) {
+      this.sunLight.shadow.radius = q >= 2 ? 3 : q === 1 ? 2 : 1; // PCF penumbra in shadow-map texels (soft edges, no extra cost)
       if (!auto) this.sunLight.castShadow = q > 0;
       const sz = q === 1 ? 1024 : 2048;
       if (this.sunLight.shadow.mapSize.x !== sz) {
@@ -2246,6 +2261,7 @@ export class GameEngine {
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.bias = -0.0008;
+    this.sunLight.shadow.radius = 3;
     this.sunLight.shadow.normalBias = 0.09;
     this.sunLight.shadow.camera.near = 10;
     this.sunLight.shadow.camera.far = 220;
@@ -2484,6 +2500,28 @@ export class GameEngine {
 
     const slowMoChroma = Math.max(0, (1 - this.timeScale) * 0.42);
     const maxVSpd = this.car.specs?.maxSpeed || 48;
+    // shared lighting / quality state for the enhanced shaders, then the planar water reflection (HIGH only)
+    {
+      const ws = this._weatherState;
+      this.camera.updateMatrixWorld();
+      GFX.update({
+        time: performance.now() * 0.001,
+        camera: this.camera,
+        sunDir: this.dayNight.sunDir,
+        sunColor: this.sunLight.color,
+        sunStrength: this.dayNight.sunStrength || 0,
+        nightFactor: this.dayNight.nightFactor,
+        skyColor: this.dayNight.currentSky,
+        zenithColor: this.dayNight.curZenith,
+        wind: ws ? Math.min(1.5, ws.wind ?? 0.3) : 0.3,
+        rain: ws ? ws.rain ?? 0 : 0,
+      });
+      this.water.renderReflection(
+        this.camera,
+        this.quality >= 2 && this.usePostFX && GFX.flags.reflection && !this.chunkManager.activeInterior && this.cameraMode !== "first",
+        this._fps || 60
+      );
+    }
     if (!this.usePostFX) {
       this.renderer.setRenderTarget(null);
       this.renderer.render(this.scene, this.camera);
@@ -2493,6 +2531,7 @@ export class GameEngine {
       nightFactor: this.dayNight.nightFactor,
       sunDir: this.dayNight.sunDir,
       sunStrength: this.dayNight.sunStrength || 0,
+      vol: this._volFogParams(),
     });
     this.lastDrawCalls = this.renderer.info.render.calls;
     {
@@ -3245,7 +3284,7 @@ export class GameEngine {
       this.prevRmb = rmb;
     }
 
-    const weatherState = this.weather.update(
+    const weatherState = this._weatherState = this.weather.update(
       delta,
       activePos,
       this.dayNight.nightFactor

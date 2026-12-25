@@ -5,6 +5,8 @@ import { mergeColoredParts } from "../utils/GeometryMerger";
 import { applyArchWeathering } from "./ArchWeathering";
 import { createFacadeMaterial } from "./FacadeMaterial";
 import { getDistrict, getTown, getTerrainHeight, ROAD_CONFIG, WORLD_BOUNDS, riverInfluence, getMountainTown, MOUNTAIN_TOWNS } from "./Terrain";
+import { createWaterMaterial } from "./WaterSurface";
+import { chainCompile, addWorldPos } from "../engine/GfxShared";
 import { slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutBlock, meerutLandmarks, cityClutter, realismDetails, boundaryWalls, parkourExtras } from "./DistrictBuilders";
 import { RoadNetwork } from "./RoadNetwork";
 import { compoundKind, buildCompound } from "./Compounds";
@@ -61,13 +63,8 @@ export class ChunkManager {
     // Wide ocean plane matching the 2200m x 2200m Mega Island horizon
     this.oceanGeo = new THREE.PlaneGeometry(4200, 4200);
     this.oceanGeo.rotateX(-Math.PI / 2);
-    this.oceanMat = new THREE.MeshStandardMaterial({
-      color: 0x0c5c8a,
-      roughness: 0.25,
-      metalness: 0.35,
-      transparent: true,
-      opacity: 0.88,
-    });
+    // the same shader as the rivers / lake (depth tint, fresnel, waves, foam, caustics, reflection)
+    this.oceanMat = createWaterMaterial({ level: WORLD_BOUNDS.waterLevel, flow: [0.02, 0.01], deep: 0x06284a, shallow: 0x35b0a8 });
     this.oceanMesh = new THREE.Mesh(this.oceanGeo, this.oceanMat);
     this.oceanMesh.position.y = WORLD_BOUNDS.waterLevel;
     this.oceanMesh.receiveShadow = true;
@@ -86,6 +83,44 @@ export class ChunkManager {
       metalness: 0.0,
       map: ChunkManager.makeGroundDetailTexture(),
       color: new THREE.Color(0.8, 0.8, 0.8), // was 1.22: with sun + sky light the ground read as snow
+    });
+
+    // procedural ground detail (no textures): large-scale colour drift that breaks tiling, a two-octave normal
+    // perturbation from analytic noise gradients, and wet / dry roughness patches. Fades out by ~190 m.
+    chainCompile(this.groundMat, "groundDetail1", (shader) => {
+      addWorldPos(shader);
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
+          float gdFade = (1.0 - smoothstep(70.0, 190.0, distance(gWP, cameraPosition))) * uGDetail;
+          if (gdFade > 0.001) {
+            float macro = gFbm(gWP.xz * 0.012);
+            float mid = gNoise(gWP.xz * 0.3);
+            float fine = gNoise(gWP.xz * 2.6);
+            vec3 tint = mix(vec3(0.90, 0.93, 0.88), vec3(1.07, 1.04, 0.96), macro);
+            diffuseColor.rgb *= mix(vec3(1.0), tint * (0.92 + 0.16 * mid) * (0.94 + 0.12 * fine), gdFade);
+          }`
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `#include <roughnessmap_fragment>
+          roughnessFactor = clamp(roughnessFactor + (gNoise(gWP.xz * 0.21) - 0.5) * 0.24 * gdFade, 0.45, 1.0);`
+        )
+        .replace(
+          "#include <normal_fragment_maps>",
+          `#include <normal_fragment_maps>
+          if (gdFade > 0.001) {
+            vec3 Nw = inverseTransformDirection(normal, viewMatrix);
+            if (Nw.y > 0.55) {
+              vec3 na = gNoiseD(gWP.xz * 0.85);
+              vec3 nb = gNoiseD(gWP.xz * 3.4 + 11.3);
+              vec2 gr = na.yz * 0.85 * 0.55 + nb.yz * 3.4 * 0.22;
+              Nw = gTiltUp(Nw, gr, 0.075 * gdFade);
+              normal = normalize((viewMatrix * vec4(Nw, 0.0)).xyz);
+            }
+          }`
+        );
     });
 
     this.buildingGeo = new THREE.BoxGeometry(1, 1, 1);

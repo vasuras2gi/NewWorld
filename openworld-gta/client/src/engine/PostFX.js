@@ -110,6 +110,16 @@ export class PostFX {
         uHazeColor: { value: new THREE.Color(0.6, 0.75, 0.9) },
         uHaze: { value: 0.0022 },
         uGlare: { value: 0.0 },
+        // volumetric fog + god rays (depth-reconstructed world position)
+        uInvProj: { value: new THREE.Matrix4() },
+        uCamMat: { value: new THREE.Matrix4() },
+        uCamPos: { value: new THREE.Vector3() },
+        uSunW: { value: new THREE.Vector3(0, 1, 0) },
+        uSunStr: { value: 0.0 },
+        uVol: { value: 0.0 },
+        uVolDens: { value: 0.0032 },
+        uVolH: { value: 0.042 },
+        uRays: { value: 0.0 },
       },
       vertexShader: baseVert,
       fragmentShader: `
@@ -119,6 +129,9 @@ export class PostFX {
         uniform vec3 uSunTint;
         uniform vec3 uHazeColor;
         uniform float uHaze, uGlare;
+        uniform mat4 uInvProj, uCamMat;
+        uniform vec3 uCamPos, uSunW;
+        uniform float uSunStr, uVol, uVolDens, uVolH, uRays;
         uniform sampler2D tScene;
         uniform sampler2D tBloom;
         uniform vec2 uTexel;
@@ -136,6 +149,13 @@ export class PostFX {
         }
 
         float luma0(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+        float gIGN(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+        vec3 wpFromDepth(vec2 uv, float d) {
+          vec4 ndc = vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+          vec4 v = uInvProj * ndc;
+          v.xyz /= v.w;
+          return (uCamMat * vec4(v.xyz, 1.0)).xyz;
+        }
         float linZ(float d) { return uNear * uFar / (uFar - d * (uFar - uNear)); }
 
         // depth-only SSAO: 8 spiral taps, radius shrinks with distance, range-checked against halos
@@ -204,6 +224,28 @@ export class PostFX {
           // contact shadows in corners / under cars / where walls meet the ground
           if (uAO > 0.01) col *= ssao(vUv);
 
+          // volumetric fog: exponential height fog integrated in closed form along the view ray (thick in
+          // streets and low ground, thinning above rooftops), tinted by the sky and lit by the sun through
+          // a forward-scattering phase lobe (the haze glows toward the sun)
+          if (uVol > 0.01) {
+            float dV = texture2D(tDepth, vUv).r;
+            if (dV < 0.99999) {
+              vec3 wp = wpFromDepth(vUv, dV);
+              vec3 rayv = wp - uCamPos;
+              float tt = length(rayv);
+              vec3 rd = rayv / max(tt, 1e-3);
+              float b = uVolH;
+              float dens0 = uVolDens * exp(-b * max(uCamPos.y, 0.0));
+              float kk = b * rd.y * tt;
+              float od = abs(kk) < 1e-3 ? dens0 * tt : dens0 * (1.0 - exp(-kk)) / (b * rd.y);
+              float fa = 1.0 - exp(-max(od, 0.0));
+              float cosS = max(dot(rd, uSunW), 0.0);
+              float phase = pow(cosS, 6.0) * 0.9 + 0.12;
+              vec3 fc = uHazeColor * 0.85 + uSunTint * uSunStr * phase * 0.75;
+              col = mix(col, fc, min(fa, 0.8) * uVol);
+            }
+          }
+
           // Subtle Unsharp Mask for crisp road/building textures
           vec3 blur = (
             texture2D(tScene, vUv + vec2(uTexel.x, 0.0)).rgb +
@@ -228,7 +270,25 @@ export class PostFX {
               acc += texture2D(tBloom, p).rgb * w;
               w *= 0.9;
             }
-            col += acc * (1.0 / 8.0) * uSunAmt * 0.9 * uSunTint * 0.85;
+            col += acc * (1.0 / 8.0) * uSunAmt * 0.9 * uSunTint * 0.45;
+          }
+
+          // crepuscular rays: march toward the sun through the DEPTH buffer - sky passes light, buildings and
+          // trees block it - so shafts stream through gaps between towers; stronger in thicker air
+          if (uRays > 0.01 && uSunAmt > 0.01) {
+            vec2 toSun = uSunScreen - vUv;
+            vec2 stp = toSun * (0.85 / 14.0);
+            vec2 pp = vUv + stp * gIGN(gl_FragCoord.xy);
+            float acc = 0.0, wgt = 1.0;
+            for (int i = 0; i < 14; i++) {
+              pp += stp;
+              float inside = step(0.0, pp.x) * step(pp.x, 1.0) * step(0.0, pp.y) * step(pp.y, 1.0);
+              acc += step(0.99999, texture2D(tDepth, pp).r) * wgt * inside;
+              wgt *= 0.94;
+            }
+            acc *= 1.0 / 14.0;
+            float lenS = length(toSun * vec2(uAspect, 1.0));
+            col += uSunTint * acc * uSunAmt * uRays * (0.14 + uVolDens * 40.0) * (1.0 - smoothstep(0.0, 1.6, lenS) * 0.55);
           }
 
           // soft sun glare / veiling flare when looking toward the sun
@@ -296,7 +356,7 @@ export class PostFX {
     this.finalMat.uniforms.uAspect.value = rw / rh;
   }
 
-  render({ damageFlash = 0, speedRatio = 0, nightFactor = 0, sunDir = null, sunStrength = 0 } = {}) {
+  render({ damageFlash = 0, speedRatio = 0, nightFactor = 0, sunDir = null, sunStrength = 0, vol = null } = {}) {
     const r = this.renderer;
     const prevTM = r.toneMapping;
     r.toneMapping = THREE.NoToneMapping;
@@ -334,6 +394,14 @@ export class PostFX {
     }
     U.uSunAmt.value = sunAmt;
     U.uGlare.value = 1.0;
+    U.uInvProj.value.copy(this.camera.projectionMatrixInverse);
+    U.uCamMat.value.copy(this.camera.matrixWorld);
+    U.uCamPos.value.setFromMatrixPosition(this.camera.matrixWorld);
+    if (sunDir) U.uSunW.value.copy(sunDir).normalize();
+    U.uSunStr.value = sunStrength;
+    U.uVol.value = vol ? vol.k : 0;
+    U.uVolDens.value = vol ? vol.dens : 0.0032;
+    U.uRays.value = vol ? vol.rays : 0;
     if (this.scene.fog) U.uHazeColor.value.copy(this.scene.fog.color).multiplyScalar(0.92);
     this.finalMat.uniforms.uTime.value = (performance.now() % 10000) * 0.001;
 

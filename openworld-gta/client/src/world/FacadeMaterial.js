@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { chainCompile } from '../engine/GfxShared';
 
 // Procedural building facades for the instanced city blocks.
 // One material, one draw call per chunk, but every building gets its own architecture:
@@ -186,5 +187,16 @@ export function createFacadeMaterial() {
       );
   };
   mat.customProgramCacheKey = () => 'facade-v1';
+  // window panes sit back from the wall, mullions / frames stand proud: relief from the existing masks
+  chainCompile(mat, 'facadeNormals1', (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_maps>',
+      `#include <normal_fragment_maps>
+      {
+        float kf = (1.0 - smoothstep(35.0, 110.0, length(vViewPosition))) * uGDetail;
+        if (kf > 0.01) normal = gBump(-vViewPosition, normal, fFrame * 0.03 - fGlass * 0.05, kf);
+      }`
+    );
+  });
   return mat;
 }

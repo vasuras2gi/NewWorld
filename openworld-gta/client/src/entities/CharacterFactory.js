@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { chainCompile } from '../engine/GfxShared';
 
 // Main Player Outfit Preset: 'suit' (Business Man) | 'adventurer' (Adventurer + 3D Backpack)
 const PLAYER_STYLE = 'adventurer';
@@ -305,15 +306,50 @@ export class CharacterFactory {
       roughness: 0.80,
       metalness: 0.04,
     });
-    // cinematic rim light: a soft cool edge on every character so people read clearly against busy streets
-    this.bodyMat.onBeforeCompile = (shader) => {
+    // Skin subsurface scattering + sun-aware rim light (uniform-driven, see GfxShared):
+    //  * skin is recognised from the painted vertex colour (orange-ish, r > g > b, moderate saturation), so clothes
+    //    and hair are untouched
+    //  * terminator glow: light that bleeds through the skin makes the lit/shadow border warm and red
+    //  * thin-part transmission: ears, fingers and the nose edge glow when the sun is behind the character
+    //  * rim: a cool sky-coloured edge, warm and stronger when the sun is behind, so people read against busy streets
+    chainCompile(this.bodyMat, 'bodySss1', (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <dithering_fragment>',
-        `#include <dithering_fragment>
-        float rimF = 1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
-        gl_FragColor.rgb += vec3(0.80, 0.88, 1.0) * pow(rimF, 3.0) * 0.14;`
+        '#include <opaque_fragment>',
+        `{
+          vec3 Nv = normalize(normal);
+          vec3 Vv = normalize(vViewPosition);
+          vec3 Lv = normalize(uGSunV);
+          float ndl = dot(Nv, Lv);
+          float camDist = length(vViewPosition);
+
+          vec3 sc = vColor.rgb;
+          float mx = max(sc.r, max(sc.g, sc.b)), mn = min(sc.r, min(sc.g, sc.b));
+          float sat = (mx - mn) / max(mx, 1e-3);
+          float gr = sc.g / max(sc.r, 1e-3), br = sc.b / max(sc.r, 1e-3);
+          float skin = step(sc.g, sc.r) * step(sc.b, sc.g)
+            * smoothstep(0.26, 0.34, gr) * (1.0 - smoothstep(0.74, 0.82, gr))
+            * smoothstep(0.10, 0.16, br) * (1.0 - smoothstep(0.62, 0.72, br))
+            * smoothstep(0.30, 0.40, sat) * (1.0 - smoothstep(0.88, 0.95, sat))
+            * smoothstep(0.02, 0.06, mx);
+
+          float sunK = uGSunI * (1.0 - smoothstep(18.0, 40.0, camDist));
+          if (skin > 0.01 && sunK > 0.01 && uGSss > 0.01) {
+            float wrap = clamp((ndl + 0.5) / 1.5, 0.0, 1.0);
+            float band = wrap * wrap * (1.0 - clamp(ndl, 0.0, 1.0));
+            vec3 sssTint = vec3(0.95, 0.30, 0.16);
+            float thin = pow(1.0 - clamp(dot(Nv, Vv), 0.0, 1.0), 2.0);
+            float back = pow(clamp(dot(Vv, -Lv), 0.0, 1.0), 2.5);
+            outgoingLight += sssTint * (band * 0.55 + thin * back * 0.9) * uGSunCol * diffuseColor.rgb * skin * sunK * uGSss * 1.3;
+          }
+
+          float rimF = pow(1.0 - clamp(dot(Nv, Vv), 0.0, 1.0), 3.0);
+          float backlit = clamp(dot(Vv, -Lv) * 0.6 + 0.4, 0.0, 1.0);
+          vec3 rimCol = mix(uGSkyHor * vec3(0.85, 0.95, 1.15), uGSunCol, backlit * uGSunI * 0.8);
+          outgoingLight += rimCol * rimF * (0.075 + 0.22 * backlit * uGSunI + 0.04 * (1.0 - uGDay)) * (1.0 - smoothstep(30.0, 70.0, camDist));
+        }
+        #include <opaque_fragment>`
       );
-    };
+    });
 
     const pelvisMale = createPaintedLoft([
       { y: -0.115, rx: 0.010, rz: 0.010, shade: 0.76 },

@@ -3,6 +3,7 @@
 // into the material instead of shipping textures: block courses with mortar, per-block tone, large-scale
 // mottling, vertical rain streaks and fine roof speckle. Everything fades out with distance (no moire).
 import * as THREE from 'three';
+import { chainCompile } from '../engine/GfxShared';
 
 export function applyArchWeathering(mat) {
   mat.onBeforeCompile = (shader) => {
@@ -34,6 +35,8 @@ export function applyArchWeathering(mat) {
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+        float aH = 0.0;   // surface relief in metres (mortar grooves, rain streaks) for the normal below
+        float aHk = 0.0;  // how much of it to apply (distance fade)
         {
           vec3 wn = normalize(cross(dFdx(vWP), dFdy(vWP)));
           vec3 aw = abs(wn);
@@ -65,12 +68,28 @@ export function applyArchWeathering(mat) {
             tone *= 0.94 + 0.12 * aNoise(q * 6.0);
           }
           float k = near * 0.95;
+          aH = -mortar * 0.020 + (top ? 0.0 : (tone - 1.0) * 0.008);
+          aHk = k;
           diffuseColor.rgb *= mix(1.0, tone * (1.0 - 0.20 * mortar), k);
           // slightly warm the lit mortar / dust so surfaces stop reading as flat paint
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.03, 1.0, 0.95), k * 0.5);
         }`
       );
   };
-  mat.customProgramCacheKey = () => 'archWeather1';
+  mat.customProgramCacheKey = () => 'archWeather2';
+  // real relief from the same masks: mortar reads as grooves under the sun (normal mapping from a height function)
+  chainCompile(mat, 'archNormals1', (shader) => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, 0.96, clamp(-aH * 40.0, 0.0, 1.0) * aHk);`
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        if (aHk > 0.01 && uGDetail > 0.01) normal = gBump(-vViewPosition, normal, aH, aHk * uGDetail);`
+      );
+  });
   return mat;
 }
