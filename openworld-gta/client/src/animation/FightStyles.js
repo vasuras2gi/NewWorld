@@ -4,10 +4,11 @@
 //  npc: what an NPC of that style throws. Freestyle keeps the original mixed combo system.
 // =====================================================================================
 export const FIGHT_STYLES = {
-  freestyle: { name: "Freestyle", idle: "idle_fight" },
+  freestyle: { name: "Freestyle", idle: "idle_fight", gestures: { respect: "gs_fs_respect", taunt: "gs_fs_comeon", flourish: "gs_fs_warmup" } },
   kungfu: {
     name: "Kung Fu",
     idle: "idle_kungfu",
+    gestures: { respect: "gs_kf_salute", taunt: "gs_kf_beckon", flourish: "gs_kf_form" },
     light: ["kf_chain_punch", "kf_tiger_claw", "palm_strike", "kf_chain_punch", "kf_tiger_claw"],
     heavy: ["kf_crane_kick", "kick_sweep", "kf_crane_kick", "kf_dragon_palm"],
     finisher: "kf_tornado",
@@ -17,6 +18,7 @@ export const FIGHT_STYLES = {
   muaythai: {
     name: "Muay Thai",
     idle: "idle_muaythai",
+    gestures: { respect: "gs_mt_wai", taunt: "gs_mt_taunt", flourish: "gs_mt_ram" },
     light: ["punch_jab", "punch_cross", "mt_elbow", "punch_jab", "mt_elbow"],
     heavy: ["mt_teep", "mt_round_kick", "mt_clinch_knee", "mt_round_kick"],
     finisher: "mt_spin_elbow",
@@ -26,6 +28,7 @@ export const FIGHT_STYLES = {
   boxing: {
     name: "Boxing",
     idle: "idle_boxing",
+    gestures: { respect: "gs_bx_tap", taunt: "gs_bx_shimmy", flourish: "gs_bx_victory" },
     light: ["punch_jab", "bx_one_two", "punch_hook", "bx_body_hook", "punch_jab", "punch_cross"],
     heavy: ["punch_uppercut", "bx_body_hook", "punch_overhand", "punch_hook"],
     finisher: "punch_overhand",
@@ -35,6 +38,7 @@ export const FIGHT_STYLES = {
   karate: {
     name: "Karate",
     idle: "idle_karate",
+    gestures: { respect: "gs_kr_rei", taunt: "gs_kr_kiai", flourish: "gs_kr_zanshin" },
     light: ["punch_jab", "kr_gyaku", "kr_shuto", "kr_gyaku"],
     heavy: ["kick_front", "kr_mawashi", "kick_side", "kr_ushiro"],
     finisher: "kr_ushiro",

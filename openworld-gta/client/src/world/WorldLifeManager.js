@@ -6,7 +6,7 @@ import { AnimationController } from "../animation/AnimationController";
 import { getDistrict, getTerrainHeight, ROAD_CONFIG } from "./Terrain";
 import { buildMonster } from "./MonsterFactory";
 import { MONSTER_TYPES, initMonsterBrain, updateMonster as brainUpdate, hitMonster as brainHit } from "./MonsterBrain";
-import { initFighter, fightStep, shadowStep, applyFightPose, fighterReceiveMelee, fighterStagger } from "./FighterAI";
+import { initFighter, fightStep, shadowStep, applyFightPose, fighterReceiveMelee, fighterStagger, pickFighterStyle } from "./FighterAI";
 
 // =====================================================================================
 //  WorldLifeManager
@@ -466,7 +466,7 @@ export class WorldLifeManager {
           if (Math.random() < 0.42) this.hooks.damagePlayer(7 + Math.round(Math.random() * 4));
         }
       } else if (d < 45) {
-        if (!h.fs) initFighter(h, h.gang && Math.random() < 0.3 ? "boxer" : "brawler");
+        if (!h.fs) initFighter(h, pickFighterStyle(!!h.gang));
         h.fs.spar = false;
         fightStep(
           this,
@@ -680,8 +680,8 @@ export class WorldLifeManager {
         const rivalB = add(this.acquireHuman({ gang: rivalId, armed: false }), 0, 1.1, yaw - Math.PI / 2);
         rivalA.role = "fighter";
         rivalB.role = "fighter";
-        initFighter(rivalA, type === 8 ? "ronin" : Math.random() < 0.4 ? "boxer" : "brawler");
-        initFighter(rivalB, type === 8 ? "ronin" : Math.random() < 0.4 ? "boxer" : "brawler");
+        initFighter(rivalA, type === 8 ? "ronin" : pickFighterStyle(true));
+        initFighter(rivalB, type === 8 ? "ronin" : pickFighterStyle(true));
         rivalA.duelTarget = rivalB;
         rivalB.duelTarget = rivalA;
         for (let i = 0; i < 4; i++) {
@@ -698,14 +698,18 @@ export class WorldLifeManager {
         const a2 = add(this.acquireHuman({}), 0, 1.3, yaw - Math.PI / 2);
         a1.role = "sparrer";
         a2.role = "sparrer";
-        initFighter(a1, "karate");
-        initFighter(a2, Math.random() < 0.5 ? "boxer" : "karate");
+        const s1 = pickFighterStyle(false);
+        let s2 = pickFighterStyle(false);
+        if (s2 === s1) s2 = ["kungfu", "muaythai", "boxer", "karate"][Math.floor(Math.random() * 4)];
+        initFighter(a1, s1 === "brawler" ? "karate" : s1);
+        initFighter(a2, s2 === "brawler" ? "boxer" : s2);
         a1.fs.spar = a2.fs.spar = true;
         a1.duelTarget = a2;
         a2.duelTarget = a1;
         const solo = add(this.acquireHuman({}), 0, 7.5, yaw);
         solo.role = "shadow";
-        initFighter(solo, Math.random() < 0.5 ? "boxer" : "karate");
+        const s3 = pickFighterStyle(false);
+        initFighter(solo, s3 === "brawler" ? "karate" : s3);
         solo.shadow = true;
         break;
       }

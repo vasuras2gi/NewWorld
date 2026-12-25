@@ -230,7 +230,9 @@ export class CheatManager {
         e.player.chainStep = 0;
         e.player.lastMove = '';
         try { localStorage.setItem('ow_fight_style', id); } catch { /* ignore */ }
-        this.onToast(`FIGHT STYLE: ${FIGHT_STYLES[id].name.toUpperCase()} (bare hands)`);
+        this.onToast(`FIGHT STYLE: ${FIGHT_STYLES[id].name.toUpperCase()} (bare hands)  ,  . '  = gestures`);
+        e.player.cancelGesture?.(true);
+        e.player.startGesture?.('respect'); // every style opens with its own salute
         return true;
       }
 

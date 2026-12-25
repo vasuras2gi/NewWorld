@@ -9,10 +9,47 @@
 import * as THREE from "three";
 import { buildWeaponMesh } from "../entities/WeaponDefs";
 import { twoHandIK } from "../entities/TwoHandIK";
+import { animLibrary } from "../animation/AnimationClips";
+import { FIGHT_STYLES as MA_STYLES } from "../animation/FightStyles";
 
 export const FIGHT_STYLES = {
+  kungfu: {
+    label: "KUNG FU MASTER",
+    ma: "kungfu",
+    skill: 0.93,
+    dodge: 0.55,
+    block: 0.34,
+    reach: 2.5,
+    speed: 5.7,
+    dmg: 10,
+    combos: [
+      ["kf_chain_punch", "kf_tiger_claw"],
+      ["kf_tiger_claw", "palm_strike", "kf_crane_kick"],
+      ["kf_chain_punch", "kf_dragon_palm"],
+      ["kick_sweep", "kf_tiger_claw", "kf_tornado"],
+      ["kf_crane_kick", "kf_chain_punch"],
+    ],
+  },
+  muaythai: {
+    label: "MUAY THAI FIGHTER",
+    ma: "muaythai",
+    skill: 0.9,
+    dodge: 0.46,
+    block: 0.38,
+    reach: 2.4,
+    speed: 5.6,
+    dmg: 10,
+    combos: [
+      ["punch_jab", "punch_cross", "mt_round_kick"],
+      ["mt_teep", "mt_elbow", "mt_clinch_knee"],
+      ["mt_elbow", "punch_cross", "mt_round_kick"],
+      ["punch_jab", "mt_clinch_knee", "mt_spin_elbow"],
+      ["mt_round_kick", "mt_round_kick"],
+    ],
+  },
   brawler: {
     label: "BRAWLER",
+    ma: "freestyle",
     skill: 0.42,
     dodge: 0.22,
     block: 0.30,
@@ -28,6 +65,7 @@ export const FIGHT_STYLES = {
   },
   boxer: {
     label: "BOXER",
+    ma: "boxing",
     skill: 0.8,
     dodge: 0.5,
     block: 0.3,
@@ -40,10 +78,13 @@ export const FIGHT_STYLES = {
       ["punch_cross", "punch_hook", "punch_uppercut"],
       ["punch_jab", "punch_cross", "punch_hook", "punch_cross"],
       ["punch_jab", "punch_jab", "punch_overhand"],
+      ["bx_one_two", "punch_hook", "bx_body_hook"],
+      ["punch_jab", "bx_one_two", "punch_uppercut"],
     ],
   },
   karate: {
     label: "MARTIAL ARTIST",
+    ma: "karate",
     skill: 0.92,
     dodge: 0.52,
     block: 0.34,
@@ -56,6 +97,8 @@ export const FIGHT_STYLES = {
       ["kick_roundhouse", "punch_cross", "punch_uppercut"],
       ["knee_strike", "elbow_smash", "kick_axe"],
       ["palm_strike", "knee_flying"],
+      ["kr_gyaku", "kr_shuto", "kr_mawashi"],
+      ["punch_jab", "kr_gyaku", "kr_ushiro"],
     ],
   },
   ronin: {
@@ -97,7 +140,36 @@ const MOVE_DMG = {
   kick_axe: 1.5,
   kick_spin: 1.7,
   knee_flying: 1.4,
+  kick_sweep: 1.0,
+  kf_chain_punch: 1.0, kf_tiger_claw: 1.1, kf_crane_kick: 1.35, kf_dragon_palm: 1.5, kf_tornado: 1.7,
+  mt_elbow: 1.2, mt_teep: 0.9, mt_round_kick: 1.5, mt_clinch_knee: 1.3, mt_spin_elbow: 1.6,
+  bx_one_two: 1.1, bx_body_hook: 1.2,
+  kr_gyaku: 1.1, kr_shuto: 1.0, kr_mawashi: 1.45, kr_ushiro: 1.7,
 };
+
+const idleOf = (fs) => (fs.st.ma && MA_STYLES[fs.st.ma] ? MA_STYLES[fs.st.ma].idle : "idle_fight");
+
+// what a street fighter / sparring partner might train in
+export function pickFighterStyle(gang = false) {
+  const r = Math.random();
+  if (gang) return r < 0.38 ? "brawler" : r < 0.58 ? "boxer" : r < 0.74 ? "muaythai" : r < 0.88 ? "kungfu" : "karate";
+  return r < 0.2 ? "brawler" : r < 0.4 ? "boxer" : r < 0.6 ? "muaythai" : r < 0.8 ? "kungfu" : "karate";
+}
+
+// the style's own rituals: respect (salute) before a bout, taunts between exchanges
+function startGesture(h, mgr, slot) {
+  const fs = h.fs;
+  const set = fs.st.ma && MA_STYLES[fs.st.ma] && MA_STYLES[fs.st.ma].gestures;
+  const id = set && set[slot];
+  if (!id) return false;
+  const clip = animLibrary.getClip(id);
+  if (clip.id !== id) return false;
+  h.anim.stopOverlays();
+  h.anim.playAction(id);
+  fs.gestureUntil = mgr.time + clip.duration;
+  fs.gestCd = mgr.time + 14 + Math.random() * 12;
+  return true;
+}
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -131,6 +203,9 @@ export function initFighter(h, styleKey = "brawler") {
     spar: false,
     shadowT: 1 + Math.random() * 1.5,
     wander: 0,
+    greeted: false,
+    gestureUntil: 0,
+    gestCd: 0,
   };
 }
 
@@ -166,6 +241,7 @@ function startDodge(mgr, h, tgt) {
   fs.slipStart = now;
   fs.slipSide = Math.random() < 0.5 ? 1 : -1;
   fs.slipKind = roll < 0.45 ? "slip" : roll < 0.75 ? "duck" : "back";
+  fs.gestureUntil = 0;
   h.anim.stopOverlays();
   h.anim.playAction(fs.slipKind === "slip" ? (fs.slipSide > 0 ? "dodge_slip_r" : "dodge_slip_l") : fs.slipKind === "duck" ? "dodge_duck" : "dodge_back");
   fs.counter = Math.random() < 0.35 + fs.st.skill * 0.55;
@@ -180,6 +256,7 @@ function startBlock(h, now) {
   fs.t = 0.5;
   fs.blockUntil = now + 0.5;
   fs.counter = Math.random() < 0.45;
+  fs.gestureUntil = 0;
   h.anim.stopOverlays();
   h.anim.playAction(h.fs.st.sword ? "sword_parry" : "parry");
 }
@@ -211,6 +288,7 @@ export function fighterStagger(mgr, h, dir, power = 1) {
   const fs = h.fs;
   if (!fs) return;
   fs.state = "stagger";
+  fs.gestureUntil = 0;
   fs.t = 0.3 + 0.15 * power;
   fs.combo = null;
   fs.pending = false;
@@ -262,7 +340,7 @@ export function fightStep(mgr, h, tgt, dt, chunkManager) {
   switch (fs.state) {
     case "stagger": {
       fs.t -= dt;
-      h.anim.setBase("idle_fight", 1);
+      h.anim.setBase(idleOf(fs), 1);
       if (fs.t <= 0) {
         fs.state = "guard";
         fs.atkCd = 0.15 + Math.random() * 0.35; // angry retaliation
@@ -280,7 +358,7 @@ export function fightStep(mgr, h, tgt, dt, chunkManager) {
         p.x += sx * fs.slipSide * v * 0.8 * dt;
         p.z += sz * fs.slipSide * v * 0.8 * dt;
       }
-      h.anim.setBase("idle_fight", 1);
+      h.anim.setBase(idleOf(fs), 1);
       if (fs.t <= 0) {
         if (fs.counter && dist < 3.4) {
           startCombo(h);
@@ -291,7 +369,7 @@ export function fightStep(mgr, h, tgt, dt, chunkManager) {
     }
     case "block": {
       fs.t -= dt;
-      h.anim.setBase("idle_fight", 1);
+      h.anim.setBase(idleOf(fs), 1);
       if (fs.t <= 0) {
         if (fs.counter && dist < 3.0) startCombo(h);
         else fs.state = "guard";
@@ -324,7 +402,7 @@ export function fightStep(mgr, h, tgt, dt, chunkManager) {
     }
     case "recover": {
       fs.t -= dt;
-      h.anim.setBase("idle_fight", 1);
+      h.anim.setBase(idleOf(fs), 1);
       // retreat a little / weave after the combo
       p.x -= nx * 1.2 * dt;
       p.z -= nz * 1.2 * dt;
@@ -332,6 +410,20 @@ export function fightStep(mgr, h, tgt, dt, chunkManager) {
       break;
     }
     default: {
+      // a salute / taunt in progress: stand and perform it
+      if (fs.gestureUntil > now) {
+        h.anim.setBase(idleOf(fs), 1);
+        break;
+      }
+      // bows to a sparring partner / rival before the bout, taunts at range now and then
+      if (!fs.st.sword && !h.anim.isActionPlaying() && (tgt.human || fs.spar) && !fs.greeted && dist > 1.8 && dist < 9) {
+        fs.greeted = true;
+        if (startGesture(h, mgr, "respect")) break;
+      }
+      if (!fs.st.sword && !h.anim.isActionPlaying() && fs.gestCd <= now && dist > 3.4 && dist < 9 && Math.random() < dt * 0.3) {
+        fs.greeted = true;
+        if (startGesture(h, mgr, Math.random() < 0.7 ? "taunt" : "flourish")) break;
+      }
       // guard: close distance, circle, bob, then commit to a combo
       if (dist > fs.st.reach + 0.5) {
         const spd = fs.st.speed;
@@ -386,7 +478,7 @@ function landStrike(mgr, h, tgt, move, chunkManager) {
     if (fs.spar) return;
     mgr.hooks.damagePlayer(dmg);
   } else if (tgt.human) {
-    mgr.hitHuman(tgt.human, dmg, dir, move.startsWith("kick") ? "torso" : "head", true, h);
+    mgr.hitHuman(tgt.human, dmg, dir, animLibrary.getClip(move).hitZone || (move.startsWith("kick") ? "torso" : "head"), true, h);
   }
 }
 
@@ -394,14 +486,22 @@ function landStrike(mgr, h, tgt, move, chunkManager) {
 export function shadowStep(mgr, h, dt) {
   const fs = h.fs;
   fs.state = "shadow";
-  // full-body authored loops: boxers shadow-box (jab-jab-cross-hook + weaves), martial artists run a kata
-  if (fs.st.sword) h.anim.setBase("idle_fight", 1);
-  else h.anim.setBase(fs.style === "karate" ? "kata_flow" : "shadow_box", 1);
+  // boxers shadow-box (jab-jab-cross-hook + weaves) and karateka run a kata (authored full-body loops); kung fu, muay
+  // thai and the rest hold their own stance and throw their signature strikes, with now and then a ritual / form
+  const ma = fs.st.ma && MA_STYLES[fs.st.ma];
+  const loopBase = !fs.st.sword && fs.style === "boxer" ? "shadow_box" : !fs.st.sword && fs.style === "karate" ? "kata_flow" : null;
+  h.anim.setBase(loopBase || idleOf(fs), 1);
   fs.shadowT -= dt;
   if (fs.shadowT <= 0) {
     if (fs.st.sword) h.anim.playAction(["sword_slash_r", "sword_slash_l", "sword_spin", "sword_thrust"][Math.floor(Math.random() * 4)]);
+    else if (!loopBase && ma && ma.npc && !h.anim.isActionPlaying()) h.anim.playAction(ma.npc[Math.floor(Math.random() * ma.npc.length)]);
     fs.shadowT = 2.5 + Math.random() * 2.5;
     fs.wander = h.heading + (Math.random() - 0.5) * 2.2;
+  }
+  fs.ritualT = (fs.ritualT ?? 5 + Math.random() * 6) - dt;
+  if (fs.ritualT <= 0 && !fs.st.sword && !h.anim.isActionPlaying()) {
+    fs.ritualT = 11 + Math.random() * 10;
+    startGesture(h, mgr, Math.random() < 0.6 ? "flourish" : "respect");
   }
   const d = wrap((fs.wander ?? h.heading) - h.heading);
   h.heading += d * Math.min(1, dt * 2.5);
@@ -468,7 +568,7 @@ function applyFightPoseCore(mgr, h) {
     r.rightArm.rotation.x += 0.6 * k;
   }
 
-  if (fs.state === "guard" || fs.state === "recover") {
+  if ((fs.state === "guard" || fs.state === "recover") && !(fs.gestureUntil > now)) {
     // fighter's bounce & sway (reads as real footwork)
     const t = now * 8 + h.phase;
     r.pelvis.position.y += Math.sin(t) * 0.025;

@@ -82,6 +82,8 @@ export class Player {
       const fs = localStorage.getItem("ow_fight_style");
       if (fs && FIGHT_STYLES[fs]) this.fightStyle = fs;
     } catch { /* ignore */ }
+    this.gesture = null; // { id, t, dur } while a respect / taunt / flourish plays
+    this.gestureFace = null;
     this.flyMode = false;
     this.flyUnlocked = false;
     this.flyState = "none"; // charge | climb | cruise
@@ -196,6 +198,51 @@ export class Player {
     if (!t || !t.pos || t.pos.y === undefined) return true;
     const dy = this.mesh.position.y - t.pos.y;
     return dy <= up && dy >= -down;
+  }
+
+  // ---------------------------------------------------------------- GESTURES
+  // , respect (salute / bow)   . taunt   ' flourish - bare hands only, standing still. Each style has its own
+  // set (FIGHT_STYLES[style].gestures); walking, jumping, attacking or being hit ends it with a short fade.
+  startGesture(slot) {
+    const wd = this.getActiveWeaponDef();
+    if (wd.isGun || wd.isSword || !this.isGrounded || this.rollTimer > 0 || this.inCover || this.activeStrike || this.flyBlend > 0.1 || this.isCrouching) return false;
+    if (this.anim.isActionPlaying() || this.anim.isImpactPlaying() || Math.hypot(this.vx, this.vz) > 1.6) return false;
+    const st = FIGHT_STYLES[this.fightStyle] || FIGHT_STYLES.freestyle;
+    const id = st.gestures && st.gestures[slot];
+    const clip = id && animLibrary.getClip(id);
+    if (!clip || clip.id !== id) return false;
+    this.anim.playAction(id);
+    this.gesture = { id, t: 0, dur: clip.duration, slot };
+    // square up to the nearest opponent within 12 m
+    this.gestureFace = null;
+    const list = this.fallbackGetTargets ? this.resolveTargetList(this.fallbackGetTargets) : [];
+    let bd = 12, bx = 0, bz = 0;
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
+      if (!t || !t.pos || t.type === "corpse" || t.type === "driven") continue;
+      if (t.ref && (t.ref.dead || (t.ref.hp !== undefined && t.ref.hp <= 0))) continue;
+      const dx = t.pos.x - this.mesh.position.x, dz = t.pos.z - this.mesh.position.z, d = Math.hypot(dx, dz);
+      if (d < bd) { bd = d; bx = dx; bz = dz; }
+    }
+    if (bd < 12) this.gestureFace = Math.atan2(-bx, -bz);
+    return true;
+  }
+
+  cancelGesture(fast = false) {
+    if (!this.gesture) return;
+    if (this.anim.layers.action.clipId === this.gesture.id) this.anim.cancelAction(fast ? 0.08 : 0.22);
+    this.gesture = null;
+    this.gestureFace = null;
+  }
+
+  updateGesture(delta, input) {
+    const g = this.gesture;
+    if (!g) return;
+    g.t += delta;
+    const walk = input.isPressed("KeyW") || input.isPressed("KeyA") || input.isPressed("KeyS") || input.isPressed("KeyD") ||
+      input.isPressed("ArrowUp") || input.isPressed("ArrowDown") || input.isPressed("ArrowLeft") || input.isPressed("ArrowRight");
+    if (g.t >= g.dur || this.anim.layers.action.clipId !== g.id) { this.gesture = null; this.gestureFace = null; return; }
+    if (walk || input.isPressed("Space") || !this.isGrounded || this.activeStrike || this.rollTimer > 0 || this.inCover || this.flyBlend > 0.1) this.cancelGesture(false);
   }
 
   // ---------------------------------------------------------------- AIR MOVES
@@ -711,6 +758,7 @@ export class Player {
     this.coverData = null;
     this.isCrouching = false;
     this.queuedAttack = null;
+    this.cancelGesture(true); // an attack interrupts any ritual at once
 
     let clipObj = animLibrary.getClip(clipId);
     const targets = this.resolveTargetList(targetsOrFn);
@@ -1541,6 +1589,13 @@ export class Player {
     }
 
     if (this.justPressed(input, "KeyR") && this.getActiveWeaponDef().isGun) this.startReload(false);
+    {
+      const gRespect = this.justPressed(input, "Comma"), gTaunt = this.justPressed(input, "Period"), gFlourish = this.justPressed(input, "Quote");
+      if (gRespect) this.startGesture("respect");
+      else if (gTaunt) this.startGesture("taunt");
+      else if (gFlourish) this.startGesture("flourish");
+      this.updateGesture(delta, input);
+    }
     if (this.rollCooldown > 0) this.rollCooldown -= delta;
     const spaceJust = this.justPressed(input, "Space");
     const rollKeyJust =
@@ -1834,7 +1889,7 @@ export class Player {
       this.mesh.position.z += this.vz * delta;
 
       const freeOrient = (!isGun || isSprinting) && !isAiming && hasInput;
-      const targetYaw = freeOrient ? Math.atan2(-this.vx, -this.vz) : camYaw;
+      const targetYaw = this.gestureFace != null ? this.gestureFace : freeOrient ? Math.atan2(-this.vx, -this.vz) : camYaw;
       const angleDiff = Math.atan2(
         Math.sin(targetYaw - this.heading),
         Math.cos(targetYaw - this.heading),

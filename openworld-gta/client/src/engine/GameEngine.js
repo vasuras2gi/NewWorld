@@ -1191,7 +1191,7 @@ export class GameEngine {
     this.damageFlash = 1.0;
     this.audio?.impact(1.2);
     this.camShake = Math.max(this.camShake, 0.14);
-    if (this.mode === "foot") this.player.anim.playImpact("impact_head_snap");
+    if (this.mode === "foot") { this.player.cancelGesture?.(true); this.player.anim.playImpact("impact_head_snap"); }
 
     if (this.playerHealth <= 0) {
       this.isWasted = true;

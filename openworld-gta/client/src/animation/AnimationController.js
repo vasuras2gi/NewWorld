@@ -184,6 +184,14 @@ export class AnimationController {
     a.playing = true;
     a.hitFired = false;
     a.onHit = onHit;
+    a.cancel = 0;
+  }
+
+  // ease the action layer out instead of cutting it (a gesture interrupted by walking away)
+  cancelAction(dur = 0.2) {
+    const a = this.layers.action;
+    if (!a.playing) return;
+    a.cancel = a.cancelMax = Math.max(0.05, dur);
   }
 
   playImpact(clipId, speed = 1) {
@@ -442,10 +450,21 @@ export class AnimationController {
       const remaining = clip.duration - act.time;
       // flips (pitch) and spinning strikes (yaw) end a full turn round: no fade, the root is unwound at the end
       const hasFullSpin = clip._spin ?? (clip._spin = clip.keys.some((k) => Math.abs(k.pose.pelvis?.[0] || 0) > 3.1 || Math.abs(k.pose.pelvis?.[1] || 0) > 3.1));
-      const fadeWeight = !hasFullSpin && remaining < act.fadeOut ? Math.max(0, remaining / act.fadeOut) : 1;
+      const outDur = clip.fadeOutDur ?? act.fadeOut;
+      let fadeWeight = !hasFullSpin && remaining < outDur ? Math.max(0, remaining / outDur) : 1;
+      if (clip.fadeIn && act.time < clip.fadeIn) {
+        const u = act.time / clip.fadeIn;
+        fadeWeight *= u * u * (3 - 2 * u); // smoothstep in: gestures grow out of the current stance
+      }
+      if (act.cancel > 0) {
+        act.cancel -= dt;
+        const u = Math.max(0, act.cancel / (act.cancelMax || 0.2));
+        fadeWeight *= u * u * (3 - 2 * u);
+        if (act.cancel <= 0) { act.playing = false; act.clipId = null; act.onHit = null; }
+      }
 
       this.sampleClip(clip, norm, this.layerPose);
-      this.blendPose(this.finalPose, this.layerPose, clip.mask || 'upper', act.weight * fadeWeight);
+      if (fadeWeight > 0.001) this.blendPose(this.finalPose, this.layerPose, clip.mask || 'upper', act.weight * fadeWeight);
 
       if (act.time >= clip.duration) {
         act.playing = false;

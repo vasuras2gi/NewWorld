@@ -2677,6 +2677,23 @@ export class NPCManager {
             continue;
           }
 
+          // a trained stylist squares up with a salute or a taunt before closing in (about once every 20-30 s)
+          if (
+            n.fightStyle &&
+            playerOnFoot &&
+            !n.anim.isActionPlaying() &&
+            !n.legInjured &&
+            distToPlayer > 3.4 &&
+            distToPlayer < 10 &&
+            (n.gestureCd || 0) <= this.clock &&
+            Math.random() < delta * 1.2
+          ) {
+            const gs = FIGHT_STYLES[n.fightStyle].gestures;
+            const gid = Math.random() < 0.4 ? gs.respect : gs.taunt;
+            n.gestureCd = this.clock + 20 + Math.random() * 12;
+            n.anim.playAction(gid);
+          }
+
           n.strafeTimer -= delta;
           if (n.strafeTimer <= 0) {
             n.strafeTimer = 1.1 + Math.random() * 1.2;
