@@ -462,3 +462,6 @@ export function getTerrainSlope(x, z, heading = 0) {
     roll: Math.atan2(hL - hR, step * 2),
   };
 }
+
+// dev / test hook: the very instance the game uses (module state: corridors, bridge zones) - not a re-import
+if (typeof window !== "undefined") window.__T__ = { getTerrainHeight, getDistrict, riverInfluence, ACTIVE_MAP };

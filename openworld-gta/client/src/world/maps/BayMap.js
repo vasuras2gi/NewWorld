@@ -135,10 +135,10 @@ export function baseTerrain(x, z) {
   // Westwood forest swell
   if (x < -1120) h = Math.max(h, (3 + Math.sin(x * 0.02) * 2 + Math.cos(z * 0.017) * 2) * ss(-1120, -1220, x));
   // Favela Heights: one big terraced hill on the south-east peninsula
-  if (z > 440 && x > 860) {
-    const b = ss(440, 560, z) * ss(860, 960, x);
-    const dd = Math.hypot(x - 1130, z - 900);
-    const hill = 30 * Math.exp(-(dd * dd) / (2 * 260 * 260));
+  if (z > 440 && x > 940) {
+    const b = ss(440, 560, z) * ss(940, 1110, x);
+    const dd = Math.hypot(x - 1215, z - 900);
+    const hill = 30 * Math.exp(-(dd * dd) / (2 * 240 * 240));
     const tq = hill / 2.4, tf = Math.floor(tq);
     const terr = (tf + ss(0.1, 1.0, tq - tf)) * 2.4 * 0.45 + hill * 0.55;
     h = Math.max(h, terr * b);
@@ -150,6 +150,11 @@ export function baseTerrain(x, z) {
       h = h + (1.2 - h) * ss(L.r + 80, L.r + 30, d);
       h -= 3.2 * (1 - ss(L.r * 0.4, L.r, d));
     }
+  }
+  // Frostvale: a levelled shelf so the town streets are flat and the roads meet it without a cliff
+  {
+    const fd = Math.hypot(x + 860, z + 700);
+    if (fd < 270) h = h + (12 - h) * (1 - ss(150, 270, fd));
   }
   // airport platform: dead flat
   {
@@ -200,7 +205,7 @@ export function district(cx, cz, wx, wz, cs) {
 
 // ------------------------------------------------------------------ gameplay anchors
 export const GANG_TURFS = [
-  { id: "t_slums", gang: "crimson", x: 1000, z: 690, r: 46, name: "CRIMSON KINGS - FAVELA TURF" },
+  { id: "t_slums", gang: "crimson", x: 1130, z: 700, r: 46, name: "CRIMSON KINGS - FAVELA TURF" },
   { id: "t_harbor", gang: "azure", x: 760, z: 60, r: 46, name: "AZURE WOLVES - PORT TURF" },
   { id: "t_neon", gang: "violet", x: -850, z: 70, r: 46, name: "VIOLET SYNDICATE - NEON TURF" },
   { id: "t_desert", gang: "gold", x: -700, z: 640, r: 46, name: "GOLD CARTEL - SOUTHSHORE TURF" },
@@ -210,7 +215,7 @@ export const GANG_TURFS = [
 // cheat-menu teleports: [x, z, label]
 export const TELEPORTS = {
   TPDOWNTOWN: [0, 35, "BAYVIEW CENTRAL"],
-  TPSLUMS: [1000, 690, "FAVELA HEIGHTS"],
+  TPSLUMS: [1130, 700, "FAVELA HEIGHTS"],
   TPHARBOR: [760, 60, "PORT OF BAYVIEW"],
   TPNEON: [-850, 70, "NEON QUARTER"],
   TPDESERT: [-700, 640, "SOUTHSHORE"],
@@ -230,7 +235,7 @@ export const BUSINESS_SPOTS = [
   ["club", "PROMENADE CLUB", 150, 470], ["shop", "BEACH SHACK", 350, 470],
   ["club", "NEON NIGHTS", -775, 100], ["dealer", "ALLEY DEALER", -925, -100], ["house", "SKY LOFT", -775, -100], ["shop", "NIGHT MART", -925, 100], ["bank", "QUARTER CREDIT", -1075, 100],
   ["warehouse", "PIER 7 WAREHOUSE", 660, 100], ["buyer", "DOCK SMUGGLER", 660, -100], ["chop", "PORTSIDE AUTO", 1060, 100], ["shop", "DOCKSIDE SHOP", 860, -100],
-  ["dealer", "FAVELA DEALER", 1000, 690], ["house", "FAVELA HOUSE", 1016, 707], ["fence", "HILL FENCE", 984, 672],
+  ["dealer", "FAVELA DEALER", 1130, 700], ["house", "FAVELA HOUSE", 1146, 717], ["fence", "HILL FENCE", 1114, 682],
   ["house", "SOUTHSHORE HOUSE", -775, 580], ["gunshop", "SOUTHSHORE ARMS", -925, 700], ["buyer", "SOUTHSHORE CAR BUYER", -775, 700],
   ["hotel", "FROSTVALE LODGE", -860, -700], ["house", "SNOW CABIN", -845, -720],
   ["house", "CREST VILLA", 450, -640], ["warehouse", "CARGO HANGAR", -1000, 950],
@@ -254,13 +259,13 @@ export function buildBayRoads(rn, junctions, H) {
   // south-west motorway: neon -> Southshore -> airport -> bay bridge
   rn.splineRoad([[-1180, 40], [-1150, 250], [-1100, 450], [-1080, 650], [-1020, 800], [-860, 890], [-640, 930], [-430, 950]], { ...hw, name: "hwy_southwest" });
   // CORAL BAY BRIDGE: 1.36 km elevated deck across the bay mouth
-  rn.buildRoadFromStations(H.buildStraightStations(-430, 950, 930, 950, 6.0), {
+  rn.buildRoadFromStations(H.buildStraightStations(-430, 950, 900, 950, 6.0), {
     name: "coral_bay_bridge", width: 18, sidewalkW: 1.4, closed: false, elevPeak: 14.0,
     rampStart: 0.0, rampTop: 0.1, rampDownStart: 0.9, rampEnd: 1.0,
     hasDivider: true, hasSideWalls: true, isFlyover: true, variant: "highway", junctions,
   });
   // south-east: bridge -> Favela Heights -> port
-  rn.splineRoad([[930, 950], [1000, 820], [985, 650], [965, 450], [960, 200]], { ...hw, name: "hwy_southeast" });
+  rn.splineRoad([[900, 950], [960, 840], [975, 650], [965, 450], [960, 200]], { ...hw, name: "hwy_southeast" });
 
   // ---------------- BAY PROMENADE (north shore of the bay) ----------------
   rn.splineRoad([[-240, 340], [-260, 420], [-150, 470], [0, 478], [150, 470], [300, 462], [450, 455], [600, 440], [760, 400], [880, 350]], { ...av(14), name: "bay_promenade" });

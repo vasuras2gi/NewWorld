@@ -8,6 +8,7 @@ import {
   createEmptyPose,
 } from '../animation/AnimationController';
 import { getTerrainHeight, getTerrainSlope, ROAD_CONFIG } from './Terrain';
+import { probeVault, startVault, stepVault } from './Vault';
 
 const COP_MELEE_MOVES = ['punch_cross', 'kick_front', 'punch_hook'];
 const SHOOT_DOWNED_POSES = ['downed_back_shoot', 'downed_side_shoot', 'downed_kneel_shoot'];
@@ -1434,6 +1435,14 @@ export class PoliceManager {
         }
       }
 
+      if (u.vault) {
+        if (u.officerState === 'combat' && stepVault(u, u.officer.position, delta, u.officer)) {
+          u.anim.update(delta);
+          continue;
+        }
+        u.vault = null;
+      }
+
       if (u.officerState === 'combat' || u.officerState === 'downed') {
         const isDowned = u.officerState === 'downed';
         const odx = targetPos.x - u.officer.position.x;
@@ -1681,11 +1690,20 @@ export class PoliceManager {
 
           this.pushOfficerOutOfCar(u.officer.position, u.car);
           if (chunkManager) {
-            const col = chunkManager.resolveCollision(u.officer.position.x, u.officer.position.z, 0.55);
+            const col = chunkManager.resolveCollision(u.officer.position.x, u.officer.position.z, 0.55, u.officer.position.y);
             if (col.hit) {
-              u.officer.position.x = col.x;
-              u.officer.position.z = col.z;
-              u.flankSide = -u.flankSide;
+              // blocked by a median / low wall while closing in: vault it (the clip plays on the next frame)
+              let vaulted = false;
+              if (!u.vault && !u.legInjured && oDist > 3.2 && (u.vaultCd || 0) <= performance.now() / 1000) {
+                u.vaultCd = performance.now() / 1000 + 1.2;
+                const pr = probeVault(chunkManager, u.officer.position.x, u.officer.position.y, u.officer.position.z, odx / oDist, odz / oDist);
+                if (pr) { startVault(u, u.officer.position, pr, getTerrainHeight(pr.ex, pr.ez), u.anim); vaulted = true; }
+              }
+              if (!vaulted) {
+                u.officer.position.x = col.x;
+                u.officer.position.z = col.z;
+                u.flankSide = -u.flankSide;
+              }
             }
           }
           u.officer.position.y = getTerrainHeight(u.officer.position.x, u.officer.position.z);

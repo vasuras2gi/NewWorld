@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getTerrainHeight, registerBridgeZone, riverInfluence, registerRoadCorridor, enableCorridors, MOUNTAIN_TOWNS, ACTIVE_MAP } from './Terrain';
 import { buildBayRoads } from './maps/BayMap';
+import { finishDeadEnds } from './DeadEnds';
 import { TextureFactory } from './TextureFactory';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -649,8 +650,20 @@ export class RoadNetwork {
       if (bridgeFlags[i]) registerBridgeZone(rawPts[i].x, rawPts[i].z, bridgeR + 4);
     }
 
-    // ---- Graded mountain/town roads: smooth the centre-line profile (max ~11% grade) and level the
-    //      ground across the road so it never tilts sideways or "folds" over ridges.
+    // ---- Graded roads: smooth the centre-line profile (max ~11% grade) and level the ground across the road so it
+    //      never tilts sideways or "folds" over ridges. Mountain roads asked for it; now any road that would climb
+    //      steeper than 8% on raw terrain gets it too (cliff-steep sections used to throw cars into the air).
+    if (!grade && !isFlyover && count > 3) {
+      let steep = 0;
+      let hPrev = getTerrainHeight(rawPts[0].x, rawPts[0].z);
+      for (let i = 1; i < count; i++) {
+        const h = getTerrainHeight(rawPts[i].x, rawPts[i].z);
+        const dd = Math.hypot(rawPts[i].x - rawPts[i - 1].x, rawPts[i].z - rawPts[i - 1].z) || 1;
+        steep = Math.max(steep, Math.abs(h - hPrev) / dd);
+        hPrev = h;
+      }
+      if (steep > 0.08) grade = true;
+    }
     if (grade && count > 3) {
       const raw = rawPts.map((q) => getTerrainHeight(q.x, q.z));
       let y = raw.slice();
@@ -668,11 +681,47 @@ export class RoadNetwork {
         y = n;
       }
       const stepD = Math.max(1, Math.hypot(rawPts[1].x - rawPts[0].x, rawPts[1].z - rawPts[0].z));
-      const maxD = 0.11 * stepD;
-      for (let i = 1; i < count; i++) y[i] = Math.max(y[i - 1] - maxD, Math.min(y[i - 1] + maxD, y[i]));
-      for (let i = count - 2; i >= 0; i--) y[i] = Math.max(y[i + 1] - maxD, Math.min(y[i + 1] + maxD, y[i]));
+      // slope limit: 11%, or whatever the two ends really need (a link joining a town plateau 8 m higher in 50 m cannot
+      // do it at 11%: better a steady 17% climb than a 4 m cliff at the end). Both ends stay on the real ground so
+      // the road meets the ring / junction / coast it connects to without a step.
+      // places where this road crosses or merges into a road that already exists are pinned to that road's surface too
+      const pin = new Array(count).fill(false);
+      pin[0] = pin[count - 1] = true;
+      if (this._stGrid) {
+        for (let i = 1; i < count - 1; i++) {
+          const gx = Math.floor(rawPts[i].x / 24), gz = Math.floor(rawPts[i].z / 24);
+          let best = null, bd = 1e9;
+          for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+            const l = this._stGrid.get((gx + dx) * 100003 + gz + dz);
+            if (!l) continue;
+            for (let k = 0; k < l.length; k++) {
+              const q = l[k];
+              if ((q.e || 0) > 1.5) continue;
+              const d = Math.hypot(q.x - rawPts[i].x, q.z - rawPts[i].z);
+              if (d < q.hw + 3 && d < bd) { bd = d; best = q; }
+            }
+          }
+          if (best) { raw[i] = best.y; y[i] = best.y; pin[i] = true; }
+        }
+      }
+      let need = 0;
+      for (let a = 0, i = 1; i < count; i++) {
+        if (!pin[i]) continue;
+        need = Math.max(need, (Math.abs(raw[i] - raw[a]) / Math.max(1, (i - a) * stepD)) * 1.35);
+        a = i;
+      }
+      const maxD = Math.max(0.11, need) * stepD;
+      for (let it = 0; it < 4; it++) {
+        for (let i = 0; i < count; i++) if (pin[i]) y[i] = raw[i];
+        for (let i = 1; i < count; i++) y[i] = Math.max(y[i - 1] - maxD, Math.min(y[i - 1] + maxD, y[i]));
+        for (let i = 0; i < count; i++) if (pin[i]) y[i] = raw[i];
+        for (let i = count - 2; i >= 0; i--) y[i] = Math.max(y[i + 1] - maxD, Math.min(y[i + 1] + maxD, y[i]));
+      }
+      for (let i = 0; i < count; i++) if (pin[i]) y[i] = raw[i];
       enableCorridors();
       for (let i = 0; i < count; i++) registerRoadCorridor(rawPts[i].x, rawPts[i].z, y[i] - 0.1, totalHalfW + 1.2, 16);
+      this._gradeDbg = this._gradeDbg || {};
+      this._gradeDbg[name] = { raw, y: y.slice() };
     }
 
     const roadPos = [];
@@ -680,6 +729,41 @@ export class RoadNetwork {
     const roadIdx = [];
     const walkPos = [];
     const walkIdx = [];
+
+    // ---- Elevated roads (flyovers, bridges): deck profile worked out up front.
+    //  * ramps are as long as the climb needs (about 6% average grade, 9% at the steepest point of the S-curve):
+    //    the old fixed fractions made short roads climb at 15-20% and the sudden slope read as a bump
+    //  * the deck rides a smoothed ground line that never dips below sea level, so a bridge crosses the water at one
+    //    height instead of sagging with the sea floor
+    //  * at both feet the deck blends into the real terrain, so the road leaves the ground with no step
+    let elevArr = null, baseArr = null;
+    if (elevPeak > 0) {
+      const d = new Array(count).fill(0);
+      for (let i = 1; i < count; i++) d[i] = d[i - 1] + Math.hypot(rawPts[i].x - rawPts[i - 1].x, rawPts[i].z - rawPts[i - 1].z);
+      const L = d[count - 1] || 1;
+      const rampUp = Math.max((rampTop - rampStart) * L, elevPeak * 16);
+      const rampDn = Math.max((rampEnd - rampDownStart) * L, elevPeak * 16);
+      const upBeg = rampStart * L, upEnd = upBeg + rampUp;
+      const dnEnd = rampEnd * L, dnBeg = dnEnd - rampDn;
+      elevArr = d.map((x) => elevPeak * Math.min(smoothstep(upBeg, upEnd, x), 1 - smoothstep(dnBeg, dnEnd, x)));
+      const hc0 = rawPts.map((q) => getTerrainHeight(q.x, q.z));
+      let g = hc0.map((h) => Math.max(h, 0));
+      const step = Math.max(1, L / Math.max(1, count - 1));
+      const rad = Math.max(2, Math.round(45 / step));
+      for (let pass = 0; pass < 3; pass++) {
+        const n = g.slice();
+        for (let i = 0; i < count; i++) {
+          let a = 0, c = 0;
+          for (let k = -rad; k <= rad; k++) { const j = Math.min(count - 1, Math.max(0, i + k)); a += g[j]; c++; }
+          n[i] = a / c;
+        }
+        g = n;
+      }
+      baseArr = hc0.map((h, i) => {
+        const w = Math.min(1, elevArr[i] / Math.max(0.5, elevPeak * 0.35));
+        return h + (g[i] - h) * w;
+      });
+    }
 
     const stations = [];
     let accDist = 0;
@@ -696,13 +780,7 @@ export class RoadNetwork {
       const nx = -utz;
       const nz = utx;
 
-      const tNorm = i / Math.max(1, count - 1);
-      let elev = 0;
-      if (elevPeak > 0) {
-        const up = smoothstep(rampStart, rampTop, tNorm);
-        const down = 1 - smoothstep(rampDownStart, rampEnd, tNorm);
-        elev = elevPeak * Math.min(up, down);
-      }
+      const elev = elevArr ? elevArr[i] : 0;
 
       const lx = curr.x - nx * halfW;
       const lz = curr.z - nz * halfW;
@@ -714,8 +792,8 @@ export class RoadNetwork {
       const hr = getTerrainHeight(rx, rz);
 
       let yL, yC, yR;
-      if (isFlyover && elev > 0.12) {
-        const deckY = hc + elev + 0.12;
+      if (isFlyover && elev > 0.02) {
+        const deckY = baseArr[i] + elev + 0.12;
         yL = deckY;
         yC = deckY;
         yR = deckY;
@@ -750,8 +828,8 @@ export class RoadNetwork {
       const orx = curr.x + nx * totalHalfW;
       const orz = curr.z + nz * totalHalfW;
       const fpLift = isFlyover ? 0.22 : 0.09;
-      const yOL = isFlyover && elev > 0.12 ? yL + fpLift : getTerrainHeight(olx, olz) + fpLift + 0.03;
-      const yOR = isFlyover && elev > 0.12 ? yR + fpLift : getTerrainHeight(orx, orz) + fpLift + 0.03;
+      const yOL = isFlyover && elev > 0.02 ? yL + fpLift : getTerrainHeight(olx, olz) + fpLift + 0.03;
+      const yOR = isFlyover && elev > 0.02 ? yR + fpLift : getTerrainHeight(orx, orz) + fpLift + 0.03;
 
       walkPos.push(
         lx, yL + fpLift, lz,   olx, yOL, olz,
@@ -786,6 +864,7 @@ export class RoadNetwork {
 
     let lastPillarDist = -999;
     let lastLampDist = -999;
+    let gapOffset = -1;
     const gBox = this.prims.box;
     const gCyl = this.prims.cyl;
 
@@ -812,16 +891,17 @@ export class RoadNetwork {
         this.addDeckSegment(mx, mz, yaw, halfW, totalHalfW, segLen * 0.55, s0.yC, s1.yC);
       }
 
-      if (isFlyover && mElev > 0.12) {
+      if (isFlyover && mElev > 0.02) {
         const deckSpanW = totalHalfW * 2 + 0.3;
         if (mElev < 3.6) {
-          const embH = Math.max(0.4, my - mGround);
+          // solid fill under a low ramp: a slab parallel to the deck, thick enough to sink into the ground at both ends
+          const t = Math.max(0.5, my - mGround + Math.abs(s1.yC - s0.yC) * 0.5 + 0.45);
           this.structParts.push({
             geo: gBox,
             color: 0x64748b,
-            pos: [mx, mGround + embH * 0.5 - 0.02, mz],
-            rot: [0, yaw, 0],
-            scale: [deckSpanW, embH, segLen + 0.32],
+            pos: [mx, my - t * 0.5 - 0.03, mz],
+            rot: [pitch, yaw, 0],
+            scale: [deckSpanW, t, segLen + 0.32],
           });
         } else {
           this.structParts.push(
@@ -862,8 +942,16 @@ export class RoadNetwork {
 
       const nearJunction = !isFlyover && this.isNearJunction(junctions, mx, mz, 5.0);
       const nearOpenEnd = !closed && (i < 4 || i > count - 6);
+      // the median is cut every ~130 m (12 m wide) so you can turn round; never on flyovers / bridges, near the
+      // ends of a road or next to a junction. The offset is per road so parallel carriageways do not line up.
+      let uTurnGap = false;
+      if (hasDivider && !isFlyover && !bridgeFlags[i] && !bridgeFlags[i + 1]) {
+        if (gapOffset < 0) { let h = 7; for (let c = 0; c < name.length; c++) h = (h * 31 + name.charCodeAt(c)) | 0; gapOffset = Math.abs(h) % 130; }
+        const ph = (((s0.dist + gapOffset) % 130) + 130) % 130;
+        uTurnGap = ph < 12 && s0.dist > 70 && accDist - s0.dist > 70;
+      }
 
-      if (hasDivider && !nearJunction && !nearOpenEnd) {
+      if (hasDivider && !nearJunction && !nearOpenEnd && !uTurnGap) {
         const divH = isFlyover ? 0.86 : 0.70;
         this.structParts.push(
           { geo: gBox, color: 0x94a3b8, pos: [mx, my + 0.20, mz], rot: [pitch, yaw, 0], scale: [0.80, 0.38, segLen + 0.14] },
@@ -901,8 +989,8 @@ export class RoadNetwork {
         const wlZ = mz - nz * wallOff;
         const wrX = mx + nx * wallOff;
         const wrZ = mz + nz * wallOff;
-        const wlY = isFlyover && mElev > 0.12 ? my : getTerrainHeight(wlX, wlZ) + 0.08;
-        const wrY = isFlyover && mElev > 0.12 ? my : getTerrainHeight(wrX, wrZ) + 0.08;
+        const wlY = isFlyover && mElev > 0.02 ? my : getTerrainHeight(wlX, wlZ) + 0.08;
+        const wrY = isFlyover && mElev > 0.02 ? my : getTerrainHeight(wrX, wrZ) + 0.08;
 
         this.structParts.push(
           { geo: gBox, color: 0x94a3b8, pos: [wlX, wlY + wallH * 0.5 + 0.06, wlZ], rot: [pitch, yaw, 0], scale: [0.42, wallH, segLen + 0.18] },
@@ -981,8 +1069,14 @@ export class RoadNetwork {
     const rid = this._roadId;
     this._allStations = this._allStations || [];
     this._roadEnds = this._roadEnds || [];
+    this._stGrid = this._stGrid || new Map();
     for (let i = 0; i < stations.length; i += 2) {
-      this._allStations.push({ x: stations[i].x, z: stations[i].z, rid, i, n: stations.length, hw: halfW, e: stations[i].elev || 0, name, variant });
+      const ent = { x: stations[i].x, z: stations[i].z, rid, i, n: stations.length, hw: halfW, e: stations[i].elev || 0, name, variant, y: stations[i].yC };
+      this._allStations.push(ent);
+      const gk = Math.floor(ent.x / 24) * 100003 + Math.floor(ent.z / 24);
+      let gl = this._stGrid.get(gk);
+      if (!gl) this._stGrid.set(gk, (gl = []));
+      gl.push(ent);
     }
     if (!closed && !noEnds && stations.length > 3) {
       const a = stations[0], b = stations[stations.length - 1];
@@ -1512,6 +1606,7 @@ export class RoadNetwork {
     const ends = this._roadEnds || [];
     const st = this._allStations || [];
     let linkId = 0;
+    const unresolved = [];
     for (let n = 0; n < ends.length; n++) {
       const e = ends[n];
       let connected = false;
@@ -1542,12 +1637,16 @@ export class RoadNetwork {
           { ...e.opts, junctions, noEnds: true, name: `link_${++linkId}_${e.name}` }
         );
       } else {
-        this.addTurnaround(e);
+        unresolved.push(e);
       }
     }
+    // whatever could not simply join the road ahead: frontage boulevards, long links, then a destination
+    // (pier plaza / cul-de-sac colony / shop closing an alley) - never a bare stub
+    finishDeadEnds(this, unresolved, junctions);
   }
 
   addTurnaround(e) {
+    (this.turnarounds = this.turnarounds || []).push({ x: e.x, z: e.z, tx: e.tx, tz: e.tz, name: e.name, width: e.width, variant: e.opts && e.opts.variant });
     const R = Math.max(9, e.width * 0.9);
     const cx = e.x + e.tx * R * 0.7, cz = e.z + e.tz * R * 0.7;
     const y = getTerrainHeight(cx, cz) + 0.12;
@@ -1638,6 +1737,23 @@ export class RoadNetwork {
     }
     this._wnCache.set(key, { ver: this._gridVer, lists });
     return lists;
+  }
+
+  // top of any road wall / median / barrier at (x,z) (pad = reach around it), -Infinity if none: lets walkers judge a vault
+  wallTopAt(x, z, pad, refY) {
+    let top = -Infinity;
+    const lists = this._wallNeighbors(Math.floor(x / this.cellSize), Math.floor(z / this.cellSize));
+    for (let li = 0; li < lists.length; li++) {
+      const list = lists[li];
+      for (let i = 0; i < list.length; i++) {
+        const w = list[i];
+        if (refY + 1.6 < w.minY || refY > w.maxY) continue;
+        const rx = x - w.cx, rz = z - w.cz;
+        const lx = rx * w.cos - rz * w.sin, lz = rx * w.sin + rz * w.cos;
+        if (Math.abs(lx) <= w.halfW + pad && Math.abs(lz) <= w.halfL + pad && w.maxY > top) top = w.maxY;
+      }
+    }
+    return top;
   }
 
   resolveRoadColliders(x, z, radius = 1.55, refY = 0) {

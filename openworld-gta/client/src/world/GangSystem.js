@@ -8,6 +8,7 @@ import { CoverSystem } from "../physics/CoverSystem";
 import { getTerrainHeight, ACTIVE_MAP } from "./Terrain";
 import { GANG_TURFS as BAY_TURFS } from "./maps/BayMap";
 import { findPerch, perchHolds } from "./Perch";
+import { probeVault, startVault, stepVault } from "./Vault";
 import { GANGS } from "./WorldLifeManager";
 import { useGang } from "../entities/store/useGang";
 import { useBiz } from "../entities/store/useBiz";
@@ -594,7 +595,15 @@ export class GangSystem {
     const step = Math.min(d, speed * dt);
     let nx = g.x + (dx / d) * step, nz = g.z + (dz / d) * step;
     const c = this.hooks.chunks?.resolveCollision?.(nx, nz, 0.45, g.y + 0.5);
-    if (c?.hit) { nx = c.x; nz = c.z; }
+    if (c?.hit) {
+      // a median / low wall in the way of a charging gunman or brawler: vault it
+      if (!p.vault && !p.perch && !p.inCar && !p.dead && d > 3 && (p.vaultCd || 0) <= this.clock) {
+        p.vaultCd = this.clock + 1.2;
+        const pr = probeVault(this.hooks.chunks, g.x, g.y, g.z, dx / d, dz / d);
+        if (pr) { startVault(p, g, pr, surfaceY(pr.ex, pr.ez, g.y), p.anim); p.speedNow = 0; return d; }
+      }
+      nx = c.x; nz = c.z;
+    }
     g.x = nx; g.z = nz; g.y = surfaceY(nx, nz, g.y);
     p.speedNow = step / Math.max(dt, 1e-4);
     return d;
@@ -729,6 +738,10 @@ export class GangSystem {
   updateCrew(p, dt, pp, playerFoot) {
     if (p.inCar) return;
     const g = p.group.position;
+    if (p.vault) {
+      if (!p.dead && stepVault(p, g, dt, p.group)) { p.anim.update(dt); return; }
+      p.vault = null;
+    }
     if (p.dead) {
       p.deadT += dt;
       if (!p.ragdoll) p.anim.update(dt);
@@ -960,6 +973,10 @@ export class GangSystem {
   // ------------------------------------------------------------------ rival AI
   updateRival(p, dt, pp, playerFoot) {
     const g = p.group.position;
+    if (p.vault) {
+      if (!p.dead && stepVault(p, g, dt, p.group)) { p.anim.update(dt); return; }
+      p.vault = null;
+    }
     if (p.dead) {
       p.deadT += dt;
       if (!p.ragdoll) p.anim.update(dt);

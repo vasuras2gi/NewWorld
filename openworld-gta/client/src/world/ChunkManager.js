@@ -7,6 +7,7 @@ import { createFacadeMaterial } from "./FacadeMaterial";
 import { isBeachAt, getDistrict, getTown, getTerrainHeight, ROAD_CONFIG, WORLD_BOUNDS, riverInfluence, getMountainTown, MOUNTAIN_TOWNS } from "./Terrain";
 import { createWaterMaterial } from "./WaterSurface";
 import { chainCompile, addWorldPos } from "../engine/GfxShared";
+import { autoSolidify } from "./AutoCollide";
 import { slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutBlock, meerutLandmarks, cityClutter, realismDetails, boundaryWalls, parkourExtras } from "./DistrictBuilders";
 import { RoadNetwork } from "./RoadNetwork";
 import { compoundKind, buildCompound } from "./Compounds";
@@ -1890,6 +1891,9 @@ export class ChunkManager {
       if (hasPole) worldLampList.push({ x: worldX + cfg.lightX, y: ly, z: worldZ + cfg.lightZ });
     });
 
+    // every upright prop no builder gave a collider to becomes solid (palm trunks, benches, bins, kiosks, planters...)
+    autoSolidify([archParts, detailParts], colliders, worldX, worldZ, p, getTerrainHeight);
+
     if (archParts.length > 0) {
       const archMesh = new THREE.Mesh(mergeColoredParts(archParts), this.archMat);
       archMesh.userData.disposeGeo = true;
@@ -2106,6 +2110,29 @@ export class ChunkManager {
     }
     this._cbCache.set(key, { ver: this._colVer, list });
     return list;
+  }
+
+  // top height of whatever solid is at (x,z) for something standing at refY: -Infinity if nothing (used by vaulting)
+  obstacleTop(x, z, refY, pad = 0.35) {
+    let top = -Infinity;
+    const boxes = this._cellBoxes(x, z);
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      if (b.maxY !== undefined && refY > (b.top !== undefined ? b.top - 0.12 : b.maxY - 0.2)) continue;
+      if (b.minY !== undefined && refY + 1.8 < b.minY) continue;
+      if (x < b.minX - pad || x > b.maxX + pad || z < b.minZ - pad || z > b.maxZ + pad) continue;
+      const t = b.top !== undefined ? b.top : b.maxY;
+      if (t > top) top = t;
+    }
+    for (let i = 0; i < this.extraColliders.length; i++) {
+      const b = this.extraColliders[i];
+      if (refY > (b.top !== undefined ? b.top - 0.12 : b.maxY - 0.2)) continue;
+      if (x < b.minX - pad || x > b.maxX + pad || z < b.minZ - pad || z > b.maxZ + pad) continue;
+      const t = b.top !== undefined ? b.top : b.maxY;
+      if (t > top) top = t;
+    }
+    const rt = this.roadNetwork.wallTopAt(x, z, pad, refY);
+    return rt > top ? rt : top;
   }
 
   resolveCollision(x, z, radius = 1.55, refY = 0) {

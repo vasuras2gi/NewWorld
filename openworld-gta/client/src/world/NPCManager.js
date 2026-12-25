@@ -10,6 +10,7 @@ import { BloodFX } from "../entities/BloodFX";
 import { findPerch, perchHolds } from "./Perch";
 import { FIGHT_STYLES, NPC_STYLES } from "../animation/FightStyles";
 import { animLibrary } from "../animation/AnimationClips";
+import { probeVault, startVault, stepVault } from "./Vault";
 
 const ENEMY_MELEE_MOVES = [
   "punch_jab",
@@ -813,6 +814,24 @@ export class NPCManager {
     npc.anim.playImpact("collapse_back");
   }
 
+  // chasing or fleeing and a median / low wall / fence stands in the way: hop over it instead of stopping
+  _tryVault(npc, cm) {
+    if (npc.vault || (npc.vaultCd || 0) > this.clock) return false;
+    if (npc.state !== "aggro" && npc.state !== "flee") return false;
+    if (npc.legInjured || npc.perch || npc.dead || npc.liveRagdoll) return false;
+    const pp = this._pp, p = npc.mesh.position;
+    let dx = pp.x - p.x, dz = pp.z - p.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 2.8) return false; // already on top of the target
+    dx /= d; dz /= d;
+    if (npc.state === "flee") { dx = -dx; dz = -dz; }
+    const pr = probeVault(cm, p.x, p.y, p.z, dx, dz);
+    npc.vaultCd = this.clock + 1.2;
+    if (!pr) return false;
+    startVault(npc, p, pr, getWalkY(pr.ex, pr.ez, p.y), npc.anim);
+    return true;
+  }
+
   snapToGround(npc, chunkManager = null) {
     // wall collision every other tick per NPC (walkers move < 0.1 m per tick): halves the broad-phase cost with 100+ pedestrians
     if (chunkManager && ((npc._snapTick = (npc._snapTick | 0) + 1) & 1) === 0) {
@@ -823,9 +842,11 @@ export class NPCManager {
         npc.mesh.position.y
       );
       if (col.hit) {
-        npc.mesh.position.x = col.x;
-        npc.mesh.position.z = col.z;
-        npc.strafeDir = -npc.strafeDir;
+        if (!this._tryVault(npc, chunkManager)) {
+          npc.mesh.position.x = col.x;
+          npc.mesh.position.z = col.z;
+          npc.strafeDir = -npc.strafeDir;
+        }
       }
     }
     npc.mesh.position.y = getWalkY(
@@ -2141,6 +2162,14 @@ export class NPCManager {
           for (const p of n._lodParts) p.o.layers.set(p.tris < cut ? 1 : 0);
           n._lod = lod;
         }
+      }
+
+      if (n.vault) {
+        if ((n.state === "aggro" || n.state === "flee") && stepVault(n, n.mesh.position, delta, n.mesh)) {
+          n.anim.update(delta);
+          continue;
+        }
+        n.vault = null;
       }
 
       if (n.state === "finisher_locked") {
