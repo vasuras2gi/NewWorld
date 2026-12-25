@@ -5,6 +5,8 @@ import { buildComboMoves } from "./ComboMoves";
 import { buildParkourClips } from "./ParkourClips";
 import { buildGaitClips } from "./GaitClips";
 import { buildAirMoveClips } from "./AirMoveClips";
+import { buildStyleClips } from "./StyleClips";
+import { groundClip } from "./PoseGround";
 export const CURVE_PRESETS = {
   linear: { label: "Linear", pts: [0.25, 0.25, 0.75, 0.75] },
   smooth: { label: "Smooth", pts: [0.42, 0.0, 0.58, 1.0] },
@@ -2130,6 +2132,12 @@ Object.assign(DEFAULT_CLIPS, buildComboMoves(CURVE_PRESETS, GUARD_POSE));
 Object.assign(DEFAULT_CLIPS, buildLocomotionClips(CURVE_PRESETS, GUARD_POSE, DEFAULT_CLIPS));
 Object.assign(DEFAULT_CLIPS, buildParkourClips(CURVE_PRESETS));
 Object.assign(DEFAULT_CLIPS, buildAirMoveClips(CURVE_PRESETS));
+Object.assign(DEFAULT_CLIPS, buildStyleClips(CURVE_PRESETS));
+// no strike or stance may sink a foot into the floor (bent knees need a higher pelvis)
+for (const id in DEFAULT_CLIPS) {
+  const c = DEFAULT_CLIPS[id];
+  if (c.category === "combat" || id.startsWith("idle_") || id === "shadow_box" || id === "kata_flow") groundClip(c);
+}
 
 const STORAGE_KEY = "openworld_custom_anims_v8";
 const LEGACY_KEYS = [

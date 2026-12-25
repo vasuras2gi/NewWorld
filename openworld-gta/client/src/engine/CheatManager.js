@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getTerrainHeight } from '../world/Terrain';
+import { FIGHT_STYLES, STYLE_IDS } from '../animation/FightStyles';
 
 export const CHEAT_LIST = [
   // Vehicles & Stunts
@@ -20,6 +21,12 @@ export const CHEAT_LIST = [
   { code: 'SUPERJUMP',  label: 'Super Jump',     desc: 'Toggle High Parkour Jump',               category: 'Combat' },
   { code: 'SUPERSPEED', label: 'Super Speed',    desc: 'Toggle Super Sprint',                    category: 'Combat' },
   { code: 'SUPERPUNCH', label: 'Super Punch',    desc: 'Toggle Mega Knockback Melee',            category: 'Combat' },
+  { code: 'KUNGFU',     label: 'Style: Kung Fu',  desc: 'Chain punches, tiger claw, crane kick, tornado kick', category: 'Fight Styles' },
+  { code: 'MUAYTHAI',   label: 'Style: Muay Thai',desc: 'Elbows, teep, shin round kick, clinch knee, spinning elbow', category: 'Fight Styles' },
+  { code: 'BOXING',     label: 'Style: Boxing',   desc: 'Jab, one-two, hooks, liver shot, uppercut, overhand', category: 'Fight Styles' },
+  { code: 'KARATE',     label: 'Style: Karate',   desc: 'Reverse punch, knife hand, head kick, spinning back kick', category: 'Fight Styles' },
+  { code: 'FREESTYLE',  label: 'Style: Freestyle',desc: 'Mixed street fighting (default)',          category: 'Fight Styles' },
+  { code: 'STYLE',      label: 'Next Style',      desc: 'Cycle through the fighting styles',        category: 'Fight Styles' },
 
   // Superpowers
   { code: 'FLY',        label: 'Flight',         desc: 'Superhero flight: double-tap Space, W fly, Shift boost, C land', category: 'Powers' },
@@ -210,6 +217,22 @@ export class CheatManager {
         e.player.superSpeed = !e.player.superSpeed;
         this.onToast(`SUPER SPEED: ${e.player.superSpeed ? 'ON' : 'OFF'}`);
         return true;
+
+      case 'KUNGFU':
+      case 'MUAYTHAI':
+      case 'BOXING':
+      case 'KARATE':
+      case 'FREESTYLE':
+      case 'STYLE': {
+        let id = code.toLowerCase();
+        if (code === 'STYLE') id = STYLE_IDS[(STYLE_IDS.indexOf(e.player.fightStyle) + 1) % STYLE_IDS.length];
+        e.player.fightStyle = id;
+        e.player.chainStep = 0;
+        e.player.lastMove = '';
+        try { localStorage.setItem('ow_fight_style', id); } catch { /* ignore */ }
+        this.onToast(`FIGHT STYLE: ${FIGHT_STYLES[id].name.toUpperCase()} (bare hands)`);
+        return true;
+      }
 
       case 'SUPERPUNCH':
       case 'PUNCH':

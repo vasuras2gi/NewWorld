@@ -11,6 +11,7 @@ import { SwordTrail } from "./SwordTrail";
 import { twoHandIK } from "./TwoHandIK";
 import { CoverSystem } from "../physics/CoverSystem";
 import { AnimationController } from "../animation/AnimationController";
+import { FIGHT_STYLES } from "../animation/FightStyles";
 import { animLibrary } from "../animation/AnimationClips";
 import { getTerrainHeight } from "../world/Terrain";
 import { Parkour } from "./Parkour";
@@ -75,6 +76,12 @@ export class Player {
     this.superJump = false;
     this.superSpeed = false;
     this.superPunch = false;
+    // martial-art style for bare hands (cheat codes KUNGFU / MUAYTHAI / BOXING / KARATE / FREESTYLE)
+    this.fightStyle = "freestyle";
+    try {
+      const fs = localStorage.getItem("ow_fight_style");
+      if (fs && FIGHT_STYLES[fs]) this.fightStyle = fs;
+    } catch { /* ignore */ }
     this.flyMode = false;
     this.flyUnlocked = false;
     this.flyState = "none"; // charge | climb | cruise
@@ -590,7 +597,12 @@ export class Player {
     const side = hasI ? this.intentX * Math.cos(this.heading) - this.intentZ * Math.sin(this.heading) : 0;
     const fwd = rel > 0.5, back = rel < -0.5, lateral = Math.abs(side) > 0.6 && Math.abs(rel) < 0.6;
 
+    const style = !wd.isSword && !wd.isGun ? FIGHT_STYLES[this.fightStyle] : null;
+    const styled = style && style.light;
     // finisher beat: every 5th landed hit in a long chain
+    if (styled && this.isGrounded && step >= 3 && this.comboCount > 0 && this.comboCount % 5 === 4) {
+      return { id: style.finisher, heavy: true };
+    }
     if (this.isGrounded && step >= 3 && this.comboCount > 0 && this.comboCount % 5 === 4) {
       const fin = wd.isSword ? ["sword_rising", "sword_overhead", "sword_spin"] : ["kick_spin", "punch_uppercut", "kick_axe", "punch_hammer", "kick_side"];
       return { id: fin[(this.comboSeed + this.comboCount) % fin.length], heavy: true };
@@ -614,6 +626,12 @@ export class Player {
     if (!this.isGrounded) {
       const air = isHeavy ? ["kick_jump", "kick_air_spin"] : ["jump_punch", "punch_air_cross"];
       return { id: air[(this.comboSeed + step) % air.length] };
+    }
+    if (styled) {
+      // style chains: each press continues the style's combo string
+      if (this.sprintingNow) return { id: style.sprint, heavy: true };
+      const arr = isHeavy ? style.heavy : style.light;
+      return { id: arr[step % arr.length], heavy: isHeavy };
     }
     if (this.sprintingNow) return { id: isHeavy ? "knee_flying" : "punch_overhand" };
     if (isHeavy) {
@@ -1911,7 +1929,7 @@ export class Player {
         );
       }
     } else {
-      this.anim.setBase(isGun ? "idle" : isSword ? "idle_sword" : "idle_fight", 1.0);
+      this.anim.setBase(isGun ? "idle" : isSword ? "idle_sword" : (FIGHT_STYLES[this.fightStyle] || FIGHT_STYLES.freestyle).idle, 1.0);
     }
 
     this.anim.update(delta);

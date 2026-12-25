@@ -8,6 +8,8 @@ import {
 import { getTerrainHeight, getTown, ROAD_CONFIG } from "./Terrain";
 import { BloodFX } from "../entities/BloodFX";
 import { findPerch, perchHolds } from "./Perch";
+import { FIGHT_STYLES, NPC_STYLES } from "../animation/FightStyles";
+import { animLibrary } from "../animation/AnimationClips";
 
 const ENEMY_MELEE_MOVES = [
   "punch_jab",
@@ -269,6 +271,8 @@ export class NPCManager {
 
     const baseArmed = prof.armed || index % 9 === 0;
     const isFighter = age === "elder" ? false : prof.fighter;
+    // ~40% of all NPCs are trained fighters with a real style (fighter jobs make up ~70% of the crowd)
+    const fightStyle = isFighter && Math.random() < (prof.gang ? 0.75 : 0.62) ? NPC_STYLES[Math.floor(Math.random() * NPC_STYLES.length)] : null;
     const weaponId = prof.gang && index % 2 === 0 ? "shotgun" : "pistol";
     let gunMesh = null;
     let muzzleFlash = null;
@@ -305,7 +309,8 @@ export class NPCManager {
       gang: prof.gang,
       gender,
       age,
-      skill: age === "elder" ? 0.1 : prof.skill,
+      skill: age === "elder" ? 0.1 : fightStyle ? Math.max(prof.skill, 0.8) : prof.skill,
+      fightStyle,
       shirtColor,
       pantsColor,
       skinColor,
@@ -2713,7 +2718,7 @@ export class NPCManager {
               0.96
             );
           } else {
-            n.anim.setBase("idle_guard", 1.0);
+            n.anim.setBase(n.fightStyle ? FIGHT_STYLES[n.fightStyle].idle : "idle_guard", 1.0);
           }
           this.snapToGround(n, chunkManager);
 
@@ -2726,8 +2731,10 @@ export class NPCManager {
             (n.slipCd || 0) <= this.clock &&
             !n.anim.isActionPlaying() &&
             !n.legInjured &&
-            Math.random() < n.skill * 0.03
+            Math.random() < n.skill * (n.fightStyle ? 0.075 : 0.03)
           ) {
+            // trained fighters read the wind-up: slip, duck or step back - then counter
+            if (n.fightStyle) n.anim.playAction(["dodge_slip_l", "dodge_slip_r", "dodge_duck", "dodge_back"][Math.floor(Math.random() * 4)], { speed: 1.15 });
             n.dodgeUntil = this.clock + 0.4;
             n.slipUntil = this.clock + 0.4;
             n.slipCd = this.clock + 1.3;
@@ -2757,14 +2764,20 @@ export class NPCManager {
             const isFollowUp = n.comboQueue > 0;
             n.comboQueue = isFollowUp
               ? n.comboQueue - 1
-              : Math.random() < n.skill * 0.65
-                ? 1
-                : 0;
+              : n.fightStyle
+                ? Math.random() < 0.75 ? 1 + (Math.random() < 0.5 ? 1 : 0) : 0 // 2-3 hit strings
+                : Math.random() < n.skill * 0.65
+                  ? 1
+                  : 0;
             n.attackCooldown =
               n.comboQueue > 0 ? 0.38 : 0.95 + Math.random() * 0.55;
 
             let moveId;
-            if (n.rArmDisabled) {
+            const sty = n.fightStyle ? FIGHT_STYLES[n.fightStyle] : null;
+            if (sty && !n.rArmDisabled && !n.lArmDisabled) {
+              moveId = isFollowUp ? sty.light[Math.floor(Math.random() * sty.light.length)] : sty.npc[Math.floor(Math.random() * sty.npc.length)];
+              if (isFollowUp && n.comboQueue === 0 && Math.random() < 0.35) moveId = sty.heavy[Math.floor(Math.random() * sty.heavy.length)];
+            } else if (n.rArmDisabled) {
               moveId = Math.random() > 0.5 ? "punch_jab" : "kick_front";
             } else if (n.lArmDisabled) {
               moveId = Math.random() > 0.5 ? "punch_cross" : "kick_front";
@@ -2787,8 +2800,19 @@ export class NPCManager {
                   playerPos.x - n.mesh.position.x,
                   playerPos.z - n.mesh.position.z
                 );
-                if (dNow < 2.65 && onPlayerHit) {
-                  onPlayerHit(moveId === "kick_front" || moveId === "kick_roundhouse" ? 13 : moveId === "punch_uppercut" || moveId === "knee_strike" || moveId === "knee_flying" || moveId === "palm_strike" ? 11 : moveId === "punch_overhand" || moveId === "kick_axe" ? 12 : 9);
+                const clip = animLibrary.getClip(moveId);
+                const reach = Math.min(3.2, (clip.reach || 2.4) + 0.25);
+                if (dNow < reach && onPlayerHit) {
+                  const dmg = sty
+                    ? Math.max(6, Math.min(13, Math.round((clip.damage || 30) * 0.2)))
+                    : moveId === "kick_front" || moveId === "kick_roundhouse" ? 13 : moveId === "punch_uppercut" || moveId === "knee_strike" || moveId === "knee_flying" || moveId === "palm_strike" ? 11 : moveId === "punch_overhand" || moveId === "kick_axe" ? 12 : 9;
+                  const dl = dNow || 1;
+                  onPlayerHit(dmg, {
+                    dirX: (playerPos.x - n.mesh.position.x) / dl,
+                    dirZ: (playerPos.z - n.mesh.position.z) / dl,
+                    knockdown: !!clip.knockdown,
+                    body: clip.hitZone === "torso",
+                  });
                 }
               },
             });

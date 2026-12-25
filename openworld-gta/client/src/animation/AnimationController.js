@@ -440,7 +440,8 @@ export class AnimationController {
       }
 
       const remaining = clip.duration - act.time;
-      const hasFullSpin = clip.keys.some((k) => Math.abs(k.pose.pelvis?.[0] || 0) > 3.1);
+      // flips (pitch) and spinning strikes (yaw) end a full turn round: no fade, the root is unwound at the end
+      const hasFullSpin = clip._spin ?? (clip._spin = clip.keys.some((k) => Math.abs(k.pose.pelvis?.[0] || 0) > 3.1 || Math.abs(k.pose.pelvis?.[1] || 0) > 3.1));
       const fadeWeight = !hasFullSpin && remaining < act.fadeOut ? Math.max(0, remaining / act.fadeOut) : 1;
 
       this.sampleClip(clip, norm, this.layerPose);

@@ -1965,6 +1965,35 @@ export class GameEngine {
   }
 
   // Player ragdoll: thrown from a moving car / landing a big fall. Real joints, then a blended get-up.
+  // NPC fists / kicks on the player: the blow pushes you back, heavy finishers (and a beating of
+  // 4 hits in quick succession) knock you off your feet for a moment - never more than once per 7 s,
+  // and nothing lands on you while you're down, so a brawl stays playable
+  onNpcMeleeHit(dmg, info) {
+    const P = this.player;
+    const down = this.carjackSeq && this.carjackSeq.kind === "fall";
+    if (down && info) return;
+    const before = this.playerHealth;
+    this.damagePlayer(dmg);
+    if (!info || this.mode !== "foot" || this.isWasted || this.carjackSeq || this.finisherSeq) return;
+    if (this.playerHealth >= before) return; // parried / rolled / god mode: no reaction
+    const now = performance.now() / 1000;
+    const log = (P._hitLog = (P._hitLog || []).filter((t) => now - t < 2.2));
+    log.push(now);
+    const ready = now - (this._lastPlayerKD || -99) > 7 && !P.blocking;
+    if (ready && ((info.knockdown && Math.random() < 0.65) || log.length >= 4)) {
+      this._lastPlayerKD = now;
+      log.length = 0;
+      const s = info.knockdown ? 6.2 : 4.4;
+      this.startPlayerRagdoll(info.dirX * s, info.dirZ * s, info.knockdown ? 3.0 : 2.2, 0);
+      this.hitStopTimer = Math.max(this.hitStopTimer, 0.07);
+      return;
+    }
+    // stagger: shoved back along the blow, gut or head reaction
+    P.vx += info.dirX * (P.blocking ? 1.2 : 2.6);
+    P.vz += info.dirZ * (P.blocking ? 1.2 : 2.6);
+    if (!P.blocking && info.body) P.anim.playImpact("impact_gut_fold");
+  }
+
   startPlayerRagdoll(vx, vz, vy = 3.2, dmg = 0) {
     const P = this.player;
     if (this.carjackSeq || this.finisherSeq || this.isWasted || this.mode !== "foot") return;
@@ -3460,7 +3489,7 @@ export class GameEngine {
       this.police,
       this.pickups,
       (sev) => this.police.reportCrime(activePos, sev, "kill"),
-      (dmg) => this.damagePlayer(dmg),
+      (dmg, info) => this.onNpcMeleeHit(dmg, info),
       this.chunkManager
     );
     this.runTimers(delta);
