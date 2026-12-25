@@ -242,8 +242,8 @@ export function buildMetro(rn) {
         let bad = false;
         for (let u = 4; u <= LD * 2 + FL + 1 && !bad; u += 2.5) for (let v = -LANDW / 2 - 1; v <= LANDW / 2 + 9 && !bad; v += 3) if (roadHit(ox + Ux * u + Vx * v, oz + Uz * u + Vz * v, 1.2)) bad = true;
         if (!bad) { pick = { ox, oz, Ux, Uz, Vx, Vz }; break; }
-        if (!pick && shift === 8) pick = { ox, oz, Ux, Uz, Vx, Vz };
       }
+      if (!pick) continue; // nowhere clear of the street on this side: no stairs here (the other side / end has them)
       const { ox, oz, Ux, Uz, Vx, Vz } = pick;
       const P = (u, v) => [ox + Ux * u + Vx * v, oz + Uz * u + Vz * v];
       const yawU = Math.atan2(Ux, Uz);
