@@ -373,5 +373,17 @@ function bayMountainNetwork(rn, junctions) {
   rn.splineRoad([ep(T.highmoor, T.cloudrest), [40, -1250], [200, -1230], [330, -1200], ep(T.cloudrest, T.highmoor)], { ...mt(9), name: "link_highmoor_cloudrest" });
   rn.splineRoad([ep(T.cloudrest, T.stonebrook), [560, -1170], [720, -1130], [880, -1100], ep(T.stonebrook, T.cloudrest)], { ...mt(9), name: "link_cloudrest_stonebrook" });
   rn.splineRoad([[-780, -1040], ringPt(T.pinecrest, -780, -1040)], { ...mt(10), name: "link_pinecrest_frost" });
-  rn.splineRoad([ringPt(T.stonebrook, 1100, -760), [1040, -940], [1100, -820], [1116, -790]], { ...mt(10), name: "link_stonebrook_sakura" });
+  {
+    // the way down from Stonebrook falls 58 m in 270 m: a straight line is a 25 % wall, so it is laid out as hairpin switchbacks
+    const A = ringPt(T.stonebrook, 1100, -760), B = [1116, -790];
+    const dx = B[0] - A[0], dz = B[1] - A[1], L = Math.hypot(dx, dz) || 1, px = -dz / L, pz = dx / L;
+    const pts = [A];
+    const N = 14;
+    for (let k = 1; k < N; k++) {
+      const t = k / N, off = 95 * Math.sin(Math.PI * 2 * 3 * t) * Math.sin(Math.PI * t);
+      pts.push([A[0] + dx * t + px * off, A[1] + dz * t + pz * off]);
+    }
+    pts.push(B);
+    rn.splineRoad(pts, { ...mt(10), name: "link_stonebrook_sakura" });
+  }
 }

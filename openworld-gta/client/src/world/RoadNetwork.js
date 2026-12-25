@@ -1616,11 +1616,13 @@ export class RoadNetwork {
     for (let n = 0; n < ends.length; n++) {
       const e = ends[n];
       let connected = false;
+      // on a mountain shelf two roads that nearly touch must not get a stub link (it just overlaps both)
+      const highEnd = getTerrainHeight(e.x, e.z) > 8;
       for (let k = 0; k < st.length; k++) {
         const q = st[k];
         if (q.rid === e.rid && Math.abs(q.i - e.idx) < 30) continue;
         if ((q.e || 0) > 2) continue;
-        if (Math.hypot(q.x - e.x, q.z - e.z) < q.hw + 9) { connected = true; break; }
+        if (Math.hypot(q.x - e.x, q.z - e.z) < q.hw + (highEnd ? 17 : 9)) { connected = true; break; }
       }
       if (connected) continue;
       let best = null, bd = 1e9;
@@ -1629,7 +1631,8 @@ export class RoadNetwork {
         if (q.rid === e.rid && Math.abs(q.i - e.idx) < 40) continue;
         const dx = q.x - e.x, dz = q.z - e.z;
         const d = Math.hypot(dx, dz);
-        if ((q.e || 0) > 2) continue;
+        if ((q.e || 0) > 0.4) continue; // never hang a link off a ramp (it would run under the deck)
+        if (q.name && /express|overpass|flyover|bridge/.test(q.name)) continue;
         if (d < 14 || d > 280) continue;
         if ((dx * e.tx + dz * e.tz) / d < 0.55) continue;
         if (d < bd) { bd = d; best = q; }

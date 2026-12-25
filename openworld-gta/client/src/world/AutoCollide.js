@@ -80,3 +80,40 @@ export function autoSolidify(partLists, colliders, worldX, worldZ, prims, ground
   }
   return added;
 }
+
+// Nothing but traffic belongs on the carriageway: any prop a district builder dropped on a road (stone blocks, crates, planters,
+// container stacks, fences...) is removed together with its collider. Sidewalk furniture is smaller than the size gate and
+// sits outside the tight carriageway test, so lamps, hydrants and benches stay.
+export function clearRoadProps(partLists, colliders, worldX, worldZ, prims, groundAt, rn, edgePad = -3.9) {
+  if (!rn || !rn.isNearCurvedRoad) return 0;
+  const { box, cyl } = prims;
+  let removed = 0;
+  for (let li = 0; li < partLists.length; li++) {
+    const parts = partLists[li];
+    let w = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const pt = parts[i];
+      let drop = false;
+      if (pt.geo === box || pt.geo === cyl) {
+        const sc = pt.scale || [1, 1, 1];
+        const big = Math.max(sc[0], sc[2]) >= 0.9 && sc[1] >= 0.35;
+        if (big && !(pt.rot && (Math.abs(pt.rot[0]) > 0.3 || Math.abs(pt.rot[2]) > 0.3))) {
+          const wx = worldX + pt.pos[0], wz = worldZ + pt.pos[2];
+          const gy = groundAt(wx, wz);
+          if (pt.pos[1] - sc[1] / 2 < gy + 0.6 && rn.isNearCurvedRoad(wx, wz, edgePad)) drop = true;
+        }
+      }
+      if (drop) removed++; else parts[w++] = pt;
+    }
+    parts.length = w;
+  }
+  let cw = 0;
+  for (let i = 0; i < colliders.length; i++) {
+    const b = colliders[i];
+    const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
+    if (b.minY === undefined && b.maxX - b.minX < 12 && b.maxZ - b.minZ < 12 && rn.isNearCurvedRoad(cx, cz, edgePad)) { removed++; continue; }
+    colliders[cw++] = b;
+  }
+  colliders.length = cw;
+  return removed;
+}

@@ -1351,7 +1351,7 @@ export function parkourExtras(ctx, district, cx, cz, slots) {
   if (rnd() < courseChance) {
     const reps = district === "park" ? 2 : 1;
     for (let rep = 0; rep < reps; rep++) {
-      const at = tryPlace(16, 5);
+      const at = tryPlace(30, 11); // the real extent of the course (blocks + wall + slab), not just its centre
       if (!at) continue;
       // a line of concrete blocks with different sizes / heights and jump gaps between them
       let x = at.x - 7;
@@ -1360,14 +1360,15 @@ export function parkourExtras(ctx, district, cx, cz, slots) {
         const w = 1.8 + rnd() * 1.6, d = 1.8 + rnd() * 2.4, h = hs[i];
         const z = at.z + (rnd() - 0.5) * 1.2;
         x += w / 2;
+        if (!clear(worldX + x, worldZ + z, w + 1.5, d + 1.5, 1.2)) { x += w / 2 + 1.2; continue; } // never a block on a road
         B(0x9ca3af, x, at.y + h / 2 - 0.1, z, w, h + 0.2, d);
         B(0xe5e7eb, x, at.y + h + 0.03, z, w + 0.1, 0.1, d + 0.1);
         solid(x, z, w / 2, d / 2, at.y + h);
         x += w / 2 + 1.2 + rnd() * 1.6;
       }
       // long low wall + a tall slab for wall-runs / climbs
-      B(0x78716c, at.x, at.y + 0.5, at.z + 4.0, 9, 1.0, 0.5); solid(at.x, at.z + 4.0, 4.5, 0.25, at.y + 1.0);
-      if (rnd() < 0.7) { B(0x6b7280, at.x + 3, at.y + 2.2, at.z - 4.2, 7, 4.4, 0.6); solid(at.x + 3, at.z - 4.2, 3.5, 0.3, at.y + 4.4); }
+      if (clear(worldX + at.x, worldZ + at.z + 4.0, 10, 1.6, 1.2)) { B(0x78716c, at.x, at.y + 0.5, at.z + 4.0, 9, 1.0, 0.5); solid(at.x, at.z + 4.0, 4.5, 0.25, at.y + 1.0); }
+      if (rnd() < 0.7 && clear(worldX + at.x + 3, worldZ + at.z - 4.2, 8, 1.8, 1.2)) { B(0x6b7280, at.x + 3, at.y + 2.2, at.z - 4.2, 7, 4.4, 0.6); solid(at.x + 3, at.z - 4.2, 3.5, 0.3, at.y + 4.4); }
     }
   }
 

@@ -7,7 +7,7 @@ import { createFacadeMaterial } from "./FacadeMaterial";
 import { isBeachAt, getDistrict, getTown, getTerrainHeight, ROAD_CONFIG, WORLD_BOUNDS, riverInfluence, getMountainTown, MOUNTAIN_TOWNS } from "./Terrain";
 import { createWaterMaterial } from "./WaterSurface";
 import { chainCompile, addWorldPos } from "../engine/GfxShared";
-import { autoSolidify } from "./AutoCollide";
+import { autoSolidify, clearRoadProps } from "./AutoCollide";
 import { slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutBlock, meerutLandmarks, cityClutter, realismDetails, boundaryWalls, parkourExtras } from "./DistrictBuilders";
 import { RoadNetwork } from "./RoadNetwork";
 import { compoundKind, buildCompound } from "./Compounds";
@@ -1892,6 +1892,7 @@ export class ChunkManager {
     });
 
     // every upright prop no builder gave a collider to becomes solid (palm trunks, benches, bins, kiosks, planters...)
+    this.roadPropsRemoved = (this.roadPropsRemoved || 0) + clearRoadProps([archParts, detailParts], colliders, worldX, worldZ, p, getTerrainHeight, this.roadNetwork);
     autoSolidify([archParts, detailParts], colliders, worldX, worldZ, p, getTerrainHeight);
 
     if (archParts.length > 0) {
