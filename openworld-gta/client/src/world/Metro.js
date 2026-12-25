@@ -233,7 +233,25 @@ export function buildMetro(rn) {
     for (const endSign of [-1, 1]) for (const sd of [-1, 1]) {
       const along0 = endSign * (STA_LEN / 2 + 0.5), along1 = endSign * (STA_LEN / 2 + rampLen);
       const off = sd * (STA_W / 2 - 1.6);
-      const p0 = at(along0, off, 0.6), p1x = a.x + a.tx * along1 + a.nx * off, p1z = a.z + a.tz * along1 + a.nz * off;
+      const p0 = at(along0, off, 0.6), P1X = a.x + a.tx * along1 + a.nx * off, P1Z = a.z + a.tz * along1 + a.nz * off;
+      // the foot of the escalator (and its kiosk) must never land on a carriageway: swing the ramp sideways until it is clear
+      const roadHit = (x, z, pad) => { for (const q of rn.collisionSamples) if (!q.metro && Math.hypot(q.x - x, q.z - z) < q.r + pad) return true; return false; };
+      const bx = P1X, bz = P1Z;
+      const baseDx = bx - p0[0], baseDz = bz - p0[2], baseL = Math.hypot(baseDx, baseDz), baseA = Math.atan2(baseDx, baseDz);
+      let pickA = baseA, pickL = baseL;
+      outer: for (const dL of [0, -8, -14, 10]) for (const dA of [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05, 1.5, -1.5]) {
+        const LL = baseL + dL, AA = baseA + dA;
+        let bad = false;
+        for (let f = 0.25; f <= 1.0001 && !bad; f += 0.125) {
+          const qx = p0[0] + Math.sin(AA) * LL * f, qz = p0[2] + Math.cos(AA) * LL * f;
+          if ((1 - f) * (p0[1] - getTerrainHeight(bx, bz)) > 6.0) continue; // still high above any road
+          if (roadHit(qx, qz, 2.6)) bad = true;
+        }
+        const kx = p0[0] + Math.sin(AA) * (LL + 4.2), kz = p0[2] + Math.cos(AA) * (LL + 4.2);
+        if (!bad && roadHit(kx, kz, 4.5)) bad = true;
+        if (!bad) { pickA = AA; pickL = LL; break outer; }
+      }
+      const p1x = p0[0] + Math.sin(pickA) * pickL, p1z = p0[2] + Math.cos(pickA) * pickL;
       const g1 = getTerrainHeight(p1x, p1z) + 0.2;
       const dx = p1x - p0[0], dz = p1z - p0[2], L = Math.hypot(dx, dz), ry = Math.atan2(dx, dz), rp = -Math.atan2(g1 - p0[1], L);
       const mx = (p0[0] + p1x) / 2, mz = (p0[2] + p1z) / 2, my = (p0[1] + g1) / 2;
@@ -246,13 +264,13 @@ export function buildMetro(rn) {
       rn.addWallCollider(mx + nxr * 1.75, mz + nzr * 1.75, ry, 0.15, L * 0.5, Math.min(p0[1], g1) - 0.4, Math.max(p0[1], g1) + 1.1);
       rn.addWallCollider(mx - nxr * 1.75, mz - nzr * 1.75, ry, 0.15, L * 0.5, Math.min(p0[1], g1) - 0.4, Math.max(p0[1], g1) + 1.1);
       // entrance kiosk at the foot
-      const fx = p1x + a.tx * endSign * 4.2, fz = p1z + a.tz * endSign * 4.2, fy = getTerrainHeight(fx, fz);
-      S.push({ geo: box, color: 0xe5e7eb, pos: [fx, fy + 1.8, fz], rot: [0, yaw, 0], scale: [5.4, 3.6, 4.4] });
-      S.push({ geo: box, color: 0x334155, pos: [fx, fy + 3.75, fz], rot: [0, yaw, 0], scale: [5.9, 0.3, 4.9] });
-      S.push({ geo: box, color: 0x38bdf8, pos: [fx - a.tx * endSign * 2.25, fy + 1.6, fz - a.tz * endSign * 2.25], rot: [0, yaw, 0], scale: [3.6, 2.4, 0.2] });
-      Gp.push({ geo: box, color: line, pos: [fx, fy + 4.7, fz], rot: [0, yaw, 0], scale: [3.4, 1.1, 0.5] });
-      Gp.push({ geo: box, color: 0xffffff, pos: [fx, fy + 4.7, fz], rot: [0, yaw, 0], scale: [2.2, 0.34, 0.56] });
-      rn.addWallCollider(fx, fz, yaw, 2.7, 2.2, fy - 0.3, fy + 4);
+      const fx = p1x + Math.sin(ry) * 4.2, fz = p1z + Math.cos(ry) * 4.2, fy = getTerrainHeight(fx, fz);
+      S.push({ geo: box, color: 0xe5e7eb, pos: [fx, fy + 1.8, fz], rot: [0, ry, 0], scale: [5.4, 3.6, 4.4] });
+      S.push({ geo: box, color: 0x334155, pos: [fx, fy + 3.75, fz], rot: [0, ry, 0], scale: [5.9, 0.3, 4.9] });
+      S.push({ geo: box, color: 0x38bdf8, pos: [fx - Math.sin(ry) * 2.25, fy + 1.6, fz - Math.cos(ry) * 2.25], rot: [0, ry, 0], scale: [3.6, 2.4, 0.2] });
+      Gp.push({ geo: box, color: line, pos: [fx, fy + 4.7, fz], rot: [0, ry, 0], scale: [3.4, 1.1, 0.5] });
+      Gp.push({ geo: box, color: 0xffffff, pos: [fx, fy + 4.7, fz], rot: [0, ry, 0], scale: [2.2, 0.34, 0.56] });
+      rn.addWallCollider(fx, fz, ry, 2.7, 2.2, fy - 0.3, fy + 4);
       cs.push({ x: fx, z: fz, r: 6.5, metro: true });
     }
     cs.push({ x: a.x, z: a.z, r: STA_W / 2 + 4, metro: true });
@@ -336,6 +354,17 @@ export class MetroTrains {
     const f = Math.max(0, Math.min(smp.length - 1.001, s / ds));
     const i = Math.floor(f), t = f - i, a = smp[i], b = smp[i + 1];
     return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, y: a.y + (b.y - a.y) * t, yaw: a.yaw };
+  }
+
+  // snapshot for audio: centre-car position, speed, state, remaining dwell
+  sample(out) {
+    out.length = 0;
+    if (!this.route) return out;
+    this.trains.forEach((tr, i) => {
+      const p = this._pose(tr.s);
+      out.push({ id: i, x: p.x, y: p.y + 3, z: p.z, v: tr.v, state: tr.state, dwell: tr.dwell, accel: true });
+    });
+    return out;
   }
 
   update(dt) {

@@ -15,6 +15,7 @@ import { FPViewModel } from "../entities/FPViewModel";
 import { DayNightCycle } from "../world/DayNightCycle";
 import { TrafficManager } from "../world/TrafficManager";
 import { MetroTrains } from "../world/Metro";
+import { AirTraffic } from "../world/AirTraffic";
 import { NPCManager } from "../world/NPCManager";
 import { SkidMarkManager } from "../world/SkidMarkManager";
 import { WeaponSystem } from "../entities/WeaponSystem";
@@ -93,6 +94,7 @@ export class GameEngine {
     this.input = new InputManager();
     this.chunkManager = new ChunkManager(this.scene);
     this.metro = new MetroTrains(this.scene, this.chunkManager.roadNetwork);
+    this.air = new AirTraffic(this.scene, this.chunkManager.roadNetwork);
     this.car = new Car(this.scene);
     this.player = new Player(this.scene);
     this.fpView = new FPViewModel(this.scene);
@@ -3350,6 +3352,8 @@ export class GameEngine {
         policePos: pPos,
         vehicle: this.car.vehicleType,
         traffic: tl,
+        metro: this.metro?.sample((this._ms = this._ms || [])) || null,
+        air: this.air?.sample((this._as = this._as || [])) || null,
         listener: lis,
         brake: this.mode === "car" && this.input.isPressed("KeyS") && (this.car.speed || 0) > 3,
         drift: this.mode === "car" && !!this.car.isDrifting,
@@ -3488,6 +3492,7 @@ export class GameEngine {
     this.vehicleFX.update(delta);
     this.chunkManager.update(activePos.x, activePos.z);
     this.metro?.update(delta);
+    this.air?.update(delta);
     // Proximity interior culling + auto-hide roof in 3rd-person + warm pooled interior light!
     this.currentInterior = this.chunkManager.updateInteriors(
       activePos,

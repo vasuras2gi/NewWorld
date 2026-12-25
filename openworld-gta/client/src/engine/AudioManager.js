@@ -73,6 +73,7 @@ export class AudioManager {
     this._initAmbience();
     this._initEngine();
     this._initSiren();
+    this._initTransit();
     this._prepareGuns();
   }
 
@@ -433,6 +434,135 @@ export class AudioManager {
     }
 
     this._updateTraffic(s.traffic, dt);
+    try { this._updateTransit(s, dt); } catch (e) { if (!this._trErr) { this._trErr = true; console.warn("transit audio failed", e); } }
+  }
+
+
+  // ------------------------------------------------------------------ metro + aircraft (positional beds with doppler)
+  _initTransit() {
+    const ctx = this.ctx;
+    const chain = (rev) => {
+      const g = ctx.createGain(); g.gain.value = 0;
+      const p = ctx.createStereoPanner();
+      const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 3000;
+      g.connect(lp); lp.connect(p); p.connect(this.sfx);
+      const rv = ctx.createGain(); rv.gain.value = rev; p.connect(rv); rv.connect(this.revIn);
+      return { g, p, lp };
+    };
+    // 2 aircraft voices: broadband jet roar + low rumble + turbine whine
+    this.jets = [0, 1].map(() => {
+      const c = chain(0.25);
+      const roar = this._loop(this.pink, "bandpass", 700, 0.6, c.g); roar.g.gain.value = 1.4;
+      const rumble = this._loop(this.pink, "lowpass", 140, 0.7, c.g); rumble.g.gain.value = 1.6;
+      const hiss = this._loop(this.white, "highpass", 2400, 0.4, c.g); hiss.g.gain.value = 0.18;
+      const whine = ctx.createOscillator(); whine.type = "sawtooth"; whine.frequency.value = 900;
+      const wf = ctx.createBiquadFilter(); wf.type = "bandpass"; wf.frequency.value = 1400; wf.Q.value = 3;
+      const wg = ctx.createGain(); wg.gain.value = 0.05;
+      whine.connect(wf); wf.connect(wg); wg.connect(c.g); whine.start();
+      return { ...c, roar, rumble, hiss, whine, wf, id: null, prevD: 0 };
+    });
+    // 1 metro voice for the closest train: wheel roar, rail clack, traction-motor whine
+    const m = chain(0.35);
+    const roar = this._loop(this.pink, "lowpass", 220, 0.8, m.g); roar.g.gain.value = 1.2;
+    const wheel = this._loop(this.pink, "bandpass", 1100, 0.9, m.g); wheel.g.gain.value = 0.4;
+    const clackG = ctx.createGain(); clackG.gain.value = 0;
+    const clk = this._loop(this.white, "bandpass", 2100, 1.4, clackG); clk.g.gain.value = 1;
+    clackG.connect(m.g);
+    const lfo = ctx.createOscillator(); lfo.type = "square"; lfo.frequency.value = 2;
+    const lfoD = ctx.createGain(); lfoD.gain.value = 0.18; lfo.connect(lfoD); lfoD.connect(clackG.gain);
+    const clkBias = ctx.createConstantSource(); clkBias.offset.value = 0.18; clkBias.connect(clackG.gain); clkBias.start(); lfo.start();
+    const motor = ctx.createOscillator(); motor.type = "triangle"; motor.frequency.value = 200;
+    const mg = ctx.createGain(); mg.gain.value = 0; motor.connect(mg); mg.connect(m.g); motor.start();
+    this.metroV = { ...m, roar, wheel, clk, clackG, lfo, motor, mg, id: null, prevD: 0 };
+    this._trainState = new Map();
+  }
+
+  _updateTransit(s, dt) {
+    const ctx = this.ctx, t = ctx.currentTime, L = this.listener;
+    const sm = (p, v, tc = 0.1) => { if (Number.isFinite(v)) p.setTargetAtTime(v, t, tc); };
+    const pan = (dx, dz, d) => (d > 0.5 ? Math.max(-0.9, Math.min(0.9, (dx * Math.cos(L.yaw) - dz * Math.sin(L.yaw)) / d)) : 0);
+    // ---- aircraft ----
+    const air = (s.air || []).map((a) => ({ a, d: Math.hypot(a.x - L.x, a.y - L.y, a.z - L.z) })).sort((x, y) => x.d - y.d);
+    this.jets.forEach((j, i) => {
+      const e = air[i];
+      if (!e || e.d > 1800) { sm(j.g.gain, 0, 0.3); j.id = null; return; }
+      const { a, d } = e;
+      const dx = a.x - L.x, dz = a.z - L.z;
+      const vRad = j.id === a.id && dt > 0 ? (j.prevD - d) / dt : 0; // + approaching
+      j.id = a.id; j.prevD = d;
+      const dop = Math.max(0.78, Math.min(1.25, SPEED_OF_SOUND / (SPEED_OF_SOUND - Math.max(-120, Math.min(120, vRad)))));
+      const thr = Math.max(0.05, Math.min(1, a.throttle));
+      const dist = 1 / (1 + Math.pow(d / (a.big ? 140 : 90), 1.25));
+      sm(j.g.gain, (0.12 + 0.88 * thr * thr) * dist * (a.big ? 1.1 : 0.8), 0.25);
+      sm(j.lp.frequency, Math.max(500, (900 + 9000 * thr) / (1 + d / 450)), 0.3);
+      sm(j.roar.f.frequency, (350 + 900 * thr) * dop, 0.2);
+      sm(j.rumble.f.frequency, 110 + 120 * thr, 0.3);
+      sm(j.whine.frequency, (500 + 1200 * thr) * dop, 0.15);
+      sm(j.wf.frequency, (900 + 1500 * thr) * dop, 0.2);
+      sm(j.p.pan, pan(dx, dz, d), 0.15);
+    });
+    // ---- metro ----
+    const trains = s.metro || [];
+    let best = null, bd = 1e9;
+    for (const tr of trains) {
+      const d = Math.hypot(tr.x - L.x, tr.y - L.y, tr.z - L.z);
+      if (d < bd) { bd = d; best = tr; }
+      // station events (positional one-shots) for every train near enough to matter
+      const prev = this._trainState.get(tr.id) || { state: tr.state, beeped: false };
+      if (d < 260) {
+        const pos = { x: tr.x, y: tr.y, z: tr.z };
+        if (prev.state === "run" && tr.state === "dwell") { this.metroArrive(pos); prev.beeped = false; }
+        else if (prev.state === "dwell" && tr.state === "run") this.metroDepart(pos);
+        else if (tr.state === "dwell" && !prev.beeped && tr.dwell < 2.6) { prev.beeped = true; this.metroDoorBeep(pos); }
+      }
+      prev.state = tr.state;
+      this._trainState.set(tr.id, prev);
+    }
+    const mv = this.metroV;
+    if (!best || bd > 320) { sm(mv.g.gain, 0, 0.3); return; }
+    const vRad = mv.id === best.id && dt > 0 ? (mv.prevD - bd) / dt : 0;
+    mv.id = best.id; mv.prevD = bd;
+    const sp = Math.min(1, Math.abs(best.v) / 21);
+    const dist = 1 / (1 + Math.pow(bd / 38, 1.4));
+    const idle = best.state === "dwell" ? 0.06 : 0.0;
+    sm(mv.g.gain, (idle + sp * 1.1) * dist, 0.2);
+    sm(mv.lp.frequency, Math.max(450, 7000 / (1 + bd / 60)), 0.25);
+    sm(mv.roar.f.frequency, 160 + sp * 200, 0.2);
+    sm(mv.wheel.f.frequency, 700 + sp * 900, 0.2);
+    sm(mv.lfo.frequency, Math.max(0.5, Math.abs(best.v) / 4.6), 0.15); // a rail joint every ~9 m, one per bogie pair
+    sm(mv.motor.frequency, (150 + Math.abs(best.v) * 22) * Math.max(0.85, Math.min(1.15, SPEED_OF_SOUND / (SPEED_OF_SOUND - Math.max(-30, Math.min(30, vRad))))), 0.15);
+    sm(mv.mg.gain, sp * 0.05 * (best.accel ? 1 : 0.6), 0.2);
+    sm(mv.p.pan, pan(best.x - L.x, best.z - L.z, bd), 0.15);
+  }
+
+  // station arrival: brake hiss + two-tone chime
+  metroArrive(pos) {
+    const v = this._voice(pos, { vol: 0.9, wet: 0.5, maxDist: 280 });
+    if (!v) return;
+    const t = v.when;
+    this._noise(v, t, 2.4, 0.22, { type: "highpass", f: 3200, f2: 1800, q: 0.5, attack: 0.25 });
+    this._osc(v, t + 0.5, 0.9, 0.2, 5200, 2600, "sine", 0.3); // brake squeal fading out
+    this._osc(v, t + 2.0, 1.1, 0.35, 880, 880, "sine", 0.01);
+    this._osc(v, t + 2.45, 1.4, 0.35, 660, 660, "sine", 0.01);
+    this._osc(v, t + 2.0, 1.1, 0.1, 1760, 1760, "sine", 0.01);
+  }
+
+  // closing-doors warning: three quick pips then pneumatic hiss
+  metroDoorBeep(pos) {
+    const v = this._voice(pos, { vol: 0.7, wet: 0.35, maxDist: 220 });
+    if (!v) return;
+    const t = v.when;
+    for (let i = 0; i < 3; i++) this._osc(v, t + i * 0.28, 0.16, 0.3, 1480, 1480, "square", 0.004);
+    this._noise(v, t + 1.1, 0.7, 0.25, { type: "highpass", f: 2500, q: 0.5, attack: 0.02 });
+  }
+
+  // departure: relay clunk + rising motor whine
+  metroDepart(pos) {
+    const v = this._voice(pos, { vol: 0.7, wet: 0.4, maxDist: 240 });
+    if (!v) return;
+    const t = v.when;
+    this._osc(v, t, 0.22, 0.4, 120, 60, "sine", 0.004);
+    this._osc(v, t + 0.3, 3.2, 0.12, 180, 640, "triangle", 0.6);
   }
 
   // ------------------------------------------------------------------ one-shots

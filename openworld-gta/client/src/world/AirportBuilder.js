@@ -11,6 +11,53 @@ const TERM = { x0: -1245, x1: -1015, z0: 858, z1: 900 };
 export const RUNWAY = { z: 1160, w: 44, x0: -1285, x1: -790 };
 export const TAXI_Z = 1075;
 
+// ------------------------------------------------------------------ aircraft models (local space, ground = 0, nose toward -z)
+// returns { solid, glow }: parts { k:'b'|'c', c:color, o:[x,y,z], s:[sx,sy,sz], r:[rx,ry,rz] }
+export function planeParts(kind, liv) {
+  const solid = [], glow = [];
+  const P = (color, ox, oy, oz, sx, sy, sz, ry = 0, bucket = solid) => bucket.push({ k: "b", c: color, o: [ox, oy, oz], s: [sx, sy, sz], r: [0, ry, 0] });
+  const Cy = (color, ox, oy, oz, sx, sy, sz) => solid.push({ k: "c", c: color, o: [ox, oy, oz], s: [sx, sy, sz], r: [Math.PI / 2, 0, 0] });
+  if (kind === "liner") {
+    P(0xf8fafc, 0, 4.2, 0, 4.0, 4.2, 30);
+    P(0xf8fafc, 0, 4.0, -17.5, 3.3, 3.6, 5);
+    P(0xf1f5f9, 0, 3.7, -20.4, 2.2, 2.8, 1.6);
+    P(0x0f172a, 0, 5.3, -19.1, 3.0, 0.9, 1.6);
+    P(0xf8fafc, 0, 4.6, 17, 3.2, 3.4, 6);
+    P(0x0f172a, 0, 4.9, -2, 4.06, 0.45, 27);
+    P(liv, 0, 3.1, 0, 4.06, 0.45, 30);
+    P(liv, 0, 8.6, 17.6, 0.55, 8.4, 5.5);
+    P(0xf1f5f9, 0, 5.2, 18.6, 13, 0.45, 3.6);
+    P(0xe2e8f0, -9.5, 3.4, 1.5, 17, 0.55, 5, 0.52);
+    P(0xe2e8f0, 9.5, 3.4, 1.5, 17, 0.55, 5, -0.52);
+    P(liv, -17.2, 4.4, 7.2, 0.4, 1.6, 2.2, 0.52);
+    P(liv, 17.2, 4.4, 7.2, 0.4, 1.6, 2.2, -0.52);
+    for (const sx of [-7.5, 7.5]) { Cy(0x94a3b8, sx, 2.1, -1.2, 2.5, 4.6, 2.5); Cy(0x475569, sx, 2.1, -3.7, 1.7, 0.3, 1.7); }
+    P(0x334155, 0, 1.0, -12, 0.4, 2.2, 0.4); P(0x111827, 0, 0.5, -12, 1.2, 1.0, 0.5);
+    for (const sx of [-2.4, 2.4]) { P(0x334155, sx, 1.1, 1.5, 0.4, 2.4, 0.4); P(0x111827, sx, 0.55, 1.5, 0.8, 1.1, 1.4); }
+    P(0xef4444, -17.0, 4.5, 8.0, 0.35, 0.35, 0.35, 0, glow); P(0x22c55e, 17.0, 4.5, 8.0, 0.35, 0.35, 0.35, 0, glow);
+    P(0xffffff, 0, 8.4, 20.2, 0.3, 0.3, 0.3, 0, glow);
+  } else if (kind === "jet") {
+    P(0xf1f5f9, 0, 2.6, 0, 2.2, 2.2, 13);
+    P(0xf1f5f9, 0, 2.5, -7.6, 1.7, 1.8, 3.4);
+    P(0x0f172a, 0, 3.2, -6.6, 1.5, 0.5, 1.6);
+    P(liv, 0, 2.2, 0, 2.24, 0.3, 12);
+    P(0xe2e8f0, -4.4, 2.1, 1.2, 8, 0.3, 2.6, 0.3); P(0xe2e8f0, 4.4, 2.1, 1.2, 8, 0.3, 2.6, -0.3);
+    P(liv, 0, 5.0, 6.6, 0.35, 3.8, 2.6);
+    P(0xe2e8f0, 0, 5.8, 7.2, 5.2, 0.3, 1.8);
+    for (const sx of [-1.4, 1.4]) Cy(0x94a3b8, sx, 3.4, 5.8, 1.1, 3.0, 1.1);
+    P(0x111827, 0, 0.5, -4.4, 0.8, 1.0, 0.6); P(0x111827, -1.2, 0.5, 1.2, 0.6, 1.0, 0.8); P(0x111827, 1.2, 0.5, 1.2, 0.6, 1.0, 0.8);
+  } else {
+    P(liv, 0, 1.4, 0, 1.5, 1.4, 6.4);
+    P(0xf8fafc, 0, 1.5, -1, 1.55, 0.6, 2.6);
+    P(0x0f172a, 0, 2.0, -1.4, 1.3, 0.6, 1.7);
+    P(0xf8fafc, 0, 2.5, -0.4, 10.5, 0.2, 1.7);
+    P(liv, 0, 1.3, 3.8, 0.2, 1.8, 1.4); P(0xf8fafc, 0, 1.5, 3.8, 3.4, 0.15, 0.9);
+    P(0x1f2937, 0, 1.2, -3.5, 0.3, 0.3, 0.3); P(0x1f2937, 0, 1.3, -3.7, 0.15, 2.6, 0.15);
+    P(0x334155, -1.1, 0.5, -0.8, 0.2, 1.0, 0.2); P(0x334155, 1.1, 0.5, -0.8, 0.2, 1.0, 0.2); P(0x111827, 0, 0.3, 3.2, 0.3, 0.6, 0.3);
+  }
+  return { solid, glow };
+}
+
 export function airportChunk(ctx) {
   const { p, worldX, worldZ, arch, glow, colliders } = ctx;
   const { B, G, C } = helpers(ctx);
@@ -69,6 +116,17 @@ export function airportChunk(ctx) {
       const x = xa + dir * off;
       rect(PAINT, x - 9, RUNWAY.z + s * 6 - 1.1, x + 9, RUNWAY.z + s * 6 + 1.1, Y + 0.09, Y + 0.11);
     }
+  }
+  // runway designators "09" / "27" painted in bold block digits at each threshold
+  {
+    const seg = { 0: "abcdef", 2: "abdeg", 7: "abc", 9: "abcdfg" };
+    const digit = (cxw, czw, d, sign) => { // cxw,czw = centre of one digit, digit height runs along x (toward the threshold)
+      const hgt = 9, wid = 5.2, t = 1.1;
+      const parts = { a: [-hgt / 2, 0, t, wid], d: [hgt / 2, 0, t, wid], g: [0, 0, t, wid], f: [-hgt / 4, -wid / 2, hgt / 2, t], b: [-hgt / 4, wid / 2, hgt / 2, t], e: [hgt / 4, -wid / 2, hgt / 2, t], c: [hgt / 4, wid / 2, hgt / 2, t] };
+      for (const k of seg[d]) { const [ox, oz, sx, sz] = parts[k]; rect(PAINT, cxw + sign * ox - sx / 2, czw + oz - sz / 2, cxw + sign * ox + sx / 2, czw + oz + sz / 2, Y + 0.09, Y + 0.11); }
+    };
+    digit(RUNWAY.x0 + 62, RUNWAY.z - 4, 0, 1); digit(RUNWAY.x0 + 62, RUNWAY.z + 4, 9, 1);
+    digit(RUNWAY.x1 - 62, RUNWAY.z - 4, 2, -1); digit(RUNWAY.x1 - 62, RUNWAY.z + 4, 7, -1);
   }
   // runway edge lights + approach lights (emissive)
   for (let x = RUNWAY.x0; x <= RUNWAY.x1; x += 32) for (const s of [-1, 1]) {
@@ -156,68 +214,27 @@ export function airportChunk(ctx) {
   solidRect(-1000, 1040, -984, 1056, Y + 4.6);
 
   // ---------------------------------------------------------------- aircraft
-  const plane = (x, z, yaw, kind, liv, act = 0) => {
+  const plane = (x, z, yaw, kind, liv) => {
     if (!inside(x, z, 26)) return;
     const c = Math.cos(yaw), s = Math.sin(yaw);
-    const P = (color, ox, oy, oz, sx, sy, sz, ry = 0, bucket = arch) => {
-      const wx = x + ox * c + oz * s, wz = z - ox * s + oz * c;
-      if (!inside(wx, wz)) return;
-      bucket.push({ geo: p.box, color, pos: [wx - worldX, Y + oy, wz - worldZ], scale: [sx, sy, sz], rot: [0, yaw + ry, 0] });
-    };
-    const Cy = (color, ox, oy, oz, sx, sy, sz, bucket = arch) => {
-      const wx = x + ox * c + oz * s, wz = z - ox * s + oz * c;
-      if (!inside(wx, wz)) return;
-      bucket.push({ geo: p.cyl, color, pos: [wx - worldX, Y + oy, wz - worldZ], scale: [sx, sy, sz], rot: [Math.PI / 2, yaw, 0] });
-    };
+    const { solid: sp, glow: gp } = planeParts(kind, liv);
+    for (const [list, bucket] of [[sp, arch], [gp, glow]]) for (const q of list) {
+      const wx = x + q.o[0] * c + q.o[2] * s, wz = z - q.o[0] * s + q.o[2] * c;
+      if (!inside(wx, wz)) continue;
+      bucket.push({ geo: q.k === "c" ? p.cyl : p.box, color: q.c, pos: [wx - worldX, Y + q.o[1], wz - worldZ], scale: q.s, rot: [q.r[0], q.r[1] + yaw, q.r[2]] });
+    }
     // axis-aligned collision for the yaw we use (multiples of 90 degrees)
     const swap = Math.abs(Math.sin(yaw)) > 0.5;
-    const col = (hx, hz, top) => { const ax = swap ? hz : hx, az = swap ? hx : hz; solidRect(x - ax, z - az, x + ax, z + az, Y + top); };
-    if (kind === "liner") {
-      P(0xf8fafc, 0, 4.2, 0, 4.0, 4.2, 30);                      // fuselage
-      P(0xf8fafc, 0, 4.0, -17.5, 3.3, 3.6, 5);                   // nose
-      P(0xf1f5f9, 0, 3.7, -20.4, 2.2, 2.8, 1.6);
-      P(0x0f172a, 0, 5.3, -19.1, 3.0, 0.9, 1.6);                 // cockpit glass
-      P(0xf8fafc, 0, 4.6, 17, 3.2, 3.4, 6);                      // tail cone
-      P(0x0f172a, 0, 4.9, -2, 4.06, 0.45, 27);                   // window band
-      P(liv, 0, 3.1, 0, 4.06, 0.45, 30);                         // livery stripe
-      P(liv, 0, 8.6, 17.6, 0.55, 8.4, 5.5);                      // fin
-      P(0xf1f5f9, 0, 5.2, 18.6, 13, 0.45, 3.6);                  // tailplane
-      P(0xe2e8f0, -9.5, 3.4, 1.5, 17, 0.55, 5, 0.52);            // wings (swept)
-      P(0xe2e8f0, 9.5, 3.4, 1.5, 17, 0.55, 5, -0.52);
-      P(liv, -17.2, 4.4, 7.2, 0.4, 1.6, 2.2, 0.52);              // winglets
-      P(liv, 17.2, 4.4, 7.2, 0.4, 1.6, 2.2, -0.52);
-      for (const sx of [-7.5, 7.5]) { Cy(0x94a3b8, sx, 2.1, -1.2, 2.5, 4.6, 2.5); Cy(0x475569, sx, 2.1, -3.7, 1.7, 0.3, 1.7); }
-      P(0x334155, 0, 1.0, -12, 0.4, 2.2, 0.4); P(0x111827, 0, 0.5, -12, 1.2, 1.0, 0.5);
-      for (const sx of [-2.4, 2.4]) { P(0x334155, sx, 1.1, 1.5, 0.4, 2.4, 0.4); P(0x111827, sx, 0.55, 1.5, 0.8, 1.1, 1.4); }
-      P(0xef4444, -17.0, 4.5, 8.0, 0.35, 0.35, 0.35, 0, glow); P(0x22c55e, 17.0, 4.5, 8.0, 0.35, 0.35, 0.35, 0, glow);
-      col(2.1, 20, 9.5);
-      solidRectSwap(x, z, 17.5, 4.2, swap, 3.9);
-    } else if (kind === "jet") {
-      P(0xf1f5f9, 0, 2.6, 0, 2.2, 2.2, 13);
-      P(0xf1f5f9, 0, 2.5, -7.6, 1.7, 1.8, 3.4);
-      P(0x0f172a, 0, 3.2, -6.6, 1.5, 0.5, 1.6);
-      P(liv, 0, 2.2, 0, 2.24, 0.3, 12);
-      P(0xe2e8f0, -4.4, 2.1, 1.2, 8, 0.3, 2.6, 0.3); P(0xe2e8f0, 4.4, 2.1, 1.2, 8, 0.3, 2.6, -0.3);
-      P(liv, 0, 5.0, 6.6, 0.35, 3.8, 2.6);
-      P(0xe2e8f0, 0, 5.8, 7.2, 5.2, 0.3, 1.8);
-      for (const sx of [-1.4, 1.4]) Cy(0x94a3b8, sx, 3.4, 5.8, 1.1, 3.0, 1.1);
-      P(0x111827, 0, 0.5, -4.4, 0.8, 1.0, 0.6); P(0x111827, -1.2, 0.5, 1.2, 0.6, 1.0, 0.8); P(0x111827, 1.2, 0.5, 1.2, 0.6, 1.0, 0.8);
-      col(1.2, 8.5, 5.2); solidRectSwap(x, z, 8.6, 2.0, swap, 2.6);
-    } else { // light aircraft
-      P(liv, 0, 1.4, 0, 1.5, 1.4, 6.4);
-      P(0xf8fafc, 0, 1.5, -1, 1.55, 0.6, 2.6);
-      P(0x0f172a, 0, 2.0, -1.4, 1.3, 0.6, 1.7);
-      P(0xf8fafc, 0, 2.5, -0.4, 10.5, 0.2, 1.7);
-      P(liv, 0, 1.3, 3.8, 0.2, 1.8, 1.4); P(0xf8fafc, 0, 1.5, 3.8, 3.4, 0.15, 0.9);
-      P(0x1f2937, 0, 1.2, -3.5, 0.3, 0.3, 0.3); P(0x1f2937, 0, 1.3, -3.7, 0.15, 2.6, 0.15);
-      P(0x334155, -1.1, 0.5, -0.8, 0.2, 1.0, 0.2); P(0x334155, 1.1, 0.5, -0.8, 0.2, 1.0, 0.2); P(0x111827, 0, 0.3, 3.2, 0.3, 0.6, 0.3);
-      col(0.8, 3.7, 2.6); solidRectSwap(x, z, 5.3, 0.9, swap, 2.6);
-    }
-    void act;
+    const hx = kind === "liner" ? 2.1 : kind === "jet" ? 1.2 : 0.8, hz = kind === "liner" ? 20 : kind === "jet" ? 8.5 : 3.7;
+    const top = kind === "liner" ? 9.5 : kind === "jet" ? 5.2 : 2.6;
+    { const ax = swap ? hz : hx, az = swap ? hx : hz; solidRect(x - ax, z - az, x + ax, z + az, Y + top); }
+    const wx2 = kind === "liner" ? 17.5 : kind === "jet" ? 8.6 : 5.3, wz2 = kind === "liner" ? 4.2 : kind === "jet" ? 2.0 : 0.9, wt = kind === "liner" ? 3.9 : 2.6;
+    solidRectSwap(x, z, wx2, wz2, swap, wt);
   };
   function solidRectSwap(x, z, hx, hz, swap, top) { const ax = swap ? hz : hx, az = swap ? hx : hz; solidRect(x - ax, z - az, x + ax, z + az, Y + top); }
   const libs = [0xdc2626, 0x2563eb, 0x16a34a, 0xf59e0b, 0x7c3aed, 0x0891b2];
-  [-1215, -1160, -1105, -1050].forEach((gx, i) => plane(gx, 951, 0, "liner", libs[i % libs.length]));
+  // gates 2-4 are served by the live air traffic (AirTraffic.js); gate 1 keeps a parked airliner
+  plane(-1215, 951, 0, "liner", libs[0]);
   plane(-1230, 1005, Math.PI / 2, "liner", libs[4]);                 // taxiing-out stand
   plane(-905, 1050, Math.PI / 2, "jet", 0x1d4ed8);
   plane(-925, 975, Math.PI / 2, "jet", 0xdc2626);
