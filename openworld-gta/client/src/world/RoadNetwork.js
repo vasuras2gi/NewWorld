@@ -466,8 +466,12 @@ export class RoadNetwork {
 
     // ==================== 2. LEVEL-0 CITY GRID AVENUES (14m WIDE) ====================
     gridXs.forEach((x) => {
-      const zEnd = x === 0 || x === -240 || x === 240 ? 340 : 240;
-      this.buildRoadFromStations(buildStraightStations(x, -120, x, zEnd, 6.0), {
+      let zEnd = x === 0 || x === -240 || x === 240 ? 340 : 240;
+      let zBeg = -120;
+      // the centre avenue is carried by the express overpass at both ends (its ramps ARE the road there):
+      // a ground road under a low ramp deck would overlap it, so the ground avenue only runs between the two cross streets
+      if (x === 0) { zBeg = 0; zEnd = 240; }
+      this.buildRoadFromStations(buildStraightStations(x, zBeg, x, zEnd, 6.0), {
         name: `avenue_ns_${x}`,
         width: 14.0,
         sidewalkW: 1.8,
@@ -537,12 +541,13 @@ export class RoadNetwork {
 
     // ==================== 4B. LEVEL-2 NORTH-SOUTH EXPRESS OVERPASS (+14.5m ALONG x = 0) ====================
     // Crosses 8m ABOVE the E-W Flyover at (0, 60) -> True 3-Level AAA Stack Interchange!
-    this.buildRoadFromStations(buildStraightStations(0, -300, 0, 336, 6.0), {
+    this.buildRoadFromStations(buildStraightStations(0, -110, 0, 336, 6.0), {
       name: 'ns_express_overpass_L2',
       width: 18.0,
       sidewalkW: 1.5,
       closed: false,
       elevPeak: 14.5,
+      rampGrade: 12,
       rampStart: 0.03,
       rampTop: 0.16,
       rampDownStart: 0.84,
@@ -620,6 +625,7 @@ export class RoadNetwork {
       sidewalkW = 1.6,
       closed = false,
       elevPeak = 0,
+      rampGrade = 16, // ramp length per metre of rise (16 = ~6% average slope)
       rampStart = 0.02,
       rampTop = 0.12,
       rampDownStart = 0.88,
@@ -741,8 +747,8 @@ export class RoadNetwork {
       const d = new Array(count).fill(0);
       for (let i = 1; i < count; i++) d[i] = d[i - 1] + Math.hypot(rawPts[i].x - rawPts[i - 1].x, rawPts[i].z - rawPts[i - 1].z);
       const L = d[count - 1] || 1;
-      const rampUp = Math.max((rampTop - rampStart) * L, elevPeak * 16);
-      const rampDn = Math.max((rampEnd - rampDownStart) * L, elevPeak * 16);
+      const rampUp = Math.max((rampTop - rampStart) * L, elevPeak * rampGrade);
+      const rampDn = Math.max((rampEnd - rampDownStart) * L, elevPeak * rampGrade);
       const upBeg = rampStart * L, upEnd = upBeg + rampUp;
       const dnEnd = rampEnd * L, dnBeg = dnEnd - rampDn;
       elevArr = d.map((x) => elevPeak * Math.min(smoothstep(upBeg, upEnd, x), 1 - smoothstep(dnBeg, dnEnd, x)));
