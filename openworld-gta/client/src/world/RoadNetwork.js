@@ -517,13 +517,13 @@ export class RoadNetwork {
       });
     });
 
-    // ==================== 4A. LEVEL-1 ELEVATED EAST-WEST FLYOVER (+9.0m ALONG z = 60) ====================
+    // ==================== 4A. LEVEL-1 ELEVATED EAST-WEST FLYOVER (+6.5m ALONG z = 60) ====================
     this.buildRoadFromStations(buildStraightStations(-336, 60, 336, 60, 6.0), {
       name: 'metro_elevated_flyover',
       width: 20.0,
       sidewalkW: 1.6,
       closed: false,
-      elevPeak: 9.0,
+      elevPeak: 6.5,
       rampStart: 0.02,
       rampTop: 0.11,
       rampDownStart: 0.89,
@@ -536,8 +536,8 @@ export class RoadNetwork {
     });
 
     // ==================== 4B. LEVEL-2 NORTH-SOUTH EXPRESS OVERPASS (+14.5m ALONG x = 0) ====================
-    // Crosses 5.5m ABOVE the E-W Flyover at (0, 60) -> True 3-Level AAA Stack Interchange!
-    this.buildRoadFromStations(buildStraightStations(0, -110, 0, 336, 6.0), {
+    // Crosses 8m ABOVE the E-W Flyover at (0, 60) -> True 3-Level AAA Stack Interchange!
+    this.buildRoadFromStations(buildStraightStations(0, -300, 0, 336, 6.0), {
       name: 'ns_express_overpass_L2',
       width: 18.0,
       sidewalkW: 1.5,
