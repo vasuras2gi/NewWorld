@@ -371,17 +371,17 @@ export function buildBayRoads(rn, junctions, H) {
   alleys.forEach((pts, i) => rn.splineRoad(pts, { ...tr(6.4, "gully"), name: `favela_alley_${i}` }));
 
   // ---------------- NORTH: Crest Hills, lake ring, Frostvale, west coast ----------------
-  rn.splineRoad([[20, -700], [200, -680], [380, -690], [500, -700]], { ...av(12), name: "crest_lake_road" });
+  rn.splineRoad([[2, -700], [200, -680], [380, -690], [500, -700]], { ...av(12), name: "crest_lake_road" });
   {
     const L = LAKES[0], R = L.r + 45, ring = [];
     for (let k = 0; k <= 16; k++) { const a = (k / 16) * Math.PI * 2; ring.push([L.x + Math.cos(a) * R, L.z + Math.sin(a) * R]); }
     rn.splineRoad(ring, { width: 10.5, sidewalkW: 0.9, hasDivider: false, hasSideWalls: false, variant: "avenue", junctions, name: "lake_scenic_ring" });
   }
-  rn.splineRoad([[-396, -648], [-396, -602]], { ...av(9), name: "gulch_spur" });
+  rn.splineRoad([[-396, -648], [-396, -588]], { ...av(9), name: "gulch_spur" });
   rn.splineRoad([[-612, -648], [-612, -596]], { ...av(9), name: "souk_spur" });
   rn.splineRoad([[-600, -560], [-450, -600], [-300, -570], [-150, -620], [-20, -600]], { ...av(11), name: "crest_hill_road" });
   rn.splineRoad([[-850, -380], [-860, -560], [-840, -700], [-800, -860], [-780, -1040]], { ...av(11), name: "frostvale_road" });
-  rn.splineRoad([[-1330, 30], [-1250, -120], [-1250, -380], [-1120, -560], [-980, -640], [-860, -700]], { ...av(12), name: "westwood_coast_road" });
+  rn.splineRoad([[-1330, 30], [-1250, -120], [-1250, -380], [-1120, -560], [-980, -640], [-843, -700]], { ...av(12), name: "westwood_coast_road" });
   rn.splineRoad([[-1330, 30], [-1300, 300], [-1270, 560], [-1230, 760]], { ...tr(8.5, "avenue"), name: "west_beach_road" });
 
   // ---------------- a little driving fun ----------------

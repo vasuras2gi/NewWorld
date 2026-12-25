@@ -248,7 +248,7 @@ export function buildMetro(rn) {
           if ((1 - f) * (p0[1] - getTerrainHeight(bx, bz)) > 6.0) continue; // still high above any road
           if (roadHit(qx, qz, 2.6)) bad = true;
         }
-        const kx = p0[0] + Math.sin(AA) * (LL + 4.2), kz = p0[2] + Math.cos(AA) * (LL + 4.2);
+        const kx = p0[0] + Math.sin(AA) * (LL + 2.2) + Math.cos(AA) * sd * 5.6, kz = p0[2] + Math.cos(AA) * (LL + 2.2) - Math.sin(AA) * sd * 5.6;
         if (!bad && roadHit(kx, kz, 4.5)) bad = true;
         if (!bad) { pickA = AA; pickL = LL; break outer; }
       }
@@ -271,7 +271,7 @@ export function buildMetro(rn) {
       rn.addWallCollider(mx + nxr * 1.75, mz + nzr * 1.75, ry, 0.15, L * 0.5, Math.min(p0[1], g1) - 0.4, Math.max(p0[1], g1) + 1.1);
       rn.addWallCollider(mx - nxr * 1.75, mz - nzr * 1.75, ry, 0.15, L * 0.5, Math.min(p0[1], g1) - 0.4, Math.max(p0[1], g1) + 1.1);
       // entrance kiosk at the foot
-      const fx = p1x + Math.sin(ry) * 4.2, fz = p1z + Math.cos(ry) * 4.2, fy = getTerrainHeight(fx, fz);
+      const fx = p1x + Math.sin(ry) * 2.2 + nxr * sd * 5.6, fz = p1z + Math.cos(ry) * 2.2 + nzr * sd * 5.6, fy = getTerrainHeight(fx, fz); // beside the foot of the stairs, never in front of it
       S.push({ geo: box, color: 0xe5e7eb, pos: [fx, fy + 1.8, fz], rot: [0, ry, 0], scale: [5.4, 3.6, 4.4] });
       S.push({ geo: box, color: 0x334155, pos: [fx, fy + 3.75, fz], rot: [0, ry, 0], scale: [5.9, 0.3, 4.9] });
       S.push({ geo: box, color: 0x38bdf8, pos: [fx - Math.sin(ry) * 2.25, fy + 1.6, fz - Math.cos(ry) * 2.25], rot: [0, ry, 0], scale: [3.6, 2.4, 0.2] });
