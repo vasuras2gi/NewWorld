@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getTerrainHeight, registerBridgeZone, riverInfluence, registerRoadCorridor, enableCorridors, MOUNTAIN_TOWNS, ACTIVE_MAP } from './Terrain';
+import { getTerrainHeight, registerBridgeZone, riverInfluence, registerRoadCorridor, enableCorridors, MOUNTAIN_TOWNS } from './Terrain';
 import { buildBayRoads } from './maps/BayMap';
 import { buildMetro } from './Metro';
 import { finishDeadEnds } from './DeadEnds';
@@ -615,8 +615,8 @@ export class RoadNetwork {
     this.signalJunctions = [];
     for (let xi = 0; xi < gridXs.length; xi++) for (let zi = 0; zi < gridZs.length; zi++) this.signalJunctions.push({ x: gridXs[xi], z: gridZs[zi] });
 
-    if (ACTIVE_MAP === 'bay') { buildBayRoads(this, junctions, { buildStraightStations }); buildMetro(this); }
-    else this.buildWorldRoads(junctions);
+    buildBayRoads(this, junctions, { buildStraightStations });
+    buildMetro(this);
   }
 
   buildRoadFromStations(
@@ -1412,197 +1412,6 @@ export class RoadNetwork {
       { geo: gBox, color: 0xfacc15, pos: [x + Math.sin(yaw) * length * 0.5, y1 + 0.1, z + Math.cos(yaw) * length * 0.5], rot: [0, yaw, 0], scale: [width, 0.16, 0.35] }
     );
     this.collisionSamples.push({ x, z, r: length * 0.6 });
-  }
-
-  buildWorldRoads(junctions) {
-    const hw = { width: 20.0, sidewalkW: 1.8, hasDivider: true, hasSideWalls: false, variant: 'highway', junctions };
-    const av = (w = 13.0) => ({ width: w, sidewalkW: 1.5, hasDivider: false, hasSideWalls: false, variant: 'avenue', junctions });
-    const tr = (w = 7.5, variant = 'dirt') => ({ width: w, sidewalkW: 0.4, hasDivider: false, hasSideWalls: false, variant, junctions });
-
-    // mountain passes + alpine towns FIRST (their graded corridors reshape the terrain the other roads sample)
-    this.buildMountainNetwork(junctions);
-
-    // ---------------- INTERSTATES (6-lane) : ring -> every region ----------------
-    this.splineRoad([[340, 60], [520, 66], [700, 40], [850, 64], [1000, 96], [1200, 64], [1340, 70]], { ...hw, name: 'hwy_east_harbor' });
-    this.splineRoad([[-340, 60], [-520, 80], [-700, 44], [-900, 72], [-1100, 50], [-1340, 64]], { ...hw, name: 'hwy_west_neon' });
-    this.splineRoad([[0, 340], [0, 470], [20, 620], [70, 800], [120, 980], [120, 1340]], { ...hw, name: 'hwy_south_strip' });
-    this.splineRoad([[0, -340], [0, -460], [-50, -620], [-30, -760]], { ...av(14), name: 'hwy_north_hills' });
-
-    // ---------------- DIAGONAL ARTERIES ----------------
-    this.splineRoad([[240, 340], [300, 450], [420, 640], [640, 770], [860, 870], [1040, 930], [1250, 1010]], { ...av(14), name: 'art_southeast_slums' });
-    this.splineRoad([[-240, 340], [-300, 460], [-450, 630], [-620, 770], [-800, 900], [-1000, 1010]], { ...av(12), name: 'art_southwest_jungle' });
-    this.splineRoad([[-340, -60], [-420, -210], [-520, -400], [-560, -560], [-620, -760]], { ...av(13), name: 'art_northwest_frost' });
-    this.splineRoad([[340, -60], [430, -300], [580, -430], [660, -620], [580, -780], [440, -880]], { ...av(13), name: 'art_northeast_hills' });
-
-    // ---------------- SUNSTRIP DESERT CASINO CITY : boulevard grid + dune circuit ----------------
-    [640, 800, 960, 1120].forEach((z, i) => {
-      this.lineRoad(-330, z + (i % 2) * 12, 540, z - (i % 2) * 10, { ...av(14), name: `strip_cross_${z}` });
-    });
-    [-210, 330].forEach((x) => {
-      this.lineRoad(x, 560, x + 30, 1240, { ...av(12), name: `strip_ns_${x}` });
-    });
-    this.splineRoad([[330, 560], [470, 720], [500, 900], [420, 1080], [250, 1200], [120, 1260]], { ...av(12), name: 'dune_circuit_east' });
-    this.splineRoad([[-210, 560], [-300, 760], [-280, 980], [-160, 1150], [30, 1250]], { ...av(12), name: 'dune_circuit_west' });
-
-    // ---------------- NEO-VICE CYBER DISTRICT : tight neon grid + elevated express ----------------
-    [-300, -150, 200, 330].forEach((z) => {
-      this.lineRoad(-400, z, -1000, z, { ...av(12), variant: 'neon', name: `neon_ew_${z}` });
-    });
-    [-500, -660, -820, -980].forEach((x) => {
-      this.lineRoad(x, -400, x, 420, { ...av(12), variant: 'neon', name: `neon_ns_${x}` });
-    });
-    this.buildRoadFromStations(buildStraightStations(-380, -70, -1000, -70, 6.0), {
-      name: 'neon_elevated_express', width: 18, sidewalkW: 1.4, closed: false, elevPeak: 10.0,
-      rampStart: 0.03, rampTop: 0.14, rampDownStart: 0.86, rampEnd: 0.97,
-      hasDivider: true, hasSideWalls: true, isFlyover: true, variant: 'neon', junctions,
-    });
-
-    // ---------------- HARBOR & DOCKS : wide industrial grid ----------------
-    [-250, -100, 200, 330].forEach((z) => {
-      this.lineRoad(400, z, 1100, z, { ...av(15), name: `dock_ew_${z}` });
-    });
-    [500, 640, 900, 1040].forEach((x) => {
-      this.lineRoad(x, -260, x, 400, { ...av(15), name: `dock_ns_${x}` });
-    });
-
-    // ---------------- FAVELA SLUMS : winding narrow alleys climbing the hill ----------------
-    const slumAlleys = [
-      [[700, 520], [770, 640], [700, 760], [790, 890], [730, 1010], [800, 1120]],
-      [[900, 570], [850, 700], [950, 810], [880, 950], [980, 1060], [940, 1180]],
-      [[640, 700], [780, 690], [890, 760], [1010, 740], [1120, 810]],
-      [[660, 900], [790, 960], [900, 1000], [1040, 980], [1160, 1050]],
-      [[1060, 600], [1030, 760], [1110, 900], [1050, 1040], [1140, 1160]],
-      [[760, 560], [880, 640], [1000, 600], [1140, 660], [1250, 740]],
-    ];
-    slumAlleys.forEach((pts, i) => this.splineRoad(pts, { ...tr(6.4, 'gully'), name: `slum_alley_${i}` }));
-
-    // ---------------- EMERALD JUNGLE : muddy trails ----------------
-    this.splineRoad([[-420, 520], [-520, 600], [-600, 540], [-720, 640], [-800, 740], [-700, 860], [-560, 900]], { ...tr(8.0), name: 'jungle_trail_a' });
-    this.splineRoad([[-460, 700], [-580, 780], [-520, 900], [-640, 1000], [-800, 1070], [-940, 1040]], { ...tr(8.0), name: 'jungle_trail_b' });
-    this.splineRoad([[-700, 560], [-860, 600], [-980, 700], [-1060, 840]], { ...tr(7.0), name: 'jungle_trail_c' });
-
-    // ---------------- FROSTPEAK : ring road + main street ----------------
-    this.splineRoad([[-320, -520], [-520, -500], [-700, -560], [-770, -690], [-610, -750], [-430, -700], [-320, -600]], { ...av(11), name: 'frost_ring' });
-    this.lineRoad(-520, -500, -610, -750, { ...av(10), name: 'frost_main' });
-
-    // ---------------- VINEWOOD LAKE scenic ring ----------------
-    this.splineRoad(
-      [[225, -520], [300, -455], [430, -455], [525, -535], [545, -690], [450, -775], [300, -775], [215, -700], [195, -600], [225, -520]],
-      { width: 10.5, sidewalkW: 0.9, hasDivider: false, hasSideWalls: false, variant: 'avenue', junctions, name: 'lake_scenic_ring' }
-    );
-
-    // ---------------- DRIVING FUN: boost pads on the interstates ----------------
-    const padSpots = [
-      [470, 63, Math.PI * 1.5], [900, 70, Math.PI * 1.5], [1150, 76, Math.PI * 1.5],
-      [-560, 78, Math.PI * 0.5], [-1000, 62, Math.PI * 0.5],
-      [10, 520, Math.PI], [45, 700, Math.PI], [105, 900, Math.PI], [120, 1100, Math.PI],
-    ];
-    padSpots.forEach(([x, z, yaw]) => {
-      const px = Math.cos(yaw);
-      const pz = -Math.sin(yaw);
-      this.addBoostPad(x + px * 6.6, z + pz * 6.6, yaw);
-      this.addBoostPad(x - px * 6.6, z - pz * 6.6, yaw + Math.PI);
-    });
-
-    // ---------------- DRIVING FUN: stunt parks (kicker ramps) ----------------
-    // desert dune park
-    this.addRamp(-120, 700, Math.PI, 12, 20, 4.2);
-    this.addRamp(-120, 745, 0, 12, 20, 4.2);
-    this.addRamp(40, 860, Math.PI * 0.5, 12, 22, 5.0);
-    this.addRamp(300, 700, Math.PI * 1.5, 12, 22, 5.0);
-    this.addRamp(220, 1010, Math.PI, 14, 26, 6.0);
-    // harbor yard
-    this.addRamp(620, -180, Math.PI * 1.5, 12, 20, 4.2);
-    this.addRamp(740, -180, Math.PI * 0.5, 12, 20, 4.2);
-    this.addRamp(560, 290, Math.PI, 12, 22, 5.0);
-    // neon district rooftop jump
-    this.addRamp(-600, -220, Math.PI, 12, 20, 4.5);
-    // core plaza
-    this.addRamp(130, -190, Math.PI * 0.5, 11, 18, 3.6);
-
-    // ---------------- ALLEYS (small gully roads) in every city, then join / cap every loose road end ----------------
-    this.buildGullyNetwork(junctions);
-    this.resolveDeadEnds(junctions);
-  }
-
-  // ===================================================================================
-  //  MOUNTAINS: smooth switchback pass + a ring road, main street and alleys for every alpine town
-  // ===================================================================================
-  buildMountainNetwork(junctions) {
-    const mt = (w = 9.5) => ({ width: w, sidewalkW: 0.8, hasDivider: false, hasSideWalls: false, variant: 'avenue', junctions, grade: true });
-    const T = Object.fromEntries(MOUNTAIN_TOWNS.map((t) => [t.id, t]));
-    const ringR = (t) => Math.min(58, t.r * 0.6);
-    const ringPt = (t, fx, fz) => {
-      const dx = fx - t.x, dz = fz - t.z, d = Math.hypot(dx, dz) || 1;
-      return [t.x + (dx / d) * ringR(t), t.z + (dz / d) * ringR(t)];
-    };
-
-    // --- Mount Chiliad switchbacks: long smooth S-curves (min radius ~40m), graded <= 11%
-    const sp = [];
-    const z0 = -760, z1 = -1252;
-    for (let z = z0; z >= z1; z -= 20) {
-      const t = (z0 - z) / (z0 - z1);
-      const env = Math.min(1, t * 5) * Math.min(1, (1 - t) * 5);
-      sp.push([-30 + 92 * Math.sin(t * Math.PI * 2 * 1.4) * env, z]);
-    }
-    sp.push([-30, z1]);
-    this.splineRoad(sp, { ...mt(11), name: 'mountain_serpentine' });
-
-    // --- towns: ring road + cross streets + alleys (all ends land on the ring => no loose ends)
-    MOUNTAIN_TOWNS.forEach((t) => {
-      const R = ringR(t);
-      const ring = [];
-      for (let k = 0; k <= 14; k++) {
-        const a = (k / 14) * Math.PI * 2;
-        ring.push([t.x + Math.cos(a) * R, t.z + Math.sin(a) * R]);
-      }
-      this.splineRoad(ring, { ...mt(9), name: `${t.id}_ring` });
-      this.lineRoad(t.x - R, t.z, t.x + R, t.z, { ...mt(9.5), name: `${t.id}_main_ew` });
-      this.lineRoad(t.x, t.z - R, t.x, t.z + R, { ...mt(9.5), name: `${t.id}_main_ns` });
-      [-0.45, 0.45].forEach((f, i) => {
-        const hx = Math.sqrt(1 - f * f) * R;
-        this.lineRoad(t.x - hx, t.z + f * R, t.x + hx, t.z + f * R, { ...mt(5.6), variant: 'gully', sidewalkW: 0.6, name: `${t.id}_alley_${i}` });
-        this.lineRoad(t.x + f * R, t.z - hx, t.x + f * R, t.z + hx, { ...mt(5.6), variant: 'gully', sidewalkW: 0.6, name: `${t.id}_lane_${i}` });
-      });
-    });
-
-    // --- mountain links between towns and down to the lowlands
-    const ep = (a, b) => ringPt(a, b.x, b.z);
-    this.splineRoad([[-620, -760], [-585, -860], [-520, -950], [-470, -1020], ringPt(T.pinehaven, -620, -760)], { ...mt(10), name: 'link_pinehaven' });
-    this.splineRoad([ep(T.pinehaven, T.alpenglow), [-560, -1120], [-680, -1140], [-790, -1115], ep(T.alpenglow, T.pinehaven)], { ...mt(9), name: 'link_alpenglow' });
-    this.splineRoad([[440, -880], [432, -960], [410, -1040], ringPt(T.skyridge, 440, -880)], { ...mt(10), name: 'link_skyridge' });
-    this.splineRoad([ep(T.summit, T.skyridge), [100, -1290], [220, -1250], [330, -1210], ep(T.skyridge, T.summit)], { ...mt(9), name: 'link_summit_skyridge' });
-    this.splineRoad([ep(T.summit, T.pinehaven), [-120, -1260], [-250, -1200], [-350, -1140], ep(T.pinehaven, T.summit)], { ...mt(9), name: 'link_summit_pinehaven' });
-    this.splineRoad([[660, -620], [790, -640], [920, -650], [1030, -640], ringPt(T.eagle, 660, -620)], { ...mt(10), name: 'link_eagle' });
-    this.splineRoad([ep(T.eagle, T.coldwater), [1160, -720], [1150, -820], [1180, -930], ep(T.coldwater, T.eagle)], { ...mt(9), name: 'link_coldwater' });
-  }
-
-  // ===================================================================================
-  //  ALLEYS: narrow gully roads threading between the avenues of every city (ends sit on avenues)
-  // ===================================================================================
-  buildGullyNetwork(junctions) {
-    const g = (name) => ({ width: 6.0, sidewalkW: 0.7, hasDivider: false, hasSideWalls: false, variant: 'gully', junctions, name });
-    // downtown (north half + far south, plus cross alleys between the E-W avenues)
-    [-180, -60, 60, 180].forEach((x) => {
-      this.lineRoad(x, -113, x, -7, g(`gully_nn_${x}`));
-      this.lineRoad(x, 247, x, 333, g(`gully_ss_${x}`));
-    });
-    [-60, 60, 180].forEach((z) => this.lineRoad(-240, z, 240, z, g(`gully_ew_${z}`)));
-    // desert casino city
-    [720, 880, 1040].forEach((z) => this.lineRoad(-210, z, 330, z, g(`strip_alley_${z}`)));
-    [-60, 120].forEach((x) => this.lineRoad(x, 640, x, 1120, g(`strip_lane_${x}`)));
-    // RANGPUR: Station Road + Mandi Road avenues, market lanes (gali) in a tight grid
-    const mav = (name) => ({ width: 12.0, sidewalkW: 1.6, hasDivider: false, hasSideWalls: false, variant: 'avenue', junctions, name });
-    this.lineRoad(-1290, 1075, -1010, 1075, mav('meerut_delhi_road'));
-    this.lineRoad(-1155, 935, -1155, 1225, mav('meerut_hapur_road'));
-    [995, 1160].forEach((z) => this.lineRoad(-1290, z, -1020, z, g(`meerut_gali_ew_${z}`)));
-    [-1235, -1075].forEach((x) => this.lineRoad(x, 935, x, 1225, g(`meerut_gali_ns_${x}`)));
-    // harbor & docks
-    [570, 970].forEach((x) => this.lineRoad(x, -250, x, 330, g(`dock_lane_${x}`)));
-    [-175, 265].forEach((z) => this.lineRoad(500, z, 1040, z, g(`dock_alley_${z}`)));
-    // neon district
-    [-580, -740, -900].forEach((x) => this.lineRoad(x, -300, x, 330, g(`neon_lane_${x}`)));
-    [-225, 265].forEach((z) => this.lineRoad(-500, z, -980, z, g(`neon_alley_${z}`)));
   }
 
   // ===================================================================================

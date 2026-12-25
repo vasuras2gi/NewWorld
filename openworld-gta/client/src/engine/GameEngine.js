@@ -33,7 +33,7 @@ import { getDistrict, DISTRICT_NAMES, getTerrainHeight, getAreaName } from "../w
 import { WorldLifeManager } from "../world/WorldLifeManager";
 import { WaterSystem } from "../world/WaterSystem";
 import { GFX } from "./GfxShared";
-import { isInWater, RIVER_WATER_Y, ACTIVE_MAP } from "../world/Terrain";
+import { isInWater, RIVER_WATER_Y } from "../world/Terrain";
 import { buildCityEnvironmentMap } from "../world/EnvironmentBuilder";
 import { PostFX } from "./PostFX";
 import { RainFX } from "../world/RainFX";
@@ -47,7 +47,7 @@ const getSurfaceY = (x, z, refY = 0) =>
     : getTerrainHeight(x, z);
 
 // each world keeps its own save (a position from one map is meaningless on the other)
-const SAVE_KEY = ACTIVE_MAP === "bay" ? "openworld_save_bay_v1" : "openworld_save_v1";
+const SAVE_KEY = "openworld_save_bay_v1";
 
 export class GameEngine {
   constructor(container) {

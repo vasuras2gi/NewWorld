@@ -5,7 +5,7 @@ import { buildWeaponMesh } from "../entities/WeaponDefs";
 import { VehicleFactory } from "../entities/VehicleFactory";
 import { applySeatPose } from "../entities/SeatPose";
 import { CoverSystem } from "../physics/CoverSystem";
-import { getTerrainHeight, ACTIVE_MAP } from "./Terrain";
+import { getTerrainHeight } from "./Terrain";
 import { GANG_TURFS as BAY_TURFS } from "./maps/BayMap";
 import { findPerch, perchHolds } from "./Perch";
 import { probeVault, startVault, stepVault } from "./Vault";
@@ -38,15 +38,7 @@ export const GUNS = {
 };
 
 // rival gang turfs (spread over the map; defenders spawn when you get close)
-const CLASSIC_TURFS = [
-  { id: "t_slums", gang: "crimson", x: 706, z: 528, r: 46, name: "CRIMSON KINGS - FAVELA TURF" },
-  { id: "t_harbor", gang: "azure", x: 600, z: 70, r: 46, name: "AZURE WOLVES - HARBOR TURF" },
-  { id: "t_neon", gang: "violet", x: -600, z: 70, r: 46, name: "VIOLET SYNDICATE - NEON TURF" },
-  { id: "t_desert", gang: "gold", x: 120, z: 770, r: 46, name: "GOLD CARTEL - SUNSTRIP TURF" },
-  { id: "t_bazaar", gang: "viper", x: -1060, z: 1076, r: 46, name: "VERDANT VIPERS - BAZAAR TURF" },
-];
-
-const RIVAL_TURFS = ACTIVE_MAP === "bay" ? BAY_TURFS : CLASSIC_TURFS;
+const RIVAL_TURFS = BAY_TURFS;
 
 const IMMUNITY = { MORTAL: 1, AVERAGE: 0.55, GOOD: 0.25, IMMORTAL: 0 };
 const STYLES = {

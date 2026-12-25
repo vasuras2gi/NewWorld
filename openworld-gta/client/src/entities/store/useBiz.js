@@ -1,9 +1,8 @@
 import { create } from 'zustand';
 
-import { ACTIVE_MAP } from '../../world/Terrain';
 
 // each world keeps its own properties / cash (property ids belong to a map); classic keeps the original key
-const KEY = ACTIVE_MAP === 'bay' ? 'openworld_biz_bay_v1' : 'openworld_biz_v1';
+const KEY = 'openworld_biz_bay_v1';
 function load() {
   try {
     const raw = localStorage.getItem(KEY);

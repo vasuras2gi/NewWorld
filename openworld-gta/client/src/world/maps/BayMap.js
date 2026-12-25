@@ -109,6 +109,8 @@ export const TOWNS = [
   { id: "santorini", name: "SANTORINI CLIFFS", theme: "santorini", x: 1188, z: 1188, hx: 108, hz: 108, ground: [0.74, 0.70, 0.60] },
   { id: "tuscan", name: "TOSCANA VILLAGE", theme: "tuscan", x: 36, z: -684, hx: 108, hz: 108, ground: [0.60, 0.70, 0.36] },
   { id: "nordic", name: "NORDHAVEN", theme: "nordic", x: -1188, z: -108, hx: 108, hz: 108, ground: [0.40, 0.55, 0.30] },
+  { id: "westgulch", name: "DUSTY GULCH", theme: "westgulch", x: -396, z: -756, hx: 108, hz: 108, ground: [0.85, 0.70, 0.46] },
+  { id: "souk", name: "MARRAKESH SOUK", theme: "souk", x: -612, z: -756, hx: 108, hz: 108, ground: [0.86, 0.72, 0.50] },
   { id: "sakura", name: "SAKURA GARDENS", theme: "sakura", x: 1116, z: -684, hx: 108, hz: 108, ground: [0.62, 0.66, 0.50] },
 ];
 
@@ -270,8 +272,8 @@ export const GANG_TURFS = [
   { id: "t_slums", gang: "crimson", x: 1130, z: 700, r: 46, name: "CRIMSON KINGS - FAVELA TURF" },
   { id: "t_harbor", gang: "azure", x: 760, z: 60, r: 46, name: "AZURE WOLVES - PORT TURF" },
   { id: "t_neon", gang: "violet", x: -850, z: 70, r: 46, name: "VIOLET SYNDICATE - NEON TURF" },
-  { id: "t_desert", gang: "gold", x: -700, z: 640, r: 46, name: "GOLD CARTEL - SOUTHSHORE TURF" },
-  { id: "t_bazaar", gang: "viper", x: 960, z: -380, r: 46, name: "VERDANT VIPERS - CANAL TURF" },
+  { id: "t_desert", gang: "gold", x: -580, z: 1000, r: 46, name: "GOLD CARTEL - SUNSTRIP TURF" },
+  { id: "t_bazaar", gang: "viper", x: -815, z: 600, r: 46, name: "VERDANT VIPERS - BAZAAR TURF" },
 ];
 
 // cheat-menu teleports: [x, z, label]
@@ -289,7 +291,10 @@ export const TELEPORTS = {
   TPRIVER: [-520, 64, "SILVER RIVER BRIDGE"],
   TPBAZAAR: [-815, 600, "SADAR BAZAAR"],
   TPPROMENADE: [250, 470, "BAY PROMENADE"],
-  TPAIRPORT: [-1000, 900, "AIRPORT SITE"],
+  TPAIRPORT: [-1110, 880, "BAYVIEW AIRPORT"],
+  TPMETRO: [0, -200, "BAYVIEW CENTRAL METRO"],
+  TPGULCH: [-396, -756, "DUSTY GULCH"],
+  TPSOUK: [-612, -756, "MARRAKESH SOUK"],
 };
 
 // businesses: [kind, name, x, z]
@@ -301,7 +306,12 @@ export const BUSINESS_SPOTS = [
   ["dealer", "FAVELA DEALER", 1130, 700], ["house", "FAVELA HOUSE", 1146, 717], ["fence", "HILL FENCE", 1114, 682],
   ["house", "SOUTHSHORE HOUSE", -775, 580], ["gunshop", "SOUTHSHORE ARMS", -925, 700], ["buyer", "SOUTHSHORE CAR BUYER", -775, 700],
   ["hotel", "FROSTVALE LODGE", -860, -700], ["house", "SNOW CABIN", -845, -720],
-  ["house", "CREST VILLA", 450, -640], ["warehouse", "CARGO HANGAR", -1000, 950],
+  ["house", "CREST VILLA", 450, -640], ["warehouse", "CARGO HANGAR", -850, 960],
+  ["hotel", "SUNSTRIP CASINO HOTEL", -640, 900], ["bank", "SUNSTRIP BANK", -520, 900], ["club", "LUCKY 7 CASINO", -640, 1060], ["house", "DESERT VILLA", -520, 1060],
+  ["buyer", "HIGH ROLLER BUYER", -640, 1190], ["gunshop", "DESERT ARMS", -520, 1190],
+  ["shop", "SADAR BAZAAR SPORTS HOUSE", -880, 590], ["bank", "RANGPUR CENTRAL BANK", -800, 680], ["hotel", "HOTEL GHANTAGHAR INN", -900, 700],
+  ["buyer", "GALI NO.4 BUYER", -950, 600], ["gunshop", "STATION ARMS", -760, 590],
+  ["dealer", "JUNGLE LAB", 300, -700], ["warehouse", "JUNGLE STASH", 330, -660],
 ];
 
 // ------------------------------------------------------------------ roads
@@ -367,6 +377,8 @@ export function buildBayRoads(rn, junctions, H) {
     for (let k = 0; k <= 16; k++) { const a = (k / 16) * Math.PI * 2; ring.push([L.x + Math.cos(a) * R, L.z + Math.sin(a) * R]); }
     rn.splineRoad(ring, { width: 10.5, sidewalkW: 0.9, hasDivider: false, hasSideWalls: false, variant: "avenue", junctions, name: "lake_scenic_ring" });
   }
+  rn.splineRoad([[-396, -648], [-396, -602]], { ...av(9), name: "gulch_spur" });
+  rn.splineRoad([[-612, -648], [-612, -596]], { ...av(9), name: "souk_spur" });
   rn.splineRoad([[-600, -560], [-450, -600], [-300, -570], [-150, -620], [-20, -600]], { ...av(11), name: "crest_hill_road" });
   rn.splineRoad([[-850, -380], [-860, -560], [-840, -700], [-800, -860], [-780, -1040]], { ...av(11), name: "frostvale_road" });
   rn.splineRoad([[-1330, 30], [-1250, -120], [-1250, -380], [-1120, -560], [-980, -640], [-860, -700]], { ...av(12), name: "westwood_coast_road" });

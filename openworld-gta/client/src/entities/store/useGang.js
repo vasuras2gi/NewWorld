@@ -1,8 +1,7 @@
 import { create } from 'zustand';
 
-import { ACTIVE_MAP } from '../../world/Terrain';
 
-const KEY = ACTIVE_MAP === 'bay' ? 'openworld_gang_bay_v1' : 'openworld_gang_v1';
+const KEY = 'openworld_gang_bay_v1';
 function load() {
   try {
     const raw = localStorage.getItem(KEY);

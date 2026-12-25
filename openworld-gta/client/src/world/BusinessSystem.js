@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { useBiz } from '../entities/store/useBiz';
-import { getTerrainHeight, MOUNTAIN_TOWNS, ACTIVE_MAP } from './Terrain';
+import { getTerrainHeight, MOUNTAIN_TOWNS } from './Terrain';
 import { BUSINESS_SPOTS as BAY_SPOTS } from './maps/BayMap';
 import { WEAPON_DEFS } from '../entities/WeaponDefs';
 import { VEHICLE_SPECS } from '../entities/VehicleFactory';
@@ -34,29 +34,14 @@ const RATE = { IDLE: 0, RENT: 0.006, HOTEL: 0.012, SHOP: 0.010, CLUB: 0.012 }; /
 const GUN_PRICE = { pistol: 300, shotgun: 900, smg: 1400, rifle: 2200, sniper: 4500, rpg: 9000, flamethrower: 6500, minigun: 15000, grenade: 800, plasma: 20000, railgun: 30000 };
 const CAR_PRICE = { sedan: 12000, taxi: 9000, suv: 22000, sports: 45000, monster: 38000, bike: 30000, heli: 180000, plane: 250000 };
 
-const CLASSIC_SPOTS = [
-  ['bank', 'METRO CENTRAL BANK', -111.4, 30], ['shop', '24/7 CORNER STORE', 128.6, 30], ['gunshop', 'AMMU-NATION DOWNTOWN', 111.4, 150],
-  ['house', 'TOWNHOUSE 12', -128.6, 150], ['hotel', 'GRAND METRO HOTEL', -231.4, 30], ['club', 'NIGHTCLUB LUNA', 231.4, 150],
-  ['fence', 'BACKROOM FENCE', -111.4, -90], ['shop', 'CITY MINI MART', 128.6, -90], ['chop', 'METRO AUTO DEALER', 111.4, -90],
-  ['house', 'PARK APARTMENT', -231.4, 150],
-  ['club', 'NEON PALACE', -574, 100], ['dealer', 'NEON STREET DEALER', -746, -100], ['house', 'CYBER LOFT', -574, -100], ['shop', 'NEON KONBINI', -746, 100], ['bank', 'NEO-VICE CREDIT', -906, 100],
-  ['warehouse', 'DOCK WAREHOUSE', 576, 100], ['buyer', 'DOCK SMUGGLER', 564, -100], ['chop', 'HARBOR AUTO TRADE', 976, 100], ['shop', 'DOCKSIDE SHOP', 576, -100],
-  ['hotel', 'SUNSTRIP CASINO HOTEL', -54, 720], ['bank', 'SUNSTRIP BANK', 126, 720], ['club', 'LUCKY 7 CASINO', -54, 880], ['house', 'DESERT VILLA', 126, 880],
-  ['buyer', 'HIGH ROLLER BUYER', 126, 1040], ['gunshop', 'DESERT ARMS', -54, 1040],
-  ['dealer', 'FAVELA DEALER', 706, 528], ['house', 'FAVELA HOUSE', 722, 545], ['fence', 'SLUM FENCE', 690, 510],
-  ['dealer', 'JUNGLE LAB', -445, 635], ['warehouse', 'JUNGLE STASH', -430, 652],
-  ['hotel', 'FROST LODGE', -520, -500], ['house', 'SNOW CABIN', -505, -522],
-  ['shop', 'SADAR BAZAAR SPORTS HOUSE', -1160, 1000], ['bank', 'RANGPUR CENTRAL BANK', -1148, 1150], ['hotel', 'HOTEL GHANTAGHAR INN', -1235, 1090],
-  ['buyer', 'GALI NO.4 BUYER', -1240, 1170], ['gunshop', 'STATION ARMS', -1075, 1000],
-];
-const SPOTS = ACTIVE_MAP === "bay" ? BAY_SPOTS.slice() : CLASSIC_SPOTS;
+const SPOTS = BAY_SPOTS.slice();
 MOUNTAIN_TOWNS.forEach((t) => {
   const short = t.name.split(' ')[0];
   SPOTS.push(['hotel', `${short} INN`, t.x + 6.5, t.z + 22], ['house', `${short} CHALET`, t.x - 6.5, t.z - 22], ['shop', `${short} GENERAL STORE`, t.x + 22, t.z - 6.5]);
 });
 
 export const BIZ_MARKERS = SPOTS.map(([kind, name, x, z], i) => ({
-  id: ACTIVE_MAP === "bay" ? `b${i}` : `m${i}`, kind, name, x, z, y: getTerrainHeight(x, z),
+  id: `b${i}`, kind, name, x, z, y: getTerrainHeight(x, z),
   price: PRICE[kind] ? Math.round(PRICE[kind] * (0.85 + ((i * 37) % 30) / 100) / 500) * 500 : 0,
 }));
 

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getTerrainHeight, ACTIVE_MAP } from '../world/Terrain';
+import { getTerrainHeight } from '../world/Terrain';
 import { TELEPORTS as BAY_TELEPORTS } from '../world/maps/BayMap';
 import { FIGHT_STYLES, STYLE_IDS } from '../animation/FightStyles';
 
@@ -69,14 +69,13 @@ export const CHEAT_LIST = [
   { code: 'FOG',        label: 'Dense Fog',      desc: 'Heavy Atmospheric Fog',                  category: 'World' },
 ];
 
-// Bayview: teleport entries carry this map's place names, plus the airport site
-if (ACTIVE_MAP === 'bay') {
-  for (const c of CHEAT_LIST) {
-    const t = BAY_TELEPORTS[c.code];
-    if (t) { c.label = `Teleport: ${t[2].split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ')}`; c.desc = 'Bayview'; }
-  }
-  CHEAT_LIST.push({ code: 'TPAIRPORT', label: 'Teleport: Airport Site', desc: 'Bayview International (phase 2)', category: 'Teleport' });
+// teleport entries carry Bayview's place names
+for (const c of CHEAT_LIST) {
+  const t = BAY_TELEPORTS[c.code];
+  if (t) { c.label = `Teleport: ${t[2].split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ')}`; c.desc = 'Bayview'; }
 }
+CHEAT_LIST.push({ code: 'TPAIRPORT', label: 'Teleport: Bayview Airport', desc: 'Bayview International', category: 'Teleport' });
+CHEAT_LIST.push({ code: 'TPMETRO', label: 'Teleport: Central Metro Station', desc: 'BAYLINE elevated metro', category: 'Teleport' });
 
 export class CheatManager {
   constructor(engine, onToast) {
@@ -102,7 +101,7 @@ export class CheatManager {
       'BIKE', 'PLANE', 'HELI', 'MONSTER', 'SPORTS', 'POLICE',
       'WEAPONS', 'GUNS', 'AMMO', 'GODMODE', 'HEAL', 'REPAIR', 'FLIP',
       'WANTED', 'CLEAR', 'NOCOPS', 'NEVERWANTED', 'RAAT', 'DIN',
-      'TPDESERT', 'TPSLUMS', 'TPJUNGLE', 'TPNEON', 'TPHARBOR', 'TPFROST', 'TPTOWN', 'TPBAZAAR', 'TPMOUNTAIN', 'TPLAKE', 'TPRIVER', 'TPDOWNTOWN', 'TPAIRPORT',
+      'TPDESERT', 'TPSLUMS', 'TPJUNGLE', 'TPNEON', 'TPHARBOR', 'TPFROST', 'TPTOWN', 'TPBAZAAR', 'TPMOUNTAIN', 'TPLAKE', 'TPRIVER', 'TPDOWNTOWN', 'TPAIRPORT', 'TPMETRO',
       'FLY', 'SLOWMO', 'SHOCKWAVE', 'THOR', 'HULK', 'DEMON', 'HORDE', 'BOSS', 'CRIME', 'FIGHT', 'DOJO', 'RAGE', 'COLLAPSE', 'DUEL',
       'RAIN', 'STORM', 'SUNNY', 'SUPERJUMP', 'SUPERSPEED', 'SUPERPUNCH',
     ];
@@ -346,22 +345,8 @@ export class CheatManager {
       }
 
       case 'TPDESERT': case 'TPSLUMS': case 'TPJUNGLE': case 'TPNEON': case 'TPHARBOR':
-      case 'TPFROST': case 'TPTOWN': case 'TPBAZAAR': case 'TPMOUNTAIN': case 'TPLAKE': case 'TPRIVER': case 'TPDOWNTOWN': case 'TPAIRPORT': {
-        const spots = {
-          TPDESERT: [120, 770, 'SUNSTRIP CASINO CITY'],
-          TPSLUMS: [706, 528, 'FAVELA SLUMS'],
-          TPJUNGLE: [-445, 635, 'EMERALD JUNGLE'],
-          TPNEON: [-600, 70, 'NEO-VICE CYBER DISTRICT'],
-          TPHARBOR: [600, 70, 'HARBOR & DOCKS'],
-          TPFROST: [-520, -500, 'FROSTPEAK'],
-          TPTOWN: [-430, -1090, 'PINEHAVEN VILLAGE'],
-          TPBAZAAR: [-1060, 1076, 'RANGPUR BAZAAR'],
-          TPMOUNTAIN: [-30, -760, 'MOUNT CHILIAD PASS'],
-          TPLAKE: [300, -455, 'VINEWOOD LAKE'],
-          TPRIVER: [0, 440, 'AQUA VERDE BRIDGE'],
-          TPDOWNTOWN: [0, 30, 'METRO CENTRAL'],
-        };
-        const pick = ACTIVE_MAP === 'bay' ? BAY_TELEPORTS[code] : spots[code];
+      case 'TPFROST': case 'TPTOWN': case 'TPBAZAAR': case 'TPMOUNTAIN': case 'TPLAKE': case 'TPRIVER': case 'TPDOWNTOWN': case 'TPAIRPORT': case 'TPMETRO': {
+        const pick = BAY_TELEPORTS[code];
         if (!pick) { this.onToast('No such place on this map'); return true; }
         const [tx, tz, name] = pick;
         const y = (window.__SURFACE_HEIGHT__ ? window.__SURFACE_HEIGHT__(tx, tz, 100) : getTerrainHeight(tx, tz)) + 0.6;
