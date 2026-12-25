@@ -39,6 +39,7 @@ import { isInWater, RIVER_WATER_Y } from "../world/Terrain";
 import { buildCityEnvironmentMap } from "../world/EnvironmentBuilder";
 import { PostFX } from "./PostFX";
 import { RainFX } from "../world/RainFX";
+import { SnowFX } from "../world/SnowFX";
 import { AudioManager } from "./AudioManager";
 import { WEAPON_DEFS } from "../entities/WeaponDefs";
 import { RoadblockManager } from "../world/RoadblockManager";
@@ -3375,7 +3376,8 @@ export class GameEngine {
     {
       const em = (this._rainEm = this._rainEm || []);
       em.length = 0;
-      if (this.rainFX.wet > 0.2) {
+      if (!this.snowFX) this.snowFX = new SnowFX(this.scene, getSurfaceY);
+      if (this.rainFX.wet > 0.2 || this.snowFX.k > 0.05) {
         const cp = this.car.mesh.position;
         if (this.mode === "car" && !this.car.isAirVehicle() && !this.car.bikeDown) {
           em.push({ id: "p", x: cp.x, y: cp.y, z: cp.z, yaw: this.car.mesh.rotation.y, speed: this.car.speed, type: this.car.vehicleType });
@@ -3390,6 +3392,11 @@ export class GameEngine {
         }
       }
       this.rainFX.update(delta, weatherState.rain, activePos, em);
+      {
+        const rn2 = this.chunkManager.roadNetwork;
+        for (let i = 0; i < em.length; i++) em[i].onRoad = this.snowFX.k > 0.05 && rn2.isNearCurvedRoad(em[i].x, em[i].z, -1.0);
+        this.snowFX.update(delta, activePos, em);
+      }
     }
 
     // street furniture: cars (player + traffic) knock lamp posts and signal poles over
@@ -3753,6 +3760,7 @@ export class GameEngine {
     this.studioGizmo.destroy();
     this.weather.destroy();
     this.rainFX?.destroy();
+    this.snowFX?.destroy();
     this.vehicleFX.destroy();
     this.cheats.destroy();
     this.gang?.destroy();

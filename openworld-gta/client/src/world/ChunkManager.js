@@ -4,6 +4,8 @@ import { TextureFactory } from "./TextureFactory";
 import { mergeColoredParts } from "../utils/GeometryMerger";
 import { applyArchWeathering } from "./ArchWeathering";
 import { createFacadeMaterial } from "./FacadeMaterial";
+import { snowZone } from "./SnowZone";
+import { createFoliageMaterials, tuftGeometry } from "./Foliage";
 import { isBeachAt, getDistrict, getTown, getTerrainHeight, ROAD_CONFIG, WORLD_BOUNDS, riverInfluence, getMountainTown, MOUNTAIN_TOWNS, TEMPLE_CHUNK } from "./Terrain";
 import { createWaterMaterial } from "./WaterSurface";
 import { chainCompile, addWorldPos } from "../engine/GfxShared";
@@ -115,7 +117,14 @@ export class ChunkManager {
           `#include <normal_fragment_maps>
           if (gdFade > 0.001) {
             vec3 Nw = inverseTransformDirection(normal, viewMatrix);
-            if (Nw.y > 0.55) {
+            if (Nw.y <= 0.55) {
+              // cliffs: ragged rock relief (strata + fractures), sampled on a vertical-ish plane so it does not stretch
+              vec2 cp = vec2(gWP.x * 0.8 + gWP.z * 0.8, gWP.y * 1.7);
+              vec3 ca = gNoiseD(cp);
+              vec3 cb = gNoiseD(cp * 3.1 + 5.7);
+              Nw = gTiltUp(Nw, ca.yz * 0.8 + cb.yz * 1.6, 0.16 * gdFade);
+              normal = normalize((viewMatrix * vec4(Nw, 0.0)).xyz);
+            } else {
               vec3 na = gNoiseD(gWP.xz * 0.85);
               vec3 nb = gNoiseD(gWP.xz * 3.4 + 11.3);
               vec2 gr = na.yz * 0.85 * 0.55 + nb.yz * 3.4 * 0.22;
@@ -151,6 +160,7 @@ export class ChunkManager {
     });
 
     applyArchWeathering(this.archMat);
+    this.foliage = createFoliageMaterials(); // leaf / bark / grass shaders (see Foliage.js)
 
     this.lampMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -237,16 +247,33 @@ export class ChunkManager {
         0,
         Math.PI * 0.5
       ),
-      pineCone: new THREE.ConeGeometry(1.45, 3.2, 6),
-      leafCluster: new THREE.IcosahedronGeometry(1.25, 0),
-      bush: new THREE.IcosahedronGeometry(0.68, 0),
-      trunk: new THREE.CylinderGeometry(0.16, 0.28, 2.6, 6),
+      pineCone: new THREE.ConeGeometry(1.45, 3.2, 9, 2),
+      leafCluster: new THREE.IcosahedronGeometry(1.25, 1),
+      bush: new THREE.IcosahedronGeometry(0.68, 1),
+      trunk: new THREE.CylinderGeometry(0.16, 0.28, 2.6, 8, 3),
       pole: new THREE.CylinderGeometry(0.08, 0.14, 6.8, 6),
       arm: new THREE.BoxGeometry(0.12, 0.12, 2.5),
       lampHead: new THREE.BoxGeometry(0.52, 0.16, 0.85),
       waterDisc: new THREE.CylinderGeometry(5.2, 5.2, 0.35, 14),
     };
     this.prims.roofPyramid.rotateY(Math.PI / 4);
+    {
+      // organic crowns: wobble the vertices by a position hash (same point -> same offset, so no cracks)
+      const h3 = (x, y, z) => { const v = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return v - Math.floor(v); };
+      const wobble = (geo, amt, keepBase) => {
+        const a = geo.attributes.position;
+        for (let i = 0; i < a.count; i++) {
+          const x = a.getX(i), y = a.getY(i), z = a.getZ(i);
+          if (keepBase && Math.hypot(x, z) < 1e-3) continue; // cone tip stays on the axis
+          const k = 1 + (h3(Math.round(x * 100), Math.round(y * 100), Math.round(z * 100)) - 0.5) * amt;
+          a.setXYZ(i, x * k, y * (1 + (k - 1) * 0.5), z * k);
+        }
+        geo.computeVertexNormals();
+      };
+      wobble(this.prims.leafCluster, 0.42);
+      wobble(this.prims.bush, 0.38);
+      wobble(this.prims.pineCone, 0.22, true);
+    }
 
     this.dummy = new THREE.Object3D();
     this.color = new THREE.Color();
@@ -543,10 +570,30 @@ export class ChunkManager {
       const isBeach = isBeachAt(wx, wz);
       let baseCol = isBeach ? [0.86, 0.78, 0.56] : districtPalette;
 
-      if (h > 32) {
+      let alpine = null;
+      if (district === "mountains" || (h > 14 && snowZone(wx, wz) > 0.3)) {
+        // Silverpeak: green foothills -> bare rock strata -> snow above a ragged snow line; steep faces stay rocky
+        const e = 1.2;
+        const sx = (getTerrainHeight(wx + e, wz) - h) / e, sz = (getTerrainHeight(wx, wz + e) - h) / e;
+        const slope = Math.hypot(sx, sz);
+        const nz = Math.sin(wx * 0.045 + Math.sin(wz * 0.031) * 2.2) * 5 + Math.sin(wz * 0.09 + wx * 0.07) * 2.5 + Math.sin(wx * 0.21 + wz * 0.17) * 0.8;
+        const lineH = 30 + nz;
+        const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+        let snow = smooth(lineH, lineH + 14, h);
+        snow *= 1 - smooth(0.7, 1.35, slope) * 0.85;          // cliffs shed the snow
+        snow = Math.min(1, snow + smooth(0.0, 0.5, snow) * 0.15);
+        const strata = 0.82 + 0.18 * Math.sin(h * 0.85 + wx * 0.02) + 0.06 * Math.sin(h * 2.3);
+        const warm = 0.5 + 0.5 * Math.sin(wx * 0.05 + wz * 0.035);
+        const rock = [(0.30 + 0.10 * warm) * strata, (0.285 + 0.06 * warm) * strata, (0.27 + 0.02 * warm) * strata];
+        const meadow = [0.20, 0.30, 0.13];
+        const rockT = Math.max(smooth(10, 26, h + nz * 0.5), smooth(0.45, 0.9, slope));
+        const base = [meadow[0] + (rock[0] - meadow[0]) * rockT, meadow[1] + (rock[1] - meadow[1]) * rockT, meadow[2] + (rock[2] - meadow[2]) * rockT];
+        const sn = [0.93, 0.96, 1.0];
+        const shadeSnow = 1 - 0.10 * smooth(0.3, 1.0, slope);  // faint blue shading in the folds
+        alpine = [base[0] + (sn[0] * shadeSnow - base[0]) * snow, base[1] + (sn[1] * shadeSnow - base[1]) * snow, base[2] + (sn[2] - base[2]) * snow];
+        baseCol = alpine;
+      } else if (h > 32 && snowZone(wx, wz) > 0.3) {
         baseCol = [0.92, 0.96, 1.0];
-      } else if (h > 18 && district === "mountains") {
-        baseCol = [0.45, 0.48, 0.53];
       }
 
       const slopeShade = 0.90 + Math.min(0.18, Math.max(0, h) * 0.008);
@@ -556,7 +603,7 @@ export class ChunkManager {
       const patch = 1 + n1 * 0.10 + n2 * 0.05;
       const green = baseCol[1] > baseCol[0] * 1.15 && baseCol[1] > baseCol[2] * 1.15;
       const dryT = green ? Math.max(0, n1) * 0.22 : 0;      // grass -> dry straw
-      const bareT = Math.max(0, n2 - 0.35) * 0.25;           // occasional bare soil
+      const bareT = alpine ? 0 : Math.max(0, n2 - 0.35) * 0.25;           // occasional bare soil
       const idx = i * 3;
       let r = baseCol[0] * patch, gg = baseCol[1] * patch, b = baseCol[2] * patch;
       r = r + (0.62 - r) * (dryT + bareT);
@@ -851,11 +898,13 @@ export class ChunkManager {
       const lean = (rr() - 0.5) * 0.1;
       const tone = 0.88 + rr() * 0.26;       // leaf brightness
       const bark = shadeHex(0x5c3d2e, 0.8 + rr() * 0.4);
+      const snowy = Math.max(snowZone(worldX + lx, worldZ + lz), y > 30 ? 0.8 : 0); // snow settles on the crown
+      const snowCol = (hex, a) => new THREE.Color(hex).lerp(new THREE.Color(0xf1f6ff), a).getHex();
       archParts.push(
         { geo: p.box, color: 0x475569, pos: [lx, y + 0.12, lz], scale: [1.5, 0.24, 1.5] },
         // root flare + tapered trunk
-        { geo: p.cyl, color: shadeHex(bark, 0.85), pos: [lx, y + 0.45, lz], scale: [0.78 * sc, 0.5, 0.78 * sc] },
-        { geo: p.trunk, color: bark, pos: [lx, y + 1.3 * sc, lz], rot: [lean, 0, -lean], scale: [sc, sc, sc] }
+        { geo: p.cyl, color: shadeHex(bark, 0.85), pos: [lx, y + 0.45, lz], scale: [0.78 * sc, 0.5, 0.78 * sc], bark: true },
+        { geo: p.trunk, color: bark, pos: [lx, y + 1.3 * sc, lz], rot: [lean, 0, -lean], scale: [sc, sc, sc], bark: true }
       );
       if (isPine) {
         const tiers = 4 + Math.floor(rr() * 2);
@@ -863,19 +912,20 @@ export class ChunkManager {
           const t = i / (tiers - 1);
           const k = (1 - t * 0.72) * sc;
           archParts.push({
+            fol: true,
             geo: p.pineCone,
-            color: shadeHex(0x1b4d34, (0.85 + t * 0.5) * tone),
+            color: snowy > 0.3 ? snowCol(shadeHex(0x1b4d34, (0.85 + t * 0.5) * tone), 0.35 + 0.4 * (1 - t) * snowy) : shadeHex(0x1b4d34, (0.85 + t * 0.5) * tone),
             pos: [lx + (rr() - 0.5) * 0.12, y + (2.7 + i * 1.05) * sc, lz + (rr() - 0.5) * 0.12],
             rot: [0, rr() * 3, 0],
             scale: [k, 0.9 * sc, k],
           });
         }
-        archParts.push({ geo: p.pineCone, color: shadeHex(0x2f8a5c, tone), pos: [lx, y + (2.9 + tiers * 1.05) * sc, lz], scale: [0.22 * sc, 0.55 * sc, 0.22 * sc] });
+        archParts.push({ fol: true, geo: p.pineCone, color: snowy > 0.3 ? 0xf1f6ff : shadeHex(0x2f8a5c, tone), pos: [lx, y + (2.9 + tiers * 1.05) * sc, lz], scale: [0.22 * sc, 0.55 * sc, 0.22 * sc] });
       } else {
         // broadleaf: a branchy crown of 6 leaf lumps, dark underneath, light on top
         const cy = y + 3.1 * sc;
         archParts.push(
-          { geo: p.box, color: bark, pos: [lx + 0.5 * sc, cy - 0.2, lz], rot: [0, 0, -0.7], scale: [0.09, 1.3 * sc, 0.09] },
+          { geo: p.box, color: bark, pos: [lx + 0.5 * sc, cy - 0.2, lz], rot: [0, 0, -0.7], scale: [0.09, 1.3 * sc, 0.09], bark: true },
           { geo: p.box, color: bark, pos: [lx - 0.45 * sc, cy - 0.15, lz + 0.2], rot: [0.5, 0, 0.6], scale: [0.09, 1.2 * sc, 0.09] }
         );
         const lumps = [
@@ -885,6 +935,7 @@ export class ChunkManager {
         for (const [ox, oy, oz, ls, br] of lumps) {
           const j = 0.9 + rr() * 0.25;
           archParts.push({
+            fol: true,
             geo: p.leafCluster,
             color: shadeHex(0x3b8463, br * tone * (0.95 + rr() * 0.1)),
             pos: [lx + ox * sc * 1.2, cy + oy * sc * 1.3 + 0.6, lz + oz * sc * 1.2],
@@ -894,7 +945,7 @@ export class ChunkManager {
         }
       }
       // undergrowth tuft at the foot
-      archParts.push({ geo: p.bush, color: shadeHex(0x2d6a4f, 0.7 * tone), pos: [lx + 0.9 * sc, y + 0.3, lz - 0.7 * sc], scale: [0.8, 0.55, 0.8] });
+      archParts.push({ fol: true, geo: p.bush, color: snowy > 0.3 ? snowCol(shadeHex(0x2d6a4f, 0.7 * tone), 0.6) : shadeHex(0x2d6a4f, 0.7 * tone), pos: [lx + 0.9 * sc, y + 0.3, lz - 0.7 * sc], scale: [0.8, 0.55, 0.8] });
     };
 
     const addPalmTree = (lx, lz) => {
@@ -949,10 +1000,10 @@ export class ChunkManager {
       const y = getTerrainHeight(worldX + lx, worldZ + lz);
       const h = 6.5 + seedVal * 5.0;
       archParts.push(
-        { geo: p.cyl, color: 0x4a321f, pos: [lx, y + h * 0.5, lz], scale: [0.55, h, 0.55] },
-        { geo: p.leafCluster, color: 0x14532d, pos: [lx, y + h, lz], scale: [3.2, 1.4, 3.2] },
-        { geo: p.leafCluster, color: 0x166534, pos: [lx + 1.2, y + h + 0.8, lz - 0.8], scale: [2.2, 1.2, 2.2] },
-        { geo: p.bush, color: 0x22c55e, pos: [lx - 1.5, y + 0.8, lz + 1.2], scale: [1.6, 1.1, 1.6] }
+        { geo: p.cyl, color: 0x4a321f, pos: [lx, y + h * 0.5, lz], scale: [0.55, h, 0.55], bark: true },
+        { fol: true, geo: p.leafCluster, color: 0x14532d, pos: [lx, y + h, lz], scale: [3.2, 1.4, 3.2] },
+        { fol: true, geo: p.leafCluster, color: 0x166534, pos: [lx + 1.2, y + h + 0.8, lz - 0.8], scale: [2.2, 1.2, 2.2] },
+        { fol: true, geo: p.bush, color: 0x22c55e, pos: [lx - 1.5, y + 0.8, lz + 1.2], scale: [1.6, 1.1, 1.6] }
       );
       if (seedVal > 0.72) {
         emissiveParts.push({
@@ -1215,16 +1266,7 @@ export class ChunkManager {
 
     landmarkChunk({ p, arch: archParts, glow: emissiveParts, colliders, worldX, worldZ }, this.roadNetwork);
 
-    if (district === "mountains" && cx === 0 && cz === -14) {
-      hasCenterLandmark = true;
-      const cy = getTerrainHeight(worldX, worldZ);
-      archParts.push(
-        { geo: p.cyl, color: 0x334155, pos: [0, cy + 3.0, 0], scale: [12, 6.0, 12] },
-        { geo: p.dome, color: 0xf8fafc, pos: [0, cy + 6.0, 0], scale: [5.8, 5.8, 5.8] }
-      );
-      emissiveParts.push({ geo: p.box, color: 0xef4444, pos: [0, cy + 12.2, 0], scale: [0.8, 0.8, 0.8] });
-      colliders.push({ minX: worldX - 6.2, maxX: worldX + 6.2, minZ: worldZ - 6.2, maxZ: worldZ + 6.2, maxY: 25 });
-    }
+    // (the old radar-dome block that sat across Silverpeak Pass has been removed)
 
     if (district === "cyberpunk" && cx === -8 && cz === 0) {
       hasCenterLandmark = true;
@@ -1913,6 +1955,65 @@ export class ChunkManager {
     this.roadPropsRemoved = (this.roadPropsRemoved || 0) + clearRoadProps([archParts, detailParts], colliders, worldX, worldZ, p, getTerrainHeight, this.roadNetwork);
     autoSolidify([archParts, detailParts], colliders, worldX, worldZ, p, getTerrainHeight);
 
+    // trees: leaves and bark get their own materials (procedural leaf / bark texture + wind), see Foliage.js
+    {
+      const leaf = [], bark = [], rest = [];
+      for (const q of archParts) (q.fol ? leaf : q.bark ? bark : rest).push(q);
+      archParts.length = 0;
+      for (const q of rest) archParts.push(q);
+      if (leaf.length) {
+        const m = new THREE.Mesh(mergeColoredParts(leaf), this.foliage.leafMat);
+        m.userData.disposeGeo = true; m.castShadow = true; m.receiveShadow = true;
+        group.add(m);
+      }
+      if (bark.length) {
+        const m = new THREE.Mesh(mergeColoredParts(bark), this.foliage.barkMat);
+        m.userData.disposeGeo = true; m.castShadow = true; m.receiveShadow = true;
+        group.add(m);
+      }
+    }
+
+    // grass tufts scattered over the open ground of green districts
+    {
+      const grassCfg = { park: 1.0, hills: 0.9, forest: 0.8, grove: 0.5, jungle: 0.9, mountains: 0.6 }[district];
+      if (grassCfg) {
+        const rnd = this.seededRandom.bind(this);
+        const gp = [];
+        const N = Math.floor(430 * grassCfg);
+        const half = this.chunkSize / 2;
+        const rn = this.roadNetwork;
+        for (let i = 0; i < N; i++) {
+          const lx = (rnd(cx * 9301 + cz * 49297 + i * 13.17) - 0.5) * this.chunkSize;
+          const lz = (rnd(cx * 7919 + cz * 31337 + i * 29.31 + 5.5) - 0.5) * this.chunkSize;
+          const gx = worldX + lx, gz = worldZ + lz;
+          const gy = getTerrainHeight(gx, gz);
+          if (gy < WORLD_BOUNDS.waterLevel + 0.45 || isBeachAt(gx, gz)) continue;
+          if (snowZone(gx, gz) > 0.35 && gy > 26) continue;
+          if (rn.isNearCurvedRoad(gx, gz, 3.4)) continue;
+          let blocked = false;
+          for (let k = 0; k < buildingSlots.length && !blocked; k++) {
+            const b = buildingSlots[k];
+            if (Math.abs(lx - b.lx) < b.w / 2 + 1.5 && Math.abs(lz - b.lz) < b.d / 2 + 1.5) blocked = true;
+          }
+          for (let k = 0; k < colliders.length && !blocked; k++) {
+            const c = colliders[k];
+            if (gx > c.minX - 1.2 && gx < c.maxX + 1.2 && gz > c.minZ - 1.2 && gz < c.maxZ + 1.2) { blocked = true; break; }
+          }
+          if (blocked) continue;
+          const r1 = rnd(i * 3.7 + cx * 1.3 + cz * 2.9), r2 = rnd(i * 5.1 + cx * 4.1 - cz * 1.7);
+          const dry = Math.max(0, Math.sin(gx * 0.02 + Math.sin(gz * 0.017) * 2) * 0.5 + 0.1);
+          const col = new THREE.Color().setRGB(0.80 + dry * 0.45 + r2 * 0.12, 0.98 - dry * 0.14 + r1 * 0.10, 0.62 + r2 * 0.08).getHex();
+          const s = 0.55 + r1 * 0.75;
+          gp.push({ geo: tuftGeometry(), color: col, pos: [lx, gy - 0.03, lz], rot: [0, r2 * 6.28, 0], scale: [s * 0.95, s * (0.7 + r2 * 0.5), s * 0.95] });
+        }
+        if (gp.length) {
+          const m = new THREE.Mesh(mergeColoredParts(gp), this.foliage.grassMat);
+          m.userData.disposeGeo = true; m.receiveShadow = true;
+          group.add(m);
+        }
+      }
+    }
+
     if (archParts.length > 0) {
       const archMesh = new THREE.Mesh(mergeColoredParts(archParts), this.archMat);
       archMesh.userData.disposeGeo = true;
@@ -2276,6 +2377,7 @@ export class ChunkManager {
     this.buildingGeo.dispose();
     this.buildingMat.dispose();
     this.archMat.dispose();
+    this.foliage.leafMat.dispose(); this.foliage.barkMat.dispose(); this.foliage.grassMat.map?.dispose(); this.foliage.grassMat.dispose();
     this.lampMat.dispose();
     this.lightPoolGeo.dispose();
     this.lightPoolMat.dispose();
