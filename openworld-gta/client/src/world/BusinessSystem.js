@@ -381,6 +381,7 @@ export class BusinessSystem {
   }
 
   income(m) {
+    if (!m) return 0; // a saved property that does not exist on this map
     const s = this.state(m.id);
     return s?.owner === 'player' ? m.price * (RATE[s.use] || 0) : 0;
   }
@@ -531,6 +532,7 @@ export class BusinessSystem {
       const s = B.props[id];
       if (s.owner !== 'player') continue;
       const m = this.marker(id);
+      if (!m) continue; // saved on the other map: ignore it here
       const inc = this.income(m) / 60 * dt;
       if (inc > 0) {
         const cap = this.income(m) * 30;
