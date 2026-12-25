@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GFX } from '../engine/GfxShared';
 import { SkyDome } from './SkyDome';
 
 export class DayNightCycle {
@@ -139,11 +140,13 @@ export class DayNightCycle {
     );
 
     // Modulate IBL car/window reflections naturally across day, storm & night
-    this.scene.environmentIntensity = 0.42 + dayFactor * 0.70 * sunMult;
+    // day light balance comes from GFX.look (sun vs ambient decides how deep shadows / contrast read)
+    const L = GFX.look;
+    this.scene.environmentIntensity = 0.42 + dayFactor * 0.70 * sunMult * L.env;
 
     const moonFloor = nightFactor * 0.62;
-    this.sunLight.intensity = (dayFactor * 1.65 + moonFloor) * sunMult + lightning * 2.8;
-    this.hemiLight.intensity = (0.74 + dayFactor * 0.20) * (0.62 + sunMult * 0.38) + lightning * 1.2;
+    this.sunLight.intensity = (dayFactor * 1.65 * L.sun + moonFloor) * sunMult + lightning * 2.8;
+    this.hemiLight.intensity = (0.74 + dayFactor * 0.20) * (0.62 + sunMult * 0.38) * (1 + (L.hemi - 1) * dayFactor) + lightning * 1.2;
     this.hemiLight.color.lerpColors(this.nightHemiSky, this.dayHemiSky, dayFactor);
     this.hemiLight.groundColor.lerpColors(this.nightHemiGround, this.dayHemiGround, dayFactor);
 

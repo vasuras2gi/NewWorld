@@ -2158,7 +2158,7 @@ export class GameEngine {
     const low = 1 - Math.min(1, Math.abs(this.dayNight.sunDir.y) / 0.32); // 1 at the horizon
     const weather = ws ? Math.min(4.5, Math.max(0.8, 275 / Math.max(40, ws.fogFar || 275))) : 1;
     const night = this.dayNight.nightFactor || 0;
-    return { k, dens: 0.0032 * weather * (1 + 0.9 * low) * (1 - 0.25 * night), rays: f.rays && q >= 2 ? 1 : 0 };
+    return { k, dens: 0.0032 * GFX.look.fog * weather * (1 + 0.9 * low) * (1 - 0.25 * night), rays: f.rays && q >= 2 ? 1 : 0 };
   }
 
   initScene() {
@@ -2198,6 +2198,7 @@ export class GameEngine {
     this.envRT = buildCityEnvironmentMap(this.renderer);
     this.scene.environment = this.envRT.texture;
     this.postFX = new PostFX(this.renderer, this.scene, this.camera);
+    this.postFX.look = GFX.look;
     // PC graphics button: 'auto' (adaptive) or a fixed preset 0 LITE / 1 MED / 2 HIGH
     window.__GFXMODE__ = (m) => {
       if (m === "auto") { this._qManual = false; this._qCap = 2; this._qCapT = 0; this._highT = 0; this._lowT = 0; }

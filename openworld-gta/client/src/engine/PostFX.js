@@ -120,6 +120,12 @@ export class PostFX {
         uVolDens: { value: 0.0032 },
         uVolH: { value: 0.042 },
         uRays: { value: 0.0 },
+        uSat: { value: 1.18 },
+        uContrast: { value: 0.22 },
+        uWarm: { value: 0.0 },
+        uGamma: { value: 1.0 },
+        uFogStart: { value: 0.0 },
+        uShafts: { value: 1.0 },
       },
       vertexShader: baseVert,
       fragmentShader: `
@@ -132,6 +138,7 @@ export class PostFX {
         uniform mat4 uInvProj, uCamMat;
         uniform vec3 uCamPos, uSunW;
         uniform float uSunStr, uVol, uVolDens, uVolH, uRays;
+        uniform float uSat, uContrast, uWarm, uGamma, uFogStart, uShafts;
         uniform sampler2D tScene;
         uniform sampler2D tBloom;
         uniform vec2 uTexel;
@@ -236,8 +243,9 @@ export class PostFX {
               vec3 rd = rayv / max(tt, 1e-3);
               float b = uVolH;
               float dens0 = uVolDens * exp(-b * max(uCamPos.y, 0.0));
-              float kk = b * rd.y * tt;
-              float od = abs(kk) < 1e-3 ? dens0 * tt : dens0 * (1.0 - exp(-kk)) / (b * rd.y);
+              float tf = max(tt - uFogStart, 0.0); // clear air around the camera, fog builds with distance
+              float kk = b * rd.y * tf;
+              float od = abs(kk) < 1e-3 ? dens0 * tf : dens0 * (1.0 - exp(-kk)) / (b * rd.y);
               float fa = 1.0 - exp(-max(od, 0.0));
               float cosS = max(dot(rd, uSunW), 0.0);
               float phase = pow(cosS, 6.0) * 0.9 + 0.12;
@@ -270,7 +278,7 @@ export class PostFX {
               acc += texture2D(tBloom, p).rgb * w;
               w *= 0.9;
             }
-            col += acc * (1.0 / 8.0) * uSunAmt * 0.9 * uSunTint * 0.45;
+            col += acc * (1.0 / 8.0) * uSunAmt * 0.9 * uSunTint * 0.45 * uShafts;
           }
 
           // crepuscular rays: march toward the sun through the DEPTH buffer - sky passes light, buildings and
@@ -305,9 +313,13 @@ export class PostFX {
           col = acesFilm(col * uExposure);
 
           // Cinematic S-Curve Contrast & Vibrance (eliminates washed-out grey!)
-          col = mix(col, col * col * (3.0 - 2.0 * col), 0.22);
+          col = pow(max(col, vec3(0.0)), vec3(uGamma));
+          col = mix(col, col * col * (3.0 - 2.0 * col), uContrast);
           float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-          col = mix(vec3(luma), col, 1.18);
+          col = mix(vec3(luma), col, uSat);
+          // cinematic split-tone: warm (amber) highlights, cool (teal) shadows, by luminance
+          vec3 warmHi = vec3(1.06, 1.0, 0.90), tealLo = vec3(0.92, 1.0, 1.05);
+          col *= mix(vec3(1.0), mix(tealLo, warmHi, smoothstep(0.1, 0.8, luma)), uWarm);
 
           // Warm Golden Highlights / Cool Urban Shadows (GTA V Split-Tone)
           vec3 shadowTint = mix(vec3(0.95, 0.98, 1.05), vec3(0.88, 0.94, 1.10), uNight);
@@ -393,7 +405,7 @@ export class PostFX {
       }
     }
     U.uSunAmt.value = sunAmt;
-    U.uGlare.value = 1.0;
+    U.uGlare.value = this.look ? this.look.glare : 1.0;
     U.uInvProj.value.copy(this.camera.projectionMatrixInverse);
     U.uCamMat.value.copy(this.camera.matrixWorld);
     U.uCamPos.value.setFromMatrixPosition(this.camera.matrixWorld);
@@ -402,6 +414,19 @@ export class PostFX {
     U.uVol.value = vol ? vol.k : 0;
     U.uVolDens.value = vol ? vol.dens : 0.0032;
     U.uRays.value = vol ? vol.rays : 0;
+    const L = this.look;
+    if (L) {
+      U.uExposure.value = L.exposure;
+      U.uSat.value = L.sat;
+      U.uContrast.value = L.contrast;
+      U.uBloomStrength.value = L.bloom;
+      U.uHaze.value = 0.0022 * L.haze;
+      U.uAO.value = L.ao;
+      U.uWarm.value = L.warm * (1 - nightFactor * 0.6);
+      U.uGamma.value = L.gamma;
+      U.uFogStart.value = L.fogStart;
+      U.uShafts.value = L.shafts;
+    }
     if (this.scene.fog) U.uHazeColor.value.copy(this.scene.fog.color).multiplyScalar(0.92);
     this.finalMat.uniforms.uTime.value = (performance.now() % 10000) * 0.001;
 

@@ -15,6 +15,26 @@ export const GFX = {
   // A/B switches (window.__GFX__.flags.x = false in the console). Read by the update below.
   flags: { normals: true, sss: true, caustics: true, reflection: true, volFog: true, rays: true, noise: true },
   quality: 2,
+  // the overall "look" (daytime light balance + grade). Tunable live: __GFX__.look.sat = 1.3
+  // Tuned against the old defaults (sun 1, hemi 1, env 1, exposure 1.14, sat 1.18, contrast 0.22, bloom 0.52):
+  // less flat ambient + stronger sun = real shadows and depth; richer grade; haze / fog only at distance.
+  look: {
+    sun: 1.4, // direct sun multiplier (day)
+    hemi: 0.55, // sky/ground ambient multiplier (day)
+    env: 0.45, // image-based ambient multiplier (day)
+    exposure: 1.0,
+    sat: 1.3,
+    contrast: 0.36,
+    bloom: 0.28,
+    haze: 0.55, // aerial perspective multiplier
+    fog: 0.5, // volumetric fog density multiplier
+    fogStart: 25, // metres of clear air before the volumetric fog starts
+    ao: 1.0,
+    warm: 0.35, // cinematic split-tone: warm highlights / teal shadows
+    gamma: 1.08, // mid-tone density (>1 = richer, deeper mids)
+    glare: 0.45, // veiling glare around the sun
+    shafts: 0.4, // bloom-buffer sun shafts (the depth-based god rays are separate)
+  },
   u: {
     uGTime: { value: 0 },
     uGQ: { value: 2 }, // 0 lite / 1 medium / 2 high: gates the per-pixel detail in material shaders
