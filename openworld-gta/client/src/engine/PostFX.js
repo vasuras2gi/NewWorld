@@ -314,7 +314,7 @@ export class PostFX {
 
           // Add HDR Selective Bloom (Sirens, Neon, Headlights, Muzzle Flashes!)
           vec3 bloom = texture2D(tBloom, vUv).rgb;
-          col += bloom * (uBloomStrength + uNight * 0.32);
+          col += bloom * (uBloomStrength + uNight * 0.62) * mix(vec3(1.0), vec3(1.12, 1.0, 0.86), uNight * 0.6); // night: lights bloom into warm halos
 
           // Sun shafts: march the bright-pass buffer toward the sun (buildings / trees cut rays)
           if (uSunAmt > 0.01) {
@@ -374,19 +374,19 @@ export class PostFX {
           col *= mix(vec3(1.0), mix(tealLo, warmHi, smoothstep(0.1, 0.8, luma)), uWarm);
 
           // Warm Golden Highlights / Cool Urban Shadows (GTA V Split-Tone)
-          vec3 shadowTint = mix(vec3(0.95, 0.98, 1.05), vec3(0.88, 0.94, 1.10), uNight);
-          vec3 highTint = mix(vec3(1.04, 1.01, 0.95), vec3(1.02, 0.98, 0.92), uNight);
+          vec3 shadowTint = mix(vec3(0.95, 0.98, 1.05), vec3(0.80, 0.93, 1.14), uNight);
+          vec3 highTint = mix(vec3(1.04, 1.01, 0.95), vec3(1.12, 1.01, 0.84), uNight); // teal shadows, tungsten highlights
           col *= mix(shadowTint, highTint, smoothstep(0.15, 0.85, luma));
 
           // Soft Cinematic Vignette
           float vig = smoothstep(0.92, 0.32, dist);
-          col *= mix(0.76, 1.0, vig);
+          col *= mix(mix(0.76, 0.58, uNight), 1.0, vig);
 
           // fine film grain (strongest in the dark) + gentle shadow lift for a filmic look
           float gr = fract(sin(dot(vUv * 1000.0 + uTime, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
           col += gr * (0.011 + uNight * 0.004);
           // night: lift deep shadows with a cool moonlit floor so streets read instead of crushing to black
-          col = max(col, mix(vec3(0.012, 0.014, 0.02), vec3(0.030, 0.036, 0.058), uNight));
+          col = max(col, mix(vec3(0.012, 0.014, 0.02), vec3(0.016, 0.020, 0.036), uNight));
 
           // sRGB Gamma Encode
           col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
@@ -497,8 +497,9 @@ export class PostFX {
       U.uWarm.value = L.warm * (1 - nightFactor * 0.6);
       // night: let the eye open up and soften the contrast curve so streets read instead of crushing to black
       U.uGamma.value = L.gamma + (1.0 - L.gamma) * nightFactor;
-      U.uContrast.value = L.contrast * (1 - 0.45 * nightFactor);
-      U.uAdaptMax.value = 1.7 + 0.8 * nightFactor;
+      U.uContrast.value = L.contrast * (1 + 0.12 * nightFactor); // night keeps its punch: deep shadows, bright lights
+      U.uSat.value = L.sat * (1 + 0.14 * nightFactor);
+      U.uAdaptMax.value = 1.7 + 0.45 * nightFactor;
       U.uFogStart.value = L.fogStart;
       U.uShafts.value = L.shafts;
     }

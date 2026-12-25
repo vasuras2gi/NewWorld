@@ -18,13 +18,13 @@ export class DayNightCycle {
     this.skyDome = new SkyDome(this.scene);
     this.dayZenith = new THREE.Color(0x1d4ed8);
     this.sunsetZenith = new THREE.Color(0x312e81);
-    this.nightZenith = new THREE.Color(0x060b19);
+    this.nightZenith = new THREE.Color(0x03060f);
     this.curZenith = new THREE.Color();
     this.sunDir = new THREE.Vector3();
 
     this.daySky = new THREE.Color(0x87ceeb);
     this.sunsetSky = new THREE.Color(0xff844b);
-    this.nightSky = new THREE.Color(0x131d36);
+    this.nightSky = new THREE.Color(0x0c1426);
     this.lightningColor = new THREE.Color(0xdbeafe);
     this.currentSky = new THREE.Color();
 
@@ -32,12 +32,12 @@ export class DayNightCycle {
     this.sunColorGolden = new THREE.Color(0xffb066); // low sun: long golden light
     this._sunCol = new THREE.Color();
     this.dayHemiGroundWarm = new THREE.Color(0x4a3b2c); // sunlit ground bouncing warm light into the shadows
-    this.moonColorNight = new THREE.Color(0x8bb4f0);
+    this.moonColorNight = new THREE.Color(0x7fa6e8);
 
     this.dayHemiSky = new THREE.Color(0xddeeff);
-    this.nightHemiSky = new THREE.Color(0x6482b8);
+    this.nightHemiSky = new THREE.Color(0x44608f);
     this.dayHemiGround = new THREE.Color(0x2a2a2a);
-    this.nightHemiGround = new THREE.Color(0x2c3244);
+    this.nightHemiGround = new THREE.Color(0x1a1f2e);
 
     // 4 High-Impact Pooled Street PointLights snapped to the 4 nearest lamps
     this.streetLights = [];
@@ -147,17 +147,17 @@ export class DayNightCycle {
     // Modulate IBL car/window reflections naturally across day, storm & night
     // day light balance comes from GFX.look (sun vs ambient decides how deep shadows / contrast read)
     const L = GFX.look;
-    this.scene.environmentIntensity = 0.42 + dayFactor * 0.70 * sunMult * L.env;
+    this.scene.environmentIntensity = 0.26 + dayFactor * 0.86 * sunMult * L.env;
 
-    const moonFloor = nightFactor * 0.62;
+    const moonFloor = nightFactor * 0.40; // moonlight: a cool key light, not a flat blue wash
     this.sunLight.intensity = (dayFactor * 1.65 * L.sun + moonFloor) * sunMult + lightning * 2.8;
-    this.hemiLight.intensity = (0.74 + dayFactor * 0.20) * (0.62 + sunMult * 0.38) * (1 + (L.hemi - 1) * dayFactor) + lightning * 1.2;
+    this.hemiLight.intensity = (0.44 + dayFactor * 0.50) * (0.62 + sunMult * 0.38) * (1 + (L.hemi - 1) * dayFactor) + lightning * 1.2;
     this.hemiLight.color.lerpColors(this.nightHemiSky, this.dayHemiSky, dayFactor);
     this.hemiLight.groundColor.lerpColors(this.nightHemiGround, this.dayHemiGroundWarm, dayFactor);
 
     const lampFactor = Math.max(nightFactor, weatherState ? weatherState.rain * 0.75 : 0);
-    this.chunkManager.buildingMat.emissiveIntensity = lampFactor * 1.85;
-    this.chunkManager.lampMat.emissiveIntensity = 0.25 + lampFactor * 3.4;
+    this.chunkManager.buildingMat.emissiveIntensity = lampFactor * 2.5; // lit windows pop against a darker city
+    this.chunkManager.lampMat.emissiveIntensity = 0.25 + lampFactor * 4.8;
     this.chunkManager.lightPoolMat.opacity = lampFactor * 0.92;
     this.chunkManager.lightConeMat.opacity = lampFactor * 0.34;
     this.chunkManager.setNightGlowVisible(lampFactor > 0.06);
@@ -172,7 +172,7 @@ export class DayNightCycle {
     }
     if (lampFactor > 0.05) {
       const nearest = this.chunkManager.getNearestStreetlights(playerX, playerZ, this.streetLights.length);
-      const intensity = lampFactor * 95;
+      const intensity = lampFactor * 150; // warm pools of light on the street
       for (let i = 0; i < this.streetLights.length; i++) {
         const lamp = nearest[i];
         if (lamp && i < cap) {
