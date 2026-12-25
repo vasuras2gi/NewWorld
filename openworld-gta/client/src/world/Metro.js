@@ -228,57 +228,93 @@ export function buildMetro(rn) {
     Gp.push({ geo: box, color: line, pos: at(0, 0, 7.4), rot: [0, yaw, 0], scale: [2.4, 2.0, 12] });
     Gp.push({ geo: box, color: 0xffffff, pos: at(0, 0, 7.4), rot: [0, yaw, 0], scale: [2.5, 0.7, 7] });
     S.push({ geo: box, color: 0x334155, pos: at(0, 0, 6.2), rot: [0, yaw, 0], scale: [0.5, 1.2, 1.0] });
-    // escalator ramps down to the street at both ends + entrance kiosks
-    const rampLen = Math.max(34, (y + 0.6 - getTerrainHeight(a.x, a.z)) / 0.26);
+    // switchback staircases (like a house stair, 3 flights + landings) down to the street at both ends + entrance kiosks
+    const roadHit = (x, z, pad) => { for (const q of rn.collisionSamples) if (!q.metro && !q.landmark && Math.hypot(q.x - x, q.z - z) < q.r + pad) return true; return false; };
+    const SW = 2.7, GAPV = 0.3, LANDW = SW * 2 + GAPV;   // flight width, gap between the two lanes, landing width
+    const FL = 6.0, LD = 3.0;                             // flight run, landing depth
     for (const endSign of [-1, 1]) for (const sd of [-1, 1]) {
-      // stairs leave the platform sideways (perpendicular to the track) so they never run along / over the street
-      const along0 = endSign * (STA_LEN / 2 - 9), along1 = along0;
-      const off = sd * (STA_W / 2 - 0.4);
-      const p0 = at(along0, off, 0.6), P1X = p0x(along1, sd, rampLen, a), P1Z = p0z(along1, sd, rampLen, a);
-      // the foot of the escalator (and its kiosk) must never land on a carriageway: swing the ramp sideways until it is clear
-      const roadHit = (x, z, pad) => { for (const q of rn.collisionSamples) if (!q.metro && Math.hypot(q.x - x, q.z - z) < q.r + pad) return true; return false; };
-      const bx = P1X, bz = P1Z;
-      const baseL = rampLen, baseA = Math.atan2(a.nx * sd, a.nz * sd);
-      let pickA = baseA, pickL = baseL;
-      outer: for (const dL of [0, -8, 10, -14]) for (const dA of [0, 0.3, -0.3, 0.6, -0.6]) {
-        const LL = baseL + dL, AA = baseA + dA;
+      // pick an along-track slot whose footprint (u 0..LD*2+FL+0.5 outward, v +-LANDW/2) and kiosk are clear of roads
+      let pick = null;
+      for (const shift of [0, -8, -16, -24, 8]) {
+        const along0 = endSign * (STA_LEN / 2 - 12) + endSign * shift;
+        const ox = a.x + a.tx * along0 + a.nx * sd * (STA_W / 2 - 0.4), oz = a.z + a.tz * along0 + a.nz * sd * (STA_W / 2 - 0.4);
+        const Ux = a.nx * sd, Uz = a.nz * sd, Vx = a.tx * endSign, Vz = a.tz * endSign;
         let bad = false;
-        for (let f = 0.25; f <= 1.0001 && !bad; f += 0.125) {
-          const qx = p0[0] + Math.sin(AA) * LL * f, qz = p0[2] + Math.cos(AA) * LL * f;
-          if ((1 - f) * (p0[1] - getTerrainHeight(bx, bz)) > 6.0) continue; // still high above any road
-          if (roadHit(qx, qz, 2.6)) bad = true;
+        for (let u = 4; u <= LD * 2 + FL + 1 && !bad; u += 2.5) for (let v = -LANDW / 2 - 1; v <= LANDW / 2 + 9 && !bad; v += 3) if (roadHit(ox + Ux * u + Vx * v, oz + Uz * u + Vz * v, 1.2)) bad = true;
+        if (!bad) { pick = { ox, oz, Ux, Uz, Vx, Vz }; break; }
+        if (!pick && shift === 8) pick = { ox, oz, Ux, Uz, Vx, Vz };
+      }
+      const { ox, oz, Ux, Uz, Vx, Vz } = pick;
+      const P = (u, v) => [ox + Ux * u + Vx * v, oz + Uz * u + Vz * v];
+      const yawU = Math.atan2(Ux, Uz);
+      const Htop = y + 0.6;
+      const gOut = getTerrainHeight(...P(LD * 2 + FL, 0)) + 0.1;
+      const drop = Math.max(6, Htop - gOut) / 3;               // each flight drops a third of the height
+      const yA = Htop, yB = Htop - drop, yC = Htop - 2 * drop, yG = Htop - 3 * drop;
+      const laneA = -(SW + GAPV) / 2, laneB = (SW + GAPV) / 2;
+      // ---- flights: stepped boxes on a slab, handrails, walkable slope
+      const flight = (u0, u1, v, y0, y1) => {
+        const A = P(u0, v), Bp = P(u1, v);
+        const dx = Bp[0] - A[0], dz = Bp[1] - A[1], L = Math.hypot(dx, dz), ry = Math.atan2(dx, dz), rp = -Math.atan2(y1 - y0, L);
+        const mx = (A[0] + Bp[0]) / 2, mz = (A[1] + Bp[1]) / 2, my = (y0 + y1) / 2;
+        S.push({ geo: box, color: 0x64748b, pos: [mx, my - 0.3, mz], rot: [rp, ry, 0], scale: [SW, 0.5, L] });
+        const n = Math.max(5, Math.round(Math.abs(y1 - y0) / 0.19));
+        for (let k = 0; k < n; k++) {
+          const t = (k + 0.5) / n;
+          S.push({ geo: box, color: k % 2 ? 0xcbd5e1 : 0xe2e8f0, pos: [A[0] + dx * t, y0 + (y1 - y0) * t - 0.07, A[1] + dz * t], rot: [0, ry, 0], scale: [SW - 0.1, 0.14, L / n + 0.03] });
         }
-        const kx = p0[0] + Math.sin(AA) * (LL + 2.2) + Math.cos(AA) * sd * 5.6, kz = p0[2] + Math.cos(AA) * (LL + 2.2) - Math.sin(AA) * sd * 5.6;
-        if (!bad && roadHit(kx, kz, 4.5)) bad = true;
-        if (!bad) { pickA = AA; pickL = LL; break outer; }
-      }
-      const p1x = p0[0] + Math.sin(pickA) * pickL, p1z = p0[2] + Math.cos(pickA) * pickL;
-      const g1 = getTerrainHeight(p1x, p1z) + 0.2;
-      const dx = p1x - p0[0], dz = p1z - p0[2], L = Math.hypot(dx, dz), ry = Math.atan2(dx, dz), rp = -Math.atan2(g1 - p0[1], L);
-      const mx = (p0[0] + p1x) / 2, mz = (p0[2] + p1z) / 2, my = (p0[1] + g1) / 2;
-      S.push({ geo: box, color: 0x64748b, pos: [mx, my - 0.25, mz], rot: [rp, ry, 0], scale: [3.6, 0.5, L] });
-      S.push({ geo: box, color: 0x1f2937, pos: [mx, my + 0.02, mz], rot: [rp, ry, 0], scale: [2.6, 0.08, L] });
-      const nxr = Math.cos(ry), nzr = -Math.sin(ry);
-      for (const e of [-1, 1]) S.push({ geo: box, color: 0xcbd5e1, pos: [mx + nxr * e * 1.7, my + 0.55, mz + nzr * e * 1.7], rot: [rp, ry, 0], scale: [0.2, 1.1, L] });
-      for (const e of [-1, 1]) Gp.push({ geo: box, color: line, pos: [mx + nxr * e * 1.85, my + 0.2, mz + nzr * e * 1.85], rot: [rp, ry, 0], scale: [0.08, 0.14, L] });
-      rn.addDeckSegment(mx, mz, ry, 1.5, 1.8, L * 0.5, p0[1], g1);
-      for (let f = 0.12; f < 0.95; f += 0.14) { // support legs
-        const lx = p0[0] + Math.sin(ry) * L * f, lz = p0[2] + Math.cos(ry) * L * f, ly = p0[1] + (g1 - p0[1]) * f - 0.5, gy = getTerrainHeight(lx, lz);
-        if (ly - gy < 1.2) continue;
-        S.push({ geo: box, color: 0x94a3b8, pos: [lx, (ly + gy) / 2, lz], rot: [0, ry, 0], scale: [3.0, ly - gy, 0.7] });
-        rn.addWallCollider(lx, lz, ry, 1.5, 0.35, gy - 0.2, ly);
-      }
-      rn.addWallCollider(mx + nxr * 1.75, mz + nzr * 1.75, ry, 0.15, L * 0.5, Math.min(p0[1], g1) - 0.4, Math.max(p0[1], g1) + 1.1);
-      rn.addWallCollider(mx - nxr * 1.75, mz - nzr * 1.75, ry, 0.15, L * 0.5, Math.min(p0[1], g1) - 0.4, Math.max(p0[1], g1) + 1.1);
-      // entrance kiosk at the foot
-      const fx = p1x + Math.sin(ry) * 2.2 + nxr * sd * 5.6, fz = p1z + Math.cos(ry) * 2.2 + nzr * sd * 5.6, fy = getTerrainHeight(fx, fz); // beside the foot of the stairs, never in front of it
-      S.push({ geo: box, color: 0xe5e7eb, pos: [fx, fy + 1.8, fz], rot: [0, ry, 0], scale: [5.4, 3.6, 4.4] });
-      S.push({ geo: box, color: 0x334155, pos: [fx, fy + 3.75, fz], rot: [0, ry, 0], scale: [5.9, 0.3, 4.9] });
-      S.push({ geo: box, color: 0x38bdf8, pos: [fx - Math.sin(ry) * 2.25, fy + 1.6, fz - Math.cos(ry) * 2.25], rot: [0, ry, 0], scale: [3.6, 2.4, 0.2] });
-      Gp.push({ geo: box, color: line, pos: [fx, fy + 4.7, fz], rot: [0, ry, 0], scale: [3.4, 1.1, 0.5] });
-      Gp.push({ geo: box, color: 0xffffff, pos: [fx, fy + 4.7, fz], rot: [0, ry, 0], scale: [2.2, 0.34, 0.56] });
-      rn.addWallCollider(fx, fz, ry, 2.7, 2.2, fy - 0.3, fy + 4);
+        const nxr = Math.cos(ry), nzr = -Math.sin(ry);
+        for (const e of [-1, 1]) {
+          S.push({ geo: box, color: 0xcbd5e1, pos: [mx + nxr * e * (SW / 2 - 0.08), my + 0.5, mz + nzr * e * (SW / 2 - 0.08)], rot: [rp, ry, 0], scale: [0.14, 1.0, L] });
+          Gp.push({ geo: box, color: line, pos: [mx + nxr * e * (SW / 2 - 0.08), my + 1.03, mz + nzr * e * (SW / 2 - 0.08)], rot: [rp, ry, 0], scale: [0.1, 0.07, L] });
+          rn.addWallCollider(mx + nxr * e * (SW / 2 - 0.08), mz + nzr * e * (SW / 2 - 0.08), ry, 0.1, L / 2, Math.min(y0, y1) - 0.4, Math.max(y0, y1) + 1.1);
+        }
+        rn.addDeckSegment(mx, mz, ry, SW / 2 - 0.15, SW / 2, L / 2, y0, y1);
+      };
+      // ---- landings: flat slab, side parapets (open sides left where flights join)
+      const landing = (u0, u1, yy, openU0, openU1) => {
+        const c = P((u0 + u1) / 2, 0), hl = (u1 - u0) / 2, hw = LANDW / 2;
+        S.push({ geo: box, color: 0x94a3b8, pos: [c[0], yy - 0.25, c[1]], rot: [0, yawU, 0], scale: [LANDW, 0.5, u1 - u0] });
+        S.push({ geo: box, color: 0xe2e8f0, pos: [c[0], yy - 0.05, c[1]], rot: [0, yawU, 0], scale: [LANDW - 0.1, 0.1, u1 - u0 - 0.1] });
+        rn.addDeckSegment(c[0], c[1], yawU, hw - 0.15, hw, hl, yy, yy);
+        const side = (cu, cv, lu, lv) => { // parapet box centred (cu, cv) with half sizes (lu along U, lv along V)
+          const q = P(cu, cv);
+          S.push({ geo: box, color: 0xcbd5e1, pos: [q[0], yy + 0.5, q[1]], rot: [0, yawU, 0], scale: [lv * 2, 1.0, lu * 2] });
+          Gp.push({ geo: box, color: line, pos: [q[0], yy + 1.03, q[1]], rot: [0, yawU, 0], scale: [lv * 2, 0.07, lu * 2] });
+          rn.addWallCollider(q[0], q[1], yawU, lv, lu, yy - 0.4, yy + 1.1);
+        };
+        for (const sv of [-1, 1]) side((u0 + u1) / 2, sv * (hw - 0.07), hl, 0.07);
+        if (!openU1) side(u1 - 0.07, 0, 0.07, hw);
+        if (!openU0) side(u0 + 0.07, 0, 0.07, hw);
+      };
+      const U1 = LD, U2 = LD + FL, U3 = LD + FL + LD;
+      (rn._stairs = rn._stairs || []).push({ P, yA, yB, yC, yG, U1, U2, U3, laneA, laneB, st: st.name });
+      landing(-0.4, U1, yA, true, true);                    // top landing, attached to the platform end
+      flight(U1, U2, laneA, yA, yB);                        // flight 1: out, down
+      landing(U2, U3, yB, true, false);                     // turn landing (outer)
+      flight(U2, U1, laneB, yB, yC);                        // flight 2: back toward the track
+      landing(-0.4, U1, yC, true, false);                   // inner landing under the top landing
+      flight(U1, U2, laneA, yC, yG);                        // flight 3: out again to the street, under flight 1
+      // ---- pillars under the landings
+      const pillarTo = (u, v, yTop) => {
+        const q = P(u, v), g = getTerrainHeight(q[0], q[1]);
+        if (yTop - g < 1.2) return;
+        S.push({ geo: box, color: 0x94a3b8, pos: [q[0], (yTop + g) / 2 - 0.3, q[1]], rot: [0, yawU, 0], scale: [0.7, yTop - g - 0.6, 0.7] });
+        rn.addWallCollider(q[0], q[1], yawU, 0.35, 0.35, g - 0.2, yTop - 0.5);
+      };
+      for (const sv of [-1, 1]) { pillarTo(U1 - 0.4, sv * (LANDW / 2 - 0.4), yA); pillarTo(U3 - 0.4, sv * (LANDW / 2 - 0.4), yB); pillarTo(U1 - 0.4, sv * (LANDW / 2 - 0.4), yC); }
+      // ---- entrance kiosk beside the street exit (never in front of it)
+      const kq = P(U2 + 3.0, laneA - 5.6 * 0 + (laneB > 0 ? -(SW + 4.8) : 0));
+      const fx = kq[0], fz = kq[1], fy = getTerrainHeight(fx, fz);
+      S.push({ geo: box, color: 0xe5e7eb, pos: [fx, fy + 1.8, fz], rot: [0, yawU, 0], scale: [4.4, 3.6, 5.4] });
+      S.push({ geo: box, color: 0x334155, pos: [fx, fy + 3.75, fz], rot: [0, yawU, 0], scale: [4.9, 0.3, 5.9] });
+      S.push({ geo: box, color: 0x38bdf8, pos: [fx - Ux * 2.25, fy + 1.6, fz - Uz * 2.25], rot: [0, yawU, 0], scale: [0.2, 2.4, 3.6] });
+      Gp.push({ geo: box, color: line, pos: [fx, fy + 4.7, fz], rot: [0, yawU, 0], scale: [0.5, 1.1, 3.4] });
+      Gp.push({ geo: box, color: 0xffffff, pos: [fx, fy + 4.7, fz], rot: [0, yawU, 0], scale: [0.56, 0.34, 2.2] });
+      rn.addWallCollider(fx, fz, yawU, 2.2, 2.7, fy - 0.3, fy + 4);
       cs.push({ x: fx, z: fz, r: 6.5, metro: true });
+      const mid = P(U2 / 2 + 2, 0);
+      cs.push({ x: mid[0], z: mid[1], r: 8, metro: true });
     }
     cs.push({ x: a.x, z: a.z, r: STA_W / 2 + 4, metro: true });
     stationInfo.push({ name: st.name, i: st.i, s: st.s, x: st.x, z: st.z, y });
