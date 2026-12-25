@@ -183,6 +183,124 @@ export class Player {
     return down && !wasDown;
   }
 
+  // a punch / kick only reaches someone roughly at your own level: feet within ~1.25 m
+  // (no more hitting a man on the street from three metres up in a jump)
+  meleeHeightOk(t, up = 1.25, down = 1.3) {
+    if (!t || !t.pos || t.pos.y === undefined) return true;
+    const dy = this.mesh.position.y - t.pos.y;
+    return dy <= up && dy >= -down;
+  }
+
+  // ---------------------------------------------------------------- AIR MOVES
+  // flying kick: pick the enemy ahead (can be well below you), then home in on his chest
+  startFlyingKick(camYaw, targetsOrFn, onMeleeImpact) {
+    const wd = this.getActiveWeaponDef();
+    if (wd.isGun || wd.isSword || this.flyBlend > 0.1) return false;
+    const targets = this.resolveTargetList(targetsOrFn);
+    const p = this.mesh.position;
+    const hasI = this.intentT > 0;
+    const fx = hasI ? this.intentX : -Math.sin(camYaw), fz = hasI ? this.intentZ : -Math.cos(camYaw);
+    let best = null, bs = Infinity;
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i];
+      if (!t || !t.pos || t.type === "corpse" || t.type === "driven") continue;
+      if (t.ref && (t.ref.dead || (t.ref.hp !== undefined && t.ref.hp <= 0))) continue;
+      const dx = t.pos.x - p.x, dz = t.pos.z - p.z, d = Math.hypot(dx, dz);
+      if (d < 1.2 || d > 10.5) continue;
+      const dy = t.pos.y - p.y;
+      if (dy > 1.5 || dy < -7.5) continue;
+      const dot = (dx * fx + dz * fz) / d;
+      if (dot < 0.3) continue;
+      const sc = d - dot * 4;
+      if (sc < bs) { bs = sc; best = t; }
+    }
+    if (!best) return false;
+    const d3 = Math.hypot(best.pos.x - p.x, best.pos.y - p.y, best.pos.z - p.z);
+    const T = THREE.MathUtils.clamp(d3 / 15, 0.22, 0.75);
+    // target slots come from a reused pool: keep our own copy (pos is the live position vector)
+    const tgt = { ...best };
+    this.airMove = { type: "kick", t: 0, T, target: tgt, cb: onMeleeImpact || this.fallbackOnMeleeImpact };
+    this.activeStrike = null;
+    this.queuedAttack = null;
+    this.lockedTarget = tgt;
+    this.anim.playAction("kick_flying", { speed: 0.62 / (T + 0.25) });
+    return true;
+  }
+
+  updateAirMove(delta, input, camYaw, cJust, shiftJust) {
+    const m = this.airMove;
+    const p = this.mesh.position;
+    if (!m) {
+      if (this.isGrounded || this.flyBlend > 0.1 || this.rollTimer > 0) return;
+      // C in the air: ground slam (dive and shockwave on landing)
+      if (cJust && this.airTime > 0.12) {
+        this.airMove = { type: "slam", y0: p.y };
+        this.vy = Math.min(this.vy, -15);
+        this.vx *= 0.25;
+        this.vz *= 0.25;
+        this.activeStrike = null;
+        this.anim.playAction("slam_dive");
+        return;
+      }
+      // Shift in the air: one dash per jump, toward the stick / camera
+      if (shiftJust && !this.airDashUsed && this.airTime > 0.06) {
+        const hasI = this.intentT > 0;
+        let dx = hasI ? this.intentX : -Math.sin(camYaw), dz = hasI ? this.intentZ : -Math.cos(camYaw);
+        const l = Math.hypot(dx, dz) || 1;
+        dx /= l; dz /= l;
+        this.airDashUsed = true;
+        this.airMove = { type: "dash", t: 0 };
+        this.vx = dx * 17;
+        this.vz = dz * 17;
+        this.vy = 0.6;
+        this.heading = Math.atan2(-dx, -dz);
+        this.activeStrike = null;
+        this.anim.playAction("air_dash");
+      }
+      return;
+    }
+    m.t += delta;
+    if (m.type === "dash") {
+      if (m.t > 0.26) {
+        this.vx *= 0.5;
+        this.vz *= 0.5;
+        this.airMove = null;
+      }
+      return;
+    }
+    if (m.type !== "kick") return;
+    const t = m.target;
+    const gone = !t || !t.pos || (t.ref && (t.ref.dead || (t.ref.hp !== undefined && t.ref.hp <= 0)));
+    if (gone || m.t > m.T + 0.35) {
+      // whiffed: carry a little momentum and fall
+      this.vx *= 0.4;
+      this.vz *= 0.4;
+      this.airMove = null;
+      return;
+    }
+    // foot (about hip height) toward his chest
+    const dx = t.pos.x - p.x, dz = t.pos.z - p.z, dy = t.pos.y + 1.05 - (p.y + 0.85);
+    const d3 = Math.hypot(dx, dy, dz) || 0.01;
+    const sp = THREE.MathUtils.clamp(d3 / Math.max(0.06, m.T - m.t), 9, 22);
+    this.vx = (dx / d3) * sp;
+    this.vz = (dz / d3) * sp;
+    this.vy = (dy / d3) * sp;
+    this.heading = Math.atan2(-dx, -dz);
+    if (d3 < 1.35) {
+      const h = Math.hypot(dx, dz) || 1;
+      const dir = new THREE.Vector3(dx / h, 0.28, dz / h).normalize();
+      this.comboCount++;
+      this.comboResetTimer = 3.2;
+      const dmg = 72 * (this.superPunch ? 3.5 : 1) * (1 + Math.min(this.comboCount, 20) * 0.035);
+      if (m.cb) m.cb(t, dmg, dir, 28 * (this.superPunch ? 2.4 : 1), "torso", "impact_heavy_launch", true, 0.12);
+      // bounce off him
+      this.vx = (-dx / h) * 3;
+      this.vz = (-dz / h) * 3;
+      this.vy = 5.5;
+      this.airMove = null;
+    }
+  }
+
   isRolling() {
     return this.rollTimer > 0.08;
   }
@@ -548,6 +666,9 @@ export class Player {
       return false;
     }
 
+    // airborne + heavy + empty hands: launch a flying kick at the nearest enemy in front, even one below you
+    if (!this.isGrounded && isHeavy && !this.airMove && this.startFlyingKick(camYaw, targetsOrFn, onMeleeImpact)) return true;
+
     const clipId0 = this.chooseMove(isHeavy);
     if (clipId0.heavy) isHeavy = true;
     const clipId = clipId0.id;
@@ -589,6 +710,7 @@ export class Player {
       const dz = t.pos.z - this.mesh.position.z;
       const dist = Math.hypot(dx, dz);
       if (dist > 8.5 || dist < 0.01) continue;
+      if (!this.meleeHeightOk(t, 1.8, 1.8)) continue;
       if (t.ref && (t.ref.dead || (t.ref.hp !== undefined && t.ref.hp <= 0))) continue;
       const dot = (dx / dist) * fwdX + (dz / dist) * fwdZ;
       if (hasIntent && dot < -0.2) continue;
@@ -672,7 +794,7 @@ export class Player {
           const arc0 = s.clip.arc ?? -0.25;
           for (let i = 0; i < liveTargets.length; i++) {
             const t = liveTargets[i];
-            if (!t || !t.pos) continue;
+            if (!t || !t.pos || !this.meleeHeightOk(t)) continue;
             const dx = t.pos.x - this.mesh.position.x, dz = t.pos.z - this.mesh.position.z;
             const dist = Math.hypot(dx, dz);
             const dot = dist > 0.01 ? (dx / dist) * strikeFwdX + (dz / dist) * strikeFwdZ : 1;
@@ -686,7 +808,7 @@ export class Player {
       for (let i = 0; i < liveTargets.length; i++) {
         if (!multi && i !== soleIdx) continue;
         const t = liveTargets[i];
-        if (!t || !t.pos || s.hitRefs.has(t.ref)) continue;
+        if (!t || !t.pos || s.hitRefs.has(t.ref) || !this.meleeHeightOk(t)) continue;
 
         const dx = t.pos.x - this.mesh.position.x;
         const dz = t.pos.z - this.mesh.position.z;
@@ -1370,14 +1492,13 @@ export class Player {
       if (activeMesh && !activeMesh.visible) activeMesh.visible = true;
     }
 
-    if (
-      this.justPressed(input, "KeyC") &&
-      this.isGrounded &&
-      !this.inCover &&
-      this.rollTimer <= 0
-    ) {
+    const cJust = this.justPressed(input, "KeyC");
+    if (cJust && this.isGrounded && !this.inCover && this.rollTimer <= 0) {
       this.isCrouching = !this.isCrouching;
     }
+    const shiftDown = input.isPressed("ShiftLeft") || input.isPressed("ShiftRight");
+    const shiftJust = shiftDown && !this._shiftWas;
+    this._shiftWas = shiftDown;
 
     if (
       this.justPressed(input, "KeyQ") &&
@@ -1431,7 +1552,8 @@ export class Player {
     }
 
     // ---- parkour: vault / ledge mantle / wall climb / wall run (takes over the frame while active) ----
-    if (this.parkour.update(delta, input, camYaw, chunkManager, spaceJust)) return;
+    if (this.parkour.update(delta, input, camYaw, chunkManager, spaceJust)) { this.airMove = null; return; }
+    this.updateAirMove(delta, input, camYaw, cJust, shiftJust);
 
     let groundY = getWalkSurfaceY(
       this.mesh.position.x,
@@ -1456,16 +1578,31 @@ export class Player {
     }
     if (!this.isGrounded) {
       this.airTime += delta;
-      const grav = (this.superJump ? 10.5 : 22.5) * (this.activeStrike ? 0.3 : 1); // hang in the air through air strikes
+      const am = this.airMove && this.airMove.type;
+      const grav = am === "kick" || am === "dash" ? 0 : (this.superJump ? 10.5 : 22.5) * (this.activeStrike ? 0.3 : 1) * (am === "slam" ? 1.6 : 1); // hang in the air through air strikes
       this.vy -= grav * delta;
-      if (this.activeStrike && this.vy < -2.5) this.vy = -2.5;
+      if (this.activeStrike && !am && this.vy < -2.5) this.vy = -2.5;
       this.mesh.position.y += this.vy * delta;
       if (this.mesh.position.y <= groundY) {
         this.mesh.position.y = groundY;
         this.lastLandImpact = Math.max(0, -this.vy);
         this.vy = 0;
         this.isGrounded = true;
+        this.airDashUsed = false;
         this.parkour.onLand();
+        if (this.airMove && this.airMove.type === "slam") {
+          // the engine turns this into a shockwave (GameEngine reads slamImpact)
+          const p = this.mesh.position;
+          this.slamImpact = { x: p.x, y: p.y, z: p.z, h: Math.max(0, this.airMove.y0 - p.y) };
+          this.airMove = null;
+          this.vx = this.vz = 0;
+          this.lastLandImpact = 0; // no parkour roll out of a slam
+          this.activeStrike = null;
+          this.anim.playAction("slam_land");
+          this.attackTrackTimer = 0.5; // planted in the crater for a beat
+          this.lockedTarget = null;
+          this.airTime = 0;
+        } else if (this.airMove) this.airMove = null;
         // parkour roll: soak up a hard landing when moving
         if (this.lastLandImpact > 9.5 && this.lastLandImpact < 26 && Math.hypot(this.vx, this.vz) > 2.5 && !this.superJump && this.rollTimer <= 0) {
           const sp = Math.hypot(this.vx, this.vz);
@@ -1628,6 +1765,11 @@ export class Player {
       this.heading = this.isPeeking
         ? camYaw
         : Math.atan2(-this.coverData.nx, -this.coverData.nz); // back against the wall (normal points wall -> player)
+      this.mesh.rotation.y = this.heading;
+    } else if (this.airMove && this.airMove.type !== "slam") {
+      // flying kick / air dash carry their own velocity
+      this.mesh.position.x += this.vx * delta;
+      this.mesh.position.z += this.vz * delta;
       this.mesh.rotation.y = this.heading;
     } else if (this.attackTrackTimer <= 0) {
       const isPureStrafe =

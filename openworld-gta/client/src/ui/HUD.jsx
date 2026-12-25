@@ -292,7 +292,7 @@ export default function HUD() {
             <>
               <div style={{ fontSize: "14px", fontWeight: "bold", color: "#38bdf8" }}>{weaponName}</div>
               <div style={{ fontSize: "12px", color: "#ddd", marginTop: 2 }}>
-                {weaponName === "FREE HANDS" ? "LMB: Punch | RMB: Kick | Space+LMB: Jump Punch" : (weaponName === "KATANA" || weaponName === "BLADE OF THE GODS") ? "LMB: Slash combo | RMB: Heavy | Hold RMB: Slam | Z: Parry | H: Swap" : `AMMO: ${ammo} | R: Reload | I: Scope | L: Red dot | V: Melee`}
+                {weaponName === "FREE HANDS" ? "LMB: Punch | RMB: Kick | In air: RMB Flying Kick · Shift Dash · C Slam" : (weaponName === "KATANA" || weaponName === "BLADE OF THE GODS") ? "LMB: Slash combo | RMB: Heavy | Hold RMB: Slam | Z: Parry | H: Swap" : `AMMO: ${ammo} | R: Reload | I: Scope | L: Red dot | V: Melee`}
               </div>
             </>
           )}

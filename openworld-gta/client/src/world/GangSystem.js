@@ -6,7 +6,7 @@ import { VehicleFactory } from "../entities/VehicleFactory";
 import { applySeatPose } from "../entities/SeatPose";
 import { CoverSystem } from "../physics/CoverSystem";
 import { getTerrainHeight } from "./Terrain";
-import { findPerch } from "./Perch";
+import { findPerch, perchHolds } from "./Perch";
 import { GANGS } from "./WorldLifeManager";
 import { useGang } from "../entities/store/useGang";
 import { useBiz } from "../entities/store/useBiz";
@@ -497,7 +497,7 @@ export class GangSystem {
       if (i >= 3) {
         const cm = this.hooks.chunks;
         const sp = findPerch(cm, cm?.chunkSize || 72, t.x, t.z, t.x, t.z, 4, 26);
-        if (sp) { p.group.position.set(sp.x, sp.y, sp.z); p.perch = true; p.perchY = sp.y; this.setWeapon(p, "rifle"); }
+        if (sp) { p.group.position.set(sp.x, sp.y, sp.z); p.perch = true; p.perchY = sp.y; p.perchBox = sp.box; this.setWeapon(p, "rifle"); }
       }
       p.turf = t; p.state = "guard"; p.home = { x: p.group.position.x, z: p.group.position.z };
       t.defenders.push(p);
@@ -1014,6 +1014,7 @@ export class GangSystem {
         const d = Math.hypot(tp.x - g.x, tp.z - g.z);
         this.face(p, tp.x, tp.z, dt);
         const ideal = p.weapon === "shotgun" ? 8 : 15;
+        if (p.perch && !perchHolds(p, g.x, g.z)) { p.perch = false; g.y = surfaceY(g.x, g.z, g.y); } // roof gone / shoved off
         const perched = p.perch && Math.abs(g.y - p.perchY) < 1.5; // rooftop gunmen hold their position
         if (perched) { /* stay put */ }
         else if (d > ideal + 2) { this.move(p, tp.x, tp.z, d > 22 ? 5.4 : 3.0, dt); moving = true; running = d > 22; }

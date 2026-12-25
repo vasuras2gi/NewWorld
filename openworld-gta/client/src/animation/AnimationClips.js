@@ -4,6 +4,7 @@ import { buildLocomotionClips } from "./LocomotionClips";
 import { buildComboMoves } from "./ComboMoves";
 import { buildParkourClips } from "./ParkourClips";
 import { buildGaitClips } from "./GaitClips";
+import { buildAirMoveClips } from "./AirMoveClips";
 export const CURVE_PRESETS = {
   linear: { label: "Linear", pts: [0.25, 0.25, 0.75, 0.75] },
   smooth: { label: "Smooth", pts: [0.42, 0.0, 0.58, 1.0] },
@@ -2128,6 +2129,7 @@ Object.assign(DEFAULT_CLIPS, buildSwordClips(CURVE_PRESETS, GUARD_POSE));
 Object.assign(DEFAULT_CLIPS, buildComboMoves(CURVE_PRESETS, GUARD_POSE));
 Object.assign(DEFAULT_CLIPS, buildLocomotionClips(CURVE_PRESETS, GUARD_POSE, DEFAULT_CLIPS));
 Object.assign(DEFAULT_CLIPS, buildParkourClips(CURVE_PRESETS));
+Object.assign(DEFAULT_CLIPS, buildAirMoveClips(CURVE_PRESETS));
 
 const STORAGE_KEY = "openworld_custom_anims_v8";
 const LEGACY_KEYS = [

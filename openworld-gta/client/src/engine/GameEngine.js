@@ -2965,6 +2965,13 @@ export class GameEngine {
           this.player.heading = this.camYaw;
           this.player.mesh.rotation.y = this.camYaw;
         }
+        const slam = this.player.slamImpact;
+        if (slam) {
+          // ground slam: the higher the dive, the wider and harder the shockwave
+          this.player.slamImpact = null;
+          const h = Math.min(slam.h, 14);
+          this.shockwave(slam.x, slam.z, slam.y, Math.min(9, 3.2 + h * 0.45), 10 + h * 1.4, 26 + h * 5, 20 + h * 6);
+        }
         const li = this.player.lastLandImpact || 0;
         if (li > 0) {
           this.player.lastLandImpact = 0;

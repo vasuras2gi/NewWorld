@@ -7,7 +7,7 @@ import {
 } from "../animation/AnimationController";
 import { getTerrainHeight, getTown, ROAD_CONFIG } from "./Terrain";
 import { BloodFX } from "../entities/BloodFX";
-import { findPerch } from "./Perch";
+import { findPerch, perchHolds } from "./Perch";
 
 const ENEMY_MELEE_MOVES = [
   "punch_jab",
@@ -828,7 +828,11 @@ export class NPCManager {
       npc.mesh.position.z,
       npc.mesh.position.y
     );
-    if (npc.perch && npc.war) npc.mesh.position.y = npc.perchY; // rooftop gunmen stay on their roof
+    if (npc.perch && npc.war) {
+      // rooftop gunmen stay on their roof, unless it collapsed or they were knocked off the edge
+      if (perchHolds(npc, npc.mesh.position.x, npc.mesh.position.z)) npc.mesh.position.y = npc.perchY;
+      else npc.perch = false;
+    }
   }
 
   setShadow(npc, enabled) {
@@ -1047,6 +1051,7 @@ export class NPCManager {
   }
 
   placeNearPlayer(npc, px, pz, initial = false, chunkManager = null) {
+    npc.perch = false; // a rooftop spot never survives being moved somewhere else
     this.resetHealthAndLimbs(npc);
     npc.rivalTarget = null;
     npc.isCriminal = false;
@@ -1687,6 +1692,9 @@ export class NPCManager {
         n.mesh.position.set(sp.x, sp.y, sp.z);
         n.perch = true;
         n.perchY = sp.y;
+        n.perchBox = sp.box;
+        n.cover = null; // reused NPC object: forget the last life's cover spot
+        n.tacState = "engage";
         n.baseArmed = true;
         n.isArmed = true;
         this.joinWar(n);
@@ -1931,11 +1939,15 @@ export class NPCManager {
         if (n.ammo <= 0) n.peekSide = -n.peekSide;
       }
     }
-    if (chunkManager) {
-      const col = chunkManager.resolveCollision(p.x, p.z, 0.4, p.y);
-      if (col.hit) { p.x = col.x; p.z = col.z; }
+    if (this.isPerched(n) && perchHolds(n, p.x, p.z)) {
+      p.y = n.perchY; // reloading on the roof: stay up there (this used to drop him to the street)
+    } else {
+      if (chunkManager) {
+        const col = chunkManager.resolveCollision(p.x, p.z, 0.4, p.y);
+        if (col.hit) { p.x = col.x; p.z = col.z; }
+      }
+      p.y = getWalkY(p.x, p.z, p.y);
     }
-    p.y = getWalkY(p.x, p.z, p.y);
     n.anim.update(delta);
     if (n.tacState === "peek") aimPose();
     else if (n.tacState === "hide" || n.tacState === "reload") lowPose(n.tacState === "reload", this.clock);
@@ -1974,7 +1986,7 @@ export class NPCManager {
       n.anim.setBase(n.strafeDir > 0 ? "strafe_right" : "strafe_left", 1.05);
     }
     this.snapToGround(n, chunkManager);
-    if (this.isPerched(n)) n.mesh.position.y = n.perchY; // the ground-snap would drop him back to the street
+    // (snapToGround keeps a perched gunman on his roof)
     n.anim.update(delta);
     n.rig.spine.rotation.y = -0.22 - (n.rig.pelvis.rotation.y || 0);
     n.rig.head.rotation.y = 0.22;
