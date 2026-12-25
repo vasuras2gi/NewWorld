@@ -2,7 +2,9 @@ import { makeFlashMaterial, getFlashGeometry } from "./MuzzleFX";
 import { seatSpec, applySeatPose } from './SeatPose';
 import * as THREE from "three";
 import { CharacterFactory } from "./CharacterFactory";
-import { WEAPON_DEFS, WEAPON_SLOTS, buildWeaponMesh, setWeaponOptic, weaponFamily } from "./WeaponDefs";
+import { WEAPON_DEFS, WEAPON_SLOTS, buildWeaponMesh, setWeaponOptic, setWeaponSilencer, weaponFamily, weaponInfo } from "./WeaponDefs";
+import { evalReload, applyReloadParts, resetReloadParts, dropPart, dropBrass, updateDrops, setDropScene, ReloadFX } from "./ReloadAnim";
+import { solveArm, IKOut } from "./ArmIK";
 
 const _flyPivot = new THREE.Vector3();
 const _flyPivotRot = new THREE.Vector3();
@@ -21,11 +23,14 @@ const getWalkSurfaceY = (x, z, refY = 0) =>
     ? window.__SURFACE_HEIGHT__(x, z, refY)
     : getTerrainHeight(x, z);
 
+const _rhT = new THREE.Vector3(), _lt = new THREE.Vector3();
+const _qs = new THREE.Quaternion(), _qg = new THREE.Quaternion(), _qp = new THREE.Quaternion(), _qt = new THREE.Quaternion(), _eg = new THREE.Euler();
+
 // [magazine size, reload seconds]
 const MAG_SPECS = {
-  pistol: [12, 1.55], smg: [30, 1.95], rifle: [30, 2.3], shotgun: [6, 2.6], sniper: [5, 2.9],
-  rpg: [1, 3.3], flamethrower: [120, 2.6], minigun: [150, 3.6], grenade: [1, 1.3], plasma: [25, 2.2], railgun: [4, 3.0],
-  mauser: [10, 1.9], revolver: [6, 2.6], ak47: [30, 2.4], scar: [30, 2.3], tommy: [50, 2.8],
+  pistol: [12, 2.1], glock: [17, 2.0], smg: [30, 2.5], rifle: [30, 2.9], shotgun: [6, 2.6], sniper: [5, 3.5],
+  rpg: [1, 3.3], flamethrower: [120, 2.6], minigun: [150, 3.6], grenade: [1, 1.3], plasma: [25, 2.7], railgun: [4, 3.0],
+  mauser: [10, 2.5], revolver: [6, 3.6], ak47: [30, 3.1], scar: [30, 2.9], tommy: [50, 3.5],
 };
 
 export class Player {
@@ -123,6 +128,9 @@ export class Player {
     this.prevKeys = {};
 
     this.buildMesh();
+    setDropScene(scene);
+    this.silenced = {};
+    this.onReloadSound = null;
     this.anim = new AnimationController(this.rig);
     this.trail = new SwordTrail(this.scene);
     this._tb = new THREE.Vector3();
@@ -141,6 +149,10 @@ export class Player {
     group.userData.muzzleZ = muzzleZ;
     group.userData.muzzleY = muzzleY;
     setWeaponOptic(group, this.getOptic(weaponId));
+    // the grip sits in the palm (info.R is where the firing hand wraps the gun), not the model origin
+    const inf = weaponInfo(weaponId);
+    if (inf?.R) group.position.set(-inf.R[0], -inf.R[1], -inf.R[2]);
+    group.userData.hold = inf?.R ? [inf.R[0], inf.R[1], inf.R[2]] : [0, 0, 0];
     this.gunSocket.add(group);
     this.weaponMeshes[weaponId] = group;
     return group;
@@ -440,11 +452,35 @@ export class Player {
     Object.entries(this.weaponMeshes).forEach(([id, mesh]) => {
       mesh.visible = id === weaponId;
       if (id === weaponId) {
-        const yOff = mesh.userData.muzzleY ?? 0.06;
-        this.muzzleTip.position.set(0, yOff, mesh.userData.muzzleZ);
-        this.muzzleFlash.position.copy(this.muzzleTip.position);
+        this.placeMuzzle(mesh, id);
       }
     });
+  }
+
+  // muzzle point (flash / tracer origin) in gun-socket space: model muzzle - palm offset, pushed out by the suppressor
+  placeMuzzle(mesh, id = this.activeWeapon) {
+    const h = mesh.userData.hold || [0, 0, 0];
+    const inf = weaponInfo(id);
+    const sil = this.silenced?.[id] ? inf?.silencerLen || 0 : 0;
+    const yOff = (mesh.userData.muzzleY ?? 0.06) - h[1];
+    this.muzzleTip.position.set(-h[0], yOff, mesh.userData.muzzleZ - h[2] - sil);
+    this.muzzleFlash.position.copy(this.muzzleTip.position);
+  }
+
+  isSilenced(id = this.activeWeapon) { return !!this.silenced?.[id]; }
+
+  // J: screw the suppressor on / off. Returns { changed, on, reason }
+  toggleSilencer() {
+    const id = this.activeWeapon;
+    const def = WEAPON_DEFS[id];
+    const mesh = this.weaponMeshes[id];
+    if (!def?.isGun || !def.silencer || !mesh) return { changed: false, on: false, reason: "unsupported" };
+    if (this.reloadT > 0) return { changed: false, on: this.isSilenced(id), reason: "busy" };
+    const on = !this.silenced[id];
+    this.silenced[id] = on;
+    setWeaponSilencer(mesh, on);
+    this.placeMuzzle(mesh, id);
+    return { changed: true, on };
   }
 
   // sights: K cycles through the optics this gun can carry (iron / red dot / scope)
@@ -519,8 +555,10 @@ export class Player {
     if (!this.infiniteAmmo && total - loaded <= 0) return false;
     if (loaded >= size && !force) return false;
     const missing = size - loaded;
-    this.reloadDur = id === "shotgun" ? 0.9 + 0.4 * Math.min(missing, 6) : dur;
+    this.reloadMissing = missing;
+    this.reloadDur = id === "shotgun" ? 1.2 + 0.52 * Math.min(missing, 6) : dur;
     this.reloadT = this.reloadDur;
+    this._dropped = false; this._brassed = false; this._rlSnd = 0;
     this.pumpTimer = 0;
     this.boltTimer = 0;
     return true;
@@ -572,13 +610,14 @@ export class Player {
     this.muzzleLight.color.setHex(fx?.color || 0xffaa33);
 
     // small, sharp flash: size varies a little shot to shot so full-auto fire flickers instead of pulsing
-    const s = (0.62 + recoilAmount * 0.9) * fScale * (0.85 + Math.random() * 0.3);
+    const sil = this.isSilenced(def.id);
+    const s = (0.62 + recoilAmount * 0.9) * fScale * (0.85 + Math.random() * 0.3) * (sil ? 0.28 : 1);
     this.muzzleFlash.scale.set(
       s,
       s,
       s * (def.id === "sniper" || def.id === "rpg" ? 1.5 : 1.1),
     );
-    this.muzzleLight.intensity = 9 * fScale * (this.fpView && this.fpView.active ? 0.3 : 1);
+    this.muzzleLight.intensity = 9 * fScale * (this.fpView && this.fpView.active ? 0.3 : 1) * (sil ? 0.15 : 1);
     if (this.muzzleLight.parent !== this.gunSocket) this.getMuzzleWorldPosition(this.muzzleLight.position);
 
     if (this.activeWeapon === "shotgun") {
@@ -1185,6 +1224,7 @@ export class Player {
       }
     }
 
+    this._pumpWave = pumpWave;
     let boltWave = 0;
     if (this.boltTimer > 0) {
       this.boltTimer = Math.max(0, this.boltTimer - delta);
@@ -1336,7 +1376,90 @@ export class Player {
         boltWave * 0.12,
       );
     }
-    if (this.reloadT > 0) this.applyReloadPose(weapon, 1 - this.reloadT / this.reloadDur, r);
+    this._boltWaveNow = boltWave;
+    this.applyGunIK(weapon, r);
+  }
+
+  // Both hands on the gun: the firing hand holds the grip (the model is offset by its palm point), the supporting hand is
+  // solved with 2-bone IK onto the gun's forend / support grip. While reloading, both arms bring the gun in toward the chest and
+  // the supporting hand pulls the magazine, fetches a spare from the belt, seats it and racks the action (see ReloadAnim.js).
+  applyGunIK(weapon, r) {
+    const id = this.activeWeapon;
+    const def = WEAPON_DEFS[id];
+    const info = def?.isGun ? weaponInfo(id) : null;
+    const mesh = this.weaponMeshes[id];
+    if (!info || !mesh || !info.L) {
+      if (this.reloadT > 0) this.applyReloadPose(weapon, 1 - this.reloadT / this.reloadDur, r);
+      return;
+    }
+    const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const reloading = this.reloadT > 0;
+    const p = reloading ? 1 - this.reloadT / this.reloadDur : -1;
+    const o = reloading ? evalReload(info, p, this.reloadMissing || 1) : null;
+    const ik = !!(o && o.has && o.handW > 0);
+    if (reloading && !ik) { this.applyReloadPose(weapon, p, r); }
+    if (reloading && o && o.has) applyReloadParts(mesh, info, o);
+    else {
+      resetReloadParts(mesh);
+      if (id === "shotgun") { const pm = mesh.getObjectByName("pump"); if (pm) pm.position.z = (this._pumpWave || 0) * 0.07; }
+      if (id === "sniper") { const bm = mesh.getObjectByName("bolt"); if (bm) bm.position.z = (this._boltWaveNow || 0) * 0.07; }
+    }
+    if (!reloading) { this._dropped = false; this._brassed = false; }
+
+    const wB = ik ? sm(0.0, 0.1, p) * (1 - sm(0.93, 1.0, p)) : 0; // how far the reload stance replaces the aiming stance
+    this.mesh.updateMatrixWorld(true);
+    const sp = r.spine;
+    if (wB > 0.001) {
+      // right hand pulls the gun in toward the chest, gun rolled / raised so the mag well faces the other hand
+      _rhT.set(0.14, 0.2, -0.36);
+      solveArm(r, 1, _rhT);
+      r.rightArm.quaternion.slerp(IKOut.q, wB);
+      r.rElbow.rotation.x = THREE.MathUtils.lerp(r.rElbow.rotation.x, IKOut.flex, wB);
+      this.mesh.updateMatrixWorld(true);
+      sp.getWorldQuaternion(_qs);
+      _qg.setFromEuler(_eg.set(0.5, 0, -0.38)).premultiply(_qs);
+      this.gunSocket.parent.getWorldQuaternion(_qp);
+      _qt.copy(_qp).invert().multiply(_qg);
+      this.gunSocket.quaternion.slerp(_qt, wB);
+      this.gunSocket.updateMatrixWorld(true);
+    }
+    // supporting hand target (gun space -> spine space)
+    let hx, hy, hz;
+    if (ik) { hx = o.hand[0]; hy = o.hand[1]; hz = o.hand[2]; }
+    else {
+      hx = info.L[0]; hy = info.L[1]; hz = info.L[2];
+      if (id === "shotgun") hz += (this._pumpWave || 0) * 0.07;
+    }
+    mesh.updateMatrixWorld(true);
+    _lt.set(hx, hy, hz);
+    mesh.localToWorld(_lt);
+    sp.worldToLocal(_lt);
+    solveArm(r, -1, _lt);
+    r.leftArm.quaternion.copy(IKOut.q);
+    r.lElbow.rotation.x = IKOut.flex;
+
+    // things falling out of the gun, and their sounds
+    if (reloading && o && o.has) {
+      if (o.drop && !this._dropped) {
+        this._dropped = true;
+        const cyl = mesh.getObjectByName("cyl");
+        if (!ReloadFX.fpActive) {
+          const mg = mesh.getObjectByName("mag");
+          if (mg && info.reload.type === "mag") dropPart(mg, this.scene);
+          if (cyl) { cyl.getWorldPosition(_lt); dropBrass(_lt, 6); }
+        }
+      }
+      const marks = info.reload.type === "mag" ? [0.3, 0.75, 0.92] : info.reload.type === "revolver" ? [0.26, 0.38, 0.76, 0.9] : info.reload.type === "shell" ? [] : [];
+      const names = info.reload.type === "mag" ? ["magout", "magin", "rack"] : ["cylopen", "brass", "speedin", "cylclose"];
+      while (this._rlSnd < marks.length && p >= marks[this._rlSnd]) { this.onReloadSound?.(names[this._rlSnd], id); this._rlSnd++; }
+      if (info.reload.type === "shell") {
+        const n = Math.max(1, Math.min(6, this.reloadMissing || 1)), w = 0.8 / n;
+        const k = Math.floor((p - 0.06) / w + 0.0001);
+        if (k >= 0 && k < n && (p - 0.06 - k * w) / w > 0.8 && (this._shellK ?? -1) < k) { this._shellK = k; this.onReloadSound?.("shell", id); }
+        if (p > 0.93 && !this._pumped) { this._pumped = true; this.onReloadSound?.("pump", id); }
+        if (p < 0.05) { this._shellK = -1; this._pumped = false; }
+      }
+    }
   }
 
   // Per-weapon reload choreography (p = 0..1). Layers on top of the held pose.
@@ -1485,6 +1608,7 @@ export class Player {
       onMeleeImpact = null,
     } = {},
   ) {
+    updateDrops(delta);
     if (getMeleeTargets) this.fallbackGetTargets = getMeleeTargets;
     if (onMeleeImpact) this.fallbackOnMeleeImpact = onMeleeImpact;
 

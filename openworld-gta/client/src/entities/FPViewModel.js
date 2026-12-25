@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { getFlashGeometry, makeFlashMaterial } from "./MuzzleFX";
-import { buildWeaponMesh, setWeaponOptic, WEAPON_DEFS } from "./WeaponDefs";
+import { buildWeaponMesh, setWeaponOptic, setWeaponSilencer, WEAPON_DEFS } from "./WeaponDefs";
+import { evalReload, applyReloadParts, resetReloadParts, dropPart, dropBrass, ReloadFX } from "./ReloadAnim";
 
 // First-person weapon view model: the gun + both forearms drawn in front of the camera.
 // Hip fire holds the gun low on the right; holding RMB brings the CURRENT sight to the eye:
@@ -17,6 +18,7 @@ const MAT = {
   flash: makeFlashMaterial(0xffdd88),
 };
 const GEO = { box: new THREE.BoxGeometry(1, 1, 1), flash: getFlashGeometry() };
+const _wp = new THREE.Vector3();
 
 function part(geo, mat, sx, sy, sz, x, y, z) {
   const m = new THREE.Mesh(geo, mat);
@@ -54,8 +56,10 @@ export class FPViewModel {
     const holder = new THREE.Group();
     holder.add(group);
     // forearms: hand + wrist + sleeve, reaching back out of the bottom of the screen
-    const arm = (h, side, pistolSupport) => {
+    const arms = {};
+    const arm = (h, side, pistolSupport, key) => {
       const a = new THREE.Group();
+      arms[key] = { a, home: [h[0], h[1], h[2]] };
       a.position.set(h[0], h[1], h[2]);
       a.add(part(GEO.box, MAT.skin, 0.05, 0.062, 0.085, 0, -0.004, 0.0));
       a.add(part(GEO.box, MAT.skin, 0.018, 0.02, 0.05, side * 0.026, 0.012, -0.02)); // thumb
@@ -67,8 +71,8 @@ export class FPViewModel {
       a.add(fore);
       holder.add(a);
     };
-    arm(info.R, -1, false);
-    arm(info.L, info.twoHandPistol ? -0.4 : 1, !!info.twoHandPistol);
+    arm(info.R, -1, false, 'R');
+    arm(info.L, info.twoHandPistol ? -0.4 : 1, !!info.twoHandPistol, 'L');
     const muzzle = new THREE.Object3D();
     muzzle.position.set(0, info.muzzle[0], info.muzzle[1]);
     holder.add(muzzle);
@@ -78,7 +82,7 @@ export class FPViewModel {
     holder.traverse((o) => { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; });
     holder.visible = false;
     this.rig.add(holder);
-    this.models[id] = { holder, gun: group, muzzle, flash, info, optic: null };
+    this.models[id] = { holder, gun: group, muzzle, flash, info, optic: null, arms, sil: false, dropped: false };
   }
 
   _buildOverlay() {
@@ -115,6 +119,7 @@ export class FPViewModel {
     const m = ctx.active ? this.models[ctx.weaponId] : null;
     this.active = !!m;
     if (!m) {
+      ReloadFX.fpActive = false;
       if (this.root.visible) this.root.visible = false;
       if (this.current) { this.current.holder.visible = false; this.current = null; }
       this._setScoped(false);
@@ -130,6 +135,14 @@ export class FPViewModel {
     }
     const optic = ctx.optic || "iron";
     if (m.optic !== optic) { setWeaponOptic(m.gun, optic); m.optic = optic; }
+    // suppressor on / off (J) moves the muzzle out
+    const sil = !!ctx.silenced && !!m.info.canSilence;
+    if (m.sil !== sil) {
+      m.sil = sil;
+      setWeaponSilencer(m.gun, sil);
+      m.muzzle.position.set(0, m.info.muzzle[0], m.info.muzzle[1] - (sil ? m.info.silencerLen || 0 : 0));
+    }
+    ReloadFX.fpActive = true;
     this.optic = optic;
     const S = this._sight(m, optic);
     this.sightKind = S.kind;
@@ -156,10 +169,35 @@ export class FPViewModel {
     z += this.kick * 0.055;
     let rx = this.kick * 0.16 + this.swayY * 1.5, rz = Math.sin(this.bobPh) * 0.02 * bobAmt + (1 - a) * 0.04;
     const ry = this.swayX * 2.2;
+    let ro = null;
     if (ctx.reloadProgress >= 0) {
+      ro = evalReload(m.info, ctx.reloadProgress, ctx.reloadMissing || 1);
+      // the gun tips toward the camera so the magazine well faces the supporting hand
       const r = Math.sin(Math.min(1, ctx.reloadProgress) * Math.PI);
-      y -= r * 0.12; rx -= r * 0.5; rz += r * 0.55; x += r * 0.03;
+      const k = Math.min(1, r * 1.6);
+      y += k * 0.11; z += k * 0.05; rx += k * 0.62; rz += k * 0.3; x += k * (-0.02 - x * 0.7);
     }
+    // gun parts + the supporting hand follow the reload script
+    if (ro && ro.has) {
+      applyReloadParts(m.gun, m.info, ro);
+      m.reloadOn = true;
+      const L = m.arms.L;
+      if (ro.handW > 0) L.a.position.set(ro.hand[0], ro.hand[1], ro.hand[2]);
+      if (ro.drop && !m.dropped) {
+        m.dropped = true;
+        const mg = m.gun.getObjectByName('mag');
+        if (mg && m.info.reload.type === 'mag') dropPart(mg, null, [0.2, -0.6, 0.4]);
+        const cyl = m.gun.getObjectByName('cyl');
+        if (cyl) { cyl.getWorldPosition(_wp); dropBrass(_wp, 6); }
+      }
+    } else if (m.reloadOn) {
+      resetReloadParts(m.gun);
+      m.reloadOn = false;
+      m.dropped = false;
+      const L = m.arms.L;
+      L.a.position.set(L.home[0], L.home[1], L.home[2]);
+    }
+    if (!ro) m.dropped = false;
     this.rig.position.set(x, y, z);
     this.rig.rotation.set(rx, ry, rz);
 

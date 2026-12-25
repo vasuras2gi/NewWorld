@@ -99,6 +99,7 @@ export class GameEngine {
     this.air = new AirTraffic(this.scene, this.chunkManager.roadNetwork);
     this.car = new Car(this.scene);
     this.player = new Player(this.scene);
+    this.player.onReloadSound = (n, id) => this.audio?.reloadSfx?.(n, id);
     this.fpView = new FPViewModel(this.scene);
     this.player.fpView = this.fpView;
 
@@ -302,7 +303,7 @@ export class GameEngine {
     this.weapons = new WeaponSystem(this.scene, this.camera);
     {
       const w = this.weapons, muzzle = w.emitWeaponMuzzleFX.bind(w), burst = w.spawnBurst.bind(w), blood = w.spawnBlood.bind(w);
-      w.emitWeaponMuzzleFX = (def, o, f) => { if (def?.muzzleFX) this.audio?.gunshot(def.id); return muzzle(def, o, f); };
+      w.emitWeaponMuzzleFX = (def, o, f) => { if (def?.muzzleFX) this.audio?.gunshot(def.id, null, !!w.silencedNow); return muzzle(def, o, f); };
       w.spawnBurst = (x, y, z, n) => {
         const p = { x, y, z };
         if (n >= 20) this.audio?.explosion(Math.min(1.4, n / 28), p);
@@ -369,6 +370,7 @@ export class GameEngine {
     this.pickups.spawn({ x: 6.5, z: 27 }, "rpg");
     this.pickups.spawn({ x: 0, z: 25 }, "flamethrower");
     this.pickups.spawn({ x: -3.5, z: 21 }, "mauser");
+    this.pickups.spawn({ x: -1.5, z: 21 }, "glock");
     this.pickups.spawn({ x: 3.5, z: 21 }, "revolver");
     this.pickups.spawn({ x: -6.5, z: 19 }, "tommy");
     this.pickups.spawn({ x: 6.5, z: 19 }, "ak47");
@@ -2316,6 +2318,17 @@ export class GameEngine {
         st.toggle();
         if (!st.open) document.exitPointerLock?.();
       }
+      else if (e.code === "Semicolon" && !e.repeat && this.mode === "foot") {
+        // ;  screw the suppressor on / off (pistols, SMG, rifles, sniper)
+        const def = this.player.getActiveWeaponDef();
+        if (!def.isGun) return;
+        const r = this.player.toggleSilencer();
+        if (r.changed) {
+          this.showToast(r.on ? `${def.name}: SILENCER ATTACHED` : `${def.name}: SILENCER REMOVED`);
+          this.audio?.reloadSfx?.(r.on ? "silencer" : "silencer", def.id);
+        } else if (r.reason === "busy") this.showToast("FINISH RELOADING FIRST");
+        else this.showToast(`${def.name} CANNOT TAKE A SILENCER`);
+      }
       else if ((e.code === "KeyI" || e.code === "KeyL") && !e.repeat && this.mode === "foot") {
         // I: attach / remove the SCOPE   L: attach / remove the RED DOT   (the gun falls back to its iron sights)
         const def = this.player.getActiveWeaponDef();
@@ -3469,6 +3482,8 @@ export class GameEngine {
           dx, dy,
           moveSpeed: pl.isGrounded ? Math.hypot(pdx, pdz) / Math.max(1e-3, delta) : 0,
           reloadProgress: pl.reloadT > 0 ? 1 - pl.reloadT / (pl.reloadDur || 1) : -1,
+          reloadMissing: pl.reloadMissing || 1,
+          silenced: pl.isSilenced(wDef.id),
           shot,
           recoil: wDef.recoil,
           flashVisible: pl.muzzleFlash.visible,

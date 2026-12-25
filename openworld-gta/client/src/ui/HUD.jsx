@@ -20,7 +20,7 @@ const AnimationStudio = IS_TOUCH ? null : lazy(() => import("./AnimationStudio.j
 const BTN = { padding: "3px 9px", background: "rgba(15,23,42,0.72)", color: "#e2e8f0", border: "1px solid rgba(148,163,184,0.35)", borderRadius: 999, cursor: "pointer", fontSize: 11, fontFamily: "system-ui, sans-serif", backdropFilter: "blur(4px)" };
 const HELP = [
   ["ON FOOT", [["W A S D", "Move"], ["Shift", "Sprint"], ["Space", "Jump"], ["C", "Crouch / slide"], ["X", "Roll"], ["Q", "Take cover"], ["E", "Pick up"], ["F", "Enter / steal car"]]],
-  ["COMBAT", [["LMB", "Shoot / punch"], ["RMB", "Aim / kick"], ["V", "Melee"], ["Z", "Guard"], ["1 - 0", "Weapons (press again for more)"], ["H", "Sword"], ["I", "Scope on / off"], ["L", "Red dot on / off"]]],
+  ["COMBAT", [["LMB", "Shoot / punch"], ["RMB", "Aim / kick"], ["V", "Melee"], ["Z", "Guard"], ["1 - 0", "Weapons (press again for more)"], ["H", "Sword"], ["I", "Scope on / off"], ["L", "Red dot on / off"], [";", "Silencer on / off"], ["R", "Reload"]]],
   ["PARKOUR", [["Run at wall", "Vault / climb"], ["Jump at ledge", "Grab"], ["Jump x2", "Flip"], ["Sprint + C", "Slide"], ["Sprint-jump by wall", "Wall-run"], ["Jump + Back", "Wall kick"]]],
   ["WORLD", [["M", "Map"], ["J", "Business"], ["P", "Empire"], ["Y", "Rob"], ["U", "Crew"], ["Tab", "1st / 3rd person"], ["`", "Online (gang world)"], ["/", "Cheats"]]],
 ];
@@ -292,7 +292,7 @@ export default function HUD() {
             <>
               <div style={{ fontSize: "14px", fontWeight: "bold", color: "#38bdf8" }}>{weaponName}</div>
               <div style={{ fontSize: "12px", color: "#ddd", marginTop: 2 }}>
-                {weaponName === "FREE HANDS" ? "LMB: Punch | RMB: Kick | In air: RMB Flying Kick · Shift Dash · C Slam | , . ' : style gestures" : (weaponName === "KATANA" || weaponName === "BLADE OF THE GODS") ? "LMB: Slash combo | RMB: Heavy | Hold RMB: Slam | Z: Parry | H: Swap" : `AMMO: ${ammo} | R: Reload | I: Scope | L: Red dot | V: Melee`}
+                {weaponName === "FREE HANDS" ? "LMB: Punch | RMB: Kick | In air: RMB Flying Kick · Shift Dash · C Slam | , . ' : style gestures" : (weaponName === "KATANA" || weaponName === "BLADE OF THE GODS") ? "LMB: Slash combo | RMB: Heavy | Hold RMB: Slam | Z: Parry | H: Swap" : `AMMO: ${ammo} | R: Reload | I: Scope | L: Red dot | ; Silencer | V: Melee`}
               </div>
             </>
           )}

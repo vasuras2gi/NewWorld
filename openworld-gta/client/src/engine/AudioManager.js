@@ -689,8 +689,11 @@ export class AudioManager {
     return b;
   }
 
-  gunshot(kind = "pistol", pos = null) {
+  // silenced = suppressor fitted: a dull muffled "pfft" with the crack of the bullet still audible for supersonic guns
+  gunshot(kind = "pistol", pos = null, silenced = false) {
     if (!this.ctx) return;
+    const glock = kind === "glock";
+    if (glock) kind = "pistol";
     if (kind === "rpg") return this.rocket(pos);
     if (kind === "flamethrower") {
       const v = this._voice(pos, { vol: 0.5, wet: 0.2 });
@@ -700,12 +703,16 @@ export class AudioManager {
     const bufs = this._gunBufs?.[AudioManager.GUN_SYNTH[kind] ? kind : "pistol"];
     if (bufs) {
       const G = AudioManager.GUNS[kind] || AudioManager.GUNS.rifle;
-      const v = this._voice(pos, { vol: pos ? 0.85 : 1.25, wet: G.wet * (pos ? 1 : 0.7), maxDist: 600 });
+      const v = this._voice(pos, { vol: (pos ? 0.85 : 1.25) * (silenced ? 0.2 : 1), wet: G.wet * (pos ? 1 : 0.7) * (silenced ? 0.25 : 1), maxDist: silenced ? 90 : 600 });
       if (!v) return;
       const src = this.ctx.createBufferSource();
       src.buffer = bufs[(Math.random() * bufs.length) | 0];
-      src.playbackRate.value = 0.96 + Math.random() * 0.08;
-      src.connect(v.out);
+      src.playbackRate.value = (0.96 + Math.random() * 0.08) * (glock ? 1.07 : 1) * (silenced ? 0.82 : 1);
+      if (silenced) {
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = "lowpass"; lp.frequency.value = 1500; lp.Q.value = 0.5;
+        src.connect(lp); lp.connect(v.out);
+      } else src.connect(v.out);
       src.start(v.when);
       if (!pos) this._gunMech(v, v.when, kind, G);
       return;
@@ -733,6 +740,26 @@ export class AudioManager {
       }
       if (G.casing && Math.random() < 0.8) this._casing(t + 0.34 + Math.random() * 0.2);
     }
+  }
+
+  // reload / handling sounds: metal clacks made of short resonant noise bursts
+  reloadSfx(name, kind = "pistol") {
+    if (!this.ctx) return;
+    const v = this._voice(null, { vol: 0.55, wet: 0.05 });
+    if (!v) return;
+    const t = v.when;
+    const click = (dt, f, g, q = 5, d = 0.02) => this._noise(v, t + dt, d, g, { type: "bandpass", f, q, attack: 0.0006 });
+    const thud = (dt, f, g, d = 0.05) => this._noise(v, t + dt, d, g, { type: "lowpass", f, q: 0.7, attack: 0.002, pink: true });
+    if (name === "magout") { click(0, 2400, 0.5); click(0.04, 1500, 0.35, 3, 0.03); }
+    else if (name === "magin") { click(0, 1900, 0.55, 4, 0.03); thud(0.02, 480, 0.55); click(0.07, 3200, 0.3); }
+    else if (name === "rack") { click(0, 3000, 0.5, 3); click(0.07, 2200, 0.65, 3, 0.03); thud(0.075, 600, 0.4); }
+    else if (name === "cylopen") { click(0, 2600, 0.45); click(0.05, 1800, 0.4, 4, 0.04); }
+    else if (name === "cylclose") { click(0, 2000, 0.55, 4, 0.03); thud(0.01, 520, 0.5); }
+    else if (name === "brass") { this._casing(t + 0.03); this._casing(t + 0.12); }
+    else if (name === "speedin") { click(0, 2300, 0.45); thud(0.03, 600, 0.4); }
+    else if (name === "shell") { click(0, 1700, 0.5, 4, 0.03); thud(0.02, 560, 0.35, 0.04); click(0.06, 2900, 0.3); }
+    else if (name === "pump") { click(0, 1500, 0.6, 2.5, 0.06); thud(0.01, 650, 0.5); click(0.14, 2100, 0.65, 2.5, 0.05); thud(0.145, 700, 0.45); }
+    else if (name === "silencer") { click(0, 1400, 0.45, 3, 0.05); click(0.07, 2200, 0.4, 5, 0.03); thud(0.04, 400, 0.4); }
   }
 
   // the player's own weapon: action cycling right after the blast, pump / bolt work, brass on the floor

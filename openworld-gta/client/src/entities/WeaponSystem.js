@@ -209,8 +209,9 @@ export class WeaponSystem {
 
   // Weapon-Specific Muzzle Particle Signature (Sparks + Gun Smoke + Brass Shells + RPG Backblast!)
   emitWeaponMuzzleFX(def, origin, forwardDir) {
-    const fx = def.muzzleFX;
+    let fx = def.muzzleFX;
     if (!fx) return;
+    if (this.silencedNow) fx = { ...fx, count: Math.max(2, Math.round(fx.count * 0.25)), speed: fx.speed * 0.5, smoke: Math.max(1, fx.smoke), flashScale: fx.flashScale * 0.3 };
 
     this.rightVec.crossVectors(forwardDir, this.upVec).normalize();
 
@@ -423,6 +424,7 @@ export class WeaponSystem {
     this.camera.getWorldDirection(this.baseDir);
 
     // Emit custom muzzle particles (flames, smoke, brass shells, RPG backblast!)
+    this.silencedNow = player.isSilenced ? player.isSilenced(def.id) : false;
     this.emitWeaponMuzzleFX(def, this.muzzlePos, this.baseDir);
 
     // ==================== 1. RPG-7 ROCKET PROJECTILE ====================

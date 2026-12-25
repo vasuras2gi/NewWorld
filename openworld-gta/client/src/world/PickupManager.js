@@ -32,7 +32,7 @@ export class PickupManager {
     group.position.set(pos.x, gy, pos.z);
 
     const { group: model } = buildWeaponMesh(weaponId);
-    const scale = ['pistol', 'smg', 'mauser', 'revolver'].includes(weaponId) ? 1.85 : 1.35;
+    const scale = ['pistol', 'glock', 'smg', 'mauser', 'revolver'].includes(weaponId) ? 1.85 : 1.35;
     model.scale.setScalar(scale);
     model.position.y = 0.72;
     group.add(model);
