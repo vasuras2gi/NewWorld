@@ -231,15 +231,16 @@ export function buildMetro(rn) {
     // escalator ramps down to the street at both ends + entrance kiosks
     const rampLen = Math.max(34, (y + 0.6 - getTerrainHeight(a.x, a.z)) / 0.26);
     for (const endSign of [-1, 1]) for (const sd of [-1, 1]) {
-      const along0 = endSign * (STA_LEN / 2 + 0.5), along1 = endSign * (STA_LEN / 2 + rampLen);
-      const off = sd * (STA_W / 2 - 1.6);
-      const p0 = at(along0, off, 0.6), P1X = a.x + a.tx * along1 + a.nx * off, P1Z = a.z + a.tz * along1 + a.nz * off;
+      // stairs leave the platform sideways (perpendicular to the track) so they never run along / over the street
+      const along0 = endSign * (STA_LEN / 2 - 9), along1 = along0;
+      const off = sd * (STA_W / 2 - 0.4);
+      const p0 = at(along0, off, 0.6), P1X = p0x(along1, sd, rampLen, a), P1Z = p0z(along1, sd, rampLen, a);
       // the foot of the escalator (and its kiosk) must never land on a carriageway: swing the ramp sideways until it is clear
       const roadHit = (x, z, pad) => { for (const q of rn.collisionSamples) if (!q.metro && Math.hypot(q.x - x, q.z - z) < q.r + pad) return true; return false; };
       const bx = P1X, bz = P1Z;
-      const baseDx = bx - p0[0], baseDz = bz - p0[2], baseL = Math.hypot(baseDx, baseDz), baseA = Math.atan2(baseDx, baseDz);
+      const baseL = rampLen, baseA = Math.atan2(a.nx * sd, a.nz * sd);
       let pickA = baseA, pickL = baseL;
-      outer: for (const dL of [0, -8, -14, 10]) for (const dA of [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05, 1.5, -1.5]) {
+      outer: for (const dL of [0, -8, 10, -14]) for (const dA of [0, 0.3, -0.3, 0.6, -0.6]) {
         const LL = baseL + dL, AA = baseA + dA;
         let bad = false;
         for (let f = 0.25; f <= 1.0001 && !bad; f += 0.125) {
@@ -261,6 +262,12 @@ export function buildMetro(rn) {
       for (const e of [-1, 1]) S.push({ geo: box, color: 0xcbd5e1, pos: [mx + nxr * e * 1.7, my + 0.55, mz + nzr * e * 1.7], rot: [rp, ry, 0], scale: [0.2, 1.1, L] });
       for (const e of [-1, 1]) Gp.push({ geo: box, color: line, pos: [mx + nxr * e * 1.85, my + 0.2, mz + nzr * e * 1.85], rot: [rp, ry, 0], scale: [0.08, 0.14, L] });
       rn.addDeckSegment(mx, mz, ry, 1.5, 1.8, L * 0.5, p0[1], g1);
+      for (let f = 0.12; f < 0.95; f += 0.14) { // support legs
+        const lx = p0[0] + Math.sin(ry) * L * f, lz = p0[2] + Math.cos(ry) * L * f, ly = p0[1] + (g1 - p0[1]) * f - 0.5, gy = getTerrainHeight(lx, lz);
+        if (ly - gy < 1.2) continue;
+        S.push({ geo: box, color: 0x94a3b8, pos: [lx, (ly + gy) / 2, lz], rot: [0, ry, 0], scale: [3.0, ly - gy, 0.7] });
+        rn.addWallCollider(lx, lz, ry, 1.5, 0.35, gy - 0.2, ly);
+      }
       rn.addWallCollider(mx + nxr * 1.75, mz + nzr * 1.75, ry, 0.15, L * 0.5, Math.min(p0[1], g1) - 0.4, Math.max(p0[1], g1) + 1.1);
       rn.addWallCollider(mx - nxr * 1.75, mz - nzr * 1.75, ry, 0.15, L * 0.5, Math.min(p0[1], g1) - 0.4, Math.max(p0[1], g1) + 1.1);
       // entrance kiosk at the foot
@@ -284,6 +291,10 @@ export function buildMetro(rn) {
 }
 
 // ------------------------------------------------------------------ trains
+// foot-of-ramp helpers (perpendicular to the track, starting at the platform edge)
+function p0x(along, sd, len, a) { return a.x + a.tx * along + a.nx * sd * (STA_W / 2 - 0.4) + a.nx * sd * len; }
+function p0z(along, sd, len, a) { return a.z + a.tz * along + a.nz * sd * (STA_W / 2 - 0.4) + a.nz * sd * len; }
+
 export class MetroTrains {
   constructor(scene, rn) {
     this.rn = rn;
