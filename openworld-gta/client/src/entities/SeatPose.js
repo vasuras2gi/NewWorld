@@ -1,10 +1,10 @@
 // Seated driving pose for the real character rigs (player + NPC drivers).
 // hip height / scale per vehicle so the body fits under the roof.
 export function seatSpec(type, liftY = 0) {
-  if (type === 'sports') return { x: -0.45, y: 0.46, z: 0.45, s: 0.7 };
-  if (type === 'suv') return { x: -0.45, y: 0.72, z: 0.4, s: 0.84 };
-  if (type === 'monster') return { x: -0.45, y: 0.72 + liftY, z: 0.4, s: 0.84 };
-  return { x: -0.45, y: 0.6, z: 0.45, s: 0.8 };
+  if (type === 'sports') return { x: -0.45, y: 0.56, z: 0.45, s: 0.7 };
+  if (type === 'suv') return { x: -0.45, y: 0.78, z: 0.4, s: 0.84 };
+  if (type === 'monster') return { x: -0.45, y: 0.78 + liftY, z: 0.4, s: 0.84 };
+  return { x: -0.45, y: 0.66, z: 0.45, s: 0.8 };
 }
 
 // superbike riding pose: rig root at the bike's origin, hips on the seat, tucked over the tank,

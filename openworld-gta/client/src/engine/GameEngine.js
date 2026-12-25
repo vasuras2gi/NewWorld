@@ -26,7 +26,7 @@ import { PickupManager } from "../world/PickupManager";
 import { StudioGizmo } from "../animation/StudioGizmo";
 import { CharacterFactory } from "../entities/CharacterFactory";
 import { AnimationController, createEmptyPose } from "../animation/AnimationController";
-import { applyBikePose } from "../entities/SeatPose";
+import { applyBikePose, applySeatPose, seatSpec } from "../entities/SeatPose";
 import { animLibrary } from "../animation/AnimationClips";
 import { WeatherSystem } from "../world/WeatherSystem";
 import { CheatManager } from "./CheatManager";
@@ -145,6 +145,7 @@ export class GameEngine {
     this.weather = new WeatherSystem(this.scene, this.chunkManager);
     this.vehicleFX = new VehicleFX(this.scene);
     this.carjackSeq = null;
+    this.victims = []; // carjacked drivers: thrown out, ragdoll, get up and run
 
     this.cheatToastTimer = null;
     this.showToast = (msg) => {
@@ -1886,10 +1887,14 @@ export class GameEngine {
             getSurfaceY(doorX, doorZ, target.carMesh.position.y),
             doorZ
           );
+          const drvGrp = target.kind !== "own" ? target.carMesh.userData?.driver : null;
+          const useRig = !!(drvGrp && drvGrp.userData?.rig);
           this.carjackSeq = {
             ...target,
+            useRig,
+            drvGrp,
             elapsed: 0,
-            duration: target.kind === "own" ? 0.45 : 0.92,
+            duration: target.kind === "own" ? 0.45 : useRig ? 2.35 : 0.92,
             doorPos,
             carHeading: h,
             pulledDriver: false,
@@ -2069,6 +2074,7 @@ export class GameEngine {
     if (!seq) return false;
     seq.elapsed += delta;
     if (seq.kind === "fall") return this.updateFallSequence(delta, seq);
+    if (seq.useRig) return this.updateCarjackPull(delta, seq);
     const t = Math.min(1, seq.elapsed / seq.duration);
 
     if (t < 0.35) {
@@ -2134,35 +2140,267 @@ export class GameEngine {
 
     this.player.anim.update(delta);
 
-    if (t >= 1) {
-      if (seq.kind === "traffic") {
-        const info = this.traffic.completeHijack(seq.ref);
-        this.car.mesh.position.copy(info.pos);
-        this.car.heading = info.heading;
-        this.car.mesh.rotation.y = info.heading;
-        this.car.swapVehicle(info.type, info.colorHex, info.hp, info.variant);
-      } else if (seq.kind === "police") {
-        const info = this.police.completeHijack(seq.ref);
-        this.car.mesh.position.copy(info.pos);
-        this.car.heading = info.heading;
-        this.car.mesh.rotation.y = info.heading;
-        this.car.swapVehicle(info.type, info.colorHex, info.hp);
-      }
-      this.car.setDoorOpen(false);
-      if (seq.kind === "own" && this.car.bikeDown) this.car.standBike();
-      this.mode = "car";
-      this.player.mesh.visible = this.car.isBike();
-      this.fpLookYaw = 0;
-      this.fpLookPitch = 0;
-      this.camYaw = this.car.heading;
-      this.camPitch = this.car.isAirVehicle() ? 0.24 : 0.32;
-      this.car.setFirstPersonView(
-        this.cameraMode === "first",
-        this.mirrorRT.texture
-      );
-      this.carjackSeq = null;
-    }
+    if (t >= 1) this.completeCarjack(seq);
     return true;
+  }
+
+  completeCarjack(seq) {
+    if (seq.kind === "traffic") {
+      const info = this.traffic.completeHijack(seq.ref);
+      this.car.mesh.position.copy(info.pos);
+      this.car.heading = info.heading;
+      this.car.mesh.rotation.y = info.heading;
+      this.car.swapVehicle(info.type, info.colorHex, info.hp, info.variant);
+      seq.ref.doorTarget = 0;
+    } else if (seq.kind === "police") {
+      const info = this.police.completeHijack(seq.ref);
+      this.car.mesh.position.copy(info.pos);
+      this.car.heading = info.heading;
+      this.car.mesh.rotation.y = info.heading;
+      this.car.swapVehicle(info.type, info.colorHex, info.hp);
+      seq.ref.doorTarget = 0;
+    }
+    this.car.setDoorOpen(false);
+    if (seq.kind === "own" && this.car.bikeDown) this.car.standBike();
+    this.mode = "car";
+    this.player.mesh.scale.setScalar(1);
+    this.player.mesh.visible = this.car.isBike();
+    this.fpLookYaw = 0;
+    this.fpLookPitch = 0;
+    this.camYaw = this.car.heading;
+    this.camPitch = this.car.isAirVehicle() ? 0.24 : 0.32;
+    this.car.setFirstPersonView(this.cameraMode === "first", this.mirrorRT.texture);
+    this.carjackSeq = null;
+  }
+
+  // blend the player's current pose toward the seated driving pose (w: 0..1)
+  _blendSeatPose(rig, w) {
+    const J = ["pelvis", "spine", "head", "leftLeg", "lKnee", "rightLeg", "rKnee", "leftArm", "lElbow", "rightArm", "rElbow"];
+    const cur = J.map((k) => [rig[k].rotation.x, rig[k].rotation.y, rig[k].rotation.z]);
+    const py = rig.pelvis.position.y, pz = rig.pelvis.position.z;
+    applySeatPose(rig, 0);
+    J.forEach((k, i) => {
+      const r = rig[k].rotation;
+      r.set(cur[i][0] + (r.x - cur[i][0]) * w, cur[i][1] + (r.y - cur[i][1]) * w, cur[i][2] + (r.z - cur[i][2]) * w);
+    });
+    rig.pelvis.position.y = py + (rig.pelvis.position.y - py) * w;
+    rig.pelvis.position.z = pz + (rig.pelvis.position.z - pz) * w;
+  }
+
+  // GTA-style carjack: open the door, grab the driver, haul him out through the doorway, throw him to the road
+  // (real ragdoll), step in, sit down and pull the door shut. The victim is the car's OWN seated driver.
+  updateCarjackPull(delta, seq) {
+    const P = this.player;
+    const e = seq.elapsed;
+    const cm = seq.carMesh;
+    const h = seq.carHeading;
+    const T_REACH = 0.35, T_PULL = 0.7, T_THROW = 1.25, T_SIT = 2.0, T_CLOSE = 1.95;
+    const out = new THREE.Vector3(seq.doorPos.x - cm.position.x, 0, seq.doorPos.z - cm.position.z).normalize();
+    const fwd = new THREE.Vector3(-Math.sin(h), 0, -Math.cos(h));
+    const ud = cm.userData || {};
+    const spec = seatSpec(ud.type || "sedan", ud.liftY || 0);
+    const setDoor = (v) => { seq.ref.doorTarget = v; };
+    cm.updateMatrixWorld(true);
+    const rig = seq.drvGrp.userData.rig;
+    const ease = (k) => { k = Math.min(1, Math.max(0, k)); return k * k * (3 - 2 * k); };
+
+    // ---- player ----
+    if (e < T_REACH) {
+      P.mesh.position.lerp(seq.doorPos, 1 - Math.exp(-14 * delta));
+      P.heading = h - Math.PI / 2;
+      P.mesh.rotation.y = P.heading;
+      P.anim.setBase("walk", 1.1);
+    } else if (e < T_THROW) {
+      P.mesh.position.x += (seq.doorPos.x - P.mesh.position.x) * (1 - Math.exp(-12 * delta));
+      P.mesh.position.z += (seq.doorPos.z - P.mesh.position.z) * (1 - Math.exp(-12 * delta));
+      P.heading = h - Math.PI / 2;
+      P.mesh.rotation.y = P.heading;
+      P.anim.setBase("idle", 1.0);
+    }
+
+    // door swings open as the player reaches for the handle
+    if (e >= 0.3 && e < T_CLOSE) setDoor(-1.18);
+    if (e >= T_CLOSE) setDoor(0);
+
+    // ---- victim ----
+    if (e >= T_REACH && !seq.reported) {
+      seq.reported = true;
+      this.police.reportCrime(seq.doorPos, seq.kind === "police" ? 130 : 35, seq.kind === "police" ? "cop" : "minor");
+    }
+    if (e >= T_REACH && e < T_PULL) {
+      // panicked: stares at the player, hands come up off the wheel
+      const k = ease((e - T_REACH) / (T_PULL - T_REACH));
+      rig.head.rotation.y = 0.9 * k;
+      rig.leftArm.rotation.x = 1.2 + 0.7 * k;
+      rig.rightArm.rotation.x = 1.2 + 0.7 * k;
+      rig.lElbow.rotation.x = 0.5 + 0.5 * k;
+      rig.rElbow.rotation.x = 0.5 + 0.5 * k;
+    }
+    if (e >= T_PULL && !seq.victim) {
+      // grabbed: the figure leaves the car's seat group and is moved by hand
+      rig.group.updateMatrixWorld(true);
+      this.scene.attach(rig.group);
+      seq.victim = {
+        rig, grp: seq.drvGrp, anim: new AnimationController(rig), state: "pull",
+        s0: rig.group.scale.x, start: rig.group.position.clone(), r: null, t: 0, yaw: h,
+        pelvisY0: rig.pelvis.position.y, car: cm,
+      };
+      const T = seq.doorPos.clone().addScaledVector(out, 0.75).addScaledVector(fwd, 0.85);
+      T.y = getSurfaceY(T.x, T.z, seq.doorPos.y);
+      seq.victim.target = T;
+      this.victims.push(seq.victim);
+    }
+    const V = seq.victim;
+    if (V && V.state === "pull") {
+      const k = Math.min(1, (e - T_PULL) / (T_THROW - T_PULL));
+      const q = ease(k);
+      const g = rig.group;
+      g.position.set(
+        THREE.MathUtils.lerp(V.start.x, V.target.x, q),
+        THREE.MathUtils.lerp(V.start.y, V.target.y, q) + Math.sin(Math.PI * k) * 0.14,
+        THREE.MathUtils.lerp(V.start.z, V.target.z, q)
+      );
+      g.scale.setScalar(THREE.MathUtils.lerp(V.s0, 1, q));
+      V.yaw = h + q * (Math.PI / 2);
+      g.rotation.set(0, V.yaw, Math.sin(Math.PI * k) * -0.45);
+      // seated -> dragged upright, flailing
+      rig.pelvis.position.y = THREE.MathUtils.lerp(V.pelvisY0, 0.84, q);
+      rig.leftLeg.rotation.x = THREE.MathUtils.lerp(1.45, 0.5, q);
+      rig.rightLeg.rotation.x = THREE.MathUtils.lerp(1.45, 0.3, q);
+      rig.lKnee.rotation.x = THREE.MathUtils.lerp(-1.35, -0.5, q);
+      rig.rKnee.rotation.x = THREE.MathUtils.lerp(-1.35, -0.2, q);
+      rig.leftLeg.rotation.z = -0.35 * Math.sin(Math.PI * k);
+      rig.rightLeg.rotation.z = 0.35 * Math.sin(Math.PI * k);
+      rig.leftArm.rotation.set(1.9 + Math.sin(e * 22) * 0.35, 0, -0.5);
+      rig.rightArm.rotation.set(1.9 + Math.cos(e * 22) * 0.35, 0, 0.5);
+      rig.lElbow.rotation.x = 0.6; rig.rElbow.rotation.x = 0.6;
+      rig.spine.rotation.x = -0.25 * Math.sin(Math.PI * k);
+      rig.head.rotation.y = 0.5 * (1 - q);
+      if (k >= 1) {
+        // thrown out: real physics ragdoll from this exact pose
+        g.updateMatrixWorld(true);
+        const spd = seq.kind === "police" ? 7.5 : 6.2;
+        V.r = this.ragdolls.spawn(
+          g.position, V.yaw,
+          { x: out.x * spd + fwd.x * 1.2, y: 3.6, z: out.z * spd + fwd.z * 1.2 },
+          {}, "torso", rig, { isLiveKnockdown: true, isUnconscious: false }
+        );
+        V.state = V.r ? "rag" : "getup";
+        V.t = 0; V.settle = 0;
+        V.angry = seq.kind === "police" ? true : !!seq.ref.driverHostile;
+        if (!V.r) { V.anim.setBase("idle", 1); }
+        P.anim.playAction("punch_cross");
+        this.camShake = Math.max(this.camShake, 0.18);
+      }
+    }
+
+    // ---- player steps in, sits down, door shuts ----
+    if (e >= T_THROW) {
+      const k = ease((e - T_THROW) / (T_SIT - T_THROW));
+      const seat = cm.localToWorld(new THREE.Vector3(spec.x, spec.y - 0.46 * spec.s, spec.z));
+      const sx = THREE.MathUtils.lerp(seq.doorPos.x, seat.x, k);
+      const sz = THREE.MathUtils.lerp(seq.doorPos.z, seat.z, k);
+      const sy = THREE.MathUtils.lerp(seq.doorPos.y, seat.y, ease((k - 0.35) / 0.65)) + Math.sin(Math.PI * Math.min(1, k * 1.2)) * 0.05;
+      P.mesh.position.set(sx, sy, sz);
+      P.heading = THREE.MathUtils.lerp(h - Math.PI / 2, h, ease((k - 0.25) / 0.6));
+      P.mesh.rotation.y = P.heading;
+      P.mesh.scale.setScalar(THREE.MathUtils.lerp(1, spec.s, ease((k - 0.3) / 0.7)));
+      P.anim.setBase(k < 0.4 ? "crouch_walk" : "idle", 1.0);
+    }
+
+    P.anim.update(delta);
+
+    // arm work AFTER the clip is applied
+    const R = P.rig;
+    if (e >= T_REACH && e < T_PULL) {
+      const k = ease((e - T_REACH) / (T_PULL - T_REACH));
+      R.rightArm.rotation.set(0.4 + 1.2 * k, -0.2 * k, 0.12);
+      R.rElbow.rotation.x = 1.0 - 0.75 * k;
+      R.leftArm.rotation.set(0.5, 0, -0.15);
+    } else if (e >= T_PULL && e < T_THROW) {
+      const k = ease((e - T_PULL) / (T_THROW - T_PULL));
+      R.rightArm.rotation.set(1.6 - 0.7 * k, -0.2, 0.12);
+      R.rElbow.rotation.x = 0.25 + 1.3 * k;
+      R.leftArm.rotation.set(1.3 - 0.5 * k, 0.3, -0.2);
+      R.lElbow.rotation.x = 0.6 + 0.6 * k;
+      R.spine.rotation.x += 0.1 * Math.sin(Math.PI * k);
+      R.spine.rotation.y += 0.35 * k;
+    }
+    if (e >= T_THROW) {
+      const k = ease((e - T_THROW) / (T_SIT - T_THROW));
+      this._blendSeatPose(R, ease((k - 0.45) / 0.55));
+    }
+
+    if (e >= seq.duration) this.completeCarjack(seq);
+    return true;
+  }
+
+  // victims of a carjack: ragdoll -> get up -> run off -> back into the (relocated) car
+  updateVictims(delta) {
+    if (!this.victims.length) return;
+    const pp = this.player.mesh.position;
+    for (let i = this.victims.length - 1; i >= 0; i--) {
+      const V = this.victims[i];
+      const rig = V.rig, g = rig.group;
+      V.t += delta;
+      let done = false;
+      if (V.state === "pull") {
+        // still being hauled: the carjack sequence owns the pose
+        if (!this.carjackSeq || this.carjackSeq.victim !== V) done = true;
+      } else if (V.state === "rag") {
+        const info = this.ragdolls.getRagdollPoseInfo(V.r);
+        if (!info || this.isWasted) { this.ragdolls.release(V.r); done = true; }
+        else {
+          this._vBuf = this._vBuf || createEmptyPose();
+          const gy = getSurfaceY(info.x, info.z, g.position.y);
+          g.position.set(info.x, gy, info.z);
+          g.rotation.set(0, V.yaw, 0);
+          this.ragdolls.extractRigPose(V.r, info.x, gy, info.z, V.yaw, this._vBuf);
+          V.anim.applyRagdollPose(this._vBuf, delta);
+          if (V.t > 0.5 && info.speed < 0.8) V.settle += delta; else V.settle = Math.max(0, V.settle - delta * 0.5);
+          if (V.settle > 0.5 || V.t > 3.4) {
+            this.ragdolls.extractRigPose(V.r, info.x, gy, info.z, info.yaw, this._vBuf);
+            this.ragdolls.release(V.r);
+            g.position.set(info.x, gy, info.z);
+            V.yaw = info.yaw;
+            g.rotation.set(0, V.yaw, 0);
+            V.anim.beginRagdollBlendOut(this._vBuf, 0.6);
+            V.anim.setBase("idle", 1);
+            V.state = "getup"; V.t = 0;
+          }
+        }
+      } else if (V.state === "getup") {
+        V.anim.setBase("idle", 1);
+        V.anim.update(delta);
+        if (V.t > 1.1) {
+          V.state = "flee"; V.t = 0;
+          V.yaw = Math.atan2(-(g.position.x - pp.x), -(g.position.z - pp.z)); // face away from the player
+        }
+      } else if (V.state === "flee") {
+        V.anim.setBase("run", 1);
+        const away = Math.atan2(-(g.position.x - pp.x), -(g.position.z - pp.z));
+        let d = away - V.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+        V.yaw += d * Math.min(1, delta * 4);
+        const sp = 6.2;
+        g.position.x += -Math.sin(V.yaw) * sp * delta;
+        g.position.z += -Math.cos(V.yaw) * sp * delta;
+        g.position.y = getSurfaceY(g.position.x, g.position.z, g.position.y);
+        g.rotation.set(0, V.yaw, 0);
+        V.anim.update(delta);
+        if (V.t > 4.5 || Math.hypot(g.position.x - pp.x, g.position.z - pp.z) > 45) done = true;
+      }
+      if (done) {
+        // back to his seat group (inside the car that was moved away), invisible to the player
+        g.parent?.remove(g);
+        V.grp.add(g);
+        g.position.set(0, -0.46, 0);
+        g.rotation.set(0, 0, 0);
+        g.scale.setScalar(1);
+        applySeatPose(rig, 0);
+        V.grp.visible = true;
+        this.victims.splice(i, 1);
+      }
+    }
   }
 
   // volumetric fog / god-ray parameters for the post pass: denser at sunrise & sunset, in rain and in fog weather
@@ -2702,6 +2940,7 @@ export class GameEngine {
     }
 
     this.handleModeToggle();
+    this.updateVictims(delta);
     const isHijacking = this.updateCarjackSequence(delta);
     const isFinisher = this.updateFinisherSequence(delta, rawDelta);
     const allCarMeshes = this.getAllCarMeshes();
