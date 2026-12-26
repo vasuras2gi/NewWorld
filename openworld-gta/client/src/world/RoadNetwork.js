@@ -48,13 +48,42 @@ function createAsphaltTexture(variant = 'avenue') {
     ctx.fillStyle = 'rgba(34,211,238,0.12)';
     for (let y = 0; y < 512; y += 128) ctx.fillRect(10, y, W - 20, 3);
   } else if (variant === 'gully') {
-    ctx.fillStyle = '#475569';
-    ctx.fillRect(0, 0, 8, 512);
-    ctx.fillRect(W - 8, 0, 8, 512);
-    ctx.fillStyle = 'rgba(255,255,255,0.12)';
-    for (let y = 24; y < 512; y += 72) {
-      ctx.fillRect(W * 0.5 - 1, y, 2, 22);
+    // cracked, patched, stained slum-alley concrete: no road markings, grime piled along both edges, wet central drain
+    let sd = 1234567;
+    const rn = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+    ctx.fillStyle = '#4a4b4a';
+    ctx.fillRect(0, 0, W, 512);
+    for (let i = 0; i < 90; i++) { // mottled patches of old concrete / dirt / tar
+      const g = rn();
+      ctx.fillStyle = g < 0.35 ? 'rgba(90,70,45,0.22)' : g < 0.7 ? 'rgba(25,25,25,0.2)' : 'rgba(150,150,140,0.14)';
+      ctx.fillRect(rn() * W, rn() * 512, 8 + rn() * 38, 6 + rn() * 60);
     }
+    ctx.fillStyle = 'rgba(15,15,15,0.55)'; // central open drain
+    ctx.fillRect(W * 0.5 - 4, 0, 8, 512);
+    ctx.fillStyle = 'rgba(60,70,70,0.5)';
+    ctx.fillRect(W * 0.5 - 2, 0, 4, 512);
+    for (let i = 0; i < 38; i++) { // hairline cracks
+      let x = rn() * W, y = rn() * 512;
+      ctx.strokeStyle = 'rgba(12,12,12,0.6)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      for (let k = 0; k < 5; k++) { x += (rn() - 0.5) * 22; y += 6 + rn() * 18; ctx.lineTo(x, y); }
+      ctx.stroke();
+    }
+    for (let i = 0; i < 16; i++) { // oil stains and tyre scuffs
+      ctx.fillStyle = 'rgba(10,10,12,0.32)';
+      ctx.beginPath();
+      ctx.ellipse(rn() * W, rn() * 512, 5 + rn() * 14, 8 + rn() * 26, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const edge = ctx.createLinearGradient(0, 0, W, 0); // grime / trash line along the walls
+    edge.addColorStop(0, 'rgba(25,20,12,0.75)');
+    edge.addColorStop(0.14, 'rgba(25,20,12,0)');
+    edge.addColorStop(0.86, 'rgba(25,20,12,0)');
+    edge.addColorStop(1, 'rgba(25,20,12,0.75)');
+    ctx.fillStyle = edge;
+    ctx.fillRect(0, 0, W, 512);
   } else if (isWide) {
     ctx.fillStyle = '#475569';
     ctx.fillRect(0, 0, 6, 512);
@@ -270,6 +299,8 @@ export class RoadNetwork {
     this.highwayTex = createAsphaltTexture('highway');
     this.avenueTex = createAsphaltTexture('avenue');
     this.gullyTex = createAsphaltTexture('gully');
+    this.puddleMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.05, metalness: 0.75, transparent: true, opacity: 0.82, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    this.puddleParts = [];
 
     this.highwayMat = new THREE.MeshStandardMaterial({
       map: this.highwayTex,
@@ -348,12 +379,18 @@ export class RoadNetwork {
     if (glowMesh) {
       this.group.add(glowMesh);
     }
+    const puddleMesh = mergeFlatParts(this.puddleParts, this.puddleMat);
+    if (puddleMesh) {
+      puddleMesh.renderOrder = 2;
+      this.group.add(puddleMesh);
+    }
 
     // roadside lamp posts + power lines: one instanced mesh per 360 m tile (frustum-culled) so each pole can break
     this._buildUtilityMeshes();
 
     this.structParts.length = 0;
     this.glowParts.length = 0;
+    this.puddleParts.length = 0;
     this._mergeStaticMeshes();
     this.scene.add(this.group);
   }
@@ -1054,6 +1091,7 @@ export class RoadNetwork {
     }
 
     if (!isFlyover && (variant === 'avenue' || variant === 'highway' || variant === 'neon' || variant === 'gully')) {
+      this.addRoadGrime(stations, { variant, name, halfW, totalHalfW, bridgeFlags });
       this.addRoadsideUtilities(stations, { halfW, totalHalfW, junctions, bridgeFlags, closed, count, spacing: variant === 'gully' ? 22 : 36 });
     }
 
@@ -1147,6 +1185,78 @@ export class RoadNetwork {
   // Lamp posts every ~36 m alternating sides along the outer kerb, an arm reaching over the carriageway, and two
   // power lines sagging between same-side poles. Everything follows the road centre-line. Posts, lamp heads and
   // wire segments are kept as per-tile instance data so a car can knock a single post (and its wires) down.
+  // Wear and tear on the tarmac: puddles that mirror the lamps at night, manholes, oil patches; in slum alleys also an open
+  // drain, rubbish piles along the walls and laundry / cable lines strung across. Deterministic per road name.
+  addRoadGrime(stations, { variant, name, halfW, totalHalfW, bridgeFlags }) {
+    let h = 2166136261;
+    for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619) >>> 0;
+    const rnd = () => { h = (h * 1664525 + 1013904223) >>> 0; return h / 4294967296; };
+    const gB = this.prims.box, gC = this.prims.cyl;
+    const gully = variant === 'gully';
+    const step = gully ? 4.5 : 38;
+    const bagCols = [0x111827, 0x1f2937, 0x0f172a, 0xe5e7eb, 0x14532d, 0x7f1d1d];
+    const cloth = [0xe11d74, 0xfacc15, 0x38bdf8, 0xffffff, 0xf97316, 0x84cc16];
+    let next = rnd() * step;
+    let nextWire = 6 + rnd() * 6;
+    for (let i = 2; i < stations.length - 2; i++) {
+      const s = stations[i];
+      if (s.elev > 0.4 || bridgeFlags[i]) continue;
+      const tx = s.tx ?? 0, tz = s.tz ?? 1;
+      const yawT = Math.atan2(tx, tz);
+      const yawN = Math.atan2(s.nx, s.nz);
+      const y0 = (s.yC ?? getTerrainHeight(s.x, s.z)) + 0.02;
+      if (gully) {
+        // open drain channel down the middle
+        this.structParts.push({ geo: gB, color: 0x14181d, pos: [s.x, y0 + 0.004, s.z], rot: [0, yawT, 0], scale: [0.42, 0.012, 6.2] });
+        if (s.dist >= nextWire) {
+          nextWire = s.dist + 9 + rnd() * 9;
+          const wy = y0 + 5.0 + rnd() * 1.6;
+          const sag = (rnd() - 0.5) * 0.3;
+          const len = halfW * 2 + 3.2;
+          this.structParts.push({ geo: gB, color: 0x0b0f14, pos: [s.x, wy, s.z], rot: [sag, yawN, 0], scale: [0.03, 0.03, len] });
+          if (rnd() > 0.5) this.structParts.push({ geo: gB, color: 0x0b0f14, pos: [s.x + tx * 0.5, wy - 0.22, s.z + tz * 0.5], rot: [-sag, yawN, 0], scale: [0.025, 0.025, len] });
+          const n = 1 + Math.floor(rnd() * 3);
+          for (let k = 0; k < n; k++) { // washing on the line
+            const o = (rnd() - 0.5) * halfW * 1.7;
+            this.structParts.push({ geo: gB, color: cloth[Math.floor(rnd() * cloth.length)], pos: [s.x + s.nx * o, wy - 0.42, s.z + s.nz * o], rot: [0, yawT, (rnd() - 0.5) * 0.2], scale: [0.04, 0.7 + rnd() * 0.5, 0.55 + rnd() * 0.3] });
+          }
+        }
+      }
+      if (s.dist < next) continue;
+      next = s.dist + step * (0.7 + rnd() * 0.8);
+      if (gully) {
+        // rubbish pile against a wall
+        const side = rnd() > 0.5 ? 1 : -1;
+        const o = side * (halfW - 0.5 - rnd() * 0.5);
+        const bx = s.x + s.nx * o, bz = s.z + s.nz * o;
+        const nb = 3 + Math.floor(rnd() * 4);
+        for (let k = 0; k < nb; k++) {
+          const sc = 0.3 + rnd() * 0.3;
+          this.structParts.push({ geo: gB, color: bagCols[Math.floor(rnd() * bagCols.length)], pos: [bx + (rnd() - 0.5) * 1.0, y0 + sc * 0.5 + (k > 2 ? 0.28 : 0), bz + (rnd() - 0.5) * 0.8], rot: [rnd() * 0.5, rnd() * 3.1, rnd() * 0.5], scale: [sc * 1.2, sc, sc] });
+        }
+        if (rnd() > 0.4) this.structParts.push({ geo: gB, color: 0xa3825a, pos: [bx + (rnd() - 0.5), y0 + 0.2, bz + (rnd() - 0.5)], rot: [0, rnd() * 3, 0], scale: [0.6 + rnd() * 0.4, 0.4, 0.5 + rnd() * 0.3] }); // cardboard box
+        if (rnd() > 0.7) this.structParts.push({ geo: gC, color: 0x111111, pos: [bx + 0.9, y0 + 0.14, bz - 0.3], rot: [Math.PI / 2, 0, rnd()], scale: [0.62, 0.22, 0.62] }); // tyre
+        for (let k = 0; k < 4; k++) this.structParts.push({ geo: gB, color: rnd() > 0.5 ? 0xe5e7eb : 0xd6c7a1, pos: [bx + (rnd() - 0.5) * 2.4, y0 + 0.01, bz + (rnd() - 0.5) * 2.4], rot: [0, rnd() * 6, 0], scale: [0.25, 0.01, 0.2] }); // litter
+        // puddle in the dip
+        if (rnd() > 0.35) {
+          const po = (rnd() - 0.5) * halfW * 1.1;
+          this.puddleParts.push({ geo: gC, color: 0x1a2634, pos: [s.x + s.nx * po, y0 + 0.012, s.z + s.nz * po], rot: [0, yawT, 0], scale: [1.4 + rnd() * 1.6, 0.01, 2.0 + rnd() * 2.2] });
+        }
+      } else {
+        const r = rnd();
+        const lane = (rnd() > 0.5 ? 1 : -1) * halfW * (0.35 + rnd() * 0.45);
+        const px = s.x + s.nx * lane, pz = s.z + s.nz * lane;
+        if (r < 0.5) this.puddleParts.push({ geo: gC, color: 0x1b2430, pos: [px, y0 + 0.012, pz], rot: [0, yawT, 0], scale: [1.6 + rnd() * 1.6, 0.01, 3.0 + rnd() * 3.5] });
+        else if (r < 0.78) { // manhole
+          this.structParts.push({ geo: gC, color: 0x2b2f36, pos: [px, y0 + 0.01, pz], scale: [0.95, 0.02, 0.95] });
+          this.structParts.push({ geo: gC, color: 0x4b5058, pos: [px, y0 + 0.02, pz], scale: [0.72, 0.02, 0.72] });
+        } else { // oil / patched asphalt
+          this.structParts.push({ geo: gB, color: rnd() > 0.5 ? 0x15181e : 0x2a2f38, pos: [px, y0 + 0.006, pz], rot: [0, yawT, 0], scale: [1.4 + rnd() * 2.2, 0.012, 2.4 + rnd() * 4.0] });
+        }
+      }
+    }
+  }
+
   addRoadsideUtilities(stations, { halfW, totalHalfW, junctions, bridgeFlags, closed, count, spacing = 36 }) {
     const tileOf = (x, z) => {
       const k = `${Math.floor(x / 360)},${Math.floor(z / 360)}`;
