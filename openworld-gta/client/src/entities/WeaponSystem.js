@@ -410,7 +410,9 @@ export class WeaponSystem {
   ) {
     const def = player.getActiveWeaponDef();
     if (!def || !def.isGun) return null;
-    if (player.inCover && !player.isPeeking) return null;
+    const blindFire = player.inCover && !player.isPeeking;
+    if (blindFire && player.coverApproach) return null;
+    if (blindFire) player.blindT = 0.4; // fire over / around the cover without aiming (inaccurate)
 
     const now = performance.now();
     if (now - this.lastShot < def.fireRate) return null;
@@ -469,7 +471,7 @@ export class WeaponSystem {
     }
 
     // ==================== 3. HITSCAN & .50 SNIPER VAPOR RAIL ====================
-    const spreadMult = player.isCrouching || player.isPeeking ? 0.55 : 1.0;
+    const spreadMult = blindFire ? 2.8 : player.isCrouching || player.isPeeking ? 0.55 : 1.0;
     const isSniper = def.projectileType === 'sniper';
     let shotCrimeSev = 0;
     let shotCrimeType = 'minor';

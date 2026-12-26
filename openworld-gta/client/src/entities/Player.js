@@ -55,6 +55,10 @@ export class Player {
     this.reloadT = 0;
     this.reloadDur = 1;
     this.isPeeking = false;
+    this.coverApproach = false; // running up to the wall
+    this.coverSlamT = 0; // shoulders hit the wall
+    this.coverPeekBlend = 0;
+    this.blindT = 0; // blind fire over / around the cover
 
     // Momentum Locomotion & Combat Roll
     this.vx = 0;
@@ -1240,7 +1244,7 @@ export class Player {
       if (this.reloadT <= 0) this.finishReload();
     }
 
-    if (this.inCover && !this.isPeeking) {
+    if (this.inCover && !this.isPeeking && !this.coverApproach) {
       r.spine.rotation.y = -0.15 - pelvisYaw;
       r.rightArm.rotation.set(0.45, 0.18, 0.05);
       r.rElbow.rotation.x = 1.25;
@@ -1248,6 +1252,23 @@ export class Player {
       r.lElbow.rotation.x = 1.35;
       this.gunSocket.rotation.set(-Math.PI / 2, 0, 0);
       this.gunSocket.position.set(0, 0, 0);
+      const sl = this.coverSlamT > 0 ? this.coverSlamT / 0.32 : 0; // impact against the wall
+      if (sl > 0) {
+        const e = sl * sl;
+        r.spine.rotation.x += -0.2 * e;
+        r.head.rotation.x += 0.22 * e;
+        r.rightArm.rotation.x += 0.35 * e;
+        r.leftArm.rotation.x += 0.3 * e;
+      }
+      if (this.blindT > 0) { // blind fire: gun hand thrown up over the wall, head ducked, no aiming
+        const b = Math.min(1, this.blindT / 0.15);
+        const rArmX = 2.5, rElbowX = 0.2;
+        r.rightArm.rotation.set(THREE.MathUtils.lerp(r.rightArm.rotation.x, rArmX + this.recoil * 0.5, b), 0.05, 0.12);
+        r.rElbow.rotation.x = THREE.MathUtils.lerp(r.rElbow.rotation.x, rElbowX, b);
+        r.spine.rotation.x += -0.12 * b;
+        r.head.rotation.x += 0.28 * b;
+        this.gunSocket.rotation.set(THREE.MathUtils.lerp(-Math.PI / 2, -(rArmX + rElbowX) + this.recoil * 0.35, b), 0, 0);
+      }
       if (this.reloadT > 0) this.applyReloadPose(weapon, 1 - this.reloadT / this.reloadDur, r);
       return;
     }
@@ -1709,6 +1730,8 @@ export class Player {
           this.inCover = true;
           this.coverData = cov;
           this.isCrouching = cov.type === "low";
+          this.coverApproach = true;
+          this.coverSlamT = 0;
         }
       }
     }
@@ -1897,6 +1920,9 @@ export class Player {
     }
 
     this.isPeeking = this.inCover && isAiming;
+    this.blindT = Math.max(0, this.blindT - delta);
+    this.coverPeekBlend += ((this.isPeeking ? 1 : 0) - this.coverPeekBlend) * (1 - Math.exp(-9 * delta));
+    if (!this.inCover) { this.coverApproach = false; this.coverPeekBlend = 0; this.blindT = 0; }
 
     if (this.inCover && this.coverData && (moveFwd !== 0 || moveRight !== 0)) {
       const sprintHeld = input.isPressed("ShiftLeft") || input.isPressed("ShiftRight");
@@ -1947,22 +1973,34 @@ export class Player {
       this.vx = this.rollDirX * 3.0;
       this.vz = this.rollDirZ * 3.0;
     } else if (this.inCover && this.coverData) {
-      this.vx = 0;
-      this.vz = 0;
-      const k = 1 - Math.exp(-14 * delta);
-      this.mesh.position.x = THREE.MathUtils.lerp(
-        this.mesh.position.x,
-        this.coverData.x,
-        k,
-      );
-      this.mesh.position.z = THREE.MathUtils.lerp(
-        this.mesh.position.z,
-        this.coverData.z,
-        k,
-      );
-      this.heading = this.isPeeking
-        ? camYaw
-        : Math.atan2(-this.coverData.nx, -this.coverData.nz); // back against the wall (normal points wall -> player)
+      const cd = this.coverData;
+      const sliding = Math.abs(this.coverSlide || 0) > 0.1;
+      const ddx = cd.x - this.mesh.position.x, ddz = cd.z - this.mesh.position.z;
+      const dd = Math.hypot(ddx, ddz);
+      let th;
+      if (dd > 0.32 && !sliding && this.coverApproach) {
+        // GTA: sprint / crouch-run to the wall, facing where you run
+        const step = Math.min(dd, 7.4 * delta);
+        this.mesh.position.x += (ddx / dd) * step;
+        this.mesh.position.z += (ddz / dd) * step;
+        this.vx = (ddx / dd) * 6.2;
+        this.vz = (ddz / dd) * 6.2;
+        th = Math.atan2(-ddx, -ddz);
+        this.coverSlamT = 0;
+      } else {
+        if (this.coverApproach) { this.coverApproach = false; this.coverSlamT = 0.32; } // arrived: back hits the wall
+        this.vx = 0;
+        this.vz = 0;
+        const k = 1 - Math.exp(-14 * delta);
+        const off = cd.type === "high" ? 0.24 * this.coverPeekBlend : 0; // lean out from the wall when aiming
+        this.mesh.position.x = THREE.MathUtils.lerp(this.mesh.position.x, cd.x + cd.nx * off, k);
+        this.mesh.position.z = THREE.MathUtils.lerp(this.mesh.position.z, cd.z + cd.nz * off, k);
+        th = this.isPeeking ? camYaw : Math.atan2(-cd.nx, -cd.nz); // back against the wall (normal points wall -> player)
+        this.coverSlamT = Math.max(0, this.coverSlamT - delta);
+      }
+      // turn smoothly (no 180 degree pops)
+      const dA = Math.atan2(Math.sin(th - this.heading), Math.cos(th - this.heading));
+      this.heading += dA * (1 - Math.exp(-(this.coverApproach ? 16 : 12) * delta));
       this.mesh.rotation.y = this.heading;
     } else if (this.airMove && this.airMove.type !== "slam") {
       // flying kick / air dash carry their own velocity
@@ -2061,7 +2099,7 @@ export class Player {
     const isMoving = horizSpd > 0.35;
     if (!this.isGrounded) {
       this.anim.setBase("jump", 1.0);
-    } else if (this.inCover && this.coverData && !this.isPeeking) {
+    } else if (this.inCover && this.coverData && !this.isPeeking && !this.coverApproach) {
       const low = this.coverData.type === "low";
       const sliding = Math.abs(this.coverSlide || 0) > 0.1;
       this.anim.setBase(
