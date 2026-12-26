@@ -900,6 +900,28 @@ export class RoadNetwork {
         this.addDeckSegment(mx, mz, yaw, halfW, totalHalfW, segLen * 0.55, s0.yC, s1.yC);
       }
 
+      // roads graded onto a slope leave a ledge: where the ground beside the kerb falls away, build a stone retaining
+      // fill under the road down to the real ground so the road never hangs in mid-air
+      if (!isFlyover && !bridgeFlags[i] && !bridgeFlags[i + 1] && mElev < 0.5) {
+        let drop = 0;
+        for (const sd of [-1, 1]) {
+          for (const o2 of [totalHalfW + 0.8, totalHalfW + 2.4]) {
+            const hh = getTerrainHeight(mx + nx * sd * o2, mz + nz * sd * o2);
+            if (my - hh > drop) drop = my - hh;
+          }
+        }
+        if (drop > 0.9) {
+          const t = Math.min(26, drop + 1.2);
+          this.structParts.push({
+            geo: this.prims.box,
+            color: 0x78716c,
+            pos: [mx, my - t * 0.5 - 0.04, mz],
+            rot: [pitch, yaw, 0],
+            scale: [totalHalfW * 2 + 0.9, t, segLen + 0.3],
+          });
+        }
+      }
+
       if (isFlyover && mElev > 0.02) {
         const deckSpanW = totalHalfW * 2 + 0.3;
         if (mElev < 3.6) {
@@ -1094,6 +1116,7 @@ export class RoadNetwork {
       this._roadEnds.push({ rid, idx: stations.length - 1, x: b.x, z: b.z, tx: b.tx, tz: b.tz, width, opts, name });
     }
 
+    (this.allStations = this.allStations || []).push({ name, variant, width, stations });
     if (variant !== 'gully') {
       this.routes.push({
         name,

@@ -75,7 +75,7 @@ export function resolveLandmarks(rn) {
       rn.landmarks.push(best);
       // level the ground under the whole footprint to the plinth top, so the player walks ON it instead of sinking into the slab
       enableCorridors();
-      registerRoadCorridor(best.x, best.z, best.y0 + (PAD_LIFT[type] ?? 0.3), R, 14);
+      registerRoadCorridor(best.x, best.z, best.y0 + (PAD_LIFT[type] ?? 0.3), R, 3);
       rn.collisionSamples.push({ x: best.x, z: best.z, r: R + 3, landmark: true });
     }
   }
