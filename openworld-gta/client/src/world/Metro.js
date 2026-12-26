@@ -110,6 +110,7 @@ export function buildMetro(rn) {
   const inStation = new Array(N).fill(-1);
   stations.forEach((st, si) => { for (let i = Math.max(0, st.i - half); i <= Math.min(N - 1, st.i + half); i++) inStation[i] = si; });
 
+  const stairGaps = []; // where a stair landing joins the platform: the outer glass barrier must stay open there
   // ---- deck, rails, parapets, light strips
   const line = METRO.color;
   for (let i = 0; i < N - 1; i++) {
@@ -132,7 +133,6 @@ export function buildMetro(rn) {
       for (const sd of [-1, 1]) {
         S.push({ geo: box, color: 0xd1d5db, pos: at(sd * 6.0, 0.62), rot, scale: [5.2, 0.42, len + 0.3] });      // platform top
         S.push({ geo: box, color: 0xfacc15, pos: at(sd * 3.55, 0.85), rot, scale: [0.3, 0.06, len + 0.3] });      // tactile edge
-        S.push({ geo: box, color: 0xcbd5e1, pos: at(sd * (STA_W / 2 - 0.1), 1.0), rot, scale: [0.2, 1.3, len + 0.3] }); // outer glass barrier
       }
     } else {
       for (const sd of [-1, 1]) {
@@ -144,7 +144,7 @@ export function buildMetro(rn) {
     for (const sd of [-1, 1]) Gp.push({ geo: box, color: line, pos: at(sd * (W / 2 + 0.05), -0.95), rot, scale: [0.12, 0.22, len + 0.2] });
     // walking surface + parapet colliders
     rn.addDeckSegment(mx, mz, yaw, W / 2 - 0.4, W / 2, len * 0.55, a.y + RAIL_H, b.y + RAIL_H);
-    for (const sd of [-1, 1]) rn.addWallCollider(mx + nx * sd * (W / 2 - 0.2), mz + nz * sd * (W / 2 - 0.2), yaw, 0.2, len * 0.52, my - 0.2, my + 2.2);
+    if (!stn) for (const sd of [-1, 1]) rn.addWallCollider(mx + nx * sd * (W / 2 - 0.2), mz + nz * sd * (W / 2 - 0.2), yaw, 0.2, len * 0.52, my - 0.2, my + 2.2);
     if (i % 2 === 0) cs.push({ x: mx, z: mz, r: (stn ? STA_W : DECK_W) / 2 + 3.6, metro: true });
   }
 
@@ -245,6 +245,7 @@ export function buildMetro(rn) {
       }
       if (!pick) continue; // nowhere clear of the street on this side: no stairs here (the other side / end has them)
       const { ox, oz, Ux, Uz, Vx, Vz } = pick;
+      stairGaps.push({ x: ox, z: oz });
       const P = (u, v) => [ox + Ux * u + Vx * v, oz + Uz * u + Vz * v];
       const yawU = Math.atan2(Ux, Uz);
       const Htop = y + 0.6;
@@ -318,6 +319,23 @@ export function buildMetro(rn) {
     }
     cs.push({ x: a.x, z: a.z, r: STA_W / 2 + 4, metro: true });
     stationInfo.push({ name: st.name, i: st.i, s: st.s, x: st.x, z: st.z, y });
+  }
+
+  // platform outer glass barrier (visual + collider), left open where a stair landing attaches (it used to wall the stairs off)
+  for (let i = 0; i < N - 1; i++) {
+    if (!(inStation[i] >= 0 && inStation[i + 1] >= 0)) continue;
+    const a = samples[i], b = samples[i + 1];
+    const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
+    if (len < 0.05) continue;
+    const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, my = (a.y + b.y) / 2;
+    const yaw = Math.atan2(dx, dz), pitch = -Math.atan2(b.y - a.y, len);
+    const nx = -dz / len, nz = dx / len;
+    for (const sd of [-1, 1]) {
+      const px = mx + nx * sd * (STA_W / 2 - 0.2), pz = mz + nz * sd * (STA_W / 2 - 0.2);
+      if (stairGaps.some((g) => Math.hypot(g.x - px, g.z - pz) < 3.2 + len * 0.6)) continue;
+      S.push({ geo: box, color: 0xcbd5e1, pos: [mx + nx * sd * (STA_W / 2 - 0.1), my + 1.0, mz + nz * sd * (STA_W / 2 - 0.1)], rot: [pitch, yaw, 0], scale: [0.2, 1.3, len + 0.3] });
+      rn.addWallCollider(px, pz, yaw, 0.2, len * 0.52, my - 0.2, my + 2.2);
+    }
   }
 
   // names for the HUD + path for trains
