@@ -1894,7 +1894,7 @@ export class GameEngine {
             useRig,
             drvGrp,
             elapsed: 0,
-            duration: target.kind === "own" ? 0.45 : useRig ? 2.35 : 0.92,
+            duration: target.kind === "own" ? 0.45 : useRig ? 2.85 : 0.92,
             doorPos,
             carHeading: h,
             pulledDriver: false,
@@ -2194,7 +2194,7 @@ export class GameEngine {
     const e = seq.elapsed;
     const cm = seq.carMesh;
     const h = seq.carHeading;
-    const T_REACH = 0.35, T_PULL = 0.7, T_THROW = 1.25, T_SIT = 2.0, T_CLOSE = 1.95;
+    const T_REACH = 0.4, T_PULL = 0.85, T_THROW = 1.65, T_SIT = 2.55, T_CLOSE = 2.5;
     const out = new THREE.Vector3(seq.doorPos.x - cm.position.x, 0, seq.doorPos.z - cm.position.z).normalize();
     const fwd = new THREE.Vector3(-Math.sin(h), 0, -Math.cos(h));
     const ud = cm.userData || {};
@@ -2228,13 +2228,12 @@ export class GameEngine {
       this.police.reportCrime(seq.doorPos, seq.kind === "police" ? 130 : 35, seq.kind === "police" ? "cop" : "minor");
     }
     if (e >= T_REACH && e < T_PULL) {
-      // panicked: stares at the player, hands come up off the wheel
+      // startled: head snaps to the stranger at the window, body jolts back, one hand lets go of the wheel
       const k = ease((e - T_REACH) / (T_PULL - T_REACH));
-      rig.head.rotation.y = 0.9 * k;
-      rig.leftArm.rotation.x = 1.2 + 0.7 * k;
-      rig.rightArm.rotation.x = 1.2 + 0.7 * k;
-      rig.lElbow.rotation.x = 0.5 + 0.5 * k;
-      rig.rElbow.rotation.x = 0.5 + 0.5 * k;
+      rig.head.rotation.y = 0.8 * k;
+      rig.spine.rotation.x = -0.14 * Math.sin(Math.PI * Math.min(1, k * 1.4));
+      rig.leftArm.rotation.x = 1.35 + 0.35 * k;
+      rig.lElbow.rotation.x = 0.8 + 0.3 * k;
     }
     if (e >= T_PULL && !seq.victim) {
       // grabbed: the figure leaves the car's seat group and is moved by hand
@@ -2253,36 +2252,55 @@ export class GameEngine {
     const V = seq.victim;
     if (V && V.state === "pull") {
       const k = Math.min(1, (e - T_PULL) / (T_THROW - T_PULL));
-      const q = ease(k);
       const g = rig.group;
-      g.position.set(
-        THREE.MathUtils.lerp(V.start.x, V.target.x, q),
-        THREE.MathUtils.lerp(V.start.y, V.target.y, q) + Math.sin(Math.PI * k) * 0.14,
-        THREE.MathUtils.lerp(V.start.z, V.target.z, q)
-      );
-      g.scale.setScalar(THREE.MathUtils.lerp(V.s0, 1, q));
-      V.yaw = h + q * (Math.PI / 2);
-      g.rotation.set(0, V.yaw, Math.sin(Math.PI * k) * -0.45);
-      // seated -> dragged upright, flailing
-      rig.pelvis.position.y = THREE.MathUtils.lerp(V.pelvisY0, 0.84, q);
-      rig.leftLeg.rotation.x = THREE.MathUtils.lerp(1.45, 0.5, q);
-      rig.rightLeg.rotation.x = THREE.MathUtils.lerp(1.45, 0.3, q);
-      rig.lKnee.rotation.x = THREE.MathUtils.lerp(-1.35, -0.5, q);
-      rig.rKnee.rotation.x = THREE.MathUtils.lerp(-1.35, -0.2, q);
-      rig.leftLeg.rotation.z = -0.35 * Math.sin(Math.PI * k);
-      rig.rightLeg.rotation.z = 0.35 * Math.sin(Math.PI * k);
-      rig.leftArm.rotation.set(1.9 + Math.sin(e * 22) * 0.35, 0, -0.5);
-      rig.rightArm.rotation.set(1.9 + Math.cos(e * 22) * 0.35, 0, 0.5);
-      rig.lElbow.rotation.x = 0.6; rig.rElbow.rotation.x = 0.6;
-      rig.spine.rotation.x = -0.25 * Math.sin(Math.PI * k);
-      rig.head.rotation.y = 0.5 * (1 - q);
+      const SPLIT = 0.5; // 0..SPLIT: dragged across the seat to the sill, still sitting; SPLIT..1: hauled up and out
+      const P1 = V._sill || (V._sill = seq.doorPos.clone().addScaledVector(out, -0.1).setY(V.start.y + 0.04));
+      const lerp = THREE.MathUtils.lerp;
+      let q2 = 0;
+      if (k < SPLIT) {
+        const a = ease(k / SPLIT);
+        g.position.set(lerp(V.start.x, P1.x, a), lerp(V.start.y, P1.y, a), lerp(V.start.z, P1.z, a));
+        g.scale.setScalar(lerp(V.s0, 1, a * 0.5));
+        V.yaw = h + a * 0.55;
+        g.rotation.set(0, V.yaw, -0.5 * a);                       // body pulled sideways toward the door
+        // still seated, legs swung toward the opening, both hands clawing at the arm that has him
+        rig.leftLeg.rotation.z = -0.5 * a; rig.rightLeg.rotation.z = 0.35 * a;
+        rig.leftArm.rotation.set(1.5 + Math.sin(e * 26) * 0.12, 0, -0.35);
+        rig.rightArm.rotation.set(1.3, 0, 0.2); rig.rElbow.rotation.x = 0.9; rig.lElbow.rotation.x = 0.9;
+        rig.spine.rotation.x = -0.1 - 0.15 * a;
+        rig.head.rotation.y = 0.8 - 0.5 * a;
+      } else {
+        const a = ease((k - SPLIT) / (1 - SPLIT));
+        q2 = a;
+        g.position.set(
+          lerp(P1.x, V.target.x, a),
+          lerp(P1.y, V.target.y, a) + Math.sin(Math.PI * a) * 0.22,
+          lerp(P1.z, V.target.z, a)
+        );
+        g.scale.setScalar(lerp(V.s0, 1, 0.5 + 0.5 * a));
+        V.yaw = h + 0.55 + a * (Math.PI / 2 - 0.55);
+        g.rotation.set(0, V.yaw, -0.5 * (1 - a) - 0.25 * Math.sin(Math.PI * a));
+        // sitting -> hunched, stumbling upright, off balance
+        rig.pelvis.position.y = lerp(V.pelvisY0, 0.84, a);
+        rig.leftLeg.rotation.x = lerp(1.45, 0.45 + Math.sin(e * 15) * 0.25, a);
+        rig.rightLeg.rotation.x = lerp(1.45, 0.25 - Math.sin(e * 15) * 0.25, a);
+        rig.lKnee.rotation.x = lerp(-1.35, -0.5, a);
+        rig.rKnee.rotation.x = lerp(-1.35, -0.25, a);
+        rig.leftLeg.rotation.z = lerp(-0.5, -0.25, a); rig.rightLeg.rotation.z = lerp(0.35, 0.25, a);
+        rig.leftArm.rotation.set(lerp(1.5, 0.55, a) + Math.sin(e * 18) * 0.1, 0.2, -0.25);
+        rig.rightArm.rotation.set(lerp(1.3, 0.8, a) + Math.cos(e * 18) * 0.1, -0.2, 0.2);
+        rig.lElbow.rotation.x = 1.0; rig.rElbow.rotation.x = 1.2;
+        rig.spine.rotation.x = lerp(-0.25, 0.42, a);               // hunched forward, dragged by the collar
+        rig.head.rotation.x = 0.0; rig.head.rotation.y = 0.3 * (1 - a);
+      }
+      // the player's hand stays on his collar: the victim follows the yank, then is shoved free
       if (k >= 1) {
         // thrown out: real physics ragdoll from this exact pose
         g.updateMatrixWorld(true);
-        const spd = seq.kind === "police" ? 7.5 : 6.2;
+        const spd = seq.kind === "police" ? 8.0 : 6.8;
         V.r = this.ragdolls.spawn(
           g.position, V.yaw,
-          { x: out.x * spd + fwd.x * 1.2, y: 3.6, z: out.z * spd + fwd.z * 1.2 },
+          { x: out.x * spd + fwd.x * 1.2, y: 2.8, z: out.z * spd + fwd.z * 1.2 },
           {}, "torso", rig, { isLiveKnockdown: true, isUnconscious: false }
         );
         V.state = V.r ? "rag" : "getup";
@@ -2318,13 +2336,15 @@ export class GameEngine {
       R.rElbow.rotation.x = 1.0 - 0.75 * k;
       R.leftArm.rotation.set(0.5, 0, -0.15);
     } else if (e >= T_PULL && e < T_THROW) {
-      const k = ease((e - T_PULL) / (T_THROW - T_PULL));
-      R.rightArm.rotation.set(1.6 - 0.7 * k, -0.2, 0.12);
-      R.rElbow.rotation.x = 0.25 + 1.3 * k;
-      R.leftArm.rotation.set(1.3 - 0.5 * k, 0.3, -0.2);
-      R.lElbow.rotation.x = 0.6 + 0.6 * k;
-      R.spine.rotation.x += 0.1 * Math.sin(Math.PI * k);
-      R.spine.rotation.y += 0.35 * k;
+      // fist closed on his collar: yank back hard, then drive the arm out to hurl him clear
+      const k = (e - T_PULL) / (T_THROW - T_PULL);
+      const yank = ease(Math.min(1, k / 0.55)), shove = ease((k - 0.7) / 0.3);
+      R.rightArm.rotation.set(1.5 - 0.5 * yank + 0.9 * shove, -0.25 - 0.3 * shove, 0.12);
+      R.rElbow.rotation.x = 0.3 + 1.1 * yank - 1.2 * shove;
+      R.leftArm.rotation.set(1.2 - 0.3 * yank, 0.3, -0.2);
+      R.lElbow.rotation.x = 0.7;
+      R.spine.rotation.x += 0.12 * Math.sin(Math.PI * Math.min(1, k * 1.3));
+      R.spine.rotation.y += 0.25 * yank - 0.5 * shove;
     }
     if (e >= T_THROW) {
       const k = ease((e - T_THROW) / (T_SIT - T_THROW));
