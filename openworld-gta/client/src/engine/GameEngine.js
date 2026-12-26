@@ -41,6 +41,7 @@ import { PostFX } from "./PostFX";
 import { RainFX } from "../world/RainFX";
 import { SnowFX } from "../world/SnowFX";
 import { AudioManager } from "./AudioManager";
+import { VoiceFX } from "./VoiceFX";
 import { WEAPON_DEFS } from "../entities/WeaponDefs";
 import { RoadblockManager } from "../world/RoadblockManager";
 
@@ -166,6 +167,7 @@ export class GameEngine {
     );
     this.ragdolls = new RagdollSystem(this.scene, 14);
     this.audio = new AudioManager();
+    this.voice = new VoiceFX(this.audio);
     this.traffic.onPlayerBikeHit = (closing) => this.crashPlayerBike(this.car.vx || 0, this.car.vz || 0, closing);
     this.traffic.onBikerDown = (c, vx, vz, killed) => this.spawnBikerRagdoll(c, vx, vz, killed);
 
@@ -288,6 +290,7 @@ export class GameEngine {
       this.isTouch ? 26 : 38,
       this.ragdolls
     );
+    this.npcs.voice = this.voice;
     this.npcs.onEvent = (kind, payload) => {
       if (kind === "gang_war") this.showToast(`GANG WAR! ${String(payload).toUpperCase()} GANG IS COMING FOR YOU`);
       else if (kind === "family_revenge") this.showToast(payload > 0 ? "FAMILY SEEKS REVENGE!" : "THEY'LL REMEMBER THIS...");
@@ -344,6 +347,7 @@ export class GameEngine {
       this.camShake = Math.max(this.camShake, v);
     };
     this.life = new WorldLifeManager(this.scene, {
+      voice: this.voice,
       ragdolls: this.ragdolls,
       playerAttacking: () => this.mode === "foot" && this.player.anim.isActionPlaying(),
       damagePlayer: (d) => this.damagePlayer(d),
@@ -2243,7 +2247,9 @@ export class GameEngine {
         rig, grp: seq.drvGrp, anim: new AnimationController(rig), state: "pull",
         s0: rig.group.scale.x, start: rig.group.position.clone(), r: null, t: 0, yaw: h,
         pelvisY0: rig.pelvis.position.y, car: cm, brave: Math.random() < 0.45,
+        voiceNpc: { gender: cm.userData?.driverGender || (Math.random() < 0.25 ? "female" : "male"), mesh: rig.group, hp: 100 },
       };
+      this.voice?.carjack(seq.victim.voiceNpc, false);
       const T = seq.doorPos.clone().addScaledVector(out, 0.75).addScaledVector(fwd, 0.85);
       T.y = getSurfaceY(T.x, T.z, seq.doorPos.y);
       seq.victim.target = T;
@@ -2395,6 +2401,7 @@ export class GameEngine {
         if (V.t > 1.1) {
           // GTA-style: some drivers panic and run, others get angry and come after you
           V.state = V.brave ? "attack" : "flee"; V.t = 0; V.hitCd = 0.4;
+          if (V.voiceNpc) { this.voice?.sound(V.brave ? "grunt" : "scream", V.voiceNpc); this.voice?.say(V.brave ? "carjackAngry" : "fear", V.voiceNpc, { prio: 3, delay: 0.3 }); }
           V.yaw = Math.atan2(-(g.position.x - pp.x), -(g.position.z - pp.z)) + (V.brave ? Math.PI : 0);
         }
       } else if (V.state === "attack") {

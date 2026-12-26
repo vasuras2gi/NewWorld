@@ -1321,6 +1321,7 @@ export class NPCManager {
 
     npc.hp -= amount;
     npc.rollTimer = 0;
+    this.voice?.hurt(npc, amount, hitZone, isMelee);
 
     if (npc.liveRagdoll && this.ragdollSystem) {
       if (npc.hp <= 0) {
@@ -1766,6 +1767,8 @@ export class NPCManager {
   }
 
   onKilled(npc) {
+    this.voice?.died(npc, !!npc.killedByPlayer);
+    if (npc.killedByPlayer) this.voice?.witnesses(npc.mesh.position, this.npcs);
     if (!npc.killedByPlayer) return;
     if (npc.revenge || npc.war || npc.reinf) this.escalate(npc);
     npc.war = false;

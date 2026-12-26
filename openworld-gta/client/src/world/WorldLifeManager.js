@@ -330,6 +330,7 @@ export class WorldLifeManager {
     h.lastHitZone = zone || "torso";
     h.lastHitDmg = dmg;
     h.hp -= dmg * (zone === "head" ? 2.6 : 1);
+    this.hooks.voice?.hurt(h, dmg, zone || "torso", !!melee);
     const p = h.mesh.position;
     this.hooks.blood(p.x, p.y + 1.3, p.z, dir, 8);
     if (attacker) {
@@ -367,6 +368,8 @@ export class WorldLifeManager {
     if (h.gun) h.gun.visible = false;
     h.mode = "dead";
     this.stats.killed++;
+    this.hooks.voice?.died(h);
+    this.hooks.voice?.witnesses(h.mesh.position, this.humans.filter((x) => x.active && !x.dead), 2);
     if (h.scene) h.scene.alerted = true;
 
     const d = dir || h.lastHitDir || { x: (Math.random() - 0.5) * 2, z: (Math.random() - 0.5) * 2 };
