@@ -89,11 +89,13 @@ export class VoiceFX {
     this.speakUntil = 0;
     this.speakPrio = 0;
     this.speech = false;
-    this.bank = { m: null, f: null };
+    this.bank = { m: null, f: null, hm: null, hf: null };
+    this.hindi = true; // real recorded Hindi lines (hindi_*.mp3); independent of the TTS toggle
+    this._hLast = 0;
     this.man = null;
     this._loading = false;
     this._last = {};
-    const iv = setInterval(() => { if (this.audio?.ctx) { this._ensure(); if (this.bank.m && this.bank.f) clearInterval(iv); } }, 1500);
+    const iv = setInterval(() => { if (this.audio?.ctx) { this._ensure(); if (this.bank.m && this.bank.f && this.bank.hm && this.bank.hf) clearInterval(iv); } }, 1500);
     if (typeof window !== "undefined") {
       window.addEventListener("keydown", (e) => {
         if (e.code === "F8" && !e.repeat) { this.speech = !this.speech; try { window.__GAME_TOAST__?.(this.speech ? "HINDI SPEECH ON" : "HINDI SPEECH OFF"); } catch { /* optional */ } }
@@ -108,7 +110,7 @@ export class VoiceFX {
 
   async _ensure() {
     const ctx = this.audio?.ctx;
-    if (!ctx || this._loading || (this.bank.m && this.bank.f)) return;
+    if (!ctx || this._loading || (this.bank.m && this.bank.f && this.bank.hm && this.bank.hf)) return;
     this._loading = true;
     try {
       const base = (import.meta.env?.BASE_URL || "/") + "voices/";
@@ -117,6 +119,14 @@ export class VoiceFX {
         const buf = await (await fetch(`${base}vox_${g}.mp3`)).arrayBuffer();
         this.bank[g] = await ctx.decodeAudioData(buf);
       }
+      try {
+        const hm = await (await fetch(base + "hindi.json")).json();
+        this.man.hm = hm.m; this.man.hf = hm.f;
+        for (const g of ["m", "f"]) {
+          const buf = await (await fetch(`${base}hindi_${g}.mp3`)).arrayBuffer();
+          this.bank["h" + g] = await ctx.decodeAudioData(buf);
+        }
+      } catch (err) { console.warn("hindi clips failed to load", err); this.bank.hm = this.bank.hf = this.bank.hm || {}; }
     } catch (err) { console.warn("voice clips failed to load", err); this._loading = false; }
   }
 
@@ -187,6 +197,18 @@ export class VoiceFX {
     if (dur < clip[1]) { try { v.out.gain.setTargetAtTime(0.0001, t + dur - 0.05, 0.02); } catch { /* ignore */ } }
   }
 
+  // a recorded Hindi line (kinds: hit / angry / fear). rate-limited globally and per NPC so it never turns into spam.
+  line(n, cats, { chance: p = 1, delay = 0, vol = 1 } = {}) {
+    if (!this.hindi || !n || !this.audio?.ctx || Math.random() > p) return;
+    const P = this._persona(n);
+    const now = performance.now();
+    if (now - this._hLast < 2200 || now - (P.ht || 0) < 7000) return;
+    const key = "h" + P.g;
+    if (!(this.bank[key] instanceof AudioBuffer) || !this._pick(key, cats)) return;
+    this._hLast = now; P.ht = now;
+    this._play(n, cats, { vol: 1.15 * vol, tone: 0.3, delay, rate: 0.97 + Math.random() * 0.06, onlyBank: key });
+  }
+
   // ------------------------------------------------------------------ emotion -> clips
   sound(kind, n, intensity = 1) {
     const P = this._persona(n);
@@ -219,6 +241,9 @@ export class VoiceFX {
     // a civilian who survives panics: scream (female) / shout (male), a little later
     if (!armed && chance(big ? 0.7 : 0.45)) setTimeout(() => this.sound("scream", n), 350 + Math.random() * 350);
     if (zone === "lLeg" || zone === "rLeg") setTimeout(() => this.sound("moan", n), 800);
+    if (armed) this.line(n, ["angry"], { chance: 0.5, delay: 0.25 });
+    else if (f) this.line(n, big ? ["hit", "angry"] : ["hit"], { chance: big ? 0.6 : 0.35, delay: 0.3 });
+    else this.line(n, ["angry"], { chance: big ? 0.3 : 0.15, delay: 0.3 });
     if (this.speech) this.say(armed && chance(0.7) ? "angry" : "hit", n, { prio: 2, delay: 0.15, ctx: { zone } });
   }
 
@@ -250,6 +275,7 @@ export class VoiceFX {
       const n = near[i][1];
       const base = 250 + i * 330 + Math.random() * 300;
       setTimeout(() => this.sound(chance(0.25) ? "gasp" : "scream", n), base);
+      setTimeout(() => this.line(n, ["fear"], { chance: 0.6 }), base + 700);
       if (this.speech) setTimeout(() => this.say(chance(0.5) ? "witness" : "fear", n, { prio: 2 }), base + 500);
     }
   }
@@ -257,6 +283,7 @@ export class VoiceFX {
   carjack(n, angry = false) {
     this.sound("gasp", n);
     setTimeout(() => this.sound(angry ? "yell" : "scream", n), 350);
+    this.line(n, angry ? ["angry"] : ["fear", "hit"], { chance: 0.8, delay: 0.9 });
     if (this.speech) this.say(angry ? "carjackAngry" : "carjack", n, { prio: 3, delay: 0.5 });
   }
 

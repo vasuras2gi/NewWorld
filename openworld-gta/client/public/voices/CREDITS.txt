@@ -7,3 +7,5 @@ NPC voice clips (non-verbal pain / hurt / scream / death sounds) are recordings 
 - "Female Hurt Grunts & Groans" by Pixel Level Beginner (CC0)
 - "RPG Voice Starter Pack" (CC0), "Free Voice Clips Packs" (CC0)
 - "Female Scream 1" by mightydinosaurcol, "Female high-pitched scream SFX" by bitetti, "Girly Scream" by KasunL (CC0 selection)
+
+Hindi lines: user-recorded (Gemini TTS) NPC dialogue clips, hindi_f.mp3 / hindi_m.mp3 + hindi.json.

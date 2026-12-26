@@ -1,0 +1,83 @@
+<gasp> आह!
+<argh> उफ़!
+<gasp> अरे!
+<argh> आऊ!
+<gasp> अरे बाप रे!
+<argh> मर गया!
+<aggression> क्यों मारा?!
+<aggression> अबे क्या कर रहा है?!
+<argh> हाय!
+<argh> आआह! मेरा...!
+<argh> मेरा सिर!
+<argh> मेरी पसली!
+<argh> मेरा पेट!
+<argh> मेरा हाथ!
+<scream> हाथ टूट गया!
+<argh> मेरी टाँग!
+<scream> पैर टूट गया!
+<argh> सीने में लगी है!
+<breath> साँस नहीं आ रही...
+<argh> मेरी हड्डी!
+<aggression> देख के चला, अँधा है क्या?!
+<breath> आँखों के आगे अँधेरा...
+<aggression> अबे तेरी इतनी हिम्मत!
+<aggression> ओए रुक, तुझे छोड़ूँगा नहीं!
+<aggression> तू गया अब, साले!
+<aggression> मुझसे पंगा लेता है? कमीने!
+<aggression> अभी बताता हूँ तुझे!
+<aggression> जान से मार दूँगा तुझे!
+<aggression> तू जानता नहीं मैं कौन हूँ!
+<aggression> आज तेरा आख़िरी दिन है!
+<aggression> वहीं रुक, भाग मत!
+<aggression> अब देख मैं क्या करता हूँ!
+<aggression> हाथ लगा के देख!
+<aggression> सुन बे, बहुत बोल लिया तूने!
+<aggression> रुक हरामी, कहाँ जा रहा है!
+<aggression> देख लूँगा तुझे!
+<scream> बचाओ! बचाओ!
+<scream> भागो भागो!
+<scream> पुलिस बुलाओ!
+<scream> अरे ये पागल है!
+<scream> कोई रोको इसे!
+<gasp> हे भगवान!
+<scream> मुझे मत मारो!
+<breath> मुझे छोड़ दो, प्लीज़!
+<gasp> अरे बाप रे!
+<scream> मदद करो कोई!
+<breath> मैंने कुछ नहीं किया!
+<breath> माफ़ कर दो भाई!
+<scream> मैं मर जाऊँगा!
+<scream> पुलिस! पुलिस!
+<gasp> अरे उसने मार दिया!
+<scream> ख़ून! ख़ून!
+<scream> किसी ने मार डाला!
+<scream> हत्यारा! हत्यारा!
+<gasp> हे भगवान, ये क्या किया!
+<scream> पुलिस को फ़ोन करो!
+<gasp> वो मर गया!
+<scream> अरे ये तो ख़ूनी है!
+<scream> भागो यहाँ से!
+<aggression> इसे पकड़ो!
+<whisper> <breath> माँ...
+<whisper> <breath> आह... नहीं...
+<whisper> <breath> बचा लो...
+<whisper> <breath> हे राम...
+<whisper> <breath> मैं... मर रहा हूँ...
+<whisper> <breath> पानी...
+<whisper> <breath> मेरे बच्चे...
+<whisper> <breath> क्यों...?
+<scream> मेरी गाड़ी! मेरी गाड़ी!
+<aggression> अरे छोड़ मेरी गाड़ी!
+<scream> गाड़ी मत ले जा!
+<scream> चोर! चोर!
+<gasp> अरे ये क्या कर रहा है!
+<breath> प्लीज़ मुझे मत मारो!
+<breath> ले जा गाड़ी, मुझे छोड़ दे!
+<aggression> अबे उतर मेरी गाड़ी से!
+<scream> पुलिस! कार चोर!
+<aggression> अरे रुक, किश्त बाकी है अभी!
+<aggression> अबे रुक, मेरी गाड़ी वापस कर!
+<aggression> तुझे छोड़ूँगा नहीं चोर!
+<aggression> वापस कर मेरी गाड़ी, साले!
+<aggression> आज तू नहीं बचेगा!
+<aggression> अबे रुक, कमीने!
