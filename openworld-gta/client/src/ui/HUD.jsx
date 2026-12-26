@@ -19,7 +19,7 @@ const AnimationStudio = IS_TOUCH ? null : lazy(() => import("./AnimationStudio.j
 
 const BTN = { padding: "3px 9px", background: "rgba(15,23,42,0.72)", color: "#e2e8f0", border: "1px solid rgba(148,163,184,0.35)", borderRadius: 999, cursor: "pointer", fontSize: 11, fontFamily: "system-ui, sans-serif", backdropFilter: "blur(4px)" };
 const HELP = [
-  ["ON FOOT", [["W A S D", "Move"], ["Shift", "Sprint"], ["Space", "Jump"], ["C", "Crouch / slide"], ["X", "Roll"], ["Q", "Take cover"], ["E", "Pick up"], ["F", "Enter / steal car"]]],
+  ["ON FOOT", [["W A S D", "Move"], ["Shift", "Sprint"], ["Space", "Jump"], ["C", "Crouch / slide"], ["X", "Roll"], ["Q / E", "Peek left / right (Q next to cover = take cover)"], ["E", "Pick up (near item)"], ["F", "Enter / steal car"]]],
   ["COMBAT", [["LMB", "Shoot / punch"], ["RMB", "Aim / kick"], ["V", "Melee"], ["Z", "Guard"], ["1 - 0", "Weapons (press again for more)"], ["H", "Sword"], ["I", "Scope on / off"], ["L", "Red dot on / off"], [";", "Silencer on / off"], ["R", "Reload"]]],
   ["PARKOUR", [["Run at wall", "Vault / climb"], ["Jump at ledge", "Grab"], ["Jump x2", "Flip"], ["Sprint + C", "Slide"], ["Sprint-jump by wall", "Wall-run"], ["Jump + Back", "Wall kick"]]],
   ["WORLD", [["M", "Map"], ["J", "Business"], ["P", "Empire"], ["Y", "Rob"], ["U", "Crew"], ["Tab", "1st / 3rd person"], ["`", "Online (gang world)"], ["/", "Cheats"], ["F9", "Mute / unmute sound"]]],

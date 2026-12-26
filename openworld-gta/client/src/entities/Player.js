@@ -65,6 +65,7 @@ export class Player {
     this.rollDirZ = -1;
     this.bodyLeanX = 0;
     this.bodyBankZ = 0;
+    this.peekLean = 0; // -1 (left) .. +1 (right): Q / E peek, set by the engine
 
     // 8-Weapon Arsenal State
     this.activeWeapon = "fists";
@@ -2054,7 +2055,8 @@ export class Player {
       1 - Math.exp(-10 * delta),
     );
     this.rigGroup.rotation.x = this.bodyLeanX;
-    this.rigGroup.rotation.z = this.bodyBankZ;
+    this.rigGroup.rotation.z = this.bodyBankZ - this.peekLean * 0.3;
+    this.rigGroup.position.x = this.peekLean * 0.14;
 
     const isMoving = horizSpd > 0.35;
     if (!this.isGrounded) {

@@ -3030,6 +3030,17 @@ export class GameEngine {
     const fpAdsFov = fpCam && isAiming ? this.fpView.adsFov(wDef.id, curOptic) : null;
     const lookSens = fpAdsFov ? 0.0028 * Math.max(0.16, fpAdsFov / 74) : sensitivity;
 
+    // PUBG-style peek: Q = lean left, E = lean right (works in 1st and 3rd person; disabled in cover / next to a pickup)
+    {
+      const typing = /INPUT|TEXTAREA/.test(document.activeElement?.tagName || "");
+      const pkL = !typing && this.input.isPressed("KeyQ");
+      const pkR = !typing && this.input.isPressed("KeyE") && !this.pickups.findNearest(this.player.mesh.position);
+      const pt = this.mode !== "foot" || this.player.inCover || isHijacking || isFinisher ? 0 : (pkR ? 1 : 0) - (pkL ? 1 : 0);
+      this._peek = (this._peek || 0) + (pt - (this._peek || 0)) * (1 - Math.exp(-11 * rawDelta));
+      if (Math.abs(this._peek) < 0.003) this._peek = 0;
+      this.player.peekLean = this._peek;
+    }
+
     if (!isFinisher && (dx !== 0 || dy !== 0)) {
       if (isCarFirstPerson) {
         // Free-look inside cockpit to glance at left/right side mirrors!
@@ -3455,17 +3466,20 @@ export class GameEngine {
           const eyeY = activePos.y + this.player.getEyeHeight() - 0.05;
           const fwdX = -Math.sin(this.camYaw);
           const fwdZ = -Math.cos(this.camYaw);
+          const pk = this._peek || 0;
           this.camera.position.set(
-            activePos.x + fwdX * 0.14,
-            eyeY,
-            activePos.z + fwdZ * 0.14
+            activePos.x + fwdX * 0.14 + Math.cos(this.camYaw) * pk * 0.55,
+            eyeY - Math.abs(pk) * 0.07,
+            activePos.z + fwdZ * 0.14 - Math.sin(this.camYaw) * pk * 0.55
           );
+          if (pk) this.clipCamera(activePos.x + fwdX * 0.14, eyeY, activePos.z + fwdZ * 0.14, this.camera.position); // never peek through walls / cars
           const lookX =
             this.camera.position.x + fwdX * Math.cos(this.camPitch) * 30;
           const lookY = eyeY - Math.sin(this.camPitch) * 30;
           const lookZ =
             this.camera.position.z + fwdZ * Math.cos(this.camPitch) * 30;
           this.camera.lookAt(lookX, lookY, lookZ);
+          if (pk) this.camera.rotateZ(-pk * 0.27);
         } else {
           let dist = isAiming
             ? wDef.id === "sniper"
@@ -3499,9 +3513,10 @@ export class GameEngine {
           const rightX = Math.cos(this.camYaw);
           const rightZ = -Math.sin(this.camYaw);
 
-          const pivotX = activePos.x + rightX * shoulderRight;
-          const pivotY = activePos.y + this.player.getEyeHeight();
-          const pivotZ = activePos.z + rightZ * shoulderRight;
+          const pk3 = this._peek || 0;
+          const pivotX = activePos.x + rightX * (shoulderRight + pk3 * 0.95);
+          const pivotY = activePos.y + this.player.getEyeHeight() - Math.abs(pk3) * 0.08;
+          const pivotZ = activePos.z + rightZ * (shoulderRight + pk3 * 0.95);
 
           const camX =
             pivotX + Math.sin(this.camYaw) * Math.cos(this.camPitch) * dist;
@@ -3528,6 +3543,7 @@ export class GameEngine {
           const lookZ =
             pivotZ - Math.cos(this.camYaw) * Math.cos(this.camPitch) * 30;
           this.camera.lookAt(lookX, lookY, lookZ);
+          if (pk3) this.camera.rotateZ(-pk3 * 0.13);
         }
       }
 
