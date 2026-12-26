@@ -1490,6 +1490,7 @@ export class ChunkManager {
           buildingSlots.push({ lx, lz, baseY, w, h, d, r: wood[0], g: wood[1], b: wood[2] });
           colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9, top: baseY + h });
           addBuildingPortal({ lx, lz, baseY, w, h, d, side: streetSide, style: "villa" });
+          Object.assign(colliders[colliders.length - 1], { roofH: 3.8, roofHx: 0.53 * w * 1.18, roofHz: 0.53 * d * 1.18 });
           archParts.push(
             { geo: p.roofPyramid, color: 0xf8fafc, pos: [lx, baseY + h + 1.9, lz], scale: [w * 1.18, 3.8, d * 1.18] },
             { geo: p.box, color: 0x57534e, pos: [lx + w * 0.25, baseY + h + 2.6, lz - d * 0.2], scale: [0.9, 2.4, 0.9] }
@@ -1583,6 +1584,7 @@ export class ChunkManager {
           buildingSlots.push({ lx, lz, baseY, w, h, d, r: colObj.r, g: colObj.g, b: colObj.b });
           colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9, top: baseY + h });
           addBuildingPortal({ lx, lz, baseY, w, h, d, side: streetSide, style: "villa" });
+          Object.assign(colliders[colliders.length - 1], { roofH: 3.3, roofHx: 0.53 * w * 1.12, roofHz: 0.53 * d * 1.12 });
           archParts.push({
             geo: p.roofPyramid,
             color: r3 > 0.5 ? 0x9a3412 : 0x334155,
@@ -1655,6 +1657,7 @@ export class ChunkManager {
           buildingSlots.push({ lx, lz, baseY, w, h, d, r: 0.60, g: 0.64, b: 0.68 });
           colliders.push({ minX: wx - w / 2, maxX: wx + w / 2, minZ: wz - d / 2, maxZ: wz + d / 2, maxY: baseY + h + 0.9, top: baseY + h });
           addBuildingPortal({ lx, lz, baseY, w, h, d, side: streetSide, style: "warehouse" });
+          Object.assign(colliders[colliders.length - 1], { roofH: 3.0, roofHx: 0.53 * w * 1.03, roofHz: 0.53 * d * 1.03 });
           archParts.push({ geo: p.roofPyramid, color: 0x475569, pos: [lx, baseY + h + 1.5, lz], scale: [w * 1.03, 3.0, d * 1.03] });
           addDumpster(lx + 4.4, lz - 5.6, 0);
         } else {
@@ -2136,8 +2139,10 @@ export class ChunkManager {
     const cz = Math.floor(z / this.chunkSize);
     const lim = refY + step;
     const test = (b) => {
-      const t = b.top;
-      if (t === undefined || t > lim || t <= best) return;
+      let t = b.top;
+      if (t === undefined) return;
+      if (b.roofH) t += b.roofH * Math.max(0, 1 - Math.max(Math.abs(x - (b.minX + b.maxX) / 2) / b.roofHx, Math.abs(z - (b.minZ + b.maxZ) / 2) / b.roofHz)); // pyramid roof: stand ON the slope, not inside it
+      if (t > lim || t <= best) return;
       if (b.minY !== undefined && b.minY > refY + 1.8) return;
       if (x < b.minX - r || x > b.maxX + r || z < b.minZ - r || z > b.maxZ + r) return;
       best = t;

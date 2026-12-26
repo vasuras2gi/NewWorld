@@ -4,7 +4,7 @@
 //  Sites are found automatically after the roads exist (flat, clear of every road / metro footprint, right
 //  district), registered as collision circles so generic buildings keep away, then built per chunk.
 // =====================================================================================
-import { getTerrainHeight, getDistrict } from "./Terrain";
+import { getTerrainHeight, getDistrict, registerRoadCorridor, enableCorridors } from "./Terrain";
 import { landSdf } from "./maps/BayMap";
 
 const CS = 72;
@@ -34,6 +34,7 @@ const RADIUS = { mandir: 36, mandirSmall: 14, church: 22, mosque: 24, hospital: 
 const OK_DISTRICTS = new Set(["grove", "cyberpunk", "industrial", "slums", "downtown", "hills"]);
 
 // ------------------------------------------------------------------ site search (call once roads are built, before buildSampleGrid)
+const PAD_LIFT = { petrol: 0.2, cemetery: 0.24, cricket: 0.4, lighthouse: 1.0 };
 export function resolveLandmarks(rn) {
   rn.landmarks = [];
   const roadClear = (x, z, R) => {
@@ -72,6 +73,9 @@ export function resolveLandmarks(rn) {
     }
     if (best) {
       rn.landmarks.push(best);
+      // level the ground under the whole footprint to the plinth top, so the player walks ON it instead of sinking into the slab
+      enableCorridors();
+      registerRoadCorridor(best.x, best.z, best.y0 + (PAD_LIFT[type] ?? 0.3), R, 14);
       rn.collisionSamples.push({ x: best.x, z: best.z, r: R + 3, landmark: true });
     }
   }
@@ -240,10 +244,10 @@ export function landmarkChunk(ctx, rn) {
       // ----------------------------------------------------------------- stadium (open ends)
       case "stadium": {
         plinth(62, 50, 0x6b7280, 0.3);
-        B(0x3f8f3f, 0, 0.5, 0, 78, 0.4, 46);
-        for (let i = -4; i <= 4; i++) B(i % 2 ? 0x3a853a : 0x45983f, i * 8.6, 0.72, 0, 8.6, 0.06, 46);
-        for (const [x, z, sx, sz] of [[0, -23, 78, 0.3], [0, 23, 78, 0.3], [-39, 0, 0.3, 46], [39, 0, 0.3, 46], [0, 0, 0.3, 46]]) B(0xf8fafc, x, 0.76, z, sx, 0.08, sz);
-        Cy(0xf8fafc, 0, 0.76, 0, 9, 0.08);
+        B(0x3f8f3f, 0, 0.15, 0, 78, 0.3, 46);
+        for (let i = -4; i <= 4; i++) B(i % 2 ? 0x3a853a : 0x45983f, i * 8.6, 0.31, 0, 8.6, 0.04, 46);
+        for (const [x, z, sx, sz] of [[0, -23, 78, 0.3], [0, 23, 78, 0.3], [-39, 0, 0.3, 46], [39, 0, 0.3, 46], [0, 0, 0.3, 46]]) B(0xf8fafc, x, 0.33, z, sx, 0.04, sz);
+        Cy(0xf8fafc, 0, 0.33, 0, 9, 0.04);
         for (const sz of [-1, 1]) {
           for (let t = 0; t < 7; t++) { B(t % 2 ? 0x94a3b8 : 0xb6c0cf, 0, 2 + t * 1.8, sz * (30 + t * 2.1), 100, 3.8 + t * 1.8, 2.1); }
           B(0x1e293b, 0, 14.5, sz * 45, 108, 0.7, 14); B(0xdc2626, 0, 15.1, sz * 51.4, 108, 0.4, 0.3);
