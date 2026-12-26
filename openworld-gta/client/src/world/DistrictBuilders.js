@@ -31,6 +31,20 @@ export function helpers(ctx) {
   };
 }
 
+// clothes line: a thin wire (optionally between two poles) with shirts, saris and towels pegged along it
+const LAUNDRY = [0xe11d74, 0xfacc15, 0x38bdf8, 0xffffff, 0xf97316, 0x84cc16, 0xf8fafc, 0x7c3aed, 0xdc2626, 0x14b8a6];
+function laundryLine(ctx, rnd, ax, x, y, z, len, n, gy = null) {
+  const { D } = helpers(ctx);
+  const X = ax === 'x';
+  D(0x1c1917, x, y, z, X ? len : 0.03, 0.03, X ? 0.03 : len);
+  if (gy !== null) for (const sg of [-1, 1]) D(0x78350f, X ? x + sg * len / 2 : x, (gy + y) / 2, X ? z : z + sg * len / 2, 0.08, y - gy + 0.1, 0.08);
+  for (let i = 0; i < n; i++) {
+    const t = -len / 2 + (len * (i + 0.5)) / n + (rnd() - 0.5) * 0.15;
+    const cw = 0.38 + rnd() * 0.32, ch = rnd() < 0.2 ? 1.2 + rnd() * 0.3 : 0.5 + rnd() * 0.45; // some are long saris
+    D(pick(rnd, LAUNDRY), X ? x + t : x, y - ch / 2 - 0.03, X ? z : z + t, X ? cw : 0.03, ch, X ? 0.03 : cw, [0, 0, (rnd() - 0.5) * 0.12]);
+  }
+}
+
 // ------------------------------------------------------------------------------------
 //  FAVELA / SLUMS  - patchwork stacked shacks, tin roofs, water tanks, laundry, power lines
 // ------------------------------------------------------------------------------------
@@ -165,6 +179,29 @@ export function slumBlock(ctx, lx, lz, seed) {
     else if (cl < 0.5) { D(0x78350f, x - w * 0.38, y + 0.3, fz - 0.6, 0.9, 0.6, 0.5); D(0x15803d, x - w * 0.38, y + 0.8, fz - 0.6, 0.5, 0.45, 0.5); } // crate with plant
     else if (cl < 0.7) { D(0xdc2626, x + w * 0.35, y + 0.28, fz - 0.55, 0.5, 0.56, 0.5); D(0xdc2626, x + w * 0.35 + 0.55, y + 0.28, fz - 0.55, 0.5, 0.56, 0.5); } // plastic stools
 
+    // laundry across the front of the house, and somebody doing it / bathing in daylight
+    if (rnd() > 0.3) laundryLine(ctx, rnd, 'x', x, y + 2.7, fz - 1.0, Math.max(2.6, w * 0.9), 3 + Math.floor(rnd() * 4), y);
+    if (rnd() > 0.55) laundryLine(ctx, rnd, 'z', x + w / 2 + 0.7, y + h * 0.65, z, d * 0.8, 3 + Math.floor(rnd() * 3)); // side wall line
+    {
+      const side = dx > x ? -1 : 1, spx = x + side * w * 0.28, spz = fz - 1.55, roll = rnd();
+      if (roll < 0.3) {
+        if (ctx.activity && ctx.activity('wash_clothes', spx, spz, Math.PI, 'wash_clothes', { dayOnly: true })) {
+          D(pick(rnd, [0x2563eb, 0xdc2626, 0x15803d]), spx, y + 0.16, spz + 0.55, 0.8, 0.32, 0.55); // basin
+          D(0x93c5fd, spx, y + 0.33, spz + 0.55, 0.68, 0.02, 0.43);
+          D(0xf8fafc, spx + 0.8, y + 0.12, spz + 0.45, 0.5, 0.24, 0.4); // washed pile
+          D(0x1d4ed8, spx - 0.7, y + 0.22, spz + 0.4, 0.34, 0.44, 0.34); // bucket
+        }
+      } else if (roll < 0.5) {
+        if (ctx.activity && ctx.activity('bathe', spx, spz, Math.PI, 'bathe', { dayOnly: true })) {
+          const tin = pick(rnd, [0x4d7c6f, 0x3b5a7a, 0x78716c]);
+          D(tin, spx, y + 0.7, spz - 0.62, 1.4, 1.4, 0.05); // screen facing the street
+          for (const sg of [-1, 1]) D(shadeC(tin, 0.85), spx + sg * 0.7, y + 0.7, spz - 0.05, 0.05, 1.4, 1.25);
+          D(0x1d4ed8, spx + 0.38, y + 0.22, spz + 0.3, 0.4, 0.44, 0.4); // bucket + mug
+          D(0xef4444, spx - 0.3, y + 0.08, spz + 0.35, 0.16, 0.16, 0.16);
+        }
+      }
+    }
+
     // unfinished top: rebar poking out
     if (!upper && rnd() > 0.55) for (const sx of [-1, 1]) for (const sz of [-1, 1]) D(0x44403c, x + sx * (w / 2 - 0.2), top + 0.9, z + sz * (d / 2 - 0.2), 0.05, 1.7, 0.05);
 
@@ -186,6 +223,22 @@ export function slumBlock(ctx, lx, lz, seed) {
       G(0xff7a1a, x + w * 0.3, top + 0.3, z + td * 0.3, 0.5, 0.5, 0.5); // roof barrel fire
     }
     solid(x, z, w / 2, d / 2, top + 0.9);
+    placed[placed.length - 1].top = top;
+  }
+
+  // wires strung between neighbouring roofs, a few shirts pegged on them
+  for (let i = 0; i < placed.length - 1; i++) {
+    const a = placed[i], b = placed[i + 1];
+    if (!a.top || !b.top) continue;
+    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    if (len > 13) continue;
+    const yaw = Math.atan2(b.x - a.x, b.z - a.z), mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, wy = Math.min(a.top, b.top) + 0.5;
+    D(0x0b0f14, mx, wy, mz, 0.035, 0.035, len, [0, yaw, 0]);
+    if (rnd() > 0.4) D(0x111827, mx, wy - 0.3, mz, 0.03, 0.03, len, [0, yaw, 0.02]);
+    for (let k = 0, nc = 1 + Math.floor(rnd() * 3); k < nc; k++) {
+      const t = (k + 0.5) / nc - 0.5;
+      D(pick(rnd, LAUNDRY), mx + Math.sin(yaw) * len * t, wy - 0.42, mz + Math.cos(yaw) * len * t, 0.03, 0.7, 0.5, [0, yaw, 0]);
+    }
   }
 
   // street power pole with tangled lines
@@ -792,6 +845,7 @@ export function meerutBlock(ctx, lx, lz, seed, r) {
         B(0xcbd5e1, bx, y + f * fh + 0.12, lz - d / 2 - 0.65, 2.8, 0.18, 1.3);
         D(0x57534e, bx, y + f * fh + 0.75, lz - d / 2 - 1.28, 2.8, 0.9, 0.06);
         D(pick(rnd, [0xef4444, 0x3b82f6, 0xfacc15, 0xffffff, 0xec4899]), bx + 0.5, y + f * fh + 1.2, lz - d / 2 - 1.1, 0.9, 0.7, 0.04);
+        laundryLine(ctx, rnd, 'x', bx, y + f * fh + 2.35, lz - d / 2 - 1.15, 2.6, 4); // drying line under the next slab
       }
     }
     // roof: parapet, water tank (Sintex), mumty, antenna
@@ -806,6 +860,7 @@ export function meerutBlock(ctx, lx, lz, seed, r) {
       C(p.cyl, 0x111827, tx, top + 1.7, tz, 1.5, 1.3, 1.5);
       C(p.dome, 0x111827, tx, top + 2.35, tz, 1.5, 0.5, 1.5);
     }
+    if (rnd() < 0.6) laundryLine(ctx, rnd, 'x', lx + (rnd() - 0.5) * 2, top + 1.9, lz + d * 0.3, Math.min(w - 2, 6), 5 + Math.floor(rnd() * 3), top); // rooftop dhobi line
     if (rnd() < 0.5) B(wall, lx - w * 0.28, top + 1.2, lz + d * 0.22, 2.4, 2.4, 2.4); // staircase mumty
     if (rnd() < 0.5) {
       D(0x44403c, lx + w * 0.3, top + 1.6, lz - d * 0.2, 0.08, 1.6, 0.08);
@@ -1161,9 +1216,10 @@ export function realismDetails(ctx, lx, lz, seed, district) {
           C(p.cyl, 0x64748b, x + 0.35, y + 6.9, z, 0.5, 0.9, 0.5, null, ctx.detail);
           break;
         case 6: // dumpster + crates
-          D(0x166534, x, y + 0.7, z, 2.2, 1.4, 1.2, [0, yaw, 0]);
-          D(0x111827, x, y + 1.45, z, 2.3, 0.08, 1.3, [0, yaw, 0]);
-          D(0x92400e, x + 1.8, y + 0.3, z + 0.3, 0.7, 0.6, 0.7);
+          if (ctx.smash) {
+            ctx.smash({ x, y, z, sx: 2.2, sy: 1.45, sz: 1.2, ry: yaw, color: 0x166534, hp: 4 });
+            ctx.smash({ x: x + 1.8, y, z: z + 0.3, sx: 0.7, sy: 0.6, sz: 0.7, color: 0x92400e, hp: 1 });
+          }
           break;
         case 7: // parked scooter
           D(pick(rnd, [0xef4444, 0x2563eb, 0x111827, 0xf8fafc]), x, y + 0.5, z, 0.45, 0.4, 1.5, [0, yaw, 0]);
@@ -1179,13 +1235,17 @@ export function realismDetails(ctx, lx, lz, seed, district) {
           D(0x93c5fd, x, y + 1.3, z - 0.46, 0.7, 1.4, 0.03);
           break;
         case 10: // stacked delivery boxes + hand truck
-          D(0xb08968, x, y + 0.3, z, 0.8, 0.6, 0.7);
-          D(0xc9a27a, x + 0.1, y + 0.8, z, 0.6, 0.4, 0.55);
+          if (ctx.smash) {
+            ctx.smash({ x, y, z, sx: 0.8, sy: 0.6, sz: 0.7, color: 0xb08968, hp: 1 });
+            ctx.smash({ x: x + 0.1, y: y + 0.6, z, sx: 0.6, sy: 0.4, sz: 0.55, color: 0xc9a27a, hp: 1 });
+          }
           D(0x1e293b, x + 0.9, y + 0.6, z, 0.06, 1.2, 0.4);
           break;
         default: // graffiti tag + trash bags against the wall
-          D(pick(rnd, [0x15803d, 0x111827]), x, y + 0.4, z, 0.7, 0.8, 0.6);
-          D(0x111827, x + 0.7, y + 0.35, z + 0.1, 0.6, 0.7, 0.55);
+          if (ctx.smash) {
+            ctx.smash({ x, y, z, sx: 0.7, sy: 0.8, sz: 0.6, color: pick(rnd, [0x15803d, 0x111827]), hp: 1 });
+            ctx.smash({ x: x + 0.7, y, z: z + 0.1, sx: 0.6, sy: 0.7, sz: 0.55, color: 0x111827, hp: 1 });
+          }
           G(pick(rnd, [0xf43f5e, 0x22d3ee, 0xfacc15]), x, y + 1.6, z + 0.5, 1.6, 0.5, 0.03);
       }
     }

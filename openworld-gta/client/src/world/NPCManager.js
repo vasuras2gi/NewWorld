@@ -117,7 +117,7 @@ const JOB_PREF_ACTIVITIES = {
   worker: ["work_desk", "market_sell", "park_workout", "crowd_gather", "cafe_sit", "street_phone", "bus_wait"],
   doctor: ["work_desk", "cafe_sit", "shop_browse", "market_buy", "social_chat", "home_chill"],
   jogger: ["park_workout", "crowd_gather", "market_buy", "cafe_sit", "shop_browse"],
-  citizen: ["market_sell", "market_buy", "shop_browse", "street_sweep", "cafe_sit", "street_phone", "home_chill", "crowd_gather", "social_chat", "bus_wait", "work_desk"],
+  citizen: ["wash_clothes", "bathe", "market_sell", "market_buy", "shop_browse", "street_sweep", "cafe_sit", "street_phone", "home_chill", "crowd_gather", "social_chat", "bus_wait", "work_desk"],
 };
 
 function createHitSpring() {
@@ -438,6 +438,7 @@ export class NPCManager {
     for (let i = 0; i < spots.length; i++) {
       const s = spots[i];
       if (s.occupiedBy && s.occupiedBy !== npc) continue;
+      if (s.dayOnly && this.nightFactor > 0.3) continue; // washing / bathing happen in daylight only
       const dx = s.x - refPos.x;
       const dz = s.z - refPos.z;
       const dist = Math.hypot(dx, dz);
@@ -585,6 +586,28 @@ export class NPCManager {
       r.rElbow.rotation.x = 2.1;
       r.leftArm.rotation.set(0.15, -0.3, -0.45);
       r.lElbow.rotation.x = 1.4;
+    } else if (mode === "wash_clothes") {
+      // squatting over a basin, scrubbing a garment against the washboard, wringing it out now and then
+      const ph = t % 9, wring = ph > 7 ? Math.min(1, (ph - 7) * 3, (9 - ph) * 3) : 0;
+      const sc = Math.sin(t * 7.5) * (1 - wring);
+      r.pelvis.position.y = 0.84 - 0.36;
+      r.leftLeg.rotation.x += 1.25; r.rightLeg.rotation.x += 1.25;
+      r.lKnee.rotation.x -= 2.1; r.rKnee.rotation.x -= 2.1;
+      r.spine.rotation.x += -0.42 - wring * 0.1;
+      r.head.rotation.x += 0.35;
+      r.leftArm.rotation.set(1.15 + sc * 0.16, 0.12, -0.12);
+      r.lElbow.rotation.x = 0.7 + sc * 0.3 + wring * 0.5;
+      r.rightArm.rotation.set(1.2 - sc * 0.16, -0.1, 0.12);
+      r.rElbow.rotation.x = 0.7 - sc * 0.3 + wring * 0.5;
+    } else if (mode === "bathe") {
+      // behind the tin screen: pours a mug of water over the head, then scrubs the arms and neck
+      const ph = t % 7, pour = ph < 2.2 ? Math.sin(ph / 2.2 * Math.PI) : 0, sc = Math.sin(t * 6) * (1 - pour);
+      r.head.rotation.x += -0.45 * pour + 0.08;
+      r.spine.rotation.x += 0.05;
+      r.rightArm.rotation.set(0.6 + 1.9 * pour + sc * 0.1 * (1 - pour), 0.1, 0.3 + 0.2 * pour);
+      r.rElbow.rotation.x = 1.9 * pour + 0.9 * (1 - pour);
+      r.leftArm.rotation.set(0.8 + sc * 0.25 * (1 - pour), -0.25, -0.15);
+      r.lElbow.rotation.x = 1.3 + sc * 0.3 * (1 - pour);
     } else if (mode === "sweep") {
       // sweeping the shop front with a broom
       const sw = Math.sin(t * 3.0);
@@ -2962,7 +2985,7 @@ export class NPCManager {
       if (n.state === "do_activity") {
         const spot = n.activitySpot;
         n.activityTimer -= delta;
-        if (!spot || n.activityTimer <= 0 || distToPlayer > this.maxDist) {
+        if (!spot || n.activityTimer <= 0 || distToPlayer > this.maxDist || (spot.dayOnly && this.nightFactor > 0.45)) {
           this.releaseActivity(n);
           if (distToPlayer > this.maxDist) {
             this.placeNearPlayer(n, playerPos.x, playerPos.z, false, chunkManager);

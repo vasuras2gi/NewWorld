@@ -274,8 +274,9 @@ function buildSplineStations(controlPtsXZ, samples = 100) {
 }
 
 export class RoadNetwork {
-  constructor(scene) {
+  constructor(scene, smash = null) {
     this.scene = scene;
+    this.smash = smash;
     this.group = new THREE.Group();
     this.routes = [];
     this.collisionSamples = [];
@@ -1193,7 +1194,7 @@ export class RoadNetwork {
     const rnd = () => { h = (h * 1664525 + 1013904223) >>> 0; return h / 4294967296; };
     const gB = this.prims.box, gC = this.prims.cyl;
     const gully = variant === 'gully';
-    const step = gully ? 4.5 : 38;
+    const step = gully ? 30 : 38;
     const bagCols = [0x111827, 0x1f2937, 0x0f172a, 0xe5e7eb, 0x14532d, 0x7f1d1d];
     const cloth = [0xe11d74, 0xfacc15, 0x38bdf8, 0xffffff, 0xf97316, 0x84cc16];
     let next = rnd() * step;
@@ -1225,18 +1226,19 @@ export class RoadNetwork {
       if (s.dist < next) continue;
       next = s.dist + step * (0.7 + rnd() * 0.8);
       if (gully) {
-        // rubbish pile against a wall
-        const side = rnd() > 0.5 ? 1 : -1;
-        const o = side * (halfW - 0.5 - rnd() * 0.5);
-        const bx = s.x + s.nx * o, bz = s.z + s.nz * o;
-        const nb = 3 + Math.floor(rnd() * 4);
-        for (let k = 0; k < nb; k++) {
-          const sc = 0.3 + rnd() * 0.3;
-          this.structParts.push({ geo: gB, color: bagCols[Math.floor(rnd() * bagCols.length)], pos: [bx + (rnd() - 0.5) * 1.0, y0 + sc * 0.5 + (k > 2 ? 0.28 : 0), bz + (rnd() - 0.5) * 0.8], rot: [rnd() * 0.5, rnd() * 3.1, rnd() * 0.5], scale: [sc * 1.2, sc, sc] });
+        // a small rubbish heap pushed against the wall (never mid-road) - every piece can be smashed by fists, kicks or a car
+        if (rnd() > 0.6 && this.smash) {
+          const side = rnd() > 0.5 ? 1 : -1;
+          const o = side * (halfW - 0.55);
+          const bx = s.x + s.nx * o, bz = s.z + s.nz * o;
+          const nb = 1 + Math.floor(rnd() * 3);
+          for (let k = 0; k < nb; k++) {
+            const sc = 0.3 + rnd() * 0.25;
+            this.smash.add('road', { x: bx + (rnd() - 0.5) * 0.7, y: y0, z: bz + (rnd() - 0.5) * 0.5, sx: sc * 1.2, sy: sc, sz: sc, ry: rnd() * 3.1, color: bagCols[Math.floor(rnd() * bagCols.length)], hp: 1 });
+          }
+          if (rnd() > 0.6) this.smash.add('road', { x: bx + (rnd() - 0.5), y: y0, z: bz + (rnd() - 0.5), sx: 0.7, sy: 0.45, sz: 0.55, ry: rnd() * 3, color: 0xa3825a, hp: 1 });
+          if (rnd() > 0.8) this.smash.add('road', { x: bx + 0.8, y: y0, z: bz - 0.3, sx: 0.6, sy: 0.28, sz: 0.6, ry: rnd(), color: 0x111111, hp: 1 });
         }
-        if (rnd() > 0.4) this.structParts.push({ geo: gB, color: 0xa3825a, pos: [bx + (rnd() - 0.5), y0 + 0.2, bz + (rnd() - 0.5)], rot: [0, rnd() * 3, 0], scale: [0.6 + rnd() * 0.4, 0.4, 0.5 + rnd() * 0.3] }); // cardboard box
-        if (rnd() > 0.7) this.structParts.push({ geo: gC, color: 0x111111, pos: [bx + 0.9, y0 + 0.14, bz - 0.3], rot: [Math.PI / 2, 0, rnd()], scale: [0.62, 0.22, 0.62] }); // tyre
-        for (let k = 0; k < 4; k++) this.structParts.push({ geo: gB, color: rnd() > 0.5 ? 0xe5e7eb : 0xd6c7a1, pos: [bx + (rnd() - 0.5) * 2.4, y0 + 0.01, bz + (rnd() - 0.5) * 2.4], rot: [0, rnd() * 6, 0], scale: [0.25, 0.01, 0.2] }); // litter
         // puddle in the dip
         if (rnd() > 0.35) {
           const po = (rnd() - 0.5) * halfW * 1.1;

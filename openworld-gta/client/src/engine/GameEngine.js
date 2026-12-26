@@ -3867,6 +3867,7 @@ export class GameEngine {
       }
     );
 
+    this.npcs.nightFactor = this.dayNight.nightFactor || 0;
     this.npcs.playerAttacking = this.mode === "foot" && this.player.anim.isActionPlaying();
     this.npcs.update(
       delta,
@@ -3885,6 +3886,24 @@ export class GameEngine {
     this.updateBoostPads(delta);
     this.ragdolls.update(delta, this.chunkManager);
     this.chunkManager.destruction.update(delta);
+    // street rubbish: smashed by punches / kicks (on foot) and by driving through it (any ground vehicle)
+    {
+      const sm = this.chunkManager.smash;
+      if (sm) {
+        if (this.mode === "car") {
+          const cm = this.car.mesh.position;
+          const sp = Math.hypot(this.car.vx || 0, this.car.vz || 0) || Math.abs(this.car.speed || 0);
+          if (sp > 2.5 && !this.car.isAirVehicle?.()) {
+            const dx = (this.car.vx || 0) / sp, dz = (this.car.vz || 0) / sp;
+            const n = sm.hit(cm.x + dx * 1.7, cm.z + dz * 1.7, 1.5, dx, dz, 3);
+            if (n) this.car.speed *= Math.pow(0.97, n);
+          }
+        } else if (this.mode === "foot" && this.player.activeStrike) {
+          const pp = this.player.mesh.position;
+          sm.hit(pp.x, pp.z, 1.5, 0, 0, 1);
+        }
+      }
+    }
     this.pickups.update(delta);
     if (!this.car.isAirVehicle() && !this.car.isAirborne) {
       this.skidMarks.update(this.car);

@@ -1,4 +1,5 @@
 import { DestructionSystem } from "./DestructionSystem";
+import { SmashProps } from "./SmashProps";
 import * as THREE from "three";
 import { TextureFactory } from "./TextureFactory";
 import { mergeColoredParts } from "../utils/GeometryMerger";
@@ -59,8 +60,10 @@ export class ChunkManager {
     this.currentChunkKey = "";
     this.nightGlowVisible = false;
 
-    this.roadNetwork = new RoadNetwork(scene);
+    this.smash = new SmashProps(scene);
+    this.roadNetwork = new RoadNetwork(scene, this.smash);
     this.destruction = new DestructionSystem(scene, this);
+    this.smash.destruction = this.destruction;
     window.__SURFACE_HEIGHT__ = (x, z, refY = 0) =>
       this.roadNetwork.getSurfaceHeight(x, z, refY);
     window.__ROAD_NETWORK__ = this.roadNetwork;
@@ -441,6 +444,7 @@ export class ChunkManager {
               if (gIdx !== -1) this.nightGlowMeshes.splice(gIdx, 1);
             }
           });
+          this.smash.removeKey(chunkKey);
           this.activeChunks.delete(chunkKey);
           this.chunkColliders.delete(chunkKey);
           this.chunkLamps.delete(chunkKey);
@@ -655,11 +659,12 @@ export class ChunkManager {
       );
     };
 
-    const addOutdoorActivity = (type, lx, lz, yaw, anim = "social_talk") => {
+    const addOutdoorActivity = (type, lx, lz, yaw, anim = "social_talk", extra = null) => {
       const wx = worldX + lx;
       const wz = worldZ + lz;
-      if (this.roadNetwork.isNearCurvedRoad(wx, wz, 2.2)) return;
+      if (this.roadNetwork.isNearCurvedRoad(wx, wz, 2.2)) return false;
       activitySpots.push({
+        ...(extra || {}),
         type,
         buildingType: "outdoor",
         x: wx,
@@ -669,6 +674,7 @@ export class ChunkManager {
         anim,
         occupiedBy: null,
       });
+      return true;
     };
 
     const spawnEnterable = ({ type, lx, lz, baseY, w, h, d, doorSide = "S", tower = null }) => {
@@ -1051,10 +1057,7 @@ export class ChunkManager {
     const addDumpster = (lx, lz, rotY) => {
       if (this.roadNetwork.isNearCurvedRoad(worldX + lx, worldZ + lz, 2.4)) return;
       const y = getTerrainHeight(worldX + lx, worldZ + lz);
-      detailParts.push(
-        { geo: p.box, color: 0x166534, pos: [lx, y + 0.65, lz], rot: [0, rotY, 0], scale: [1.9, 1.25, 1.1] },
-        { geo: p.box, color: 0x18181b, pos: [lx, y + 1.32, lz], rot: [0, rotY, 0], scale: [1.95, 0.12, 1.15] }
-      );
+      this.smash.add(key, { x: worldX + lx, y, z: worldZ + lz, sx: 1.9, sy: 1.3, sz: 1.1, ry: rotY, color: 0x166534, hp: 4 });
     };
 
     // Sidewalk street furniture hugging each block's edge (solid, small colliders)
@@ -1090,11 +1093,7 @@ export class ChunkManager {
             solid(0.3, 0.3);
             break;
           case 1: // trash can
-            detailParts.push(
-              { geo: p.cyl, color: 0x3f4a3c, pos: [px, y + 0.46, pz], scale: [0.62, 0.92, 0.62] },
-              { geo: p.cyl, color: 0x1f2937, pos: [px, y + 0.96, pz], scale: [0.68, 0.08, 0.68] }
-            );
-            solid(0.36, 0.36);
+            this.smash.add(key, { x: wxp, y, z: wzp, sx: 0.6, sy: 0.95, sz: 0.6, color: 0x3f4a3c, hp: 2 });
             break;
           case 2: // mailbox
             detailParts.push(
@@ -1329,6 +1328,7 @@ export class ChunkManager {
       clear: (wx, wz, w, d, pad) => isFootprintClearOfRoads(wx, wz, w, d, pad),
       height: getTerrainHeight,
       activity: addOutdoorActivity,
+      smash: (o) => this.smash.add(key, { ...o, x: worldX + o.x, z: worldZ + o.z }),
       palm: addPalmTree,
       tree: addTree,
       slot: (sl) => buildingSlots.push(sl),
