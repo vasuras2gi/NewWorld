@@ -1,15 +1,9 @@
-// NPC voices: procedural pain / scream / cry / dying sounds (WebAudio formant synth, spatial through AudioManager)
-// plus short Hindi lines spoken with the browser's speechSynthesis (hi-IN) when a Hindi voice exists.
-// Lines are assembled from small pools (opener + core + closer, body-part complaints, gendered endings) and every NPC
-// gets its own pitch / speed, so crowds never repeat the same hard-coded sentence in the same voice.
+// NPC voices: real recorded pain / yell / scream / death clips (spatial through AudioManager), chosen by gender + emotion.
+// Optional Hindi lines (browser speechSynthesis, hi-IN) are assembled from small pools below; they are OFF by default (F8).
 
 const rnd = (a) => a[Math.floor(Math.random() * a.length)];
 const chance = (p) => Math.random() < p;
 
-// vowel formants (F1, F2, F3)
-const VOWEL = {
-  a: [800, 1200, 2800], o: [500, 900, 2600], e: [480, 1900, 2800], u: [330, 800, 2500], i: [300, 2200, 3000], ae: [650, 1700, 2700],
-};
 
 // ------------------------------------------------------------------ Hindi phrase pools (Devanagari so hi-IN voices read them correctly)
 const G = (m, f, g) => (g === "female" ? f : m);
@@ -84,31 +78,60 @@ function buildLine(kind, ctx = {}) {
   }
 }
 
+// Real recorded voice clips (public/voices: male + female sprite sheets, CC0 / OGA-BY, see CREDITS.txt).
+// Each NPC gets a fixed voice (bank by gender, pitch / tone by age + a personal offset); the emotion decides WHICH clip category
+// plays and how it is coloured (distress = higher + louder, defeated = lower + muffled + quieter), so a hit, a panic and a death
+// never sound like the same sample. Hindi TTS lines (phrase pools above) are OFF by default - robotic - press F8 to try them.
 export class VoiceFX {
   constructor(audio) {
     this.audio = audio;
     this.voices = [];
     this.speakUntil = 0;
     this.speakPrio = 0;
-    if (typeof window !== "undefined" && window.speechSynthesis) {
-      const load = () => { this.voices = window.speechSynthesis.getVoices().filter((v) => /^hi\b|^hi[-_]/i.test(v.lang) || /hindi|हिन्दी/i.test(v.name)); };
-      load();
-      window.speechSynthesis.addEventListener?.("voiceschanged", load);
+    this.speech = false;
+    this.bank = { m: null, f: null };
+    this.man = null;
+    this._loading = false;
+    this._last = {};
+    const iv = setInterval(() => { if (this.audio?.ctx) { this._ensure(); if (this.bank.m && this.bank.f) clearInterval(iv); } }, 1500);
+    if (typeof window !== "undefined") {
+      window.addEventListener("keydown", (e) => {
+        if (e.code === "F8" && !e.repeat) { this.speech = !this.speech; try { window.__GAME_TOAST__?.(this.speech ? "HINDI SPEECH ON" : "HINDI SPEECH OFF"); } catch { /* optional */ } }
+      });
+      if (window.speechSynthesis) {
+        const load = () => { this.voices = window.speechSynthesis.getVoices().filter((v) => /^hi\b|^hi[-_]/i.test(v.lang) || /hindi|हिन्दी/i.test(v.name)); };
+        load();
+        window.speechSynthesis.addEventListener?.("voiceschanged", load);
+      }
     }
   }
 
-  // ---- per-NPC persona (stable pitch/speed so one person always sounds like one person)
+  async _ensure() {
+    const ctx = this.audio?.ctx;
+    if (!ctx || this._loading || (this.bank.m && this.bank.f)) return;
+    this._loading = true;
+    try {
+      const base = (import.meta.env?.BASE_URL || "/") + "voices/";
+      this.man = await (await fetch(base + "vox.json")).json();
+      for (const g of ["m", "f"]) {
+        const buf = await (await fetch(`${base}vox_${g}.mp3`)).arrayBuffer();
+        this.bank[g] = await ctx.decodeAudioData(buf);
+      }
+    } catch (err) { console.warn("voice clips failed to load", err); this._loading = false; }
+  }
+
+  // ---- per-NPC persona: gender bank + a stable personal pitch, so one person always sounds like one person
   _persona(n) {
     if (n._vp) return n._vp;
     const female = (n.gender ?? n.look?.gender) === "female";
     const elder = n.age === "elder", child = n.age === "child" || n.age === "kid";
     n._vp = {
+      g: female ? "f" : "m",
       gender: female ? "female" : "male",
-      f0: (female ? 205 : 118) * (child ? 1.45 : elder ? 0.92 : 1) * (0.88 + Math.random() * 0.26),
-      pitch: (female ? 1.12 : 0.92) * (child ? 1.25 : elder ? 0.9 : 1) * (0.9 + Math.random() * 0.22),
-      rate: (elder ? 0.95 : 1.1) + Math.random() * 0.22,
-      vt: 0, // last vocal time
-      st: 0, // last speech time
+      rate: (child ? 1.28 : elder ? 0.9 : 1) * (0.9 + Math.random() * 0.2),
+      vt: 0, st: 0,
+      pitch: (female ? 1.12 : 0.92) * (child ? 1.25 : elder ? 0.9 : 1) * (0.9 + Math.random() * 0.22), // TTS only
+      trate: (elder ? 0.95 : 1.1) + Math.random() * 0.22,
     };
     return n._vp;
   }
@@ -118,161 +141,67 @@ export class VoiceFX {
     return p ? { x: p.x, y: p.y + 1.5, z: p.z } : null;
   }
 
-  // ------------------------------------------------------------------ procedural formant voice
-  // segs: [{ t, dur, f0:[a,b], vow:[v1,v2], vol, breath, vib, rough }]
-  _vocal(pos, persona, segs, vol = 1) {
-    const A = this.audio;
-    const ctx = A.ctx;
-    if (!ctx) return;
-    const v = A._voice(pos, { vol: 0.9 * vol, wet: 0.2, maxDist: 90 });
-    if (!v) return;
-    for (const s of segs) {
-      const t = v.when + s.t, dur = s.dur;
-      const f0a = persona.f0 * s.f0[0], f0b = persona.f0 * s.f0[1];
-      const src = ctx.createOscillator();
-      src.type = "sawtooth";
-      src.frequency.setValueAtTime(f0a, t);
-      src.frequency.linearRampToValueAtTime(f0b, t + dur);
-      // vibrato / shake
-      const lfo = ctx.createOscillator(), lg = ctx.createGain();
-      lfo.frequency.value = s.vibF || 5.5 + Math.random() * 1.5;
-      lg.gain.value = (s.vib ?? 0.02) * f0a;
-      lfo.connect(lg); lg.connect(src.frequency);
-      const env = ctx.createGain();
-      env.gain.setValueAtTime(0.0001, t);
-      env.gain.exponentialRampToValueAtTime(Math.max(0.001, s.vol), t + Math.min(0.04, dur * 0.25));
-      env.gain.setValueAtTime(Math.max(0.001, s.vol), t + dur * 0.55);
-      env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-      // formant bank
-      const mix = ctx.createGain(); mix.gain.value = 1;
-      const [va, vb] = s.vow;
-      for (let k = 0; k < 3; k++) {
-        const bp = ctx.createBiquadFilter();
-        bp.type = "bandpass";
-        bp.Q.value = k === 0 ? 7 : 11;
-        bp.frequency.setValueAtTime(VOWEL[va][k] * (persona.gender === "female" ? 1.12 : 1), t);
-        bp.frequency.linearRampToValueAtTime(VOWEL[vb][k] * (persona.gender === "female" ? 1.12 : 1), t + dur);
-        const fg = ctx.createGain(); fg.gain.value = k === 0 ? 1 : k === 1 ? 0.7 : 0.35;
-        src.connect(bp); bp.connect(fg); fg.connect(mix);
-      }
-      let tail = mix;
-      if (s.rough) {
-        const ws = ctx.createWaveShaper(); ws.curve = A.growlCurve || A._makeCurve(2); mix.connect(ws); tail = ws;
-      }
-      tail.connect(env);
-      // breath (aspirated noise through the same envelope)
-      if (s.breath) {
-        const nz = ctx.createBufferSource(); nz.buffer = A.white; nz.loop = true;
-        const nb = ctx.createBiquadFilter(); nb.type = "bandpass"; nb.frequency.value = 1500; nb.Q.value = 0.8;
-        const ng = ctx.createGain(); ng.gain.value = s.breath;
-        nz.connect(nb); nb.connect(ng); ng.connect(env);
-        nz.start(t); nz.stop(t + dur + 0.05);
-      }
-      env.connect(v.out);
-      src.start(t); lfo.start(t);
-      src.stop(t + dur + 0.05); lfo.stop(t + dur + 0.05);
+  // pick a clip of a category (avoids repeating the last one), falling back to a neighbouring category
+  _pick(g, cats) {
+    const man = this.man?.[g];
+    if (!man) return null;
+    for (const cat of cats) {
+      const list = man[cat];
+      if (!list || !list.length) continue;
+      const key = g + cat;
+      let i = Math.floor(Math.random() * list.length);
+      if (list.length > 1 && i === this._last[key]) i = (i + 1 + Math.floor(Math.random() * (list.length - 1))) % list.length;
+      this._last[key] = i;
+      return list[i];
     }
+    return null;
   }
 
-  _inhale(pos, persona, t0, dur = 0.22, vol = 0.5) {
-    const A = this.audio;
-    if (!A.ctx) return;
-    const v = A._voice(pos, { vol: vol, wet: 0.1, maxDist: 60 });
-    if (!v) return;
-    A._noise(v, v.when + t0, dur, 0.8, { type: "bandpass", f: 1800, f2: 900, q: 0.9, attack: dur * 0.5 });
-  }
-
-  // ------------------------------------------------------------------ sound kinds
-  sound(kind, n, intensity = 1) {
+  // play one clip. tone: >0 distressed (higher, louder), <0 defeated (lower, muffled, quieter)
+  _play(n, cats, { vol = 1, tone = 0, delay = 0, rate = 1, maxLen = 99, onlyBank = null } = {}) {
     const A = this.audio;
     if (!A || !A.ctx || A.muted) return;
+    this._ensure();
     const P = this._persona(n);
+    const g = onlyBank || P.g;
+    const buf = this.bank[g];
+    if (!buf) return;
+    const clip = this._pick(g, cats);
+    if (!clip) return;
     const pos = this._pos(n);
-    const j = () => 0.92 + Math.random() * 0.16;
+    const v = A._voice(pos, { vol: 1.15 * vol * (1 + Math.max(0, tone) * 0.35) * (1 + Math.min(0, tone) * 0.4), wet: 0.18, maxDist: 85 });
+    if (!v) return;
+    const ctx = A.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = P.rate * rate * (1 + tone * 0.1) * (0.97 + Math.random() * 0.06);
+    let out = src;
+    if (tone < 0) { // defeated / dying: warmer and dull
+      const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 3200 + 4200 * (1 + tone); src.connect(lp); out = lp;
+    }
+    out.connect(v.out);
+    const t = v.when + delay;
+    const dur = Math.min(clip[1], maxLen);
+    src.start(t, clip[0], dur);
+    // soft tail so cut clips never click
+    if (dur < clip[1]) { try { v.out.gain.setTargetAtTime(0.0001, t + dur - 0.05, 0.02); } catch { /* ignore */ } }
+  }
+
+  // ------------------------------------------------------------------ emotion -> clips
+  sound(kind, n, intensity = 1) {
+    const P = this._persona(n);
+    const f = P.g === "f";
     switch (kind) {
-      case "grunt":
-        this._vocal(pos, P, [{ t: 0, dur: 0.13 * j(), f0: [0.95, 0.72], vow: ["a", "o"], vol: 0.5 * intensity, breath: 0.25, rough: true }], 1);
-        break;
-      case "pain": {
-        const r = Math.random();
-        this._vocal(pos, P, [
-          { t: 0, dur: 0.32 * j(), f0: [1.15, 0.85], vow: ["a", r < 0.5 ? "o" : "ae"], vol: 0.65 * intensity, breath: 0.12, vib: 0.03 },
-          ...(chance(0.5) ? [{ t: 0.4, dur: 0.22, f0: [1, 0.78], vow: ["o", "u"], vol: 0.4, breath: 0.15 }] : []),
-        ], 1.1);
-        break;
-      }
-      case "scream":
-        this._vocal(pos, P, [
-          { t: 0, dur: (0.7 + Math.random() * 0.5) * j(), f0: [1.9, 2.5], vow: ["a", "ae"], vol: 0.8, breath: 0.1, vib: 0.045, vibF: 7.5, rough: true },
-          { t: 0.85, dur: 0.5, f0: [2.4, 1.7], vow: ["ae", "a"], vol: 0.6, vib: 0.05, vibF: 8, rough: true },
-        ], 1.5);
-        break;
-      case "cry": {
-        const segs = [];
-        const pulses = 3 + Math.floor(Math.random() * 3);
-        for (let i = 0; i < pulses; i++) segs.push({ t: i * 0.42, dur: 0.28, f0: [1.5 - i * 0.04, 1.1], vow: ["u", "a"], vol: 0.5, breath: 0.2, vib: 0.05, vibF: 9 });
-        this._vocal(pos, P, segs, 1);
-        for (let i = 1; i < pulses; i++) this._inhale(pos, P, i * 0.42 - 0.12, 0.12, 0.3);
-        break;
-      }
-      case "moan":
-        this._vocal(pos, P, [{ t: 0, dur: 1.0 * j(), f0: [1.0, 0.62], vow: ["o", "u"], vol: 0.5 * intensity, breath: 0.3, vib: 0.04, vibF: 4.5 }], 1);
-        break;
-      case "gurgle": {
-        this._vocal(pos, P, [
-          { t: 0, dur: 0.5, f0: [0.6, 0.5], vow: ["u", "o"], vol: 0.4, breath: 0.55, vib: 0.1, vibF: 15, rough: true },
-          { t: 0.65, dur: 0.4, f0: [0.5, 0.4], vow: ["o", "u"], vol: 0.3, breath: 0.6, vib: 0.1, vibF: 13, rough: true },
-        ], 0.9);
-        break;
-      }
-      case "gasp":
-        this._inhale(pos, P, 0, 0.26, 0.8);
-        this._vocal(pos, P, [{ t: 0.2, dur: 0.12, f0: [1.2, 1.1], vow: ["a", "a"], vol: 0.35, breath: 0.4 }], 1);
-        break;
+      case "grunt": this._play(n, ["grunt", "pain"], { vol: 0.8 * intensity }); break;
+      case "pain": this._play(n, ["pain", "grunt"], { vol: intensity, tone: 0.4 }); break;
+      case "scream": f ? this._play(n, ["scream", "pain"], { vol: 1.1, tone: 0.8 }) : this._play(n, ["yell", "pain"], { vol: 1.1, tone: 0.9, rate: 1.12 }); break;
+      case "yell": f ? this._play(n, ["pain", "scream"], { vol: 1, tone: 0.5 }) : this._play(n, ["yell"], { vol: 1.1, tone: 0.2, rate: 0.95 }); break;
+      case "cry": case "moan": this._play(n, f ? ["sigh", "pain", "grunt"] : ["pain", "grunt"], { vol: 0.6, tone: -0.6, rate: 0.9 }); break;
+      case "gurgle": this._play(n, f ? ["pain"] : ["death", "pain"], { vol: 0.55, tone: -0.9, rate: 0.85 }); break;
+      case "gasp": this._play(n, f ? ["gasp", "grunt"] : ["grunt"], { vol: 0.7, tone: 0.3 }); break;
+      case "cough": this._play(n, ["cough"], { vol: 0.6, tone: -0.3, maxLen: 1.5, onlyBank: "m" }); break;
       default: break;
     }
-  }
-
-  // ------------------------------------------------------------------ Hindi speech
-  _pickVoice(gender) {
-    if (!this.voices.length) return null;
-    const want = gender === "female" ? /kalpana|swara|female|google|neerja/i : /hemant|madhur|male|prabhat/i;
-    return this.voices.find((v) => want.test(v.name)) || this.voices[0];
-  }
-
-  // prio: 1 chatter, 2 hurt/angry, 3 death / big events
-  say(kind, n, { prio = 1, delay = 0, ctx = {} } = {}) {
-    const A = this.audio;
-    if (!A || A.muted || typeof window === "undefined" || !window.speechSynthesis || !this.voices.length) return;
-    const P = this._persona(n);
-    const pos = n?.mesh?.position;
-    let vol = 1;
-    if (pos) {
-      const L = A.listener;
-      const d = Math.hypot(pos.x - L.x, pos.z - L.z);
-      if (d > 38) return;
-      vol = 1 / (1 + Math.pow(d / 11, 1.5));
-    }
-    const text = buildLine(kind, { gender: P.gender, ...ctx });
-    const go = () => {
-      const now = performance.now();
-      if (now < this.speakUntil && prio <= this.speakPrio) return;      // someone more important is already talking
-      if (now - P.st < 900) return;
-      const syn = window.speechSynthesis;
-      if (syn.speaking && prio > this.speakPrio) syn.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = "hi-IN";
-      const voice = this._pickVoice(P.gender);
-      if (voice) u.voice = voice;
-      u.pitch = Math.min(2, P.pitch * (kind === "angry" ? 0.9 : kind === "fear" ? 1.12 : 1));
-      u.rate = Math.min(1.8, P.rate * (kind === "fear" || kind === "witness" ? 1.15 : kind === "last" ? 0.7 : 1));
-      u.volume = Math.max(0.12, Math.min(1, vol * A.volume * 1.3));
-      this.speakPrio = prio;
-      this.speakUntil = now + 500 + text.length * 80;
-      P.st = now;
-      try { syn.speak(u); } catch { /* speech not available */ }
-    };
-    if (delay > 0) setTimeout(go, delay * 1000); else go();
   }
 
   // ------------------------------------------------------------------ game events
@@ -282,32 +211,31 @@ export class VoiceFX {
     const now = performance.now();
     if (now - P.vt < 260) return;
     P.vt = now;
-    const big = amount >= 30;
-    this.sound(big ? "pain" : "grunt", n, big ? 1 : 0.9);
+    const f = P.g === "f";
     const armed = n.isArmed || n.isFighter || n.gang;
-    if (chance(big ? 0.7 : 0.4)) this.say(armed && chance(0.7) ? "angry" : "hit", n, { prio: 2, delay: 0.12, ctx: { zone } });
-    // civilians who survive: scream and run, sometimes crying while they go
-    if (!armed && !(n.hp <= 0)) {
-      if (chance(0.45)) setTimeout(() => this.sound(chance(0.5) ? "scream" : "cry", n), 380 + Math.random() * 300);
-      if (chance(0.5)) this.say("fear", n, { prio: 2, delay: 0.9 + Math.random() * 0.6 });
-    }
-    // crippled legs: cries of pain on the ground
-    if (zone === "lLeg" || zone === "rLeg") setTimeout(() => this.sound("moan", n), 900);
+    const big = amount >= 30 || zone === "head";
+    if (armed && !f && chance(0.6)) this._play(n, ["yell", "pain"], { vol: 1, tone: 0.1, rate: 0.95 });           // angry bark back
+    else this._play(n, big ? ["pain"] : ["grunt", "pain"], { vol: big ? 1.1 : 0.85, tone: big ? 0.5 : 0 });
+    // a civilian who survives panics: scream (female) / shout (male), a little later
+    if (!armed && chance(big ? 0.7 : 0.45)) setTimeout(() => this.sound("scream", n), 350 + Math.random() * 350);
+    if (zone === "lLeg" || zone === "rLeg") setTimeout(() => this.sound("moan", n), 800);
+    if (this.speech) this.say(armed && chance(0.7) ? "angry" : "hit", n, { prio: 2, delay: 0.15, ctx: { zone } });
   }
 
-  died(n, byPlayer = false) {
+  died(n) {
     if (!n || !this.audio?.ctx) return;
     const P = this._persona(n);
     P.vt = performance.now();
-    const t = (ms, f) => setTimeout(f, ms);
-    if (chance(0.55)) this.sound("scream", n); else this.sound("pain", n, 1.2);
-    t(550, () => this.sound("gurgle", n));
-    t(1500, () => this.sound(chance(0.5) ? "moan" : "gasp", n, 0.7));
-    t(2600 + Math.random() * 600, () => { if (chance(0.6)) this.sound("gasp", n); });
-    if (chance(0.55)) this.say("last", n, { prio: 3, delay: 0.7 });
+    const f = P.g === "f";
+    const t = (ms, fn) => setTimeout(fn, ms);
+    if (f) this._play(n, ["scream"], { vol: 1.1, tone: 0.7 }); else this._play(n, ["death"], { vol: 1.2, tone: 0.2 });
+    t(700 + Math.random() * 300, () => this.sound("gurgle", n));
+    t(1700 + Math.random() * 500, () => { if (chance(0.7)) this.sound(f ? "moan" : "cough", n); });
+    t(3000 + Math.random() * 800, () => { if (chance(0.5)) this.sound("moan", n); });
+    if (this.speech) this.say("last", n, { prio: 3, delay: 0.9 });
   }
 
-  // everyone around who sees a killing reacts (screams, cries, shouts)
+  // everyone around who sees a killing reacts
   witnesses(pos, list, max = 3) {
     if (!pos || !list || !this.audio?.ctx) return;
     const near = [];
@@ -320,18 +248,58 @@ export class VoiceFX {
     near.sort((a, b) => a[0] - b[0]);
     for (let i = 0; i < Math.min(max, near.length); i++) {
       const n = near[i][1];
-      const base = 250 + i * 330 + Math.random() * 250;
-      const kid = n.age === "child" || n.age === "kid" || n.gender === "female";
-      setTimeout(() => this.sound(kid && chance(0.5) ? "cry" : "scream", n), base);
-      setTimeout(() => this.say(chance(0.5) ? "witness" : "fear", n, { prio: 2 }), base + 500);
+      const base = 250 + i * 330 + Math.random() * 300;
+      setTimeout(() => this.sound(chance(0.25) ? "gasp" : "scream", n), base);
+      if (this.speech) setTimeout(() => this.say(chance(0.5) ? "witness" : "fear", n, { prio: 2 }), base + 500);
     }
   }
 
   carjack(n, angry = false) {
     this.sound("gasp", n);
-    this.say(angry ? "carjackAngry" : "carjack", n, { prio: 3, delay: 0.15 });
+    setTimeout(() => this.sound(angry ? "yell" : "scream", n), 350);
+    if (this.speech) this.say(angry ? "carjackAngry" : "carjack", n, { prio: 3, delay: 0.5 });
   }
 
-  // generic shout for fighters / victims on demand
+  // ------------------------------------------------------------------ optional Hindi TTS (off by default)
+  _pickVoice(gender) {
+    if (!this.voices.length) return null;
+    const want = gender === "female" ? /kalpana|swara|female|google|neerja/i : /hemant|madhur|male|prabhat/i;
+    return this.voices.find((v) => want.test(v.name)) || this.voices[0];
+  }
+
+  say(kind, n, { prio = 1, delay = 0, ctx = {} } = {}) {
+    const A = this.audio;
+    if (!this.speech || !A || A.muted || typeof window === "undefined" || !window.speechSynthesis || !this.voices.length) return;
+    const P = this._persona(n);
+    const pos = n?.mesh?.position;
+    let vol = 1;
+    if (pos) {
+      const L = A.listener;
+      const d = Math.hypot(pos.x - L.x, pos.z - L.z);
+      if (d > 38) return;
+      vol = 1 / (1 + Math.pow(d / 11, 1.5));
+    }
+    const text = buildLine(kind, { gender: P.gender, ...ctx });
+    const go = () => {
+      const now = performance.now();
+      if (now < this.speakUntil && prio <= this.speakPrio) return;
+      if (now - P.st < 900) return;
+      const syn = window.speechSynthesis;
+      if (syn.speaking && prio > this.speakPrio) syn.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = "hi-IN";
+      const voice = this._pickVoice(P.gender);
+      if (voice) u.voice = voice;
+      u.pitch = Math.min(2, P.pitch);
+      u.rate = Math.min(1.8, P.trate);
+      u.volume = Math.max(0.12, Math.min(1, vol * A.volume * 1.3));
+      this.speakPrio = prio;
+      this.speakUntil = now + 500 + text.length * 80;
+      P.st = now;
+      try { syn.speak(u); } catch { /* speech not available */ }
+    };
+    if (delay > 0) setTimeout(go, delay * 1000); else go();
+  }
+
   shout(kind, n, prio = 2) { this.say(kind, n, { prio }); }
 }

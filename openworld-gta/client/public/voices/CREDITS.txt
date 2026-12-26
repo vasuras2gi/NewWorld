@@ -1,0 +1,9 @@
+NPC voice clips (non-verbal pain / hurt / scream / death sounds) are recordings from OpenGameArt.org, trimmed and re-encoded:
+- "15 vocal male strain/hurt/pain/jump sounds" and "grunts of male death and pain" by Pompei2 (CC0)
+- "Pain sounds" by Marscaleb / EmoPreben (CC0)
+- "5 Hit Sounds + Dying" by alket (CC0)
+- "Male Grunt/Yelling sounds" by megaboots (OGA-BY 3.0, attribution required) https://opengameart.org/content/male-gruntyelling-sounds
+- "Old Man Cough" and "Sick Noises" (CC0)
+- "Female Hurt Grunts & Groans" by Pixel Level Beginner (CC0)
+- "RPG Voice Starter Pack" (CC0), "Free Voice Clips Packs" (CC0)
+- "Female Scream 1" by mightydinosaurcol, "Female high-pitched scream SFX" by bitetti, "Girly Scream" by KasunL (CC0 selection)
