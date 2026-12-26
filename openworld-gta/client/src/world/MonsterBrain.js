@@ -19,25 +19,44 @@ const easeOut = (t) => 1 - (1 - t) * (1 - t);
 const easeIn = (t) => t * t;
 
 export const MONSTER_TYPES = {
-  imp: { hp: 70, speed: 7.2, height: 1.5, radius: 0.45, mass: 0.6, poise: 16, label: "IMP" },
-  brute: { hp: 520, speed: 4.3, height: 3.4, radius: 1.0, mass: 2.2, poise: 110, label: "HELL BRUTE" },
-  demon: { hp: 280, speed: 6.2, height: 2.8, radius: 0.7, mass: 1.0, poise: 55, flies: true, label: "WINGED DEMON" },
-  titan: { hp: 3400, speed: 3.5, height: 8, radius: 2.2, mass: 7, poise: 700, boss: true, label: "HELL TITAN" },
+  imp: { hp: 120, speed: 7.2, height: 1.5, radius: 0.45, mass: 0.6, poise: 30, agile: true, label: "IMP" },
+  brute: { hp: 950, speed: 4.3, height: 3.4, radius: 1.0, mass: 2.2, poise: 220, label: "HELL BRUTE" },
+  demon: { hp: 450, speed: 6.2, height: 2.8, radius: 0.7, mass: 1.0, poise: 110, flies: true, agile: true, label: "WINGED DEMON" },
+  titan: { hp: 5200, speed: 3.5, height: 8, radius: 2.2, mass: 7, poise: 900, boss: true, label: "HELL TITAN" },
+  reaper: { hp: 400, speed: 8.8, height: 2.0, radius: 0.5, mass: 0.8, poise: 100, agile: true, label: "SHADOW REAPER" },
+  warlord: { hp: 1250, speed: 4.9, height: 3.0, radius: 0.85, mass: 2.0, poise: 280, guards: true, label: "HELLKNIGHT" },
+  warlock: { hp: 480, speed: 5.4, height: 2.6, radius: 0.6, mass: 0.9, poise: 110, flies: true, label: "HEX WARLOCK" },
 };
 
 const ATK = {
-  imp_claw: { wind: 0.26, act: 0.14, rec: 0.32, reach: 2.1, arc: 1.6, dmg: 8 },
+  imp_claw: { wind: 0.26, act: 0.14, rec: 0.32, reach: 2.1, arc: 1.6, dmg: 8, next: "imp_claw", nextP: 0.62 },
   imp_pounce: { wind: 0.4, act: 0.5, rec: 0.55, reach: 2.4, dmg: 14 },
   brute_smash: { wind: 0.85, act: 0.16, rec: 1.0, reach: 3.1, radius: 4.8, dmg: 30, ring: true },
-  brute_swing: { wind: 0.55, act: 0.22, rec: 0.75, reach: 4.6, arc: 2.0, dmg: 24 },
+  brute_swing: { wind: 0.55, act: 0.22, rec: 0.75, reach: 4.6, arc: 2.0, dmg: 24, next: "brute_backhand", nextP: 0.6 },
+  brute_backhand: { wind: 0.42, act: 0.22, rec: 0.8, reach: 4.6, arc: 2.0, dmg: 22, next: "brute_smash", nextP: 0.55 },
   brute_charge: { wind: 0.95, act: 1.5, rec: 1.2, dmg: 36, speed: 17 },
-  demon_slash: { wind: 0.32, act: 0.34, rec: 0.35, reach: 3.7, arc: 1.7, dmg: 17 },
+  demon_slash: { wind: 0.32, act: 0.34, rec: 0.35, reach: 3.7, arc: 1.7, dmg: 17, next: "demon_slash", nextP: 0.5 },
   demon_volley: { wind: 0.6, act: 0.9, rec: 0.5 },
   demon_dive: { wind: 0.75, act: 0.62, rec: 0.9, reach: 3.0, dmg: 26 },
   titan_stomp: { wind: 1.05, act: 0.18, rec: 1.1, radius: 20, dmg: 40, ring: true },
-  titan_sweep: { wind: 1.0, act: 0.32, rec: 1.0, reach: 12, arc: 2.4, dmg: 42 },
+  titan_sweep: { wind: 1.0, act: 0.32, rec: 1.0, reach: 12, arc: 2.4, dmg: 42, next: "titan_stomp", nextP: 0.35 },
   titan_boulder: { wind: 0.95, act: 0.22, rec: 0.9 },
   titan_roar: { wind: 1.3, act: 0.5, rec: 0.7 },
+  // shadow reaper: blink behind you, then a blade flurry
+  reaper_slash: { wind: 0.2, act: 0.2, rec: 0.3, reach: 3.0, arc: 2.2, dmg: 9, next: "reaper_slash2", nextP: 0.9 },
+  reaper_slash2: { wind: 0.12, act: 0.2, rec: 0.35, reach: 3.0, arc: 2.2, dmg: 9, next: "reaper_spin", nextP: 0.65 },
+  reaper_spin: { wind: 0.2, act: 0.5, rec: 0.8, reach: 3.7, dmg: 15 },
+  reaper_blink: { wind: 0.28, act: 0.14, rec: 0.2, next: "reaper_slash", nextP: 1 },
+  // hellknight: sword combo, shield bash, leaping slam. Guards (shield up) from the front.
+  warlord_slash: { wind: 0.6, act: 0.26, rec: 0.5, reach: 4.4, arc: 2.0, dmg: 22, next: "warlord_slash2", nextP: 0.6 },
+  warlord_slash2: { wind: 0.38, act: 0.26, rec: 0.55, reach: 4.4, arc: 2.0, dmg: 22, next: "warlord_bash", nextP: 0.5 },
+  warlord_bash: { wind: 0.42, act: 0.22, rec: 0.9, reach: 3.5, arc: 1.7, dmg: 14 },
+  warlord_leap: { wind: 0.8, act: 0.7, rec: 1.0, radius: 5.2, dmg: 30, ring: true },
+  // hex warlock: orb fans, ground eruptions, blink, summon
+  warlock_orbs: { wind: 0.65, act: 1.1, rec: 0.6 },
+  warlock_pillars: { wind: 1.0, act: 0.3, rec: 0.9, radius: 4.2, dmg: 28, ring: true },
+  warlock_blink: { wind: 0.28, act: 0.12, rec: 0.25 },
+  warlock_summon: { wind: 1.0, act: 0.4, rec: 0.9 },
 };
 
 // ------------------------------------------------------------------------------------
@@ -47,7 +66,12 @@ export function initMonsterBrain(m) {
   m.state = "chase";
   m.stateT = 0;
   m.atk = null;
-  m.cd = { pounce: rnd(1, 3), charge: rnd(3, 6), volley: rnd(1, 3), dive: rnd(4, 7), stomp: 2, boulder: 3, roar: 12, special: 3 };
+  m.cd = { pounce: rnd(1, 3), charge: rnd(3, 6), volley: rnd(1, 3), dive: rnd(4, 7), stomp: 2, boulder: 3, roar: 12, special: 3, blink: rnd(1, 3), leap: rnd(3, 6), bash: rnd(1, 3), orbs: rnd(1, 3), pillars: rnd(4, 7), summon: rnd(8, 14) };
+  m.chainN = 0;
+  m.windMul = 1;
+  m.guard = false;
+  m.guardPhase = rnd(0.5, 1.5);
+  m.guardHits = 0;
   m.atkCd = rnd(0.6, 1.4);
   m.poise = 0;
   m.alert = false;
@@ -82,6 +106,27 @@ export function initMonsterBrain(m) {
 export function hitMonster(mgr, m, dmg, dir, zone, melee, opts = {}) {
   if (m.dead) return;
   const def = m.def;
+  const hx0 = dir?.x || 0, hz0 = dir?.z || 0, hl0 = Math.hypot(hx0, hz0) || 1;
+  const frontal = -Math.sin(m.mesh.rotation.y) * (hx0 / hl0) + -Math.cos(m.mesh.rotation.y) * (hz0 / hl0) < -0.25;
+  let guarded = false;
+  if (def.guards && m.guard && m.state === "chase" && frontal) {
+    if (opts.heavy || opts.up || dmg >= 40) { // a heavy blow breaks the guard open
+      m.guard = false; m.guardPhase = 1.6; m.guardHits = 0;
+      enterState(mgr, m, "stagger"); m.stateT = 0; m.recoverFor = 1.1;
+      mgr.hooks.toast("GUARD BROKEN!");
+      mgr.hooks.shake(0.3);
+    } else {
+      guarded = true;
+      dmg *= 0.1;
+      m.guardHits++;
+      mgr.hooks.burst(m.pos.x - Math.sin(m.mesh.rotation.y) * 1.2, m.pos.y + 1.6, m.pos.z - Math.cos(m.mesh.rotation.y) * 1.2, 5);
+      if (m.guardHits >= 5) {
+        m.guard = false; m.guardPhase = 1.8; m.guardHits = 0;
+        enterState(mgr, m, "stagger"); m.stateT = 0; m.recoverFor = 0.9;
+        mgr.hooks.toast("GUARD BROKEN!");
+      }
+    }
+  }
   m.hp -= dmg * (zone === "head" ? 1.8 : 1);
   m.alert = true;
   m.hitFlash = 0.16;
@@ -102,7 +147,7 @@ export function hitMonster(mgr, m, dmg, dir, zone, melee, opts = {}) {
   mgr.hooks.blood(m.pos.x, hy, m.pos.z, { x: dx, z: dz }, 6 + Math.round(power * 0.4));
   const cm = mgr.chunkManager;
   if (cm?.destruction && melee) {
-    const stone = m.type === "brute" || m.type === "titan";
+    const stone = m.type === "brute" || m.type === "titan" || m.type === "warlord";
     cm.destruction.spawnDebris(m.pos.x, hy, m.pos.z, stone ? 4 + Math.round(power * 0.3) : 2, stone ? [0.45, 0.42, 0.4] : [0.5, 0.1, 0.08], 4 + power * 0.25, dx, dz, 0.12);
   }
   m.flinch = Math.max(m.flinch || 0, clamp(power / 13, 0.25, 1));
@@ -121,6 +166,7 @@ export function hitMonster(mgr, m, dmg, dir, zone, melee, opts = {}) {
   m.poise += dmg * (melee ? 1.4 : 1);
   const heavy = !!opts.heavy;
 
+  if (guarded) { m.kx += dx * 0.8; m.kz += dz * 0.8; m.flinch = 0; return; }
   if (!heavyState && melee) {
     if (opts.up && !def.boss) {
       // launcher: juggle the monster into the air
@@ -138,7 +184,8 @@ export function hitMonster(mgr, m, dmg, dir, zone, melee, opts = {}) {
     m.kz += dz * Math.min(3, speed * 0.3);
   }
 
-  if (m.poise >= def.poise && !heavyState && m.state !== "stagger" && m.state !== "launched" && m.state !== "down") {
+  const armoredAttack = def.mass >= 2 && (m.state === "windup" || m.state === "active");
+  if (m.poise >= def.poise * (armoredAttack ? 2.5 : 1) && !heavyState && m.state !== "stagger" && m.state !== "launched" && m.state !== "down") {
     m.poise = 0;
     if (def.mass >= 2 && !def.boss) knockDown(mgr, m, dx, dz, 2.4); // big monsters get stunned & can be executed
     else {
@@ -149,9 +196,10 @@ export function hitMonster(mgr, m, dmg, dir, zone, melee, opts = {}) {
     if (m.ring) mgr.releaseRing(m);
   }
   // nimble monsters sometimes hop out of the line of fire
-  if ((m.type === "imp" || m.type === "demon") && m.dodgeT <= 0 && !melee && Math.random() < 0.22 && m.state !== "windup") {
-    m.dodgeT = 0.32;
+  if (def.agile && m.dodgeT <= 0 && Math.random() < (melee ? 0.2 : 0.26) && m.state !== "windup" && m.state !== "active" && m.state !== "stagger") {
+    m.dodgeT = 0.34;
     m.dodgeSide = Math.random() < 0.5 ? 1 : -1;
+    m.atkCd = 0.05; // counter-attack the moment it lands
   }
 }
 
@@ -229,6 +277,7 @@ function killMonster(mgr, m, dx, dz, dmg, power = 10, up = false) {
 // ------------------------------------------------------------------------------------
 function enterState(mgr, m, st, atk = null) {
   if (st !== "active") m.airborneJump = false;
+  if (st === "chase" || st === "stagger" || st === "down" || st === "launched") { m.windMul = 1; m.chainN = 0; }
   m.state = st;
   m.stateT = 0;
   if (atk) {
@@ -248,12 +297,24 @@ function pickAttack(m, dist, dy) {
     if (dist > 3 && dist < 10 && cd.pounce <= 0) return "imp_pounce";
   } else if (t === "brute") {
     if (dist > 7 && dist < 30 && cd.charge <= 0) return "brute_charge";
-    if (dist < 4.6) return Math.random() < 0.55 ? "brute_swing" : "brute_smash";
+    if (dist < 4.6) return Math.random() < 0.6 ? "brute_swing" : "brute_smash";
     if (dist < 7) return "brute_smash";
   } else if (t === "demon") {
     if (dist < 3.7 && Math.abs(dy) < 3.5) return "demon_slash";
     if (dist > 7 && dist < 42 && cd.volley <= 0) return "demon_volley";
     if (dist > 6 && dist < 36 && cd.dive <= 0) return "demon_dive";
+  } else if (t === "reaper") {
+    if (dist > 6 && dist < 28 && cd.blink <= 0) return "reaper_blink";
+    if (dist < 3.4) return Math.random() < 0.22 ? "reaper_spin" : "reaper_slash";
+  } else if (t === "warlord") {
+    if (dist > 8 && dist < 26 && cd.leap <= 0) return "warlord_leap";
+    if (dist < 3.5 && cd.bash <= 0 && Math.random() < 0.3) return "warlord_bash";
+    if (dist < 4.4) return "warlord_slash";
+  } else if (t === "warlock") {
+    if (dist < 6.5 && cd.blink <= 0) return "warlock_blink";
+    if (cd.summon <= 0 && dist < 45 && m.summoned !== true) return "warlock_summon";
+    if (dist < 38 && cd.pillars <= 0) return "warlock_pillars";
+    if (dist > 5 && dist < 45 && cd.orbs <= 0) return "warlock_orbs";
   } else if (t === "titan") {
     if (m.hp < m.maxHp * 0.65 && cd.roar <= 0) return "titan_roar";
     if (dist < 12.5) return Math.random() < 0.5 ? "titan_sweep" : cd.stomp <= 0 ? "titan_stomp" : "titan_sweep";
@@ -280,6 +341,15 @@ export function updateMonster(mgr, m, dt, playerPos, chunkManager) {
   m.atkCd = Math.max(0, m.atkCd - dt);
   m.dodgeT = Math.max(0, m.dodgeT - dt);
   for (const k in m.cd) m.cd[k] -= dt;
+  m.poise = Math.max(0, m.poise - dt * def.poise * 0.1);
+  if (def.guards && m.alert && m.state === "chase") {
+    m.guardPhase -= dt;
+    if (m.guardPhase <= 0) {
+      m.guard = !m.guard;
+      m.guardPhase = m.guard ? rnd(1.6, 2.8) : rnd(0.9, 1.8);
+      if (!m.guard) m.guardHits = 0;
+    }
+  } else if (m.state !== "chase") m.guard = false;
 
   // spawn grow-in
   if (m.spawnT < 0.5) {
@@ -368,6 +438,8 @@ export function updateMonster(mgr, m, dt, playerPos, chunkManager) {
           }
           stopAt = 0.5;
         }
+        if (def.guards && m.guard) sp *= 0.55;
+        if (m.type === "reaper") stopAt = 2.2;
         if (m.dodgeT > 0) {
           // sidestep hop
           const side = m.dodgeSide || 1;
@@ -376,9 +448,11 @@ export function updateMonster(mgr, m, dt, playerPos, chunkManager) {
           moveGround(m, tx * sp, tz * sp, dt, chunkManager, def.flies || m.type === "titan");
         }
         // pick an attack
-        if (m.atkCd <= 0 && m.dodgeT <= 0) {
+        if (m.atkCd <= 0 && m.dodgeT <= 0 && !(def.guards && m.guard && dist > 3.6)) {
           const a = pickAttack(m, dist, dy);
           if (a) {
+            m.guard = false;
+            m.guardPhase = rnd(0.7, 1.4);
             enterState(mgr, m, "windup", a);
             beginWindup(mgr, m, a, playerPos);
           }
@@ -387,11 +461,16 @@ export function updateMonster(mgr, m, dt, playerPos, chunkManager) {
       }
       case "windup": {
         const A = ATK[m.atk];
-        if (!m.hdgLock && m.stateT > A.wind * 0.7) {
+        const wnd = A.wind * m.windMul;
+        const trackLock = m.atk === "warlord_leap" || m.atk === "warlock_pillars";
+        if (trackLock && !m.hdgLock) { m.lockX = playerPos.x; m.lockZ = playerPos.z; }
+        if (!m.hdgLock && m.stateT > wnd * 0.7) {
           m.hdgLock = true;
           m.lockX = playerPos.x;
           m.lockZ = playerPos.z;
         }
+        // chained attacks: keep pressing the player so a combo actually connects
+        if (m.windMul < 1 && A.reach && dist > A.reach * 0.65) moveGround(m, (dx / dist) * def.speed * 1.7, (dz / dist) * def.speed * 1.7, dt, chunkManager, def.flies);
         if (m.atk === "demon_dive") {
           m.fy = lerp(m.fy, 7.5, Math.min(1, dt * 5));
         }
@@ -400,7 +479,7 @@ export function updateMonster(mgr, m, dt, playerPos, chunkManager) {
           m.mesh.rotation.y += wrap(wantYaw - m.mesh.rotation.y) * Math.min(1, dt * (m.hdgLock ? 0 : 6));
         }
         updateRing(mgr, m, A);
-        if (m.stateT >= A.wind) {
+        if (m.stateT >= wnd) {
           enterState(mgr, m, "active");
           onActiveStart(mgr, m, A, playerPos, dist, dy);
         }
@@ -412,6 +491,17 @@ export function updateMonster(mgr, m, dt, playerPos, chunkManager) {
         if (m.stateT >= A.act) {
           if (m.ring) mgr.releaseRing(m);
           const prev = m.atk;
+          const nx = A.next && ATK[A.next];
+          if (nx && m.chainN < 3 && dist < (nx.reach || 5) + 1.8 && Math.random() < A.nextP + (m.enraged ? 0.2 : 0)) {
+            const n = m.chainN + 1;
+            enterState(mgr, m, "windup", A.next);
+            m.chainN = n;
+            m.windMul = 0.6;
+            beginWindup(mgr, m, A.next, playerPos);
+            break;
+          }
+          m.chainN = 0;
+          m.windMul = 1;
           enterState(mgr, m, "recover");
           m.recoverFor = ATK[prev].rec * (m.enraged ? 0.7 : 1);
           if (prev === "demon_dive") m.fy = 0.2;
@@ -530,12 +620,14 @@ function beginWindup(mgr, m, a, playerPos) {
   m.lockX = playerPos.x;
   m.lockZ = playerPos.z;
   if (A.ring) {
-    mgr.claimRing(m, a === "titan_stomp" ? 0xff3b1f : 0xff7a1f);
+    mgr.claimRing(m, a === "titan_stomp" ? 0xff3b1f : a === "warlock_pillars" ? 0xb04bff : 0xff7a1f);
   }
   if (a === "imp_claw") m.alt = !m.alt;
   if (a === "brute_charge") mgr.hooks.shake(0.1);
   if (a === "titan_roar") mgr.hooks.toast("THE TITAN ROARS!");
   if (a === "demon_dive") m.diveFrom = { x: m.pos.x, z: m.pos.z };
+  if (a === "warlord_leap") m.cd.leap = rnd(7, 11);
+  if (a === "reaper_blink") m.cd.blink = rnd(3.5, 6);
   // nearby sound-less warning: little ember burst on the weapon
   mgr.hooks.burst(m.pos.x, m.pos.y + m.def.height * 0.7, m.pos.z, 3);
 }
@@ -543,13 +635,14 @@ function beginWindup(mgr, m, a, playerPos) {
 function ringCenter(m, A) {
   const yaw = m.mesh.rotation.y;
   if (A === ATK.titan_stomp) return [m.pos.x - Math.sin(yaw) * 3, m.pos.z - Math.cos(yaw) * 3];
+  if (A === ATK.warlord_leap || A === ATK.warlock_pillars) return [m.lockX, m.lockZ];
   return [m.pos.x - Math.sin(yaw) * A.reach, m.pos.z - Math.cos(yaw) * A.reach];
 }
 
 function updateRing(mgr, m, A) {
   if (!m.ring) return;
   const [cx, cz] = ringCenter(m, A);
-  mgr.setRing(m, cx, cz, A.radius, Math.min(1, m.stateT / A.wind));
+  mgr.setRing(m, cx, cz, A.radius, Math.min(1, m.stateT / (A.wind * (m.windMul || 1))));
 }
 
 function hitPlayerIfIn(mgr, m, playerPos, dmg, maxD, arc, dy, centerX, centerZ) {
@@ -619,6 +712,60 @@ function onActiveStart(mgr, m, A, playerPos, dist, dy) {
     m.cd.boulder = rnd(4, 7);
     mgr.launchFireball(m.pos.x - Math.sin(m.mesh.rotation.y) * 3, m.pos.y + 6.5, m.pos.z - Math.cos(m.mesh.rotation.y) * 3, playerPos, { speed: 26, dmg: 30, size: 2.4, pitchComp: true });
     hooks.shake(0.3);
+  } else if (id === "reaper_slash" || id === "reaper_slash2") {
+    if (hitPlayerIfIn(mgr, m, playerPos, A.dmg, A.reach, A.arc, dy)) hooks.shake(0.12);
+    hooks.burst(m.pos.x - Math.sin(m.mesh.rotation.y) * 1.8, m.pos.y + 1.2, m.pos.z - Math.cos(m.mesh.rotation.y) * 1.8, 4);
+  } else if (id === "reaper_spin") {
+    m.spinHit = 0;
+  } else if (id === "reaper_blink") {
+    // vanish and reappear behind the target
+    const ux = (playerPos.x - m.pos.x) / (dist || 1), uz = (playerPos.z - m.pos.z) / (dist || 1);
+    hooks.burst(m.pos.x, m.pos.y + 1, m.pos.z, 18);
+    let nx = playerPos.x + ux * 2.4, nz = playerPos.z + uz * 2.4;
+    if (mgr.chunkManager?.resolveCollision(nx, nz, m.def.radius, m.pos.y).hit) { nx = playerPos.x - ux * 2.4; nz = playerPos.z - uz * 2.4; }
+    m.pos.x = nx; m.pos.z = nz; m.pos.y = surfaceY(nx, nz, m.pos.y);
+    m.mesh.rotation.y = Math.atan2(-(playerPos.x - nx), -(playerPos.z - nz));
+    hooks.burst(nx, m.pos.y + 1, nz, 18);
+  } else if (id === "warlord_slash" || id === "warlord_slash2") {
+    if (hitPlayerIfIn(mgr, m, playerPos, A.dmg, A.reach, A.arc, dy)) hooks.shake(0.35);
+    mgr.chunkManager?.destruction?.damageBuildings(m.pos.x - Math.sin(m.mesh.rotation.y) * 3, m.pos.z - Math.cos(m.mesh.rotation.y) * 3, m.pos.y + 1.5, 3, 260, -Math.sin(m.mesh.rotation.y), -Math.cos(m.mesh.rotation.y));
+  } else if (id === "warlord_bash") {
+    m.cd.bash = rnd(5, 8);
+    if (hitPlayerIfIn(mgr, m, playerPos, A.dmg, A.reach, A.arc, dy)) hooks.shake(0.45);
+    hooks.burst(m.pos.x - Math.sin(m.mesh.rotation.y) * 2.4, m.pos.y + 1.4, m.pos.z - Math.cos(m.mesh.rotation.y) * 2.4, 10);
+  } else if (id === "warlord_leap") {
+    m.jump0 = { x: m.pos.x, y: m.pos.y, z: m.pos.z };
+    m.jump1 = { x: m.lockX, z: m.lockZ };
+    m.airborneJump = true;
+  } else if (id === "warlock_orbs") {
+    m.cd.orbs = rnd(3.5, 5.5);
+  } else if (id === "warlock_pillars") {
+    m.cd.pillars = rnd(6, 9);
+    const cx = m.lockX, cz = m.lockZ;
+    const gy = surfaceY(cx, cz, m.pos.y);
+    hooks.explosionFX({ x: cx, y: gy, z: cz });
+    hooks.shake(0.5);
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.28; hooks.burst(cx + Math.cos(a) * 3, gy + 0.5, cz + Math.sin(a) * 3, 10); }
+    mgr.chunkManager?.destruction?.spawnDust(cx, gy + 0.3, cz, 6, 5, 1.5);
+    mgr.chunkManager?.destruction?.damageBuildings(cx, cz, gy + 1, 4, 500);
+    const d = Math.hypot(playerPos.x - cx, playerPos.z - cz);
+    if (d < A.radius && dy < 2.5) hooks.damagePlayer(Math.round(A.dmg * (1 - (d / A.radius) * 0.4)));
+  } else if (id === "warlock_blink") {
+    m.cd.blink = rnd(5, 8);
+    hooks.burst(m.pos.x, m.pos.y + 1.2, m.pos.z, 20);
+    for (let tries = 0; tries < 6; tries++) {
+      const a = Math.random() * 6.28, r = 13 + Math.random() * 6;
+      const nx = playerPos.x + Math.cos(a) * r, nz = playerPos.z + Math.sin(a) * r;
+      if (mgr.chunkManager?.resolveCollision(nx, nz, 1.5, m.pos.y).hit) continue;
+      m.pos.x = nx; m.pos.z = nz; m.pos.y = surfaceY(nx, nz, m.pos.y) + m.fy;
+      break;
+    }
+    hooks.burst(m.pos.x, m.pos.y + 1.2, m.pos.z, 20);
+  } else if (id === "warlock_summon") {
+    m.cd.summon = rnd(18, 26);
+    hooks.shake(0.3);
+    const near = mgr.monsters.filter((q) => q.active && !q.dead && q.type === "imp").length;
+    if (near < 6) for (let i = 0; i < 2; i++) { const a = m.mesh.rotation.y + Math.PI * (0.6 + i * 0.8); mgr.spawnMonster("imp", m.pos.x + Math.cos(a) * 6, m.pos.z + Math.sin(a) * 6, null); }
   } else if (id === "titan_roar") {
     m.cd.roar = 22;
     hooks.shake(0.6);
@@ -701,6 +848,41 @@ function onActiveTick(mgr, m, A, dt, playerPos, dist, dy, chunkManager) {
     if (t >= 1 && !m.did) {
       m.did = true;
       mgr.hooks.burst(p.x, p.y, p.z, 14);
+    }
+  } else if (id === "reaper_spin") {
+    m.mesh.rotation.y += dt * 26;
+    p.x -= Math.sin(m.mesh.rotation.y) * 0; // spin on the spot
+    if (m.spinHit < 2 && m.stateT > 0.12 + m.spinHit * 0.22) {
+      m.spinHit++;
+      hitPlayerIfIn(mgr, m, playerPos, A.dmg * 0.6, A.reach, 0, dy);
+      mgr.hooks.burst(p.x, p.y + 1, p.z, 6);
+    }
+  } else if (id === "warlock_orbs") {
+    const times = [0, 0.2, 0.4, 0.6, 0.8];
+    while (m.fired < 5 && m.stateT >= times[m.fired]) {
+      const yaw = m.mesh.rotation.y;
+      const sp = (m.fired - 2) * 0.2;
+      const tgt = { x: playerPos.x + Math.cos(yaw) * sp * dist, y: playerPos.y, z: playerPos.z - Math.sin(yaw) * sp * dist };
+      mgr.launchFireball(p.x - Math.sin(yaw) * 1.1, p.y + 2.5, p.z - Math.cos(yaw) * 1.1, tgt, { speed: 17, dmg: 10, size: 0.95 });
+      m.fired++;
+    }
+  } else if (id === "warlord_leap") {
+    const a = m.jump0, b = m.jump1;
+    p.x = lerp(a.x, b.x, t);
+    p.z = lerp(a.z, b.z, t);
+    const gy = surfaceY(p.x, p.z, a.y);
+    p.y = lerp(a.y, gy, t) + Math.sin(t * Math.PI) * 5.2;
+    m.mesh.rotation.y += wrap(Math.atan2(-(b.x - a.x), -(b.z - a.z)) - m.mesh.rotation.y) * Math.min(1, dt * 12);
+    if (t >= 1 && !m.did) {
+      m.did = true;
+      m.airborneJump = false;
+      const hooks = mgr.hooks;
+      hooks.explosionFX({ x: p.x, y: gy, z: p.z });
+      hooks.shake(0.7);
+      mgr.chunkManager?.destruction?.damageBuildings(p.x, p.z, gy + 1, 7, 900);
+      mgr.chunkManager?.destruction?.spawnDust(p.x, gy + 0.3, p.z, 8, 7, 2);
+      const d = Math.hypot(playerPos.x - p.x, playerPos.z - p.z);
+      if (dy < 1.4 && d < A.radius) hooks.damagePlayer(Math.round(A.dmg * (1 - (d / A.radius) * 0.5)));
     }
   } else if (id === "demon_slash") {
     if (!m.hit2 && m.stateT > 0.17) {
@@ -976,7 +1158,7 @@ function animateLive(mgr, m, dt, playerPos, dist) {
   const rage = m.enraged ? 1.25 : 1;
   const st = m.state;
   const A = m.atk ? ATK[m.atk] : null;
-  const wt = st === "windup" && A ? clamp(m.stateT / A.wind, 0, 1) : st === "active" || st === "recover" ? 1 : 0;
+  const wt = st === "windup" && A ? clamp(m.stateT / (A.wind * (m.windMul || 1)), 0, 1) : st === "active" || st === "recover" ? 1 : 0;
   const at = st === "active" && A ? clamp(m.stateT / A.act, 0, 1) : st === "recover" ? 1 : 0;
 
   const sw = Math.sin(ph * rage);
@@ -1190,6 +1372,138 @@ function animateLive(mgr, m, dt, playerPos, dist) {
         }
         break;
       }
+      case "brute_backhand": {
+        if (st === "windup") {
+          T.torsoY = lerp(0, 1.0, w);
+          T.armL = lerp(T.armL, 1.5, w);
+          T.foreL = lerp(T.foreL, 0.2, w);
+          T.armLz = lerp(T.armLz, -1.1, w);
+          T.armR = lerp(T.armR, 0.6, w);
+        } else {
+          T.torsoY = settle(lerp(1.0, -1.1, s), T.torsoY);
+          T.armL = settle(1.5, T.armL);
+          T.armLz = settle(lerp(-1.1, -0.5, s), T.armLz);
+        }
+        T.jaw = 0.4;
+        break;
+      }
+      case "reaper_slash":
+      case "reaper_slash2": {
+        const R2 = m.atk === "reaper_slash";
+        const sgn = R2 ? 1 : -1;
+        const arm = R2 ? "R" : "L";
+        T["arm" + arm] = st === "windup" ? lerp(T["arm" + arm], 2.3, w) : settle(lerp(2.3, 0.2, s), T["arm" + arm]);
+        T["fore" + arm] = st === "windup" ? 0.7 : 0.3;
+        T.torsoY = st === "windup" ? lerp(0, -0.7 * sgn, w) : settle(lerp(-0.7 * sgn, 0.8 * sgn, s), T.torsoY);
+        T.torsoX = lerp(T.torsoX, 0.5, 1);
+        T.jaw = 0.5;
+        break;
+      }
+      case "reaper_spin": {
+        T.armL = T.armR = st === "windup" ? lerp(T.armL, 1.3, w) : 1.3;
+        T.armLz = st === "windup" ? lerp(T.armLz, -1.4, w) : -1.5;
+        T.armRz = st === "windup" ? lerp(T.armRz, 1.4, w) : 1.5;
+        T.foreL = T.foreR = 0.1;
+        T.torsoX = 0.3;
+        break;
+      }
+      case "reaper_blink": {
+        T.armL = T.armR = lerp(T.armL, 1.3, w);
+        T.foreL = T.foreR = lerp(T.foreL, 1.8, w);
+        T.torsoX = lerp(T.torsoX, 0.7, w);
+        T.hipsY = -0.25 * w;
+        break;
+      }
+      case "warlord_slash": {
+        if (st === "windup") {
+          T.torsoY = lerp(0, -1.0, w);
+          T.armR = lerp(T.armR, 2.7, w);
+          T.armRz = lerp(T.armRz, 0.6, w);
+          T.foreR = lerp(T.foreR, 0.5, w);
+        } else {
+          T.torsoY = settle(lerp(-1.0, 1.1, s), T.torsoY);
+          T.armR = settle(lerp(2.7, 1.3, s), T.armR);
+          T.armRz = settle(lerp(0.6, 0.2, s), T.armRz);
+          T.foreR = 0.15;
+        }
+        T.armL = 1.3; T.foreL = 1.3;
+        T.jaw = 0.4;
+        break;
+      }
+      case "warlord_slash2": {
+        if (st === "windup") {
+          T.torsoY = lerp(0, 1.1, w);
+          T.armR = lerp(T.armR, 1.4, w);
+          T.armRz = lerp(T.armRz, -0.3, w);
+          T.foreR = 0.2;
+        } else {
+          T.torsoY = settle(lerp(1.1, -1.2, s), T.torsoY);
+          T.armR = settle(lerp(1.4, 1.8, s), T.armR);
+          T.armRz = settle(lerp(-0.3, 0.9, s), T.armRz);
+        }
+        T.armL = 1.3; T.foreL = 1.3;
+        T.jaw = 0.4;
+        break;
+      }
+      case "warlord_bash": {
+        if (st === "windup") {
+          T.armL = lerp(T.armL, 0.9, w);
+          T.foreL = lerp(T.foreL, 1.5, w);
+          T.torsoX = lerp(T.torsoX, -0.25, w);
+        } else {
+          T.armL = settle(lerp(0.9, 1.75, s), T.armL);
+          T.foreL = settle(lerp(1.5, 0.2, s), T.foreL);
+          T.torsoX = settle(lerp(-0.25, 0.55, s), T.torsoX);
+        }
+        T.armR = 0.6;
+        T.jaw = 0.5;
+        break;
+      }
+      case "warlord_leap": {
+        if (st === "windup") {
+          T.hipsY = -0.4 * w;
+          T.legL = T.legR = lerp(T.legL, 1.0, w);
+          T.shinL = T.shinR = lerp(T.shinL, -1.7, w);
+          T.armR = lerp(T.armR, 2.9, w);
+          T.armL = lerp(T.armL, 1.6, w);
+          T.torsoX = lerp(T.torsoX, 0.5, w);
+        } else {
+          T.legL = settle(-0.5, 0); T.legR = settle(0.3, 0);
+          T.shinL = T.shinR = -0.4;
+          T.armR = settle(lerp(2.9, 0.4, easeIn(at)), T.armR);
+          T.armL = 1.4;
+          T.torsoX = settle(lerp(-0.2, 0.7, at), T.torsoX);
+        }
+        T.jaw = 0.6;
+        break;
+      }
+      case "warlock_orbs": {
+        T.armL = lerp(T.armL, 2.3, wt);
+        T.armR = lerp(T.armR, 2.0, wt);
+        T.foreL = T.foreR = 0.5;
+        T.headX = -0.3 * wt;
+        T.torsoX = lerp(T.torsoX, -0.2, wt) + (st === "active" ? 0.15 * Math.max(0, Math.sin(m.stateT * 22)) : 0);
+        T.jaw = 0.5;
+        break;
+      }
+      case "warlock_pillars": {
+        if (st === "windup") { T.armR = lerp(T.armR, 2.9, w); T.armL = lerp(T.armL, 2.2, w); T.torsoX = lerp(T.torsoX, -0.35, w); }
+        else { T.armR = settle(lerp(2.9, 0.5, s), T.armR); T.armL = settle(lerp(2.2, 0.4, s), T.armL); T.torsoX = settle(lerp(-0.35, 0.7, s), T.torsoX); }
+        T.jaw = 0.7;
+        break;
+      }
+      case "warlock_blink": {
+        T.armL = T.armR = 1.3; T.foreL = T.foreR = 1.8; T.torsoX = 0.5;
+        break;
+      }
+      case "warlock_summon": {
+        T.armL = T.armR = lerp(T.armL, 1.4, w);
+        T.armLz = lerp(T.armLz, -1.6, w);
+        T.armRz = lerp(T.armRz, 1.6, w);
+        T.headX = -0.5 * w;
+        T.jaw = 0.9;
+        break;
+      }
       case "titan_roar": {
         T.headX = -0.55 * (st === "windup" ? w : 1);
         T.jaw = 0.9;
@@ -1208,6 +1522,12 @@ function animateLive(mgr, m, dt, playerPos, dist) {
     T.armR = lerp(1.1, T.armR, e);
     T.jaw = 0.5;
   }
+
+  if (def.guards && m.guard && st === "chase") { // shield up
+    T.armL = 1.25; T.foreL = 1.45; T.armLz = 0.15; T.torsoX = Math.max(T.torsoX, 0.28);
+    T.armR = 0.55; T.foreR = 0.9;
+  }
+  if (type === "warlock") T.hipsY += Math.sin(ph * 0.5) * 0.12;
 
   // head: look at the player within limits
   if (m.alert && st !== "stagger") {
@@ -1248,7 +1568,7 @@ function animateLive(mgr, m, dt, playerPos, dist) {
   set(R.head, T.headX, T.headY);
   set(R.jaw, T.jaw);
   if (R.hips) R.hips.position.y = lerp(R.hips.position.y, R.hips.userData.baseY + T.hipsY + Math.abs(Math.sin(ph * rage)) * 0.05 * v, k);
-  if (R.weapon && type === "brute") {
+  if (R.weapon && (type === "brute" || type === "warlord" || type === "warlock")) {
     // keep the club pointing forward-down while the arm hangs; follows the forearm in attacks
     R.weapon.rotation.x = 0;
   }

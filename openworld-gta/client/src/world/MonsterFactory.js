@@ -92,7 +92,7 @@ export function buildMonster(type) {
   const model = new THREE.Group(); // scaled
   root.add(model);
   const R = { mats, glowParts: [] };
-  const build = { imp: buildImp, brute: buildBrute, demon: buildDemon, titan: buildTitan }[type];
+  const build = { imp: buildImp, brute: buildBrute, demon: buildDemon, titan: buildTitan, reaper: buildReaper, warlord: buildWarlord, warlock: buildWarlock }[type];
   const S = build(model, mats, R);
   model.scale.setScalar(S);
   R.hips.userData.baseY = R.hips.position.y;
@@ -495,6 +495,134 @@ function buildTitan(model, mats, R) {
   R.legR = lR.up;
   R.shinR = lR.low;
   return 2.0;
+}
+
+// ===================================================================== REAPER (shadow blade-dancer)
+function buildReaper(model, mats, R) {
+  const cloak = 0x14101c, cloakL = 0x241a33, skin = 0x2b2438, bone = 0xe6e0d0, glow = 0x5dffb0, steel = 0xaab4c8;
+  R.hips = bone_(model, [0, 1.12, 0], [
+    P(G.box, cloak, [0, 0, 0], [0.46, 0.3, 0.3]),
+    // ragged cloak tails
+    P(G.box, cloakL, [-0.14, -0.55, 0.16], [0.16, 0.9, 0.04], [0.08, 0, 0.1]),
+    P(G.box, cloak, [0.14, -0.6, 0.18], [0.16, 1.0, 0.04], [0.1, 0, -0.1]),
+    P(G.box, cloakL, [0, -0.5, 0.2], [0.14, 0.8, 0.04], [0.06, 0, 0]),
+  ], null, mats);
+  R.torso = bone_(R.hips, [0, 0.12, 0], [
+    P(G.box, cloak, [0, 0.3, 0], [0.5, 0.62, 0.3]),
+    P(G.box, cloakL, [0, 0.34, -0.17], [0.3, 0.4, 0.05]),
+    P(G.cone, cloak, [-0.3, 0.62, 0.02], [0.28, 0.24, 0.3], [0, 0, 1.3]),
+    P(G.cone, cloak, [0.3, 0.62, 0.02], [0.28, 0.24, 0.3], [0, 0, -1.3]),
+    ...spikes(3, bone, 0, 0.1, 0.17, 0, 0.17, 0, 0.08, 0.2, [0.8, 0, 0]),
+  ], [P(G.box, glow, [0, 0.45, -0.2], [0.05, 0.22, 0.02])], mats);
+  R.torso.rotation.x = 0.2;
+  R.head = bone_(R.torso, [0, 0.66, -0.02], [
+    P(G.sph, skin, [0, 0.2, 0], [0.38, 0.4, 0.4]),
+    P(G.cone, cloak, [0, 0.32, 0.08], [0.56, 0.7, 0.5], [0.25, 0, 0]),   // hood
+    P(G.cone, bone, [-0.1, 0.5, -0.1], [0.06, 0.34, 0.06], [-0.4, 0, 0.2]),
+    P(G.cone, bone, [0.1, 0.5, -0.1], [0.06, 0.34, 0.06], [-0.4, 0, -0.2]),
+  ], [P(G.box, glow, [-0.1, 0.22, -0.2], [0.1, 0.04, 0.03], [0, 0, 0.2]), P(G.box, glow, [0.1, 0.22, -0.2], [0.1, 0.04, 0.03], [0, 0, -0.2])], mats);
+  R.jaw = bone_(R.head, [0, 0.05, -0.1], [P(G.box, bone, [0, -0.04, -0.08], [0.2, 0.06, 0.18])], null, mats);
+  // twin scythe-blades bound to the forearms
+  const blade = (sx) => [
+    P(G.box, steel, [0, -0.66, 0], [0.05, 0.06, 0.22]),
+    P(G.cone4, steel, [0, -0.86, -0.42], [0.1, 1.1, 0.03], [Math.PI / 2 + 0.25, 0, 0]),
+    P(G.cone4, steel, [0, -0.42, -0.2], [0.07, 0.75, 0.025], [Math.PI / 2 - 0.1, 0, 0]),
+  ];
+  const bladeGlow = [P(G.box, glow, [0, -0.78, -0.55], [0.015, 0.02, 0.8], [0.25, 0, 0])];
+  const aL = limb(R.torso, [-0.34, 0.6, 0], 0.4, 0.45, 0.1, skin, mats, { lowExtra: blade(1), lowGlow: bladeGlow });
+  const aR = limb(R.torso, [0.34, 0.6, 0], 0.4, 0.45, 0.1, skin, mats, { lowExtra: blade(-1), lowGlow: bladeGlow });
+  R.armL = aL.up; R.foreL = aL.low; R.armR = aR.up; R.foreR = aR.low;
+  const foot = [P(G.box, cloak, [0, -0.5, -0.06], [0.12, 0.08, 0.26])];
+  const lL = limb(R.hips, [-0.13, -0.1, 0], 0.46, 0.5, 0.12, cloak, mats, { lowExtra: foot });
+  const lR = limb(R.hips, [0.13, -0.1, 0], 0.46, 0.5, 0.12, cloak, mats, { lowExtra: foot });
+  R.legL = lL.up; R.shinL = lL.low; R.legR = lR.up; R.shinR = lR.low;
+  return 1.05;
+}
+
+// ===================================================================== WARLORD (armoured hell-knight, sword + tower shield)
+function buildWarlord(model, mats, R) {
+  const steel = 0x3b3c46, steelL = 0x5a5c68, steelD = 0x24252d, crimson = 0x8a1620, bone = 0xe8dcc0, lava = 0xff5a14, gold = 0xc8963a;
+  R.hips = bone_(model, [0, 1.3, 0], [
+    P(G.box, steelD, [0, 0, 0], [0.8, 0.38, 0.52]),
+    P(G.box, crimson, [0, -0.4, -0.3], [0.5, 0.7, 0.05]),
+    P(G.box, crimson, [0, -0.38, 0.3], [0.44, 0.62, 0.05]),
+    P(G.box, gold, [0, 0.1, 0], [0.86, 0.08, 0.58]),
+  ], null, mats);
+  R.torso = bone_(R.hips, [0, 0.2, 0], [
+    P(G.box, steel, [0, 0.55, 0], [1.15, 0.95, 0.7]),
+    P(G.box, steelL, [0, 0.7, -0.37], [0.9, 0.55, 0.1]),
+    P(G.box, steelD, [0, 0.3, -0.38], [0.7, 0.2, 0.08]),
+    P(G.box, steelL, [-0.78, 1.0, 0], [0.55, 0.3, 0.72]),
+    P(G.box, steelL, [0.78, 1.0, 0], [0.55, 0.3, 0.72]),
+    ...spikes(3, bone, -0.78, 1.25, -0.2, 0, 0, 0.2, 0.14, 0.36, [0, 0, 0]),
+    ...spikes(3, bone, 0.78, 1.25, -0.2, 0, 0, 0.2, 0.14, 0.36, [0, 0, 0]),
+    P(G.box, crimson, [0, 0.4, 0.38], [0.8, 1.1, 0.06]),   // cape
+  ], [P(G.sph, lava, [0, 0.72, -0.44], [0.26, 0.26, 0.12]), P(G.box, lava, [0, 0.4, -0.44], [0.4, 0.03, 0.02])], mats);
+  R.torso.rotation.x = 0.12;
+  R.head = bone_(R.torso, [0, 1.1, -0.18], [
+    P(G.box, steel, [0, 0.2, 0], [0.5, 0.5, 0.5]),
+    P(G.box, steelD, [0, 0.22, -0.26], [0.42, 0.08, 0.06]),
+    P(G.cone, bone, [-0.28, 0.46, 0], [0.16, 0.7, 0.16], [0, 0, 0.55]),
+    P(G.cone, bone, [0.28, 0.46, 0], [0.16, 0.7, 0.16], [0, 0, -0.55]),
+    P(G.box, crimson, [0, 0.52, 0.0], [0.08, 0.14, 0.5]),
+  ], [P(G.box, lava, [-0.12, 0.23, -0.28], [0.12, 0.05, 0.03]), P(G.box, lava, [0.12, 0.23, -0.28], [0.12, 0.05, 0.03])], mats);
+  R.jaw = bone_(R.head, [0, 0.0, -0.18], [P(G.box, steelD, [0, -0.07, -0.06], [0.38, 0.14, 0.26])], null, mats);
+  // left forearm carries a tower shield
+  const shield = [
+    P(G.box, steelL, [-0.05, -0.55, -0.36], [0.22, 1.5, 0.95]),
+    P(G.box, crimson, [-0.05, -0.55, -0.43], [0.2, 1.1, 0.7]),
+    P(G.box, gold, [-0.05, -0.55, -0.46], [0.22, 0.12, 0.76]),
+    P(G.cone, bone, [-0.05, -0.55, -0.55], [0.22, 0.4, 0.22], [-Math.PI / 2, 0, 0]),
+  ];
+  const aL = limb(R.torso, [-0.85, 0.95, 0], 0.72, 0.72, 0.3, steel, mats, { lowExtra: shield, jointColor: steelL });
+  const aR = limb(R.torso, [0.85, 0.95, 0], 0.72, 0.72, 0.3, steel, mats, { lowExtra: [P(G.box, steelD, [0, -0.8, 0], [0.34, 0.3, 0.34])], jointColor: steelL });
+  R.armL = aL.up; R.foreL = aL.low; R.armR = aR.up; R.foreR = aR.low;
+  // greatsword along the forearm axis
+  R.weapon = bone_(R.foreR, [0, -0.85, 0], [
+    P(G.box, gold, [0, 0.05, 0], [0.9, 0.12, 0.16]),
+    P(G.box, 0x5a4636, [0, -0.2, 0], [0.12, 0.45, 0.12]),
+    P(G.box, 0xc4cad8, [0, -1.5, 0], [0.22, 2.4, 0.07]),
+    P(G.cone4, 0xc4cad8, [0, -2.8, 0], [0.22, 0.45, 0.07], [Math.PI, 0, 0]),
+  ], [P(G.box, lava, [0, -1.5, -0.05], [0.04, 2.3, 0.02])], mats);
+  const boot = [P(G.box, steelD, [0, -0.5, -0.1], [0.46, 0.18, 0.64])];
+  const lL = limb(R.hips, [-0.27, -0.12, 0], 0.58, 0.55, 0.36, steel, mats, { lowExtra: boot, jointColor: steelL });
+  const lR = limb(R.hips, [0.27, -0.12, 0], 0.58, 0.55, 0.36, steel, mats, { lowExtra: boot, jointColor: steelL });
+  R.legL = lL.up; R.shinL = lL.low; R.legR = lR.up; R.shinR = lR.low;
+  return 1.1;
+}
+
+// ===================================================================== WARLOCK (floating hex-caster)
+function buildWarlock(model, mats, R) {
+  const robe = 0x1c1038, robeL = 0x3a1e66, bone = 0xe6e2f0, glow = 0xb86bff, eye = 0x7dffd4, gold = 0xcaa24a;
+  R.hips = bone_(model, [0, 1.5, 0], [
+    P(G.cone, robe, [0, -0.7, 0], [1.2, 1.9, 1.0]),
+    P(G.cone, robeL, [0, -0.9, -0.1], [0.9, 1.5, 0.7]),
+    P(G.box, gold, [0, 0.05, 0], [0.5, 0.06, 0.34]),
+  ], [P(G.box, glow, [0, -1.55, 0], [0.9, 0.03, 0.03])], mats);
+  R.torso = bone_(R.hips, [0, 0.12, 0], [
+    P(G.box, robe, [0, 0.34, 0], [0.56, 0.7, 0.34]),
+    P(G.cone, robeL, [-0.34, 0.66, 0], [0.34, 0.3, 0.34], [0, 0, 1.3]),
+    P(G.cone, robeL, [0.34, 0.66, 0], [0.34, 0.3, 0.34], [0, 0, -1.3]),
+    P(G.sph, gold, [0, 0.5, -0.19], [0.14, 0.14, 0.08]),
+  ], [P(G.sph, glow, [0, 0.5, -0.2], [0.09, 0.09, 0.05])], mats);
+  R.head = bone_(R.torso, [0, 0.72, -0.02], [
+    P(G.sph, bone, [0, 0.2, 0], [0.34, 0.38, 0.36]),
+    P(G.cone, robe, [0, 0.3, 0.1], [0.6, 0.8, 0.52], [0.3, 0, 0]),
+    // floating crown of thorns
+    ...[0, 1, 2, 3, 4].map((i) => P(G.cone, gold, [Math.cos(i * 1.26) * 0.3, 0.62, Math.sin(i * 1.26) * 0.3], [0.07, 0.32, 0.07])),
+  ], [P(G.box, eye, [-0.09, 0.22, -0.19], [0.09, 0.07, 0.03]), P(G.box, eye, [0.09, 0.22, -0.19], [0.09, 0.07, 0.03])], mats);
+  R.jaw = bone_(R.head, [0, 0.04, -0.1], [P(G.box, bone, [0, -0.04, -0.06], [0.18, 0.05, 0.14])], null, mats);
+  const claw = (y) => claws(4, 0.3, 0.035, bone, y, 0.06);
+  const aL = limb(R.torso, [-0.4, 0.62, 0], 0.46, 0.5, 0.09, robe, mats, { lowExtra: [P(G.sph, bone, [0, -0.52, 0], [0.12, 0.12, 0.12]), ...claw(-0.55)], jointColor: robeL });
+  const aR = limb(R.torso, [0.4, 0.62, 0], 0.46, 0.5, 0.09, robe, mats, { lowExtra: [P(G.sph, bone, [0, -0.52, 0], [0.12, 0.12, 0.12]), ...claw(-0.55)], jointColor: robeL });
+  R.armL = aL.up; R.foreL = aL.low; R.armR = aR.up; R.foreR = aR.low;
+  // staff with a burning orb, held by the right hand
+  R.weapon = bone_(R.foreR, [0, -0.55, 0], [
+    P(G.cyl, 0x3a2a1c, [0, 0.5, 0], [0.08, 2.4, 0.08]),
+    P(G.cone4, gold, [0, -0.78, 0], [0.18, 0.3, 0.18], [Math.PI, 0, 0]),
+    ...[0, 1, 2, 3].map((i) => P(G.cone4, gold, [Math.cos(i * 1.57) * 0.16, -1.05, Math.sin(i * 1.57) * 0.16], [0.05, 0.4, 0.05], [Math.sin(i * 1.57) * 0.4, 0, -Math.cos(i * 1.57) * 0.4])),
+  ], [P(G.sph, glow, [0, -1.0, 0], [0.26, 0.26, 0.26]), P(G.sph, 0xffffff, [0, -1.0, 0], [0.12, 0.12, 0.12])], mats);
+  return 0.95;
 }
 
 // helper alias (kept below `limb` usage order-independent)

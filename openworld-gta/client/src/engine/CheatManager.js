@@ -35,6 +35,9 @@ export const CHEAT_LIST = [
   { code: 'SHOCKWAVE',  label: 'Shockwave',      desc: 'Blast everything around you away',       category: 'Powers' },
   { code: 'THOR',       label: 'Lightning Storm',desc: 'Call down lightning strikes nearby',     category: 'Powers' },
   { code: 'DEMON',      label: 'Summon Demon',   desc: 'Winged fire-demon appears in front of you', category: 'Monsters' },
+  { code: 'REAPER',     label: 'Shadow Reaper',  desc: 'Blink-striking twin-blade assassin',       category: 'Monsters' },
+  { code: 'KNIGHT',     label: 'Hellknight',     desc: 'Armoured sword & shield demon knight',     category: 'Monsters' },
+  { code: 'WARLOCK',    label: 'Hex Warlock',    desc: 'Floating caster: orbs, eruptions, imps',   category: 'Monsters' },
   { code: 'HORDE',      label: 'Hell Horde',     desc: 'Imps, demons & a brute attack you',        category: 'Monsters' },
   { code: 'BOSS',       label: 'Hell Titan',     desc: 'Spawn the giant Hell Titan boss',          category: 'Monsters' },
   { code: 'DUEL',       label: 'Samurai Duel',   desc: 'Spawn two ronin duelling nearby (press H for your own sword)', category: 'World' },
@@ -102,7 +105,7 @@ export class CheatManager {
       'WEAPONS', 'GUNS', 'AMMO', 'GODMODE', 'HEAL', 'REPAIR', 'FLIP',
       'WANTED', 'CLEAR', 'NOCOPS', 'NEVERWANTED', 'RAAT', 'DIN',
       'TPDESERT', 'TPSLUMS', 'TPJUNGLE', 'TPNEON', 'TPHARBOR', 'TPFROST', 'TPTOWN', 'TPBAZAAR', 'TPMOUNTAIN', 'TPLAKE', 'TPRIVER', 'TPDOWNTOWN', 'TPAIRPORT', 'TPMETRO',
-      'FLY', 'SLOWMO', 'SHOCKWAVE', 'THOR', 'HULK', 'DEMON', 'HORDE', 'BOSS', 'CRIME', 'FIGHT', 'DOJO', 'RAGE', 'COLLAPSE', 'DUEL',
+      'FLY', 'SLOWMO', 'SHOCKWAVE', 'THOR', 'HULK', 'DEMON', 'REAPER', 'KNIGHT', 'WARLOCK', 'HORDE', 'BOSS', 'CRIME', 'FIGHT', 'DOJO', 'RAGE', 'COLLAPSE', 'DUEL',
       'RAIN', 'STORM', 'SUNNY', 'SUPERJUMP', 'SUPERSPEED', 'SUPERPUNCH',
     ];
     for (let i = 0; i < quickCodes.length; i++) {
@@ -310,11 +313,14 @@ export class CheatManager {
       }
 
       case 'DEMON':
+      case 'REAPER':
+      case 'KNIGHT':
+      case 'WARLOCK':
       case 'HORDE':
       case 'BOSS': {
         const heading = e.mode === 'car' ? e.car.heading : e.player.heading;
         e.life.summon(code.toLowerCase(), activePos, heading, e.chunkManager);
-        this.onToast(code === 'DEMON' ? 'A DEMON APPEARS!' : code === 'HORDE' ? 'HELL HORDE INCOMING!' : 'HELL TITAN!');
+        this.onToast(code === 'DEMON' ? 'A DEMON APPEARS!' : code === 'REAPER' ? 'A SHADOW REAPER STALKS YOU!' : code === 'KNIGHT' ? 'A HELLKNIGHT MARCHES!' : code === 'WARLOCK' ? 'A HEX WARLOCK RISES!' : code === 'HORDE' ? 'HELL HORDE INCOMING!' : 'HELL TITAN!');
         return true;
       }
 

@@ -1076,7 +1076,7 @@ export class WorldLifeManager {
     if (district === "ocean" || district === "coast") return;
     if (chunkManager.resolveCollision(x, z, 2.5, 0).hit) return;
     const roll = Math.random();
-    const type = roll < 0.55 ? "imp" : roll < 0.82 ? "demon" : "brute";
+    const type = roll < 0.3 ? "imp" : roll < 0.48 ? "demon" : roll < 0.62 ? "brute" : roll < 0.76 ? "reaper" : roll < 0.9 ? "warlord" : "warlock";
     this.spawnMonster(type, x, z, chunkManager);
   }
 
@@ -1087,6 +1087,9 @@ export class WorldLifeManager {
     if (kind === "demon") {
       const [x, z] = at(16, 0);
       this.spawnMonster("demon", x, z, chunkManager);
+    } else if (kind === "reaper" || kind === "knight" || kind === "warlock") {
+      const [x, z] = at(16, 0);
+      this.spawnMonster(kind === "knight" ? "warlord" : kind, x, z, chunkManager);
     } else if (kind === "horde") {
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * Math.PI * 2;
@@ -1095,6 +1098,9 @@ export class WorldLifeManager {
       this.spawnMonster("brute", ...at(22, 6), chunkManager);
       this.spawnMonster("demon", ...at(18, -8), chunkManager);
       this.spawnMonster("demon", ...at(24, 10), chunkManager);
+      this.spawnMonster("reaper", ...at(14, -12), chunkManager);
+      this.spawnMonster("warlord", ...at(30, -4), chunkManager);
+      this.spawnMonster("warlock", ...at(34, 12), chunkManager);
     } else if (kind === "boss") {
       this.spawnMonster("titan", ...at(40, 0), chunkManager);
       this.hooks.toast("A HELL TITAN RISES!");
