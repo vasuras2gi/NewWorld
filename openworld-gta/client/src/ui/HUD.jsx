@@ -68,6 +68,8 @@ export default function HUD() {
     window.__GFXMODE__?.(next);
   };
   const [cheatInput, setCheatInput] = useState("");
+  const [hindiOn, setHindiOn] = useState(() => localStorage.getItem("hindiLines") !== "0");
+  const toggleHindi = () => { const v = !hindiOn; setHindiOn(v); localStorage.setItem("hindiLines", v ? "1" : "0"); window.__VOICE__?.setHindi(v); };
   // controls sheet: shown once on the very first visit, then only on F1
   const [showHelp, setShowHelp] = useState(() => !localStorage.getItem("seenControls"));
   const [showStats, setShowStats] = useState(() => localStorage.getItem("showStats") === "1");
@@ -146,6 +148,7 @@ export default function HUD() {
               <div style={{ fontSize: 18, fontWeight: 700, letterSpacing: 1 }}>CONTROLS</div>
               <div style={{ fontSize: 12, color: "#94a3b8" }}>F1 / click outside to close · F3 shows FPS</div>
             </div>
+            <button onClick={toggleHindi} style={{ ...BTN, marginBottom: 12 }}>NPC Hindi dialogues: {hindiOn ? "ON" : "OFF"} (click to toggle)</button>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))", gap: "14px 22px" }}>
               {HELP.map(([title, rows]) => (
                 <div key={title}>

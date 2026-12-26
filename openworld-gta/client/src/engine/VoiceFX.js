@@ -90,7 +90,9 @@ export class VoiceFX {
     this.speakPrio = 0;
     this.speech = false;
     this.bank = { m: null, f: null, hm: null, hf: null };
-    this.hindi = true; // real recorded Hindi lines (hindi_*.mp3); independent of the TTS toggle
+    this.hindi = (typeof localStorage === "undefined") || localStorage.getItem("hindiLines") !== "0"; // recorded Hindi lines; toggled from the F1 sheet
+    this._clipT = {};
+    if (typeof window !== "undefined") window.__VOICE__ = this;
     this._hLast = 0;
     this.man = null;
     this._loading = false;
@@ -197,16 +199,23 @@ export class VoiceFX {
     if (dur < clip[1]) { try { v.out.gain.setTargetAtTime(0.0001, t + dur - 0.05, 0.02); } catch { /* ignore */ } }
   }
 
+  setHindi(on) { this.hindi = !!on; try { localStorage.setItem("hindiLines", on ? "1" : "0"); } catch { /* optional */ } }
+
   // a recorded Hindi line (kinds: hit / angry / fear). rate-limited globally and per NPC so it never turns into spam.
   line(n, cats, { chance: p = 1, delay = 0, vol = 1 } = {}) {
     if (!this.hindi || !n || !this.audio?.ctx || Math.random() > p) return;
     const P = this._persona(n);
     const now = performance.now();
     if (now - this._hLast < 2200 || now - (P.ht || 0) < 7000) return;
+    // 'bachao' (fear) is rare: long global cooldown on that category
+    if (cats[0] === "fear" && now - (this._clipT.fear || 0) < 30000) return;
     const key = "h" + P.g;
     if (!(this.bank[key] instanceof AudioBuffer) || !this._pick(key, cats)) return;
     this._hLast = now; P.ht = now;
-    this._play(n, cats, { vol: 1.15 * vol, tone: 0.3, delay, rate: 0.97 + Math.random() * 0.06, onlyBank: key });
+    if (cats[0] === "fear") this._clipT.fear = now;
+    // every line gets its own random pitch/speed (0.82x - 1.28x) so one recording sounds like many different people
+    const r = 0.82 + Math.random() * 0.46;
+    this._play(n, cats, { vol: 1.15 * vol, tone: 0.3, delay, rate: r, onlyBank: key });
   }
 
   // ------------------------------------------------------------------ emotion -> clips
@@ -275,7 +284,7 @@ export class VoiceFX {
       const n = near[i][1];
       const base = 250 + i * 330 + Math.random() * 300;
       setTimeout(() => this.sound(chance(0.25) ? "gasp" : "scream", n), base);
-      setTimeout(() => this.line(n, ["fear"], { chance: 0.6 }), base + 700);
+      setTimeout(() => this.line(n, ["fear"], { chance: 0.3 }), base + 700);
       if (this.speech) setTimeout(() => this.say(chance(0.5) ? "witness" : "fear", n, { prio: 2 }), base + 500);
     }
   }
@@ -283,7 +292,7 @@ export class VoiceFX {
   carjack(n, angry = false) {
     this.sound("gasp", n);
     setTimeout(() => this.sound(angry ? "yell" : "scream", n), 350);
-    this.line(n, angry ? ["angry"] : ["fear", "hit"], { chance: 0.8, delay: 0.9 });
+    this.line(n, angry ? ["angry"] : ["hit", "fear"], { chance: 0.8, delay: 0.9 });
     if (this.speech) this.say(angry ? "carjackAngry" : "carjack", n, { prio: 3, delay: 0.5 });
   }
 
