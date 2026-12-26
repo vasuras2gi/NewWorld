@@ -479,8 +479,8 @@ export class TrafficManager {
           c.smokeTimer = 0.16;
           vehicleFX.emitEngineSmoke(c.mesh, true, false);
         }
-        if (c.wreckTimer <= 0) {
-          this.placeNearPlayer(c, playerPos.x, playerPos.z, false, i);
+        if (c.wreckTimer <= 0 && Math.hypot(c.mesh.position.x - playerPos.x, c.mesh.position.z - playerPos.z) > 70) {
+          this.placeNearPlayer(c, playerPos.x, playerPos.z, false, i); // only recycle wrecks once the player is far away
         }
         continue;
       }

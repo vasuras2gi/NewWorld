@@ -44,6 +44,15 @@ export class PoliceManager {
     this.cooldownTimer = 0;
     this.sirenTime = 0;
     this.units = [];
+    // real headlight beams for parked police cars (pooled, constant count so shaders never recompile)
+    this.headSpots = [];
+    for (let i = 0; i < 3; i++) {
+      const sp = new THREE.SpotLight(0xfff1c8, 0, 52, Math.PI / 4.4, 0.6, 1.3);
+      sp.castShadow = false;
+      sp.target = new THREE.Object3D();
+      scene.add(sp, sp.target);
+      this.headSpots.push(sp);
+    }
 
     this._activeCarsBuf = [];
     this._shootableBuf = [];
@@ -704,9 +713,36 @@ export class PoliceManager {
     this._activeCarsBuf.length = 0;
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
-      if (u.active && u.car.visible) this._activeCarsBuf.push(u.car);
+      if ((u.active || u.linger) && u.car.visible) this._activeCarsBuf.push(u.car);
     }
     return this._activeCarsBuf;
+  }
+
+  // parked / left-behind police cars keep their headlights beaming (cinematic) and cars next to the player never pop out
+  updateParkedFX(playerPos) {
+    const cand = [];
+    for (let i = 0; i < this.units.length; i++) {
+      const u = this.units[i];
+      if (u.linger) {
+        if (u.active) u.linger = false;
+        else if (Math.hypot(u.car.position.x - playerPos.x, u.car.position.z - playerPos.z) > 95) { u.car.visible = false; u.linger = false; }
+      }
+      if (!u.car.visible || u.carDestroyed) continue;
+      if ((u.active && u.carState === 'parked') || u.linger) cand.push(u);
+    }
+    cand.sort((a, b) => Math.hypot(a.car.position.x - playerPos.x, a.car.position.z - playerPos.z) - Math.hypot(b.car.position.x - playerPos.x, b.car.position.z - playerPos.z));
+    for (let i = 0; i < this.headSpots.length; i++) {
+      const sp = this.headSpots[i];
+      const u = cand[i];
+      if (!u) { sp.intensity = 0; continue; }
+      const yaw = u.car.rotation.y;
+      const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+      sp.position.set(u.car.position.x + fx * 2.0, u.car.position.y + 0.95, u.car.position.z + fz * 2.0);
+      sp.target.position.set(u.car.position.x + fx * 22, u.car.position.y + 0.2, u.car.position.z + fz * 22);
+      sp.target.updateMatrixWorld();
+      sp.intensity = 34;
+    }
+    return cand.length;
   }
 
   getShootableOfficers() {
@@ -1045,8 +1081,9 @@ export class PoliceManager {
     }
 
     const anyChasingNPC = this.units.some((u) => u.active && u.npcTarget);
+    const parkedCount = this.updateParkedFX(playerPos);
 
-    if (this.wantedLevel > 0 || anyChasingNPC) {
+    if (this.wantedLevel > 0 || anyChasingNPC || parkedCount > 0) {
       this.sirenTime += delta * 10;
       const flash = Math.sin(this.sirenTime) > 0;
       if (flash) {
@@ -1072,7 +1109,10 @@ export class PoliceManager {
         if (u && !u.isPatrolUnit && u.officerState !== 'finisher_locked') {
           this.releaseLiveRagdoll(u);
           u.active = false;
-          u.car.visible = false;
+          // never vanish in front of the player: a nearby car stays (solid, headlights on) until you walk away
+          const nearP = Math.hypot(u.car.position.x - playerPos.x, u.car.position.z - playerPos.z) < 70;
+          u.car.visible = nearP;
+          u.linger = nearP;
           u.officer.visible = false;
           u.hpBar.group.visible = false;
         } else if (u && u.isPatrolUnit && this.wantedLevel === 0 && u.officerState !== 'finisher_locked') {

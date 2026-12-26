@@ -1053,8 +1053,8 @@ export class RoadNetwork {
       }
     }
 
-    if (!isFlyover && (variant === 'avenue' || variant === 'highway' || variant === 'neon')) {
-      this.addRoadsideUtilities(stations, { halfW, totalHalfW, junctions, bridgeFlags, closed, count });
+    if (!isFlyover && (variant === 'avenue' || variant === 'highway' || variant === 'neon' || variant === 'gully')) {
+      this.addRoadsideUtilities(stations, { halfW, totalHalfW, junctions, bridgeFlags, closed, count, spacing: variant === 'gully' ? 22 : 36 });
     }
 
     const roadGeo = new THREE.BufferGeometry();
@@ -1147,7 +1147,7 @@ export class RoadNetwork {
   // Lamp posts every ~36 m alternating sides along the outer kerb, an arm reaching over the carriageway, and two
   // power lines sagging between same-side poles. Everything follows the road centre-line. Posts, lamp heads and
   // wire segments are kept as per-tile instance data so a car can knock a single post (and its wires) down.
-  addRoadsideUtilities(stations, { halfW, totalHalfW, junctions, bridgeFlags, closed, count }) {
+  addRoadsideUtilities(stations, { halfW, totalHalfW, junctions, bridgeFlags, closed, count, spacing = 36 }) {
     const tileOf = (x, z) => {
       const k = `${Math.floor(x / 360)},${Math.floor(z / 360)}`;
       let t = this._utilTiles.get(k);
@@ -1174,7 +1174,7 @@ export class RoadNetwork {
     for (let i = 4; i < stations.length - 4; i++) {
       const s = stations[i];
       if (s.dist < nextDist) continue;
-      nextDist = s.dist + 36;
+      nextDist = s.dist + spacing;
       side = -side;
       if (s.elev > 0.4 || bridgeFlags[i]) continue;
       if (!closed && (i < 4 || i > count - 6)) continue;
