@@ -97,11 +97,25 @@ export class WorldLifeManager {
 
     const fbGeo = new THREE.IcosahedronGeometry(0.45, 1);
     const fireMat = new THREE.MeshBasicMaterial({ color: 0xff8a1f, toneMapped: false });
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 20; i++) {
       const m = new THREE.Mesh(fbGeo, fireMat);
       m.visible = false;
       this.group.add(m);
       this.fireballs.push({ mesh: m, vel: new THREE.Vector3(), life: 0, active: false });
+    }
+    // slash / swing trails (pooled additive crescents)
+    this.swooshes = [];
+    this._swGeo = new THREE.RingGeometry(0.5, 1, 30, 1, -1.05, 2.1);
+    this._swFull = new THREE.RingGeometry(0.55, 1, 36);
+    for (let i = 0; i < 10; i++) {
+      const g = new THREE.Group();
+      g.rotation.order = "YXZ";
+      const mesh = new THREE.Mesh(this._swGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
+      mesh.renderOrder = 6;
+      g.add(mesh);
+      g.visible = false;
+      this.group.add(g);
+      this.swooshes.push({ g, mesh, t: 0, dur: 0.2, active: false, o: null, yaw: 0, tilt: 0, flip: 1 });
     }
     // attack telegraph rings
     this.rings = [];
@@ -187,6 +201,7 @@ export class WorldLifeManager {
       if (!m.dead && Math.hypot(m.pos.x - playerPos.x, m.pos.z - playerPos.z) > 170 && !m.boss) this.freeMonster(m);
     }
     this.updateFireballs(dt, playerPos);
+    this.updateSwooshes(dt);
   }
 
   // ===================================================================================
@@ -1139,6 +1154,45 @@ export class WorldLifeManager {
     m.ring.owner = null;
     m.ring.mesh.visible = false;
     m.ring = null;
+  }
+
+  // a bright crescent that sweeps with a melee attack. o: {r, arc?, y, color, vertical, tilt, flip, full, dur}
+  swoosh(m, o) {
+    const s = this.swooshes.find((x) => !x.active) || this.swooshes[0];
+    s.active = true;
+    s.t = 0;
+    s.o = o;
+    s.dur = o.dur || (o.full ? 0.34 : 0.2);
+    s.flip = o.flip || 1;
+    s.yaw = o.vertical ? m.mesh.rotation.y : m.mesh.rotation.y + Math.PI / 2; // vertical slashes face the target, flat ones wrap around the body
+    s.tilt = o.tilt || 0;
+    s.mesh.geometry = o.full ? this._swFull : this._swGeo;
+    s.mesh.material.color.setHex(o.color || 0xffffff);
+    s.mesh.rotation.set(o.vertical ? 0 : -Math.PI / 2, 0, 0);
+    const fw = o.vertical ? (o.r || 3) * 0.4 : 0;
+    s.g.position.set(m.pos.x - Math.sin(m.mesh.rotation.y) * fw, m.pos.y + (o.y ?? 1.2) + (o.vertical ? (o.r || 3) * 0.4 : 0), m.pos.z - Math.cos(m.mesh.rotation.y) * fw);
+    s.g.visible = true;
+    this._swOwner = m;
+  }
+
+  updateSwooshes(dt) {
+    for (let i = 0; i < this.swooshes.length; i++) {
+      const s = this.swooshes[i];
+      if (!s.active) continue;
+      s.t += dt;
+      const p = s.t / s.dur;
+      if (p >= 1) { s.active = false; s.g.visible = false; continue; }
+      const o = s.o;
+      s.mesh.material.opacity = Math.pow(1 - p, 1.6) * 0.95;
+      const r = (o.r || 3) * (o.full ? 0.55 + 0.6 * p : 0.88 + 0.22 * p);
+      s.g.scale.setScalar(o.vertical ? r * 0.8 : r);
+      if (o.vertical) {
+        s.g.rotation.set(0, s.yaw, 0);
+        s.mesh.rotation.z = -Math.PI / 2 + s.tilt + s.flip * (p - 0.5) * 1.7;
+      } else {
+        s.g.rotation.set(0, s.yaw + (o.full ? p * 6 : s.flip * (0.5 - p) * 1.3), o.bank || 0);
+      }
+    }
   }
 
   launchFireball(x, y, z, target, opts = {}) {
