@@ -132,6 +132,25 @@ export function slumBlock(ctx, lx, lz, seed) {
       D(0x1c1917, wxp, wy, fz - 0.1, 0.8, 0.04, 0.03);
       if (rnd() > 0.45) for (const s of [-1, 1]) D(ac, wxp + s * 0.62, wy, fz - 0.1, 0.42, 0.86, 0.05, [0, s * 0.5, 0]);
     }
+    // weathering: rain streaks under the roofline / sills, damp mould at the base, peeling posters and graffiti tags
+    for (let k = 0; k < 3 + Math.floor(rnd() * 4); k++) {
+      const sx = x + (rnd() - 0.5) * (w - 0.5);
+      const sh = 0.8 + rnd() * h * 0.5;
+      D(shadeC(wall, 0.55 + rnd() * 0.15), sx, y + h - sh / 2 - 0.2, fz - 0.02, 0.1 + rnd() * 0.18, sh, 0.02);
+    }
+    for (let k = 0; k < 4; k++) D(rnd() > 0.5 ? 0x3f5a3a : 0x2b2a27, x + (rnd() - 0.5) * (w - 0.3), y + 0.7 + rnd() * 0.3, fz - 0.02, 0.4 + rnd() * 0.8, 0.3 + rnd() * 0.5, 0.02);
+    if (rnd() > 0.45) { // torn posters
+      const px = x + (rnd() - 0.5) * w * 0.7;
+      for (let k = 0; k < 2; k++) D(pick(rnd, [0xf5f0e1, 0xfacc15, 0xe11d74, 0x93c5fd]), px + k * 0.34, y + 1.5 + rnd() * 0.4, fz - 0.03, 0.3, 0.42 + rnd() * 0.2, 0.02, [0, 0, (rnd() - 0.5) * 0.2]);
+    }
+    if (rnd() > 0.5) { // spray tag
+      const gx = x + (rnd() - 0.5) * w * 0.5, gy = y + 1.2 + rnd() * h * 0.3, gc = pick(rnd, [0x111827, 0xdc2626, 0x2563eb, 0xfacc15]);
+      D(gc, gx, gy, fz - 0.025, 1.0, 0.1, 0.02, [0, 0, 0.15]);
+      D(gc, gx + 0.1, gy + 0.2, fz - 0.025, 0.7, 0.09, 0.02, [0, 0, -0.2]);
+      D(gc, gx - 0.3, gy - 0.18, fz - 0.025, 0.12, 0.45, 0.02);
+    }
+    // sagging cables from the wall to the pole side, a bare bulb over the door
+    if (rnd() > 0.5) { D(0x0b0f14, x + w * 0.2, y + h * 0.7, fz - 0.4, 0.03, 0.03, 1.6, [0.15, 0, 0]); G(0xfff1b8, dx, y + 2.35, fz - 0.15, 0.12, 0.12, 0.12); }
     // side wall: drainpipe, split AC unit, meter box, cables
     if (rnd() > 0.4) D(0x57534e, x + w / 2 + 0.07, y + h / 2, z + d * 0.3, 0.1, h, 0.1);
     if (rnd() > 0.45) {
