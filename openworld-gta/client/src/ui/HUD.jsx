@@ -22,7 +22,7 @@ const HELP = [
   ["ON FOOT", [["W A S D", "Move"], ["Shift", "Sprint"], ["Space", "Jump"], ["C", "Crouch / slide"], ["X", "Roll"], ["Q / E", "Peek left / right (Q next to cover = take cover)"], ["E", "Pick up (near item)"], ["F", "Enter / steal car"]]],
   ["COMBAT", [["LMB", "Shoot / punch"], ["RMB", "Aim / kick"], ["V", "Melee"], ["Z", "Guard"], ["1 - 0", "Weapons (press again for more)"], ["H", "Sword"], ["I", "Scope on / off"], ["L", "Red dot on / off"], [";", "Silencer on / off"], ["R", "Reload"]]],
   ["PARKOUR", [["Run at wall", "Vault / climb"], ["Jump at ledge", "Grab"], ["Jump x2", "Flip"], ["Sprint + C", "Slide"], ["Sprint-jump by wall", "Wall-run"], ["Jump + Back", "Wall kick"]]],
-  ["WORLD", [["M", "Map"], ["J", "Business"], ["P", "Empire"], ["Y", "Rob"], ["U", "Crew"], ["Tab", "1st / 3rd person"], ["`", "Online (gang world)"], ["/", "Cheats"], ["F9", "Mute / unmute sound"]]],
+  ["WORLD", [["M", "Map"], ["J", "Business"], ["P", "Empire"], ["Y", "Rob"], ["U", "Crew"], ["Tab", "1st / 3rd person"], ["`", "Online (gang world)"], ["/", "Cheats"], ["F9", "Mute / unmute ALL sound"], ["F10", "Hindi dialogues on / off (other sounds stay)"]]],
 ];
 
 export default function HUD() {
@@ -70,6 +70,15 @@ export default function HUD() {
   const [cheatInput, setCheatInput] = useState("");
   const [hindiOn, setHindiOn] = useState(() => localStorage.getItem("hindiLines") !== "0");
   const toggleHindi = () => { const v = !hindiOn; setHindiOn(v); localStorage.setItem("hindiLines", v ? "1" : "0"); window.__VOICE__?.setHindi(v); };
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.code !== "F10" || e.repeat || /INPUT|TEXTAREA/.test(document.activeElement?.tagName || "")) return;
+      e.preventDefault();
+      setHindiOn((cur) => { const v = !cur; localStorage.setItem("hindiLines", v ? "1" : "0"); window.__VOICE__?.setHindi(v); return v; });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   // controls sheet: shown once on the very first visit, then only on F1
   const [showHelp, setShowHelp] = useState(() => !localStorage.getItem("seenControls"));
   const [showStats, setShowStats] = useState(() => localStorage.getItem("showStats") === "1");
@@ -137,6 +146,7 @@ export default function HUD() {
             GFX {gfxMode === "auto" ? "AUTO" : ["LOW", "MED", "HIGH"][gfxMode]}{gfxMode === "auto" ? ` · ${["LOW", "MED", "HIGH"][gfxNow]}` : ""}
           </button>}
           <button onClick={() => { document.exitPointerLock?.(); setCheatOpen((p) => !p); setTimeout(() => cheatInputRef.current?.focus(), 20); }} style={BTN}>Cheats [/]</button>
+          <button onClick={toggleHindi} style={{ ...BTN, borderColor: hindiOn ? "rgba(74,222,128,0.6)" : "rgba(248,113,113,0.6)" }}>Hindi dialogues [F10]: {hindiOn ? "ON" : "OFF"}</button>
           <button onClick={() => { document.exitPointerLock?.(); useOnline.getState().toggle(); }} style={{ ...BTN, borderColor: "rgba(167,139,250,0.6)" }}>Online [`]</button>
         </div>
       </div>
