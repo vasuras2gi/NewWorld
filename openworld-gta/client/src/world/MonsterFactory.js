@@ -66,7 +66,17 @@ function limb(parent, pos, upLen, lowLen, w, c, mats, { upExtra = [], lowExtra =
     P(G.sph, jointColor ?? c, [0, 0, 0], [w * 1.0, w * 1.0, w * 1.0]),
     ...lowExtra,
   ];
-  const low = bone(up, [0, -upLen, 0], lowParts, lowGlow, mats);
+  // everything that sits past ~80% of the forearm / shin becomes a separate hand / foot joint (wrist & ankle)
+  const thr = -lowLen * 0.8;
+  const handParts = [], keepParts = [];
+  for (const q of lowParts) (q.pos[1] <= thr && q.geo !== G.sph ? handParts : keepParts).push(q);
+  const handGlow = [], keepGlow = [];
+  for (const q of lowGlow) (q.pos[1] <= thr ? handGlow : keepGlow).push(q);
+  const low = bone(up, [0, -upLen, 0], keepParts, keepGlow, mats);
+  if (handParts.length || handGlow.length) {
+    const sh = (q) => ({ ...q, pos: [q.pos[0], q.pos[1] + lowLen, q.pos[2]] });
+    low.userData.hand = bone(low, [0, -lowLen, 0], handParts.map(sh), handGlow.map(sh), mats);
+  }
   return { up, low };
 }
 
@@ -95,6 +105,7 @@ export function buildMonster(type) {
   const build = { imp: buildImp, brute: buildBrute, demon: buildDemon, titan: buildTitan, reaper: buildReaper, warlord: buildWarlord, warlock: buildWarlock }[type];
   const S = build(model, mats, R);
   model.scale.setScalar(S);
+  for (const [fk, hk] of [["foreL", "handL"], ["foreR", "handR"], ["shinL", "footL"], ["shinR", "footR"]]) if (R[fk]?.userData?.hand) R[hk] = R[fk].userData.hand;
   R.hips.userData.baseY = R.hips.position.y;
   root.rotation.order = "YXZ";
   return { group: root, model, parts: R, scale: S, mats };

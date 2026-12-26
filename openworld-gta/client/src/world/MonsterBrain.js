@@ -302,6 +302,7 @@ function enterState(mgr, m, st, atk = null) {
   if (atk) {
     m.atk = atk;
     m.did = false;
+    m.contacted = false;
     m.hit2 = false;
     m.fired = 0;
     m.hdgLock = false;
@@ -414,7 +415,13 @@ export function updateMonster(mgr, m, dt, playerPos, chunkManager) {
   m.stateT += dt;
   const yaw = m.mesh.rotation.y;
   const wantYaw = Math.atan2(-dx, -dz);
-  const turnRate = m.state === "chase" ? 7 : m.state === "windup" && !m.hdgLock ? 5 : m.state === "recover" ? 1.5 : 0;
+  const Acur = m.atk ? ATK[m.atk] : null;
+  const turnRate =
+    m.state === "chase" ? 7
+    : m.state === "windup" && !m.hdgLock ? (Acur?.reach ? 10 : 5)
+    : m.state === "active" && Acur?.lunge && m.stateT < Acur.act * 0.5 ? 8
+    : m.state === "recover" ? 1.5
+    : 0;
   if (m.alert && turnRate > 0) m.mesh.rotation.y = yaw + wrap(wantYaw - yaw) * Math.min(1, dt * turnRate);
 
   const speedMul = (m.enraged ? 1.3 : 1) * (m.state === "stagger" ? 0 : 1);
@@ -470,7 +477,8 @@ export function updateMonster(mgr, m, dt, playerPos, chunkManager) {
         // pick an attack
         if (m.atkCd <= 0 && m.dodgeT <= 0 && !(def.guards && m.guard && dist > 3.6)) {
           const a = pickAttack(m, dist, dy);
-          if (a) {
+          const meleeA = a && ATK[a].reach && ATK[a].arc;
+          if (a && (!meleeA || Math.abs(wrap(wantYaw - yaw)) < 0.5 || dist > 9)) {
             m.guard = false;
             m.guardPhase = rnd(0.7, 1.4);
             enterState(mgr, m, "windup", a);
@@ -484,7 +492,7 @@ export function updateMonster(mgr, m, dt, playerPos, chunkManager) {
         const wnd = A.wind * m.windMul;
         const trackLock = m.atk === "warlord_leap" || m.atk === "warlock_pillars";
         if (trackLock && !m.hdgLock) { m.lockX = playerPos.x; m.lockZ = playerPos.z; }
-        if (!m.hdgLock && m.stateT > wnd * 0.7) {
+        if (!m.hdgLock && m.stateT > wnd * (A.reach ? 0.92 : 0.7)) {
           m.hdgLock = true;
           m.lockX = playerPos.x;
           m.lockZ = playerPos.z;
@@ -687,12 +695,31 @@ function hitPlayerIfIn(mgr, m, playerPos, dmg, maxD, arc, dy, centerX, centerZ) 
   return true;
 }
 
+// melee damage lands when the weapon actually arrives (a fraction of the active window), tracking the player's current position
+const CONTACT = { imp_claw: 0.4, brute_swing: 0.45, brute_backhand: 0.45, demon_slash: 0.25, reaper_slash: 0.4, reaper_slash2: 0.4, warlord_slash: 0.45, warlord_slash2: 0.45, warlord_bash: 0.5, titan_sweep: 0.5 };
+const CONTACT_SHAKE = { imp_claw: 0.1, brute_swing: 0.3, brute_backhand: 0.3, demon_slash: 0.12, reaper_slash: 0.12, reaper_slash2: 0.12, warlord_slash: 0.35, warlord_slash2: 0.35, warlord_bash: 0.45, titan_sweep: 0.5 };
+
+function meleeContact(mgr, m, A, playerPos, dy) {
+  const id = m.atk;
+  const hooks = mgr.hooks;
+  const yw = m.mesh.rotation.y;
+  const fx = -Math.sin(yw), fz = -Math.cos(yw);
+  const reach = A.reach + (id === "imp_claw" ? 0.9 : 1.0);
+  if (hitPlayerIfIn(mgr, m, playerPos, A.dmg, reach, (A.arc || 2) * 1.2, dy)) hooks.shake(CONTACT_SHAKE[id] || 0.2);
+  const cm = mgr.chunkManager?.destruction;
+  const tipX = m.pos.x + fx * Math.min(A.reach, 4) * 0.8, tipZ = m.pos.z + fz * Math.min(A.reach, 4) * 0.8;
+  if (id === "titan_sweep") cm?.damageBuildings(m.pos.x + fx * 8, m.pos.z + fz * 8, m.pos.y + 3, 8, 1800, fx, fz);
+  else if (id.startsWith("warlord_slash")) { cm?.damageBuildings(tipX, tipZ, m.pos.y + 1.5, 3, 260, fx, fz); hooks.burst(tipX, m.pos.y + 1.2, tipZ, 8); }
+  else if (id === "warlord_bash") hooks.burst(tipX, m.pos.y + 1.4, tipZ, 10);
+  else if (id.startsWith("reaper_slash")) hooks.burst(tipX, m.pos.y + 1.2, tipZ, 4);
+  else if (id.startsWith("brute_")) { hooks.burst(tipX, m.pos.y + 1.0, tipZ, 8); cm?.spawnDust(tipX, m.pos.y + 0.3, tipZ, 3, 3, 1); }
+}
+
 function onActiveStart(mgr, m, A, playerPos, dist, dy) {
   const id = m.atk;
   const hooks = mgr.hooks;
   if (SW[id]) mgr.swoosh?.(m, SW[id]);
   if (id === "imp_claw") {
-    if (hitPlayerIfIn(mgr, m, playerPos, A.dmg, A.reach + 0.7, A.arc, dy)) hooks.shake(0.1);
   } else if (id === "imp_pounce") {
     m.cd.pounce = rnd(4, 7);
     m.jump0 = { x: m.pos.x, y: m.pos.y, z: m.pos.z };
@@ -708,14 +735,12 @@ function onActiveStart(mgr, m, A, playerPos, dist, dy) {
     mgr.chunkManager?.destruction?.damageBuildings(cx, cz, m.pos.y + 1, 5.5, 420);
     mgr.chunkManager?.destruction?.spawnDust(cx, m.pos.y + 0.3, cz, 5, 4, 1.5);
   } else if (id === "brute_swing") {
-    if (hitPlayerIfIn(mgr, m, playerPos, A.dmg, A.reach, A.arc, dy)) hooks.shake(0.3);
   } else if (id === "brute_charge") {
     m.cd.charge = rnd(8, 13);
     m.chargeHit = false;
     m.chargeDir = m.mesh.rotation.y;
     hooks.shake(0.15);
   } else if (id === "demon_slash") {
-    if (hitPlayerIfIn(mgr, m, playerPos, A.dmg, A.reach, A.arc, dy)) hooks.shake(0.1);
   } else if (id === "demon_volley") {
     m.cd.volley = rnd(4, 6.5);
   } else if (id === "demon_dive") {
@@ -739,13 +764,11 @@ function onActiveStart(mgr, m, A, playerPos, dist, dy) {
       const yw = m.mesh.rotation.y;
       mgr.chunkManager?.destruction?.damageBuildings(m.pos.x - Math.sin(yw) * 8, m.pos.z - Math.cos(yw) * 8, m.pos.y + 3, 8, 1800, -Math.sin(yw), -Math.cos(yw));
     }
-    if (hitPlayerIfIn(mgr, m, playerPos, A.dmg, A.reach, A.arc, dy)) hooks.shake(0.5);
   } else if (id === "titan_boulder") {
     m.cd.boulder = rnd(4, 7);
     mgr.launchFireball(m.pos.x - Math.sin(m.mesh.rotation.y) * 3, m.pos.y + 6.5, m.pos.z - Math.cos(m.mesh.rotation.y) * 3, playerPos, { speed: 26, dmg: 30, size: 2.4, pitchComp: true });
     hooks.shake(0.3);
   } else if (id === "reaper_slash" || id === "reaper_slash2") {
-    if (hitPlayerIfIn(mgr, m, playerPos, A.dmg, A.reach, A.arc, dy)) hooks.shake(0.12);
     hooks.burst(m.pos.x - Math.sin(m.mesh.rotation.y) * 1.8, m.pos.y + 1.2, m.pos.z - Math.cos(m.mesh.rotation.y) * 1.8, 4);
   } else if (id === "reaper_spin") {
     m.spinHit = 0;
@@ -759,11 +782,9 @@ function onActiveStart(mgr, m, A, playerPos, dist, dy) {
     m.mesh.rotation.y = Math.atan2(-(playerPos.x - nx), -(playerPos.z - nz));
     hooks.burst(nx, m.pos.y + 1, nz, 18);
   } else if (id === "warlord_slash" || id === "warlord_slash2") {
-    if (hitPlayerIfIn(mgr, m, playerPos, A.dmg, A.reach, A.arc, dy)) hooks.shake(0.35);
     mgr.chunkManager?.destruction?.damageBuildings(m.pos.x - Math.sin(m.mesh.rotation.y) * 3, m.pos.z - Math.cos(m.mesh.rotation.y) * 3, m.pos.y + 1.5, 3, 260, -Math.sin(m.mesh.rotation.y), -Math.cos(m.mesh.rotation.y));
   } else if (id === "warlord_bash") {
     m.cd.bash = rnd(5, 8);
-    if (hitPlayerIfIn(mgr, m, playerPos, A.dmg, A.reach, A.arc, dy)) hooks.shake(0.45);
     hooks.burst(m.pos.x - Math.sin(m.mesh.rotation.y) * 2.4, m.pos.y + 1.4, m.pos.z - Math.cos(m.mesh.rotation.y) * 2.4, 10);
   } else if (id === "warlord_leap") {
     m.jump0 = { x: m.pos.x, y: m.pos.y, z: m.pos.z };
@@ -813,6 +834,11 @@ function onActiveTick(mgr, m, A, dt, playerPos, dist, dy, chunkManager) {
   const id = m.atk;
   const p = m.pos;
   const t = clamp(m.stateT / A.act, 0, 1);
+  const CT = CONTACT[id];
+  if (CT !== undefined && !m.contacted && t >= CT) {
+    m.contacted = true;
+    meleeContact(mgr, m, A, playerPos, dy);
+  }
   if (A.lunge && dist > 1.5) { // the whole body drives into the strike
     const yw = m.mesh.rotation.y;
     const v = 2 * (A.lunge / A.act) * (1 - t);
@@ -1094,6 +1120,10 @@ const JOINTS = {
   shinR: { hang: 0, loose: 1.4, k: 24, lim: [-2.5, -0.05, -0.1, 0.1], rest: [-0.7, 0, 0] },
   head: { hang: 0.5, loose: 1.2, k: 30, lim: [-0.9, 1.0, -0.8, 0.8], rest: [0.3, 0, 0.2] },
   jaw: { hang: 0, loose: 2.0, k: 26, lim: [0, 0.95, 0, 0], rest: [0.5, 0, 0] },
+  handL: { hang: 0, loose: 2.2, k: 16, lim: [-1.3, 1.3, -0.7, 0.7], rest: [0.25, 0, 0] },
+  handR: { hang: 0, loose: 2.2, k: 16, lim: [-1.3, 1.3, -0.7, 0.7], rest: [0.25, 0, 0] },
+  footL: { hang: 0, loose: 1.6, k: 22, lim: [-1.0, 1.0, -0.25, 0.25], rest: [0.2, 0, 0] },
+  footR: { hang: 0, loose: 1.6, k: 22, lim: [-1.0, 1.0, -0.25, 0.25], rest: [0.2, 0, 0] },
   wingL: { hang: 0.4, loose: 1.2, k: 16, lim: [-0.8, 0.8, 0.1, 1.6], rest: [0, 0, 0.6] },
   wingR: { hang: 0.4, loose: 1.2, k: 16, lim: [-0.8, 0.8, -1.6, -0.1], rest: [0, 0, -0.6] },
 };
@@ -1622,6 +1652,13 @@ function animateLive(mgr, m, dt, playerPos, dist) {
   set(R.torso, T.torsoX + (type === "imp" ? 0 : 0), T.torsoY);
   set(R.head, T.headX, T.headY);
   set(R.jaw, T.jaw);
+  // wrists whip against the arm's motion, ankles stay flat, head lags the torso -> real joint feel
+  const vel = (b) => (b ? sv[b.id * 3] || 0 : 0);
+  if (R.handL) set(R.handL, clamp(0.25 - vel(R.armL) * 0.07 - vel(R.foreL) * 0.05, -1.1, 1.1));
+  if (R.handR) set(R.handR, clamp(0.25 - vel(R.armR) * 0.07 - vel(R.foreR) * 0.05, -1.1, 1.1));
+  if (R.footL) set(R.footL, clamp(-(R.legL.rotation.x + R.shinL.rotation.x) * 0.75 + 0.1, -0.9, 0.9));
+  if (R.footR) set(R.footR, clamp(-(R.legR.rotation.x + R.shinR.rotation.x) * 0.75 + 0.1, -0.9, 0.9));
+  if (R.head) R.head.rotation.x += clamp(-vel(R.torso) * 0.03, -0.25, 0.25);
   if (R.hips) R.hips.position.y = lerp(R.hips.position.y, R.hips.userData.baseY + T.hipsY + Math.abs(Math.sin(ph * rage)) * 0.05 * v, k);
   if (R.weapon && (type === "brute" || type === "warlord" || type === "warlock")) {
     // keep the club pointing forward-down while the arm hangs; follows the forearm in attacks
