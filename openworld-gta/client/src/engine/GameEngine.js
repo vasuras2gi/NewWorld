@@ -2243,7 +2243,7 @@ export class GameEngine {
       seq.victim = {
         rig, grp: seq.drvGrp, anim: new AnimationController(rig), state: "pull",
         s0: rig.group.scale.x, start: rig.group.position.clone(), r: null, t: 0, yaw: h,
-        pelvisY0: rig.pelvis.position.y, car: cm,
+        pelvisY0: rig.pelvis.position.y, car: cm, brave: Math.random() < 0.45,
       };
       const T = seq.doorPos.clone().addScaledVector(out, 0.75).addScaledVector(fwd, 0.85);
       T.y = getSurfaceY(T.x, T.z, seq.doorPos.y);
@@ -2373,9 +2373,34 @@ export class GameEngine {
         V.anim.setBase("idle", 1);
         V.anim.update(delta);
         if (V.t > 1.1) {
-          V.state = "flee"; V.t = 0;
-          V.yaw = Math.atan2(-(g.position.x - pp.x), -(g.position.z - pp.z)); // face away from the player
+          // GTA-style: some drivers panic and run, others get angry and come after you
+          V.state = V.brave ? "attack" : "flee"; V.t = 0; V.hitCd = 0.4;
+          V.yaw = Math.atan2(-(g.position.x - pp.x), -(g.position.z - pp.z)) + (V.brave ? Math.PI : 0);
         }
+      } else if (V.state === "attack") {
+        const dx = pp.x - g.position.x, dz = pp.z - g.position.z, dist = Math.hypot(dx, dz);
+        const toward = Math.atan2(-dx, -dz);
+        let d = toward - V.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+        V.yaw += d * Math.min(1, delta * 8);
+        V.hitCd -= delta;
+        if (dist > 1.7) {
+          if (!V.anim.isActionPlaying()) V.anim.setBase("run", 1);
+          const sp = 5.6;
+          g.position.x += -Math.sin(V.yaw) * sp * delta;
+          g.position.z += -Math.cos(V.yaw) * sp * delta;
+        } else {
+          V.anim.setBase("idle", 1);
+          if (V.hitCd <= 0 && !V.anim.isActionPlaying()) {
+            V.anim.playAction(Math.random() < 0.5 ? "punch_jab" : "punch_cross", { speed: 1.2 });
+            V.hitCd = 1.0;
+            setTimeout(() => { if (!this.isWasted && this.victims.includes(V)) this.damagePlayer(7 + Math.round(Math.random() * 5)); }, 220);
+          }
+        }
+        g.position.y = getSurfaceY(g.position.x, g.position.z, g.position.y);
+        g.rotation.set(0, V.yaw, 0);
+        V.anim.update(delta);
+        // loses interest if you drive off, or after a while: then he runs
+        if (dist > 30 || V.t > 9) { V.state = "flee"; V.t = 0; V.anim.cancelAction?.(0.1); }
       } else if (V.state === "flee") {
         V.anim.setBase("run", 1);
         const away = Math.atan2(-(g.position.x - pp.x), -(g.position.z - pp.z));
@@ -2962,7 +2987,7 @@ export class GameEngine {
       : 0.0028;
 
     const isCarFirstPerson = this.mode === "car" && this.cameraMode === "first";
-    const ownDriver = this.car.mesh.userData?.driver;
+    const ownDriver = this.car.modelRoot?.userData?.driver || this.car.mesh.userData?.driver;
     if (ownDriver) ownDriver.visible = false; // the real player rig sits in the seat instead
     if (this.mode !== "car" && this.player.mesh.scale.x !== 1) this.player.mesh.scale.setScalar(1);
     const isFootFirstPerson =
