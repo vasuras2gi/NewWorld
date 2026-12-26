@@ -94,7 +94,7 @@ function tubePart(cyl, a, b, d, color) {
 // Body paint material with a door-shaped hole: when the driver door swings open the solid lower side wall in
 // front of the cabin is discarded (and the shell is drawn double-sided), so you see the real seats, floor and
 // dashboard through the doorway instead of a second solid door panel.
-function makeDoorCutMat(base, cut) {
+function makeDoorCutMat(base, cut, deck) {
   const mat = base.clone();
   mat.side = THREE.DoubleSide;
   const open = { value: 0 };
@@ -102,15 +102,59 @@ function makeDoorCutMat(base, cut) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uDoorOpen = open;
     sh.uniforms.uDoorCut = { value: new THREE.Vector4(cut[0], cut[1], cut[2], cut[3]) };
+    sh.uniforms.uDeck = { value: new THREE.Vector4(deck[0], deck[1], deck[2], deck[3]) };
+    sh.uniforms.uDeckTop = { value: deck[4] };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vDoorP;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDoorP = position;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vDoorP;\nuniform float uDoorOpen;\nuniform vec4 uDoorCut;')
-      .replace('void main() {', 'void main() {\n  if (uDoorOpen > 0.5 && vDoorP.x < -0.78 && vDoorP.z > uDoorCut.x && vDoorP.z < uDoorCut.y && vDoorP.y > uDoorCut.z && vDoorP.y < uDoorCut.w) discard;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vDoorP;\nuniform float uDoorOpen;\nuniform vec4 uDoorCut;\nuniform vec4 uDeck;\nuniform float uDeckTop;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\n  if (!gl_FrontFacing) diffuseColor.rgb = vec3(0.07, 0.075, 0.09);')
+      .replace('void main() {', 'void main() {\n  if (vDoorP.y > uDeck.w && vDoorP.y < uDeckTop && abs(vDoorP.x) < uDeck.z && vDoorP.z > uDeck.x && vDoorP.z < uDeck.y) discard;\n  if (uDoorOpen > 0.5 && vDoorP.x < -0.78 && vDoorP.z > uDoorCut.x && vDoorP.z < uDoorCut.y && vDoorP.y > uDoorCut.z && vDoorP.y < uDoorCut.w) discard;');
   };
   mat.customProgramCacheKey = () => 'doorcut';
   return mat;
+}
+
+// shared canvas textures for the dashboard: instrument cluster (speedo + rev counter) and an infotainment/nav screen
+let _dashTex = null;
+function dashTextures() {
+  if (_dashTex) return _dashTex;
+  const mk = (w, h, draw) => {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const x = c.getContext('2d'); draw(x, w, h);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+  };
+  const gauge = (x, cx, cy, r, max, step, redFrom) => {
+    x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fillStyle = '#05070a'; x.fill();
+    x.lineWidth = 3; x.strokeStyle = '#475569'; x.stroke();
+    for (let i = 0; i <= max; i += step) {
+      const a = Math.PI * 0.75 + (i / max) * Math.PI * 1.5;
+      const hot = redFrom && i >= redFrom;
+      x.strokeStyle = hot ? '#ef4444' : '#e2e8f0'; x.lineWidth = 3;
+      x.beginPath(); x.moveTo(cx + Math.cos(a) * r * 0.78, cy + Math.sin(a) * r * 0.78); x.lineTo(cx + Math.cos(a) * r * 0.94, cy + Math.sin(a) * r * 0.94); x.stroke();
+    }
+    const a = Math.PI * 0.75 + 0.32 * Math.PI * 1.5;
+    x.strokeStyle = '#fb923c'; x.lineWidth = 4; x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + Math.cos(a) * r * 0.82, cy + Math.sin(a) * r * 0.82); x.stroke();
+    x.fillStyle = '#e2e8f0'; x.beginPath(); x.arc(cx, cy, 5, 0, 7); x.fill();
+  };
+  _dashTex = {
+    cluster: mk(256, 96, (x, w, h) => {
+      x.fillStyle = '#0a0d12'; x.fillRect(0, 0, w, h);
+      gauge(x, 62, 50, 42, 260, 20); gauge(x, 194, 50, 42, 8, 1, 6.5);
+      x.fillStyle = '#38bdf8'; x.font = 'bold 14px monospace'; x.textAlign = 'center'; x.fillText('D', 128, 30);
+      x.fillStyle = '#22c55e'; x.fillRect(116, 44, 24, 6); x.fillStyle = '#facc15'; x.fillRect(116, 56, 24, 6);
+    }),
+    screen: mk(192, 112, (x, w, h) => {
+      x.fillStyle = '#0b1b2e'; x.fillRect(0, 0, w, h);
+      x.strokeStyle = '#1e3a5f'; x.lineWidth = 6;
+      for (let i = 0; i < 7; i++) { x.beginPath(); x.moveTo(i * 34 - 10, 0); x.lineTo(i * 34 + 30, h); x.stroke(); }
+      x.strokeStyle = '#3b82f6'; x.lineWidth = 5; x.beginPath(); x.moveTo(8, 100); x.lineTo(70, 64); x.lineTo(124, 70); x.lineTo(176, 22); x.stroke();
+      x.fillStyle = '#f8fafc'; x.beginPath(); x.moveTo(124, 70); x.lineTo(116, 84); x.lineTo(132, 84); x.fill();
+      x.fillStyle = '#e2e8f0'; x.font = 'bold 12px monospace'; x.fillText('18:05   21C', 8, 14);
+    }),
+  };
+  return _dashTex;
 }
 
 // Self-contained high-speed non-indexed merger -> crisp faceted normals + zero draw-call bloat!
@@ -1060,8 +1104,12 @@ export class VehicleFactory {
     const whiteHex = 0xf1f5f9;
     const trimHex = 0x14181f;
     const chromeHex = 0xcbd5e1;
+    const cabDims = isSports ? { z0: -0.86, y0: 0.76, z1: -0.18, y1: 1.23, z2: 0.72, z3: 1.56, y3: 0.82, w: 1.56, belt: 0.8 }
+        : (isSuv || isMonster) ? { z0: -0.92, y0: 0.96, z1: -0.52, y1: 1.62, z2: 1.86, z3: 2.10, y3: 0.96, w: 1.74, belt: 0.98 }
+        : { z0: -0.88, y0: 0.80, z1: -0.42, y1: 1.38, z2: 0.84, z3: 1.34, y3: 0.84, w: 1.62, belt: 0.82 };
     const doorYc = (isMonster ? 0.56 : 0) + (isSports ? 0.56 : isSuv || isMonster ? 0.76 : 0.62);
-    const bodyMat = makeDoorCutMat(isSports ? m.bodySports : m.bodyStandard, [-0.72, 0.54, doorYc - 0.28, doorYc + 0.32]);
+    const bodyMat = makeDoorCutMat(isSports ? m.bodySports : m.bodyStandard, [-0.72, 0.54, doorYc - 0.28, doorYc + 0.32],
+      [cabDims.z0 + 0.9, cabDims.z3 - 0.12, cabDims.w / 2 - 0.1, (isMonster ? 0.56 : 0) + cabDims.belt - 0.07, (isMonster ? 0.56 : 0) + cabDims.y1 - 0.12]);
 
     const liftY = isMonster ? 0.56 : 0;
     const lowerGeo = isSports ? g.sportsLower : (isSuv || isMonster) ? g.suvLower : g.sedanLower;
@@ -1095,9 +1143,7 @@ export class VehicleFactory {
 
     // ---- Hollow cabin: thin roof, pillars, dashboard, seats, wheel -> visible through the glass ----
     {
-      const cab = isSports ? { z0: -0.86, y0: 0.76, z1: -0.18, y1: 1.23, z2: 0.72, z3: 1.56, y3: 0.82, w: 1.56, belt: 0.8 }
-        : (isSuv || isMonster) ? { z0: -0.92, y0: 0.96, z1: -0.52, y1: 1.62, z2: 1.86, z3: 2.10, y3: 0.96, w: 1.74, belt: 0.98 }
-        : { z0: -0.88, y0: 0.80, z1: -0.42, y1: 1.38, z2: 0.84, z3: 1.34, y3: 0.84, w: 1.62, belt: 0.82 };
+      const cab = cabDims;
       const roofCol = isPolice ? whiteHex : paintColor;
       const hx = cab.w / 2 - 0.04;
       const L = liftY;
@@ -1121,41 +1167,89 @@ export class VehicleFactory {
           { geo: g.box, color: 0x0a0d12, pos: [sx * 0.72, L + (isSports ? 0.68 : isSuv || isMonster ? 0.8 : 0.7), 2.235], scale: [0.54, 0.21, 0.05] },
         );
       }
-      const dark = 0x23272f, fab = isPolice ? 0x2b2f3a : 0x4a3b30;
+      // ---- interior: colour scheme per car, real seats, dash, console, headliner, belts ----
+      const pick2 = ((paintColor >> 3) & 1);
+      const pal = isPolice ? { seat: 0x1a1d24, trim: 0x13151a, dash: 0x181a20, liner: 0x3a3d44, acc: 0x3b82f6, wood: 0x13151a }
+        : isSports ? { seat: 0x15171c, trim: 0x0f1115, dash: 0x14161b, liner: 0x23252b, acc: 0xdc2626, wood: 0x2a2d33 }
+        : isTaxi ? { seat: 0x6b7280, trim: 0x2f343b, dash: 0x2a2e35, liner: 0xb9b7ab, acc: 0xf5b800, wood: 0x2f343b }
+        : (isSuv || isMonster) ? { seat: 0x6a5238, trim: 0x2a231b, dash: 0x25201a, liner: 0xcdc3ac, acc: 0xb45309, wood: 0x5b3a22 }
+        : pick2 ? { seat: 0x8a775e, trim: 0x2d2820, dash: 0x2a2620, liner: 0xd6cdb8, acc: 0xa16207, wood: 0x6a4428 }
+        : { seat: 0x474d5b, trim: 0x1e2229, dash: 0x1d2026, liner: 0xc3c6cc, acc: 0x2563eb, wood: 0x2b2f36 };
       const by = L + cab.belt;
       const sp = seatSpec(type, liftY);
-      const cushY = sp.y - 0.1; // seat cushion centre: the driver's hips rest on it
-      const flY = L + 0.36;       // cabin floor sits LOW, so an opened door shows seats + footwell, not a solid panel
+      const cushY = sp.y - 0.1;
+      const flY = L + 0.36;
       const backTop = by + Math.max(0.22, Math.min(0.5, cab.y1 - 0.16 - cab.belt));
       const backH = backTop - cushY;
       const dashZ = cab.z0 + 0.62;
-      const sCol = isPolice ? 0x2b2f3a : 0x4a3b30;
       const sZ = cab.z0 + 1.38;
-      bodyParts.push(
-        { geo: g.box, color: dark, pos: [0, by + 0.07, dashZ], scale: [cab.w - 0.22, 0.14, 0.5] },                     // dashboard
-        { geo: g.box, color: 0x0f1115, pos: [-0.45, by + 0.17, dashZ + 0.12], scale: [0.5, 0.1, 0.16] },                  // instrument hood
-        { geo: g.box, color: 0x1b2a3a, pos: [0.1, by + 0.15, dashZ + 0.2], scale: [0.3, 0.08, 0.02], rot: [-0.5, 0, 0] },  // centre screen
-        { geo: g.cyl, color: 0x14171d, pos: [-0.45, by + 0.15, dashZ + 0.3], rot: [0.9, 0, 0], scale: [0.07, 0.3, 0.07] }, // steering column
-        { geo: g.wheelRing, color: 0x0b0d11, pos: [-0.45, by + 0.27, dashZ + 0.3], rot: [-0.75, 0, 0], scale: [0.3, 0.3, 0.3] },  // steering wheel
-        { geo: g.cyl, color: 0x0b0d11, pos: [-0.45, by + 0.27, dashZ + 0.3], rot: [0.8, 0, 0], scale: [0.07, 0.03, 0.07] }, // wheel hub
-        { geo: g.box, color: 0x14171d, pos: [0, flY + 0.2, cab.z0 + 1.2], scale: [0.24, 0.34, 0.8] },                   // centre tunnel / console
-        { geo: g.cyl, color: 0x9ca3af, pos: [0, flY + 0.46, cab.z0 + 1.0], scale: [0.04, 0.2, 0.04] },                   // gear stick
-        { geo: g.box, color: 0x0b0d11, pos: [0, cab.y1 + L - 0.2, cab.z0 + 0.5], scale: [0.26, 0.07, 0.04] },            // rear-view mirror
-        { geo: g.box, color: 0x0b0d11, pos: [-0.5, flY + 0.06, cab.z0 + 0.82], scale: [0.14, 0.04, 0.2] },               // pedals
-        { geo: g.box, color: dark, pos: [-hx + 0.02, (flY + by) / 2, (cab.z1 + cab.z2) / 2 + 0.05], scale: [0.06, by - flY + 0.1, cab.z2 - cab.z1 + 0.2] }, // door cards
-        { geo: g.box, color: dark, pos: [hx - 0.02, (flY + by) / 2, (cab.z1 + cab.z2) / 2 + 0.05], scale: [0.06, by - flY + 0.1, cab.z2 - cab.z1 + 0.2] },
-        { geo: g.box, color: 0x3b4252, pos: [-hx + 0.07, by - 0.06, sZ - 0.1], scale: [0.1, 0.05, 0.7] },                 // armrests
-        { geo: g.box, color: sCol, pos: [-0.45, backTop + 0.06, cab.z0 + 1.62], scale: [0.26, 0.1, 0.08] },              // headrests
-        { geo: g.box, color: sCol, pos: [0.45, backTop + 0.06, cab.z0 + 1.62], scale: [0.26, 0.1, 0.08] },
-        { geo: g.box, color: sCol, pos: [-0.45, cushY, sZ], scale: [0.52, 0.12, 0.56] },                                 // driver seat cushion
-        { geo: g.box, color: sCol, pos: [-0.45, cushY + backH / 2, cab.z0 + 1.66], scale: [0.52, backH, 0.12], rot: [-0.14, 0, 0] },
-        { geo: g.box, color: sCol, pos: [-0.72, cushY + 0.1, sZ], scale: [0.08, 0.2, 0.5] },                             // side bolsters
-        { geo: g.box, color: sCol, pos: [0.45, cushY, sZ], scale: [0.52, 0.12, 0.56] },                                  // passenger seat
-        { geo: g.box, color: sCol, pos: [0.45, cushY + backH / 2, cab.z0 + 1.66], scale: [0.52, backH, 0.12], rot: [-0.14, 0, 0] },
-        { geo: g.box, color: sCol, pos: [0, cushY, cab.z3 - 0.6], scale: [cab.w - 0.24, 0.12, 0.5] },                    // rear bench
-        { geo: g.box, color: sCol, pos: [0, cushY + backH / 2, cab.z3 - 0.3], scale: [cab.w - 0.24, backH, 0.1] },
-        { geo: g.box, color: 0x14171d, pos: [0, flY, (cab.z0 + cab.z3) / 2], scale: [cab.w - 0.1, 0.04, cab.z3 - cab.z0 - 0.3] } // floor
-      );
+      const bZ = cab.z0 + 1.68; // seat-back plane
+      const P = (o) => bodyParts.push(o);
+
+      // dash: padded top, binnacle hood, vents, glovebox, wood/aluminium trim strip, centre stack
+      P({ geo: g.box, color: pal.dash, pos: [0, by + 0.06, dashZ - 0.04], scale: [cab.w - 0.2, 0.16, 0.5] });
+      P({ geo: g.box, color: pal.trim, pos: [0, by + 0.16, dashZ - 0.14], scale: [cab.w - 0.26, 0.05, 0.26], rot: [0.12, 0, 0] });
+      P({ geo: g.box, color: pal.trim, pos: [-0.45, by + 0.205, dashZ + 0.05], scale: [0.56, 0.12, 0.2], rot: [0.28, 0, 0] });  // instrument hood
+      P({ geo: g.box, color: pal.wood, pos: [0.2, by + 0.075, dashZ + 0.215], scale: [cab.w * 0.52, 0.04, 0.02] });             // trim strip
+      P({ geo: g.box, color: pal.trim, pos: [0.42, by + 0.1, dashZ + 0.2], scale: [0.5, 0.15, 0.04] });                          // glovebox
+      for (const vx of [-0.05, 0.08, 0.62, -0.88]) P({ geo: g.box, color: 0x0b0d11, pos: [vx, by + 0.17, dashZ + 0.13], scale: [0.1, 0.03, 0.02] }); // vents
+      P({ geo: g.box, color: pal.trim, pos: [0.12, by + 0.02, dashZ + 0.22], scale: [0.34, 0.26, 0.12] });                       // centre stack housing
+      // steering: column shroud, three-spoke wheel, airbag hub, paddles
+      P({ geo: g.cyl, color: pal.trim, pos: [-0.45, by + 0.13, dashZ + 0.22], rot: [1.0, 0, 0], scale: [0.09, 0.32, 0.09] });
+      const wy = by + 0.3, wz = dashZ + 0.4, wrx = -0.9;
+      P({ geo: g.wheelRing, color: 0x0b0d11, pos: [-0.45, wy, wz], rot: [wrx, 0, 0], scale: [0.34, 0.34, 0.34] });
+      for (const ang of [Math.PI / 2, Math.PI / 2 + 2.3, Math.PI / 2 - 2.3]) {
+        P({ geo: g.box, color: 0x14161b, pos: [-0.45 + Math.cos(ang) * 0.085, wy + Math.sin(ang) * 0.085 * Math.cos(-wrx), wz - Math.sin(ang) * 0.085 * Math.sin(-wrx)], rot: [wrx, 0, ang - Math.PI / 2], scale: [0.03, 0.16, 0.02] });
+      }
+      P({ geo: g.cyl, color: 0x0b0d11, pos: [-0.45, wy, wz], rot: [wrx + Math.PI / 2, 0, 0], scale: [0.11, 0.05, 0.11] });
+      P({ geo: g.cyl, color: pal.acc, pos: [-0.45, wy - 0.002, wz + 0.01], rot: [wrx + Math.PI / 2, 0, 0], scale: [0.04, 0.052, 0.04] });
+      // floor, tunnel, console with cupholders + gear selector + handbrake, pedals
+      P({ geo: g.box, color: 0x101216, pos: [0, flY, (cab.z0 + cab.z3) / 2], scale: [cab.w - 0.1, 0.04, cab.z3 - cab.z0 - 0.3] });
+      P({ geo: g.box, color: pal.trim, pos: [0, flY + 0.12, cab.z0 + 1.05], scale: [0.26, 0.24, 1.3] });                           // tunnel
+      P({ geo: g.box, color: pal.dash, pos: [0, by - 0.18, sZ - 0.04], scale: [0.3, 0.1, 0.62] });                                // armrest box
+      P({ geo: g.box, color: 0x0b0d11, pos: [0, by - 0.11, cab.z0 + 1.0], scale: [0.2, 0.02, 0.2] });                             // cupholders
+      P({ geo: g.cyl, color: 0x9ca3af, pos: [0, by - 0.05, cab.z0 + 0.82], scale: [0.03, 0.2, 0.03] });                           // gear lever stalk
+      P({ geo: g.box, color: 0x0b0d11, pos: [0, by + 0.07, cab.z0 + 0.82], scale: [0.06, 0.06, 0.08] });                          // lever knob
+      P({ geo: g.box, color: 0x0b0d11, pos: [-0.5, flY + 0.07, cab.z0 + 0.85], scale: [0.1, 0.03, 0.2], rot: [0.5, 0, 0] });       // pedals
+      P({ geo: g.box, color: 0x0b0d11, pos: [-0.36, flY + 0.07, cab.z0 + 0.85], scale: [0.1, 0.03, 0.2], rot: [0.5, 0, 0] });
+      P({ geo: g.box, color: 0x0b0d11, pos: [-0.2, flY + 0.045, cab.z0 + 0.8], scale: [0.12, 0.02, 0.16] });                       // footrest
+      // headliner, visors, mirror, grab handles
+      P({ geo: g.box, color: pal.liner, pos: [0, L + cab.y1 - 0.075, (cab.z1 + cab.z2) / 2], scale: [cab.w - 0.14, 0.03, cab.z2 - cab.z1 - 0.1] });
+      for (const vx of [-0.45, 0.45]) P({ geo: g.box, color: pal.liner, pos: [vx, L + cab.y1 - 0.13, cab.z1 + 0.14], scale: [0.4, 0.03, 0.2], rot: [0.12, 0, 0] });
+      P({ geo: g.box, color: 0x0b0d11, pos: [0, L + cab.y1 - 0.2, cab.z0 + 0.55], scale: [0.26, 0.07, 0.04] });
+      // door cards: soft-touch upper, speaker grille, pocket, armrest, switch pack, handle
+      for (const sx of [-1, 1]) {
+        const cx = sx * (hx - 0.02);
+        P({ geo: g.box, color: pal.trim, pos: [cx, (flY + by) / 2, (cab.z1 + cab.z2) / 2 + 0.05], scale: [0.06, by - flY + 0.12, cab.z2 - cab.z1 + 0.2] });
+        P({ geo: g.box, color: pal.seat, pos: [sx * (hx - 0.06), by - 0.14, (cab.z1 + cab.z2) / 2 + 0.05], scale: [0.04, 0.2, cab.z2 - cab.z1 - 0.1] });
+        P({ geo: g.box, color: pal.dash, pos: [sx * (hx - 0.07), by - 0.04, sZ - 0.05], scale: [0.1, 0.05, 0.7] });
+        P({ geo: g.box, color: 0x0b0d11, pos: [sx * (hx - 0.05), by - 0.28, cab.z1 + 0.2], scale: [0.04, 0.14, 0.16] });
+        P({ geo: g.box, color: pal.dash, pos: [sx * (hx - 0.05), flY + 0.12, (cab.z1 + cab.z2) / 2 + 0.2], scale: [0.05, 0.1, 0.4] });
+        P({ geo: g.box, color: 0x9ca3af, pos: [sx * (hx - 0.06), by - 0.02, cab.z1 + 0.1], scale: [0.03, 0.04, 0.16] });
+      }
+      // seats (front pair + rear bench): cushion, side bolsters, tilted back, bolsters, headrests on posts
+      const seatAt = (x, zc, back, withBelt) => {
+        P({ geo: g.box, color: pal.seat, pos: [x, cushY, zc], scale: [0.5, 0.12, 0.56] });
+        P({ geo: g.box, color: pal.seat, pos: [x - 0.24, cushY + 0.07, zc], scale: [0.07, 0.1, 0.52] });
+        P({ geo: g.box, color: pal.seat, pos: [x + 0.24, cushY + 0.07, zc], scale: [0.07, 0.1, 0.52] });
+        P({ geo: g.box, color: pal.seat, pos: [x, cushY + backH / 2, back], scale: [0.5, backH, 0.12], rot: [-0.14, 0, 0] });
+        P({ geo: g.box, color: pal.seat, pos: [x - 0.24, cushY + backH / 2, back - 0.04], scale: [0.07, backH * 0.92, 0.14], rot: [-0.14, 0, 0] });
+        P({ geo: g.box, color: pal.seat, pos: [x + 0.24, cushY + backH / 2, back - 0.04], scale: [0.07, backH * 0.92, 0.14], rot: [-0.14, 0, 0] });
+        P({ geo: g.box, color: pal.trim, pos: [x, cushY + backH * 0.5, back + 0.065], scale: [0.4, backH * 0.7, 0.01], rot: [-0.14, 0, 0] }); // seat-back panel
+        for (const px of [-0.1, 0.1]) P({ geo: g.cyl, color: 0x9ca3af, pos: [x + px, backTop - 0.01, back], scale: [0.02, 0.1, 0.02] });
+        P({ geo: g.box, color: pal.seat, pos: [x, backTop + 0.1, back - 0.02], scale: [0.26, 0.16, 0.09], rot: [-0.1, 0, 0] });
+        if (withBelt) P({ geo: g.box, color: 0x0d0f13, pos: [x + 0.16, cushY + backH * 0.55, back - 0.075], scale: [0.05, backH * 1.05, 0.012], rot: [-0.14, 0, -0.5] });
+      };
+      seatAt(-0.45, sZ, bZ, true);
+      seatAt(0.45, sZ, bZ, true);
+      // rear bench with three headrests
+      P({ geo: g.box, color: pal.seat, pos: [0, cushY, cab.z3 - 0.6], scale: [cab.w - 0.24, 0.12, 0.5] });
+      P({ geo: g.box, color: pal.seat, pos: [0, cushY + backH / 2, cab.z3 - 0.3], scale: [cab.w - 0.24, backH, 0.1] });
+      for (const rx of [-0.5, 0, 0.5]) P({ geo: g.box, color: pal.seat, pos: [rx, backTop + 0.07, cab.z3 - 0.3], scale: [0.24, 0.13, 0.08] });
+      // coloured stitching accent along the dash/door line
+      P({ geo: g.box, color: pal.acc, pos: [0, by + 0.0, dashZ + 0.225], scale: [cab.w - 0.5, 0.012, 0.01] });
+      // cluster + centre screen are separate emissive meshes (see below)
+      bodyGroup.userData.cab = { by, dashZ, sx: cab.w };
     }
 
     // ---- extra automotive detailing: seams, trims, slats, fog lamps, wipers, antenna, steps ----
@@ -1284,6 +1378,21 @@ export class VehicleFactory {
     const glassMesh = new THREE.Mesh(mergeVehicleParts(glassParts), m.glass);
     bodyGroup.add(glassMesh);
     glassMesh.userData.isGlass = true;
+
+    // instrument cluster behind the wheel + infotainment screen on the centre stack (emissive, so they glow at night)
+    if (bodyGroup.userData.cab) {
+      const { by: dby, dashZ: dz } = bodyGroup.userData.cab;
+      const dt = dashTextures();
+      const clMat = new THREE.MeshBasicMaterial({ map: dt.cluster, toneMapped: false });
+      const scMat = new THREE.MeshBasicMaterial({ map: dt.screen, toneMapped: false });
+      const cluster = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.128), clMat);
+      cluster.position.set(-0.45, dby + 0.17, dz + 0.152);
+      cluster.rotation.x = -0.45;
+      const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.15), scMat);
+      screen.position.set(0.12, dby + 0.2, dz + 0.17);
+      screen.rotation.x = -0.35;
+      bodyGroup.add(cluster, screen);
+    }
 
     // Sculpted Hinged Front Hood (Pops open cleanly on engine damage!)
     const hoodPivot = new THREE.Group();

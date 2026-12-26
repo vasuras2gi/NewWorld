@@ -31,7 +31,7 @@ export class AudioManager {
     window.addEventListener("pointerdown", start);
     window.addEventListener("keydown", start);
     window.addEventListener("keydown", (e) => {
-      if (e.code === "KeyN" && !e.repeat && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName || "")) this.toggleMute();
+      if (e.code === "F9" && !e.repeat && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName || "")) this.toggleMute();
     });
   }
 
