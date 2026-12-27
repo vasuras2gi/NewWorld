@@ -3120,7 +3120,8 @@ export class GameEngine {
     }
     // a larger near plane in third person keeps depth precision high at range (no z-fighting on roofs / trim)
     {
-      const wantNear = this.cameraMode === "first" || this._scopeView ? 0.08 : 0.35;
+      const fpNow = this.cameraMode === "first" || this._scopeView;
+      const wantNear = fpNow ? (this.mode === "foot" && this.input.isMouseDown(2) ? 0.04 : 0.08) : 0.35; // aiming: the stock is right at the eye
       if (Math.abs(this.camera.near - wantNear) > 1e-4) {
         this.camera.near = wantNear;
         this.camera.updateProjectionMatrix();
