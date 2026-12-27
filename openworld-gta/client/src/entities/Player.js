@@ -1301,20 +1301,20 @@ export class Player {
         0,
       );
     } else if (weapon === "shotgun") {
-      // stock in the shoulder: body turned side-on, elbows bent, so both hands reach their places on the gun
-      const worldSpineY = -0.42 - this.aimBlend * 0.04;
-      const rElbowX = 2.0 - this.aimBlend * 0.04 + this.recoil * 0.12;
-      const rArmX = 0.28 - pitch * 0.5 - this.recoil * 0.2 - pumpWave * 0.05;
+      const worldSpineY = -0.26 - this.aimBlend * 0.06;
+      const rElbowX = 0.52 - this.aimBlend * 0.08 + this.recoil * 0.38;
+      const rArmX =
+        Math.PI / 2 - rElbowX - pitch + this.recoil * 0.72 - pumpWave * 0.1;
 
       r.spine.rotation.y = worldSpineY - pelvisYaw;
       r.spine.rotation.x += this.recoil * 0.32;
       r.head.rotation.y = -worldSpineY * 0.94;
       r.head.rotation.x = -pitch * 0.4 + 0.06 * this.aimBlend;
 
-      r.rightArm.rotation.set(rArmX, 0.16, 0.2);
+      r.rightArm.rotation.set(rArmX, -worldSpineY + 0.1, 0.06);
       r.rElbow.rotation.x = rElbowX;
 
-      const lArmX = 1.2 - pitch * 0.8 - pumpWave * 0.28;
+      const lArmX = rArmX + 0.16 - pumpWave * 0.28;
       const lElbowX = 0.42 + pumpWave * 0.62;
       r.leftArm.rotation.set(lArmX, -worldSpineY - 0.48, -0.06);
       r.lElbow.rotation.x = lElbowX;
@@ -1370,10 +1370,11 @@ export class Player {
     } else {
       // Assault Rifle & .50 Cal Sniper (Clean Two-Handed Shoulder Hold!)
       const isSniper = weapon === "sniper";
-      const hip = this.activeWeapon === "minigun"; // too heavy to shoulder
-      const worldSpineY = (isSniper ? -0.46 : hip ? -0.3 : -0.42) - this.aimBlend * 0.04;
-      const rElbowX = hip ? 1.15 : 2.0 - this.aimBlend * 0.04 + this.recoil * 0.1 + boltWave * 0.2;
-      const rArmX = (hip ? 0.12 - pitch * 0.2 : 0.28 - pitch * 0.5) - this.recoil * (isSniper ? 0.2 : 0.12);
+      const worldSpineY = (isSniper ? -0.3 : -0.24) - this.aimBlend * 0.06;
+      const rElbowX =
+        0.48 - this.aimBlend * 0.06 + this.recoil * 0.28 + boltWave * 0.42;
+      const rArmX =
+        Math.PI / 2 - rElbowX - pitch + this.recoil * (isSniper ? 0.62 : 0.36);
 
       r.spine.rotation.y = worldSpineY - pelvisYaw;
       r.spine.rotation.x += this.recoil * (isSniper ? 0.26 : 0.14);
@@ -1383,11 +1384,11 @@ export class Player {
 
       r.rightArm.rotation.set(
         rArmX,
-        hip ? 0.3 : 0.16,
-        (hip ? 0.06 : 0.2) + boltWave * 0.14,
+        -worldSpineY + 0.08,
+        0.05 + boltWave * 0.14,
       );
       r.rElbow.rotation.x = rElbowX;
-      r.leftArm.rotation.set((hip ? 0.7 : 1.2) - pitch * 0.8, -worldSpineY - 0.46, -0.06);
+      r.leftArm.rotation.set(rArmX + 0.14, -worldSpineY - 0.46, -0.06);
       r.lElbow.rotation.x = 0.44 + this.recoil * 0.14;
 
       this.gunSocket.position.set(0, this.recoil * 0.1, 0);
@@ -1407,7 +1408,7 @@ export class Player {
   applyGunIK(weapon, r) {
     const id = this.activeWeapon;
     const def = WEAPON_DEFS[id];
-    const info = def?.isGun ? weaponInfo(id) : null;
+    const inf = def?.isGun ? weaponInfo(id) : null, info = inf?.tp || inf;
     const mesh = this.weaponMeshes[id];
     if (!info || !mesh || !info.L) {
       if (this.reloadT > 0) this.applyReloadPose(weapon, 1 - this.reloadT / this.reloadDur, r);

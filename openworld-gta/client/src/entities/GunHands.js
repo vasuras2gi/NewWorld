@@ -1,6 +1,6 @@
 import { Euler, Matrix4, Vector3 } from "three";
 
-// How hands close around a gun, in the gun's own axes (x right, y up, z back), measured from the grip point of the model
+// First-person view: how hands close around a gun, in the gun's own axes (x right, y up, z back), measured from the grip point of the model
 // (WeaponDefs info.R / info.L). rot = the hand's frame: -y runs along the fingers, -z to the thumb, the palm faces -x on
 // the right hand and +x on the left one. wrist = where the wrist sits from the grip point. curl = how far the fingers close.
 const basis = (x, y, z) => new Matrix4().makeBasis(new Vector3(...x), new Vector3(...y), new Vector3(...z));
@@ -15,5 +15,4 @@ export const HANDS = {
   V: { rot: PISTOL, wrist: [-0.024, -0.040, 0.084], curl: 0.86 }, // a second pistol grip
   P: { rot: turned(PISTOL, 0, -0.35, 0), wrist: [-0.052, -0.044, 0.070], curl: 0.8 }, // over the other hand on a pistol
 };
-export const leftKind = (info) => (info.twoHandPistol ? "P" : info.gripL || "L");
-export const leftGrip = (info) => HANDS[leftKind(info)];
+export const leftGrip = (info) => HANDS[info.twoHandPistol ? "P" : info.gripL || "L"];

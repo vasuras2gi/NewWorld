@@ -1,4 +1,3 @@
-import { leftKind } from "./GunHands";
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { chainCompile } from '../engine/GfxShared';
@@ -918,11 +917,13 @@ export function setWeaponOptic(group, optic) {
 // Weapon models are built once per type and then cloned: clones share geometry + materials, so arming an NPC,
 // dropping a pickup or a gang/family revenge wave never builds and uploads new geometries mid-fight.
 const _weaponTemplates = new Map();
+// where the supporting hand goes when the player is seen from outside, if not at info.L (the first-person grip)
+const THIRD_L = { smg: [0, -0.045, -0.13], tommy: [0, -0.02, -0.2], shotgun: [0, -0.01, -0.27], rpg: [0, -0.04, -0.16], flamethrower: [0, -0.04, -0.3], plasma: [0, 0, -0.3], railgun: [0, -0.02, -0.32] };
 export function buildWeaponMesh(weaponId) {
   let t = _weaponTemplates.get(weaponId);
   if (!t) {
     t = buildWeaponMeshRaw(weaponId);
-    if (t.info) t.group.userData.grips = { R: t.info.R, L: t.info.L, k: leftKind(t.info) }; // HumanBatch closes the hands there
+    if (t.info && THIRD_L[weaponId]) t.info.tp = { ...t.info, L: THIRD_L[weaponId] };
     _weaponTemplates.set(weaponId, t);
   }
   return { group: t.group.clone(), muzzleZ: t.muzzleZ, muzzleY: t.muzzleY, info: t.info };

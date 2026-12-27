@@ -13,7 +13,6 @@
 //  texture, everybody else simply is not drawn.
 //  Body shapes, clothes and textures: MakeHuman community assets (CC0), baked offline into public/humans.
 // =====================================================================================
-import { HANDS } from "../entities/GunHands";
 import * as THREE from "three";
 import { chainCompile } from "./GfxShared.js";
 import { sceneHooks } from "./RigidBatcher.js";
@@ -490,7 +489,7 @@ const LLEG = [B.lLegH, B.lLeg, B.lKneeH, B.lKnee, B.lAnkle], RLEG = [B.rLegH, B.
 const LSHIN = LLEG.slice(2), RSHIN = RLEG.slice(2);
 
 // closes the fingers of one hand: they are children of the hand bone
-function fingers(G, l, lod, g) {
+function fingers(G, l, lod, g, gun) {
   const bH = l ? B.lHand : B.rHand, cA = l ? B.lCurlA : B.rCurlA, cB = l ? B.lCurlB : B.rCurlB, cT = l ? B.lThumb : B.rThumb;
   if (lod > 1) { copyBone(cA, bH); copyBone(cB, bH); copyBone(cT, bH); return; }
   const fh = G.f[l ? "lHand" : "rHand"], o = G.o, w = l ? 1 : -1; // toward the palm
@@ -498,9 +497,10 @@ function fingers(G, l, lod, g) {
   mul(cA, bH, _d);
   turn(_d, fh[2], fh[5], fh[8], w * (0.42 + g * 1.15), o[l ? "lCurlB" : "rCurlB"]);
   mul(cB, cA, _d);
-  turn(_d, fh[1], fh[4], fh[7], w * (0.10 + g * 0.3), o[l ? "lThumb" : "rThumb"]);
+  turn(_d, fh[1], fh[4], fh[7], w * (0.10 + g * (gun ? 0.3 : 0.55)), o[l ? "lThumb" : "rThumb"]);
   mul(cT, bH, _d);
-  turn(_d, fh[0], fh[3], fh[6], -0.95 * g, o[l ? "lThumb" : "rThumb"]); // and lies down along the fingers
+  if (!gun) return;
+  turn(_d, fh[0], fh[3], fh[6], -0.95 * g, o[l ? "lThumb" : "rThumb"]); // first person: the thumb lies down along the gun
   mul(cT, cT, _d);
 }
 
@@ -512,31 +512,7 @@ function childAt(P, p) {
   _at[2] = P[14] + P[2] * p.x + P[6] * p.y + P[10] * p.z;
 }
 
-const _hold = new Float64Array(9), _t = new Float64Array(3);
-/** The gun in the hand socket, if its model says where the hands go. */
-function gunOf(sock) {
-  if (sock) for (const c of sock.children) {
-    if (!c.visible) continue;
-    if (c.userData.grips) return c;
-    for (const d of c.children) if (d.visible && d.userData.grips) return d;
-  }
-  return null;
-}
-/** Wrist (_t) and hand axes (_hold) on the grip of the gun; e is the forearm, w how far the hand goes there. */
-function onGrip(gun, l, e, w, slide) {
-  const g = gun.userData.grips, H = l ? HANDS[g.k] : HANDS.R, q = l ? g.L : g.R, M = gun.matrixWorld.elements, m = H.rot.elements, o = _hold;
-  const x = q[0] + H.wrist[0], y = q[1] + H.wrist[1], z = q[2] + H.wrist[2] + slide;
-  for (let r = 0; r < 3; r++) _t[r] += (M[12 + r] + M[r] * x + M[4 + r] * y + M[8 + r] * z - _t[r]) * w;
-  for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) o[c * 3 + r] = (M[r] * m[c * 4] + M[4 + r] * m[c * 4 + 1] + M[8 + r] * m[c * 4 + 2]) * w + e[c * 4 + r] * (1 - w);
-  if (w < 1) { // half way: square the axes again
-    const S = Math.hypot(e[4], e[5], e[6]); let k = S / (Math.hypot(o[3], o[4], o[5]) || 1);
-    o[3] *= k; o[4] *= k; o[5] *= k;
-    k = (o[6] * o[3] + o[7] * o[4] + o[8] * o[5]) / (S * S); o[6] -= o[3] * k; o[7] -= o[4] * k; o[8] -= o[5] * k;
-    k = S / (Math.hypot(o[6], o[7], o[8]) || 1); o[6] *= k; o[7] *= k; o[8] *= k;
-    o[0] = (o[4] * o[8] - o[5] * o[7]) / S; o[1] = (o[5] * o[6] - o[3] * o[8]) / S; o[2] = (o[3] * o[7] - o[4] * o[6]) / S;
-  }
-  return H.curl;
-}
+const _hold = new Float64Array(9);
 function arm(h, G, s, C, up, lo, side, all, fore) {
   const l = side < 0, bA = l ? B.lArm : B.rArm, bE = l ? B.lElbow : B.rElbow, bH = l ? B.lHand : B.rHand;
   const u = up.matrixWorld.elements, e = lo.matrixWorld.elements, o = G.o, f = G.f;
@@ -554,21 +530,6 @@ function arm(h, G, s, C, up, lo, side, all, fore) {
   const K = h.rig && h.rig.hold, held = K && h.lod < 2 && lo.rotation.x === K.flex[l ? 0 : 1], i0 = l ? 0 : 12, P = held ? h.rig.pelvis.matrixWorld.elements : null;
   let tx = e[12] - e[4] * 0.21, ty = e[13] - e[5] * 0.21, tz = e[14] - e[6] * 0.21; // the rig's wrist
   if (held) { const m = K.m, x = m[i0 + 9], y = m[i0 + 10], z = m[i0 + 11]; tx = P[12] + P[0] * x + P[4] * y + P[8] * z; ty = P[13] + P[1] * x + P[5] * y + P[9] * z; tz = P[14] + P[2] * x + P[6] * y + P[10] * z; }
-  let gw = 0, curl = 0, slide = 0;
-  if (!held && h.gun && h.lod < 2 && !h.dead) {
-    const gun = h.gun, i = l ? 0 : 1;
-    gw = 1;
-    if (l) { // the left hand joins when the pose brings it near the fore-end, and lets go to reload or to run
-      const g = gun.userData.grips, W = HANDS[g.k].wrist, M = gun.matrixWorld.elements, x = g.L[0] + W[0], y = g.L[1] + W[1], z = g.L[2] + W[2];
-      let gx = M[12] + M[0] * x + M[4] * y + M[8] * z, gy = M[13] + M[1] * x + M[5] * y + M[9] * z,
-        gz = M[14] + M[2] * x + M[6] * y + M[10] * z;
-      const arm = G.len[0] + G.len[1], over = Math.hypot(gx - sx, gy - sy, gz - sz) / s - arm * 0.97;
-      if (over > 0 && g.k === "L") { slide = Math.min(0.15, over * 1.4); gx += M[8] * slide; gy += M[9] * slide; gz += M[10] * slide; } // too far out: closer to the magazine
-      gw = Math.hypot(gx - tx, gy - ty, gz - tz) < (g.k === "P" ? 0.5 : 0.38) * s && Math.hypot(gx - sx, gy - sy, gz - sz) < arm * 1.03 * s ? 1 : 0;
-    }
-    gw = h.gw[i] += Math.max(-h.batch.dt * 7, Math.min(h.batch.dt * 7, gw - h.gw[i]));
-    if (gw > 0.001) { _t[0] = tx; _t[1] = ty; _t[2] = tz; curl = onGrip(gun, l, e, gw, slide); tx = _t[0]; ty = _t[1]; tz = _t[2]; }
-  } else h.gw[l ? 0 : 1] = 0;
   joint(sx, sy, sz, tx, ty, tz, G.len[0] * s, G.len[1] * s, e[12], e[13], e[14], u[8] * 0.05, u[9] * 0.05, u[10] * 0.05);
   const jx = _j[0], jy = _j[1], jz = _j[2];
   segment(bA, sx, sy, sz, jx, jy, jz, u[8], u[9], u[10], s, f[l ? "lArm" : "rArm"], o[l ? "lArm" : "rArm"]);
@@ -582,14 +543,11 @@ function arm(h, G, s, C, up, lo, side, all, fore) {
     const m = K.m, w = _hold;
     for (let c = 0; c < 9; c += 3) for (let r = 0; r < 3; r++) w[c + r] = P[r] * m[i0 + c] + P[4 + r] * m[i0 + c + 1] + P[8 + r] * m[i0 + c + 2];
     put(bH, w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], f[l ? "lHand" : "rHand"], o[l ? "lHand" : "rHand"], tx, ty, tz);
-  } else if (gw > 0.001) {
-    const w = _hold;
-    put(bH, w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], f[l ? "lHand" : "rHand"], o[l ? "lHand" : "rHand"], tx, ty, tz);
   } else put(bH, e[0], e[1], e[2], e[4], e[5], e[6], e[8], e[9], e[10], f[l ? "lHand" : "rHand"], o[l ? "lHand" : "rHand"], tx, ty, tz);
   if (h.lod < 2) {
     // a bent arm holds something or guards the face: close the hand quickly, open it slowly (a punch keeps its fist)
     const bend = 1 - (u[4] * e[4] + u[5] * e[5] + u[6] * e[6]) * k * k, i = l ? 0 : 1;
-    const want = held ? K.grip : gw > 0.5 ? curl : h.dead ? 0.15 : Math.max(h.grip[i], Math.min(0.92, Math.max(0, (bend - 0.35) * 1.5)));
+    const want = held ? K.grip : h.dead ? 0.15 : Math.max(h.grip[i], Math.min(0.92, Math.max(0, (bend - 0.35) * 1.5)));
     h.g[i] += Math.max(-h.batch.dt * 1.5, Math.min(h.batch.dt * 9, want - h.g[i]));
   }
   fingers(G, l, h.lod, h.g[l ? 0 : 1]);
@@ -638,7 +596,6 @@ function life(h, r) {
   const sock = r.rHandSocket;
   let armed = false;
   if (sock) for (const c of sock.children) if (c.visible) { armed = true; break; }
-  h.gun = armed ? gunOf(sock) : null;
   h.grip[1] = armed ? 0.8 : 0;
   h.grip[0] = 0;
   if (armed) { // the other hand supports the gun when it is close to it
@@ -688,7 +645,7 @@ function solvePiece(h, S, off) {
   const m = h.end, end = isArm ? (l ? "lHand" : "rHand") : l ? "lAnkle" : "rAnkle";
   if (m) put(B[end], m[0] * s, m[1] * s, m[2] * s, m[4] * s, m[5] * s, m[6] * s, m[8] * s, m[9] * s, m[10] * s, isArm ? f[end] : null, o[end], ex, ey, ez);
   else put(B[end], _x[0] * s, _x[1] * s, _x[2] * s, _y[0] * s, _y[1] * s, _y[2] * s, _z[0] * s, _z[1] * s, _z[2] * s, isArm ? f[end] : null, o[end], ex, ey, ez);
-  if (isArm) fingers(G, l, h.lod, h.g[l ? 0 : 1]);
+  if (isArm) fingers(G, l, h.lod, h.g[l ? 0 : 1], true);
 }
 
 /** 32 bones of one person from the rig's joints. */
@@ -750,8 +707,6 @@ export class Human {
     for (const k in cloth || {}) this.tint[REGION[k] * 4 + 3] = (d.info.cloths[cloth[k]] ?? -1) + 1;
     for (const k in tints) this.setTint(k, tints[k]);
     this.grip = [0, 0]; // least closed: 0 relaxed hand .. 1 fist (left, right); g is what is shown
-    this.gun = null; // held gun whose model has grip points
-    this.gw = [0, 0]; // how far each hand is on it
     this.g = [0, 0];
     this.jaw = 0;
     this.talk = 0; // seconds of speech left
