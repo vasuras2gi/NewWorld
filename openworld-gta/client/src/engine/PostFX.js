@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLSL_GRADE } from './ColorGrade';
 
 // =====================================================================================
 //  PostFX
@@ -253,6 +254,10 @@ export class PostFX {
       uContrast: { value: 0.2 },
       uWarm: { value: 0.0 },
       uGamma: { value: 1.0 },
+      uLift: { value: new THREE.Vector3() },
+      uMid: { value: new THREE.Vector3(1, 1, 1) },
+      uGain: { value: new THREE.Vector3(1, 1, 1) },
+      uSel: { value: new THREE.Vector3(0, 0, 1) },
       uFogStart: { value: 0.0 },
       uAdaptKey: { value: 0.15 },
       uAdaptAmt: { value: 0.55 },
@@ -268,6 +273,7 @@ export class PostFX {
       uniform float uAdaptKey, uAdaptAmt, uAdaptMin, uAdaptMax;
       varying vec2 vUv;
 
+      ${GLSL_GRADE}
       float luma0(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
       float linZ(float d) { return uNear * uFar / (uFar - d * (uFar - uNear)); }
 
@@ -368,12 +374,9 @@ export class PostFX {
         float satN = (mx - mn) / max(mx, 1e-3);
         col = mix(vec3(l), col, uSat * mix(1.06, 0.80, smoothstep(0.35, 0.95, satN) * (1.0 - uNight * 0.6)));
 
-        // split tone: cool shadows, warm highlights (stronger at night: moonlight against tungsten)
-        float hi = smoothstep(0.12, 0.82, l);
-        col *= mix(vec3(1.0), mix(vec3(0.94, 0.995, 1.05), vec3(1.05, 1.0, 0.93), hi), uWarm);
-        col *= mix(vec3(1.0), mix(vec3(0.84, 0.95, 1.12), vec3(1.08, 1.0, 0.88), hi), uNight);
+        col = gradeFilm(col, uWarm); // the film look of this hour, weather and place (ColorGrade.js)
 
-        col *= mix(mix(0.80, 0.62, uNight), 1.0, smoothstep(0.95, 0.34, dist)); // vignette
+        col *= mix(1.0 - 0.24 * uSel.z, 1.0, smoothstep(0.95, 0.34, dist)); // vignette
         col = max(col, mix(vec3(0.006, 0.007, 0.009), vec3(0.012, 0.015, 0.026), uNight)); // never crush to pure black
 
         col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
@@ -573,12 +576,19 @@ export class PostFX {
       U.uExposure.value = L.exposure;
       U.uBloomStrength.value = L.bloom;
       U.uHaze.value = 0.0022 * L.haze;
-      U.uWarm.value = L.warm * (1 - nightFactor * 0.6);
+      U.uWarm.value = L.grade;
       U.uGamma.value = L.gamma + (1.0 - L.gamma) * nightFactor;
       U.uContrast.value = L.contrast * (1 + 0.12 * nightFactor); // night keeps its punch: deep shadows, bright lights
       U.uSat.value = L.sat * (1 + 0.06 * nightFactor);
       U.uAdaptMax.value = 1.7 + 0.45 * nightFactor;
       U.uFogStart.value = L.fogStart;
+    }
+    const G = this.grade;
+    if (G) {
+      U.uLift.value.copy(G.lift); U.uMid.value.copy(G.mid); U.uGain.value.copy(G.gain);
+      U.uSel.value.set(G.leaf, G.sky, G.vig);
+      const k = L ? L.grade : 1;
+      U.uExposure.value *= 1 + (G.exp - 1) * k; U.uSat.value *= 1 + (G.sat - 1) * k; U.uContrast.value *= 1 + (G.con - 1) * k;
     }
     if (this.scene.fog) {
       // real haze is greyer than the sky above it

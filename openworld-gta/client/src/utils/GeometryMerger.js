@@ -16,6 +16,7 @@ const _size = new THREE.Vector3();
 function wallCode(p, arch) {
   if (arch === 'plain') return 4;
   const g = p.geo;
+  if (g.attributes.position.count > 36) return 2; // only plain boxes are walls, not tree crowns, domes or rocks
   if (!g.boundingBox) g.computeBoundingBox();
   g.boundingBox.getSize(_size);
   const x = _size.x * Math.abs(p.scale?.[0] ?? 1), y = _size.y * Math.abs(p.scale?.[1] ?? 1), z = _size.z * Math.abs(p.scale?.[2] ?? 1);

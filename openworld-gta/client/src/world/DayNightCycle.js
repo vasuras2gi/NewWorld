@@ -2,6 +2,17 @@ import * as THREE from 'three';
 import { GFX } from '../engine/GfxShared';
 import { SkyDome } from './SkyDome';
 
+const col = (h) => new THREE.Color(h);
+// [sun height, horizon, zenith]
+const SKY = [
+  [-0.26, col(0x131d36), col(0x060b19)],
+  [-0.13, col(0x54536e), col(0x141d3c)],
+  [-0.02, col(0xd9895c), col(0x36476f)],
+  [0.09, col(0xf0b377), col(0x4a6d9c)],
+  [0.24, col(0xdcd3bf), col(0x4a86bd)],
+  [0.46, col(0x87ceeb), col(0x1d5fc4)],
+];
+
 export class DayNightCycle {
   constructor(scene, sunLight, hemiLight, chunkManager, car) {
     this.scene = scene;
@@ -81,21 +92,13 @@ export class DayNightCycle {
     this._sunCol.lerpColors(this.sunColorGolden, this.sunColorDay, THREE.MathUtils.smoothstep(sunHeight, 0.06, 0.6));
     this.sunLight.color.lerpColors(this.moonColorNight, this._sunCol, dayFactor);
 
-    if (sunHeight > 0.2) {
-      this.currentSky.copy(this.daySky);
-      this.curZenith.copy(this.dayZenith);
-    } else if (sunHeight > -0.15) {
-      const t = (sunHeight + 0.15) / 0.35;
-      if (t < 0.5) {
-        this.currentSky.lerpColors(this.nightSky, this.sunsetSky, t * 2);
-        this.curZenith.lerpColors(this.nightZenith, this.sunsetZenith, t * 2);
-      } else {
-        this.currentSky.lerpColors(this.sunsetSky, this.daySky, (t - 0.5) * 2);
-        this.curZenith.lerpColors(this.sunsetZenith, this.dayZenith, (t - 0.5) * 2);
-      }
-    } else {
-      this.currentSky.copy(this.nightSky);
-      this.curZenith.copy(this.nightZenith);
+    // sky keyframes by sun height: blue day, pale gold, sunset, blue hour, night
+    {
+      let i = SKY.length - 2;
+      while (i > 0 && sunHeight < SKY[i][0]) i--;
+      const A = SKY[i], B = SKY[i + 1], t = THREE.MathUtils.smoothstep(sunHeight, A[0], B[0]);
+      this.currentSky.lerpColors(A[1], B[1], t);
+      this.curZenith.lerpColors(A[2], B[2], t);
     }
 
     let sunMult = 1.0;
@@ -138,7 +141,7 @@ export class DayNightCycle {
         sunColor: this.sunLight.color,
         sunStrength: dayFactor * sunMult,
         starFactor:
-          nightFactor *
+          (1 - THREE.MathUtils.smoothstep(sunHeight, -0.2, -0.04)) *
           (1 - (weatherState?.rain || 0)) *
           (1 - (weatherState?.skyDarken || 0) * 0.7),
       }

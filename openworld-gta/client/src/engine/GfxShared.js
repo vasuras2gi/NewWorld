@@ -32,7 +32,7 @@ export const GFX = {
     hazeGrey: 0.6, // 0..1 how far distance haze is pulled from sky blue toward grey
     sharp: 0.45,
     ao: 0.75,
-    warm: 0.5, // cinematic split-tone: warm highlights / teal shadows
+    grade: 1.0, // 0..1 strength of the colour grading (ColorGrade.js)
     gamma: 1.0, // mid-tone density (>1 = richer, deeper mids)
     glare: 0.4, // veiling glare around the sun
     shafts: 0.4, // bloom-buffer sun shafts (the depth-based god rays are separate)

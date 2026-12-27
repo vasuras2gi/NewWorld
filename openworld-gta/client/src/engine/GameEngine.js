@@ -38,6 +38,7 @@ import { VehicleFX, VehicleFactory } from "../entities/VehicleFactory";
 import { registerSeats, dentFrom } from "../entities/RealVehicle";
 import { VehicleBatch } from "./VehicleBatch";
 import { ReflectionCube } from "./ReflectionCube";
+import { ColorGrade } from "./ColorGrade";
 import { getDistrict, DISTRICT_NAMES, getTerrainHeight, getAreaName } from "../world/Terrain";
 import { WorldLifeManager } from "../world/WorldLifeManager";
 import { WaterSystem } from "../world/WaterSystem";
@@ -2787,6 +2788,7 @@ export class GameEngine {
     this.scene.environment = this.envRT.texture;
     this.postFX = new PostFX(this.renderer, this.scene, this.camera);
     this.postFX.look = GFX.look;
+    this.postFX.grade = new ColorGrade();
     // PC graphics button: 'auto' (adaptive) or a fixed preset 0 LITE / 1 MED / 2 HIGH
     window.__GFXMODE__ = (m) => {
       if (m === "auto") { this._qManual = false; this._qCap = 2; this._qCapT = 0; this._highT = 0; this._lowT = 0; }
@@ -3964,6 +3966,7 @@ export class GameEngine {
       activePos,
       this.dayNight.nightFactor
     );
+    this.postFX?.grade.update(delta, this.dayNight.time, weatherState, activePos, !!this.chunkManager.activeInterior);
     this.dayNight.update(
       delta,
       activePos.x,
