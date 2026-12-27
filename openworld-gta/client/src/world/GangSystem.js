@@ -403,13 +403,13 @@ export class GangSystem {
     const mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.9, side: THREE.DoubleSide }), iron = new THREE.MeshStandardMaterial({ color: 0x3b4046, roughness: 0.6, metalness: 0.5 });
     const postGeo = new THREE.CylinderGeometry(0.03, 0.04, 2.7, 7), penGeo = new THREE.PlaneGeometry(0.75, 0.42, 6, 1);
     { const p = penGeo.attributes.position; for (let i = 0; i < p.count; i++) { const u = p.getX(i) / 0.75 + 0.5; p.setXYZ(i, u * 0.72 + 0.03, p.getY(i) * (1 - u * 0.85) - u * 0.08, Math.sin(u * 5) * 0.06); } penGeo.computeVertexNormals(); }
-    const n = 18;
+    const n = 18, posts = [];
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2;
       const x = t.x + Math.cos(a) * t.r, z = t.z + Math.sin(a) * t.r;
       const post = new THREE.Mesh(postGeo, iron), pen = new THREE.Mesh(penGeo, mat);
       post.position.set(x, surfaceY(x, z, 60) + 1.3, z); pen.position.set(x, post.position.y + 1.1, z); pen.rotation.y = i * 0.7;
-      g.add(post, pen);
+      g.add(post, pen); posts.push([post, pen]);
     }
     const pole = new THREE.Mesh(new THREE.BoxGeometry(0.2, 9, 0.2), new THREE.MeshLambertMaterial({ color: 0x374151 }));
     pole.position.set(t.x, surfaceY(t.x, t.z, 60) + 4.5, t.z);
@@ -419,7 +419,7 @@ export class GangSystem {
     flag.position.set(t.x + 1.7, surfaceY(t.x, t.z, 60) + 8, t.z);
     g.add(flag);
     this.scene.add(g);
-    return { ...t, group: g, flag, mat, flagMat: flag.material, alert: 0, spawned: false, defenders: [], raidSpawned: 0 };
+    return { ...t, group: g, posts, flag, mat, flagMat: flag.material, alert: 0, spawned: false, defenders: [], raidSpawned: 0 };
   }
 
   recolor(t) {
@@ -1235,6 +1235,7 @@ export class GangSystem {
   // ------------------------------------------------------------------ main loop
   update(dt, pp) {
     this.clock += dt;
+    if (this.clock > (this.postAt || 0)) { this.postAt = this.clock + 1.5; for (const t of this.turfs) for (const [a, b] of t.posts || []) a.visible = b.visible = !this.hooks.chunks?.roomAt(a.position.x, a.position.z); } // no border poles inside houses
     this.recruitCd = Math.max(0, this.recruitCd - dt);
     this.hurtT = Math.max(0, (this.hurtT || 0) - dt);
     this.rivalShooters = 0;

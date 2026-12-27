@@ -579,16 +579,15 @@ export function cyberExtras(ctx, lx, lz, seed, side) {
   const { worldX, worldZ, clear, height } = ctx;
   const { B, G, solid } = helpers(ctx);
   const wx = worldX + lx;
-  const wz = worldZ + lz;
+  const wz = worldZ + lz + (side === "E" ? 3.7 : 0); // never in front of the door
   if (rnd() < 0.5 && clear(wx + 7.6, wz, 0.8, 8, 0.5)) {
     const y = height(wx + 7.6, wz);
     const col = pick(rnd, [0x00f5ff, 0xff007f, 0xbc13fe, 0x39ff14, 0xffbe0b]);
-    B(0x0b1020, lx + 7.6, y + 8, lz, 0.5, 16, 0.5);
-    G(col, lx + 7.9, y + 12.5, lz, 0.2, 7.5, 5.2);
-    G(0xffffff, lx + 8.05, y + 12.5, lz, 0.08, 4.5, 3.0);
-    solid(lx + 7.6, lz, 0.3, 0.3, y + 16);
+    B(0x0b1020, lx + 7.6, y + 8, wz - worldZ, 0.5, 16, 0.5);
+    G(col, lx + 7.9, y + 12.5, wz - worldZ, 0.2, 7.5, 5.2);
+    G(0xffffff, lx + 8.05, y + 12.5, wz - worldZ, 0.08, 4.5, 3.0);
+    solid(lx + 7.6, wz - worldZ, 0.3, 0.3, y + 16);
   }
-  void side;
 }
 
 export function cyberPlaza(ctx, lx, lz, seed) {

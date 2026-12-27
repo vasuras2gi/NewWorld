@@ -327,6 +327,12 @@ export class ChunkManager {
     this._colVer++;
   }
 
+  /** Is this spot inside a walk-in building? */
+  roomAt(x, z) {
+    for (const list of this.chunkInteriors.values()) for (const m of list) if (x > m.minX - 0.5 && x < m.maxX + 0.5 && z > m.minZ - 0.5 && z < m.maxZ + 0.5) return true;
+    return false;
+  }
+
   updateInteriors(playerPos, isFirstPerson = false) {
     let inside = null;
     const px = playerPos.x;
@@ -341,6 +347,7 @@ export class ChunkManager {
         const near = dx * dx + dz * dz < cullSq;
 
         if (meta.interiorMesh) meta.interiorMesh.visible = near;
+        if (near && meta.furnish) meta.furnish(px, playerPos.y, pz);
 
         const isIn =
           px >= meta.minX &&
@@ -768,7 +775,35 @@ export class ChunkManager {
     };
 
     const portalSides = new Map();
-    const addBuildingPortal = ({
+    // a base course round a building: solid under a closed one, only the rim (open at the door) round a walk-in ground floor
+    const baseCourse = (geo, color, lx, y, lz, w, h, d, side) => {
+      if (!side) return [{ geo, color, pos: [lx, y, lz], scale: [w, h, d] }];
+      const T = 0.3, gap = 3.2, L = [];
+      for (const s of ["N", "S", "E", "W"]) {
+        const ns = s === "N" || s === "S", sg = s === "S" || s === "E" ? 1 : -1, span = ns ? w : d - 2 * T, off = sg * ((ns ? d : w) - T) / 2;
+        const put = (u, len) => L.push({ geo, color, pos: ns ? [lx + u, y, lz + off] : [lx + off, y, lz + u], scale: ns ? [len, h, T] : [T, h, len] });
+        if (s !== side) put(0, span); else { const q = (span - gap) / 2; if (q > 0.05) { put(-(gap + q) / 2, q); put((gap + q) / 2, q); } }
+      }
+      return L;
+    };
+    const portalParts = new Map(); // what a painted-on entrance added, so a real doorway can take its door leaf out again
+    const addBuildingPortal = (o) => {
+      const L = [archParts, detailParts, emissiveParts], n = L.map((q) => q.length);
+      paintPortal(o);
+      portalParts.set(`${Math.round(o.lx * 4)},${Math.round(o.lz * 4)}`, L.map((q, i) => [q, q.slice(n[i])]));
+    };
+    const openPortal = (b, side) => {
+      const P = portalParts.get(`${Math.round(b.lx * 4)},${Math.round(b.lz * 4)}`); if (!P) return;
+      const ns = side === "N" || side === "S", sg = side === "S" || side === "E" ? 1 : -1, half = (ns ? b.d : b.w) / 2;
+      for (const [list, parts] of P) for (const q of parts) {
+        const slab = q.scale[0] > b.w && q.scale[2] > b.d, u = ns ? q.pos[0] - b.lx : q.pos[2] - b.lz, out = sg * (ns ? q.pos[2] - b.lz : q.pos[0] - b.lx) - half;
+        const y0 = q.pos[1] - q.scale[1] / 2 - b.baseY, leaf = Math.abs(u) < 1.4 && Math.abs(out) < 0.75 && y0 < 2.7 && q.scale[1] > 0.4;
+        if (!slab && !leaf) continue;
+        const i = list.indexOf(q); if (i < 0) continue;
+        list.splice(i, 1, ...(slab ? baseCourse(q.geo, q.color, q.pos[0], q.pos[1], q.pos[2], q.scale[0], q.scale[1], q.scale[2], side) : []));
+      }
+    };
+    const paintPortal = ({
       lx,
       lz,
       baseY,
@@ -1739,8 +1774,15 @@ export class ChunkManager {
         for (let k = 0; k < built.activitySpots.length; k++) activitySpots.push(built.activitySpots[k]);
         interiors.push(built.meta);
         solid.minY = b.baseY + GROUND_FLOOR_H - 0.05; // walkable below, solid above
+        // things on the roof stand on the roof: without this they were invisible pillars in the rooms below
+        for (const c of colliders) {
+          if (c === solid || c.minY !== undefined || !(c.top > b.baseY + GROUND_FLOOR_H + 1)) continue;
+          const x = (c.minX + c.maxX) / 2, z = (c.minZ + c.maxZ) / 2;
+          if (x > solid.minX && x < solid.maxX && z > solid.minZ && z < solid.maxZ) c.minY = Math.min(solid.top, c.top) - 0.6;
+        }
+        openPortal(b, doorSide);
         b.enter = {
-          group: built.group, colliders: built.colliders, spots: built.activitySpots, meta: built.meta, solid,
+          side: doorSide, group: built.group, colliders: built.colliders, spots: built.activitySpots, meta: built.meta, solid,
           colList: colliders, spotList: activitySpots, metaList: interiors, gone: false,
         };
       }
@@ -1762,7 +1804,7 @@ export class ChunkManager {
         const rb = b.capped ? 0.7 : 0; // roof clutter sits on the cap when the building has one
         const tall = h > 22;
         // ground plinth + cornice band + parapet rim
-        archParts.push({ geo: p.box, color: dark, pos: [lx, baseY + 0.3, lz], scale: [w + 0.34, 0.6, d + 0.34] });
+        archParts.push(...baseCourse(p.box, dark, lx, baseY + 0.3, lz, w + 0.34, 0.6, d + 0.34, b.enter?.side));
         archParts.push({ geo: p.box, color: light, pos: [lx, top - 0.35, lz], scale: [w + 0.6, 0.5, d + 0.6] });
         const pt = 0.3, ph = 0.95;
         archParts.push(

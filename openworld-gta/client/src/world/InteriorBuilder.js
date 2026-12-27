@@ -1,22 +1,50 @@
 import * as THREE from "three";
 import { mergeColoredParts } from "../utils/GeometryMerger";
+import { FurnList, paneMaterial } from "./Furniture";
+import { chainCompile } from "../engine/GfxShared";
 
 const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 const cylGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 10);
 
-const shellMat = new THREE.MeshStandardMaterial({
-  vertexColors: true,
-  flatShading: true,
-  roughness: 0.84,
-  metalness: 0.10,
+// Walls, floors and trim of a room: aK says what a piece is made of.
+const K_PLASTER = 0, K_PLANK = 1, K_TILE = 2, K_PAINT = 3, K_CONCRETE = 4, K_GLASS = 5, K_CLOTH = 6;
+const surfaceMat = () => chainCompile(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0 }), "room1", (sh) => {
+  sh.vertexShader = sh.vertexShader
+    .replace("#include <common>", "#include <common>\nattribute float aK; varying float vRK; varying vec3 vRL, vRN;")
+    .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRK = aK; vRL = position; vRN = normal;");
+  sh.fragmentShader = sh.fragmentShader
+    .replace("#include <common>", "#include <common>\nvarying float vRK; varying vec3 vRL, vRN;")
+    .replace("#include <color_fragment>", `#include <color_fragment>
+      float rH = 0.0, rR = 0.86, rM = 0.0, rD = length(vViewPosition), rF = 1.0 - smoothstep(10.0, 34.0, rD);
+      {
+        int k = int(vRK + 0.5); bool up = vRN.y > 0.6; vec2 q = abs(vRN.y) > 0.6 ? vRL.xz : abs(vRN.x) > 0.6 ? vRL.zy + 7.3 : vRL.xy + 3.1;
+        float big = gNoise(q * 0.7), mid = gNoise(q * 6.0), fin = gNoise(q * 60.0);
+        if ((k == 1 || k == 2) && !up) k = 4;
+        if (k == 1) { // boards, laid in broken rows
+          float row = floor(q.y / 0.17), x = q.x / 1.9 + gHash(vec2(row, 3.0)), n = floor(x); vec2 f = vec2(fract(x) * 1.9, fract(q.y / 0.17) * 0.17), e = min(f, vec2(1.9, 0.17) - f);
+          float gap = smoothstep(0.0, 0.0035 + rD * 0.0006, min(e.x, e.y)), id = gHash(vec2(n, row)), gr = gNoise(vec2(q.x * 2.2 + id * 40.0, q.y * 55.0)), ring = 0.5 + 0.5 * sin((q.y * 60.0 + 5.0 * gNoise(vec2(q.x * 1.1 + id * 30.0, q.y * 9.0))));
+          diffuseColor.rgb *= (0.62 + 0.5 * id) * (1.0 - 0.30 * gr * rF - 0.12 * ring * rF) * mix(0.42, 1.0, gap); rR = 0.40 + 0.25 * gr + 0.15 * mid; rH = gap * 0.0025 - gr * 0.0004;
+        } else if (k == 2) { // glazed tiles with grout
+          vec2 g = q / 0.6, n = floor(g), f = fract(g) * 0.6, e = min(f, 0.6 - f); float gap = smoothstep(0.002, 0.005 + rD * 0.0007, min(e.x, e.y)), id = gHash(n), v = gNoise(q * 3.1 + id * 50.0), vein = 1.0 - smoothstep(0.0, 0.05, abs(gNoise(q * 2.3 + v * 1.4 + id * 20.0) - 0.5));
+          diffuseColor.rgb *= mix(0.55, (0.90 + 0.12 * id) * (0.94 + 0.10 * v) * (1.0 - 0.14 * vein), gap) * (0.92 + 0.10 * big); rR = mix(0.9, 0.16 + 0.16 * mid + 0.1 * big, gap); rH = gap * 0.0018;
+        } else if (k == 0) { // painted plaster: roller marks, hand marks near the floor, a soft corner shade
+          diffuseColor.rgb *= (0.90 + 0.13 * big) * (0.965 + 0.05 * mid) * (1.0 - 0.18 * (1.0 - smoothstep(0.1, 1.1 + 0.6 * big, vRL.y)) * (0.5 + mid)); rH = (fin * 0.0012 + mid * 0.0016) * rF; rR = 0.92;
+        } else if (k == 3) { diffuseColor.rgb *= 0.92 + 0.12 * mid; rR = 0.48 + 0.12 * mid;
+        } else if (k == 5) { rR = 0.07; rM = 0.35;
+        } else if (k == 6) { diffuseColor.rgb *= 0.86 + 0.2 * mid; rR = 0.95;
+        } else { diffuseColor.rgb *= (0.78 + 0.28 * big) * (0.9 + 0.16 * mid) * (1.0 - 0.1 * step(0.8, fin) * rF); rR = 0.9; rH = (mid * 0.004 + fin * 0.0015) * rF; }
+      }`)
+    .replace("#include <roughnessmap_fragment>", "float roughnessFactor = clamp(rR, 0.05, 1.0);")
+    .replace("#include <metalnessmap_fragment>", "float metalnessFactor = rM;")
+    .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nif (rF > 0.01) normal = gBump(-vViewPosition, normal, rH, 1.0);");
 });
-
-const interiorMat = new THREE.MeshStandardMaterial({
-  vertexColors: true,
-  flatShading: true,
-  roughness: 0.72,
-  metalness: 0.14,
-});
+const shellMat = surfaceMat();
+/** Merges room pieces; k on a part = its material, otherwise trim-coloured pieces are paint and the rest plaster. */
+function surfaceGeo(parts, trim, fallback = K_PLASTER) {
+  const g = mergeColoredParts(parts), A = new Uint8Array(g.attributes.position.count); let o = 0;
+  for (const p of parts) { const n = p.geo.index ? p.geo.index.count : p.geo.attributes.position.count; A.fill(p.k ?? (p.color === trim ? K_PAINT : fallback), o, o + n); o += n; }
+  g.setAttribute("aK", new THREE.BufferAttribute(A, 1)); return g;
+}
 
 const glowMat = new THREE.MeshBasicMaterial({
   vertexColors: true,
@@ -24,14 +52,14 @@ const glowMat = new THREE.MeshBasicMaterial({
 });
 
 const PALETTES = {
-  mall:           { wall: 0xe2e8f0, floor: 0xf1f5f9, roof: 0x334155, accent: 0x0ea5e9, trim: 0x1e293b },
-  office:         { wall: 0xcbd5e1, floor: 0x475569, roof: 0x1e293b, accent: 0x2563eb, trim: 0x0f172a },
-  police_station: { wall: 0xdbeafe, floor: 0x64748b, roof: 0x1e3a8a, accent: 0x1d4ed8, trim: 0x1e293b },
-  house:          { wall: 0xfef3c7, floor: 0x92400e, roof: 0x7c2d12, accent: 0xd97706, trim: 0x451a03 },
-  gang_colony:    { wall: 0x57534e, floor: 0x292524, roof: 0x1c1917, accent: 0xdc2626, trim: 0x44403c },
-  slum_shack:     { wall: 0x78716c, floor: 0x44403c, roof: 0x0284c7, accent: 0xea580c, trim: 0x292524 },
-  store:          { wall: 0xeee6d6, floor: 0xcfc7b4, roof: 0x3f3f46, accent: 0x16a34a, trim: 0x27272a },
-  cyber_club:     { wall: 0x18181b, floor: 0x09090b, roof: 0x1e1b4b, accent: 0xff007f, trim: 0x00f5ff },
+  mall:           { wall: 0xe0dbd0, floor: 0xd2ccc0, roof: 0x4a4d52, accent: 0x2f6a86, trim: 0x34383d },
+  office:         { wall: 0xd4d0c6, floor: 0x8f8a82, roof: 0x3f4247, accent: 0x2f4f78, trim: 0x2c3036 },
+  police_station: { wall: 0xcfd0c8, floor: 0x9a958a, roof: 0x36435a, accent: 0x24406e, trim: 0x2e343c },
+  house:          { wall: 0xe8dcc0, floor: 0x8a6442, roof: 0x6e3a28, accent: 0x9a6a30, trim: 0x4a3424 },
+  gang_colony:    { wall: 0x66605a, floor: 0x45413c, roof: 0x1c1917, accent: 0x7a2c24, trim: 0x44403c },
+  slum_shack:     { wall: 0x857a6c, floor: 0x5a534a, roof: 0x4a6a80, accent: 0x9a5a30, trim: 0x3a302a },
+  store:          { wall: 0xe6dfd0, floor: 0xcfc7b4, roof: 0x3f3f46, accent: 0x2f6b45, trim: 0x33343a },
+  cyber_club:     { wall: 0x24222c, floor: 0x24242a, roof: 0x1e1b30, accent: 0x8a2456, trim: 0x111116 },
 };
 
 // Interior template cache. A building's interior only depends on (type, w, h, d, doorSide), so the heavy merged
@@ -45,7 +73,7 @@ const TINT_MATS = new Map();
 function tintedShellMat(hex) {
   let m = TINT_MATS.get(hex);
   if (!m) {
-    m = shellMat.clone();
+    m = surfaceMat(); // clone() would drop the shader patch
     m.color.setHex(hex);
     TINT_MATS.set(hex, m);
   }
@@ -94,7 +122,7 @@ export class InteriorBuilder {
         type,
         shell: raw.group.children[0].geometry,
         roof: raw.meta.roofMesh ? raw.meta.roofMesh.geometry : null,
-        inner: raw.meta.interiorMesh.children.map((m) => ({ geo: m.geometry, mat: m.material })),
+        inner: raw.meta.interiorMesh.children.map((m) => ({ geo: m.geometry, mat: m.material, y: m.position.y })),
         colliders: raw.colliders,
         spots: raw.activitySpots,
         keeper: raw.meta.keeper,
@@ -131,7 +159,7 @@ export class InteriorBuilder {
     }
 
     const interiorGroup = new THREE.Group();
-    for (const part of tpl.inner) interiorGroup.add(new THREE.Mesh(part.geo, part.mat));
+    for (const part of tpl.inner) { const m = new THREE.Mesh(part.geo, part.mat); m.position.y = part.y; m.receiveShadow = true; interiorGroup.add(m); }
     group.add(interiorGroup);
 
     // AABB colliders: scale in the local frame, then rotate by a multiple of 90deg (exact for AABBs)
@@ -194,8 +222,10 @@ export class InteriorBuilder {
 
     const shellParts = [];
     const roofParts = [];
-    const furnParts = [];
     const glowParts = [];
+    const paneParts = [];
+    const furn = new FurnList();
+    const put = (kind, x, z, o = {}) => furn.add(kind, x, o.y ?? 0.16, z, o);
     const colliders = [];
     const activitySpots = [];
 
@@ -217,6 +247,9 @@ export class InteriorBuilder {
       });
     };
 
+    // furniture you bump into (and can climb on)
+    const solid = (x, z, sx, sz, top) => colliders.push({ minX: wx + x - sx / 2, maxX: wx + x + sx / 2, minZ: wz + z - sz / 2, maxZ: wz + z + sz / 2, maxY: baseY + 0.16 + top });
+
     const addSpot = (spotType, sx, sz, yaw, anim = "social_talk") => {
       activitySpots.push({
         type: spotType,
@@ -231,13 +264,14 @@ export class InteriorBuilder {
     };
 
     if (foundation > 0) {
-      shellParts.push({ geo: boxGeo, color: pal.trim, pos: [0, -foundation / 2, 0], scale: [w, foundation, d] });
+      shellParts.push({ geo: boxGeo, k: K_CONCRETE, color: pal.trim, pos: [0, -foundation / 2, 0], scale: [w, foundation, d] });
     }
 
     // 1. FLOOR SLAB + BASEBOARD TRIM
     shellParts.push({
       geo: boxGeo,
       color: pal.floor,
+      k: type === "house" ? K_PLANK : type === "slum_shack" || type === "gang_colony" ? K_CONCRETE : K_TILE,
       pos: [0, 0.08, 0],
       scale: [w, 0.16, d],
     });
@@ -314,7 +348,7 @@ export class InteriorBuilder {
           if (side === doorSide && Math.abs(a) < doorW / 2 + winW / 2 + 0.4) continue;
           shellParts.push(
             { geo: boxGeo, color: pal.trim, pos: P(a, winY), scale: S(winW + 0.22, winH + 0.22, 0.05) },
-            { geo: boxGeo, color: glass, pos: P(a, winY), scale: S(winW, winH, 0.09) },
+            { geo: boxGeo, k: K_GLASS, color: glass, pos: P(a, winY), scale: S(winW, winH, 0.09) },
             { geo: boxGeo, color: pal.trim, pos: P(a, winY), scale: S(0.07, winH, 0.11) }
           );
         }
@@ -329,187 +363,107 @@ export class InteriorBuilder {
       );
     }
 
-    // 4. RICH FURNITURE & DETAILED PROPS PER BUILDING TYPE
+    // 4. FURNITURE (models from Furniture.js, merged into one mesh per room)
     let storeKeeper = null;
-    if (type === "store") {
-      // Shop layout is authored with the door on +z, then rotated to the real door side.
-      const E = doorSide === "E" || doorSide === "W";
-      const wS = E ? d : w, dS = E ? w : d; // room size in the door-on-+z frame
-      const hwS = wS / 2, hdS = dS / 2;
-      const P = (x, z) => doorSide === "S" ? [x, z] : doorSide === "N" ? [-x, -z] : doorSide === "E" ? [z, -x] : [-z, x];
-      const bx = (color, x, y, z, sx, sy, sz, bucket = furnParts) => {
-        const [px, pz] = P(x, z);
-        bucket.push({ geo: boxGeo, color, pos: [px, y, pz], scale: E ? [sz, sy, sx] : [sx, sy, sz] });
-      };
-      const goods = [0xef4444, 0xfacc15, 0x22c55e, 0x3b82f6, 0xf97316, 0xa855f7, 0xf8fafc];
-      // back-wall shelving with stocked rows
-      for (let row = 0; row < 4; row++) {
-        bx(0x6b4423, 0, 0.55 + row * 0.5, -hdS + 0.4, wS - 1.8, 0.05, 0.5);
-        for (let k = 0; k < Math.floor((wS - 2.2) / 0.5); k++) bx(goods[(k + row * 2) % goods.length], -hwS + 1.3 + k * 0.5, 0.55 + row * 0.5 + 0.17, -hdS + 0.4, 0.36, 0.28 + ((k * 3 + row) % 3) * 0.05, 0.34);
-      }
-      bx(0x6b4423, 0, 1.05, -hdS + 0.2, wS - 1.6, 2.1, 0.08);
-      // double-sided gondola aisles
-      for (const gz of [-hdS * 0.25, hdS * 0.05]) {
-        bx(0x9ca3af, -hwS * 0.35, 0.6, gz, wS * 0.42, 1.2, 0.7);
-        for (let k = 0; k < 8; k++) { bx(goods[(k + 2) % goods.length], -hwS * 0.35 - wS * 0.19 + k * (wS * 0.38 / 7), 1.3, gz - 0.2, 0.36, 0.3, 0.26); bx(goods[(k + 4) % goods.length], -hwS * 0.35 - wS * 0.19 + k * (wS * 0.38 / 7), 1.3, gz + 0.2, 0.36, 0.3, 0.26); }
-      }
-      // fridge cabinets on the left wall
-      for (let k = 0; k < 3; k++) {
-        bx(0xe5e7eb, -hwS + 0.45, 1.0, -hdS * 0.1 + k * 1.1 + 0.9, 0.7, 2.0, 1.0);
-        bx(0x7dd3fc, -hwS + 0.82, 1.1, -hdS * 0.1 + k * 1.1 + 0.9, 0.04, 1.5, 0.8, glowParts);
-      }
-      // counter + till to the right of the door, seller stands behind it
-      const cx0 = Math.min(hwS - 1.5, 3.2), cz0 = hdS * 0.35;
-      bx(0x5b3a1e, cx0, 0.52, cz0, 2.6, 1.04, 0.8);
-      bx(0xd6c7a1, cx0, 1.07, cz0, 2.8, 0.08, 0.95);
-      bx(0x20252b, cx0 + 0.7, 1.28, cz0, 0.5, 0.32, 0.4);
-      bx(0xfacc15, cx0 - 0.6, 1.2, cz0 + 0.1, 0.3, 0.2, 0.3);
-      bx(0xef4444, cx0 - 0.1, 1.2, cz0 + 0.1, 0.3, 0.2, 0.3);
-      bx(pal.accent, cx0, 2.6, -hdS + 0.1, 2.8, 0.35, 0.08, glowParts); // sign strip on back wall
-      glowParts.push({ geo: boxGeo, color: 0xfff1c2, pos: [...P(0, 0).slice(0, 1), h - 0.12, P(0, 0)[1]], scale: [wS - 2, 0.05, 0.4] });
-      const [kx, kz] = P(cx0, cz0 - 1.0);
-      storeKeeper = { x: wx + kx, z: wz + kz, counter: { cx: wx + P(cx0, cz0)[0], cz: wz + P(cx0, cz0)[1], hx: E ? 0.5 : 1.45, hz: E ? 1.45 : 0.5 } };
-    } else if (type === "house") {
-      // Cozy Living Room Rug + L-Shaped Sofa + Coffee Table + Wall-Mounted Glowing TV
-      furnParts.push(
-        { geo: boxGeo, color: 0x991b1b, pos: [-hw * 0.35, 0.18, -hd * 0.1], scale: [3.6, 0.04, 2.8] },
-        // Sofa base + backrest + side arm
-        { geo: boxGeo, color: 0x334155, pos: [-hw * 0.35, 0.42, -hd * 0.36], scale: [2.8, 0.48, 0.95] },
-        { geo: boxGeo, color: 0x1e293b, pos: [-hw * 0.35, 0.78, -hd * 0.46], scale: [2.8, 0.56, 0.24] },
-        // Wooden coffee table
-        { geo: boxGeo, color: 0x78350f, pos: [-hw * 0.35, 0.38, -hd * 0.02], scale: [1.5, 0.12, 0.85] },
-        // TV Stand + Flatscreen TV
-        { geo: boxGeo, color: 0x1e293b, pos: [-hw * 0.35, 0.45, hd * 0.25], scale: [2.0, 0.55, 0.48] },
-        { geo: boxGeo, color: 0x09090b, pos: [-hw * 0.35, 1.25, hd * 0.26], scale: [1.85, 1.05, 0.12] },
-        // Bedroom Area: Double Bed + White Pillows + Nightstand
-        { geo: boxGeo, color: 0x451a03, pos: [hw * 0.46, 0.36, -hd * 0.36], scale: [2.3, 0.42, 2.6] },
-        { geo: boxGeo, color: 0x2563eb, pos: [hw * 0.46, 0.62, -hd * 0.32], scale: [2.15, 0.22, 2.2] },
-        { geo: boxGeo, color: 0xf8fafc, pos: [hw * 0.32, 0.78, -hd * 0.54], scale: [0.75, 0.18, 0.45] },
-        { geo: boxGeo, color: 0xf8fafc, pos: [hw * 0.60, 0.78, -hd * 0.54], scale: [0.75, 0.18, 0.45] },
-        // Kitchen Counter + Fridge
-        { geo: boxGeo, color: 0xe2e8f0, pos: [hw * 0.62, 0.55, hd * 0.26], scale: [1.8, 0.92, 0.85] },
-        { geo: boxGeo, color: 0xcbd5e1, pos: [hw * 0.82, 1.15, hd * 0.26], scale: [0.85, 2.0, 0.85] }
-      );
-      glowParts.push(
-        { geo: boxGeo, color: 0x38bdf8, pos: [-hw * 0.35, 1.25, hd * 0.19], scale: [1.68, 0.88, 0.04] },
-        { geo: boxGeo, color: 0xffe8b0, pos: [0, h - 0.18, 0], scale: [2.2, 0.08, 0.45] }
-      );
-      addSpot("home_chill", -hw * 0.35, -hd * 0.12, 0, "social_talk");
-      addSpot("work_desk", hw * 0.50, hd * 0.10, Math.PI, "work_type");
-    } else if (type === "slum_shack") {
-      // Gritty Favela Shack: Floor Mattress, Milk-Crate Table, CRT TV, Plastic Drums & Hanging Bulb
-      furnParts.push(
-        { geo: boxGeo, color: 0x64748b, pos: [-hw * 0.38, 0.24, -hd * 0.32], scale: [1.9, 0.22, 2.2] },
-        { geo: boxGeo, color: 0xb91c1c, pos: [-hw * 0.38, 0.38, -hd * 0.28], scale: [1.7, 0.10, 1.6] },
-        { geo: boxGeo, color: 0x78350f, pos: [hw * 0.36, 0.42, -hd * 0.25], scale: [1.3, 0.68, 0.9] },
-        { geo: boxGeo, color: 0x1e293b, pos: [hw * 0.36, 1.02, -hd * 0.25], scale: [0.75, 0.62, 0.65] },
-        { geo: cylGeo, color: 0x0284c7, pos: [hw * 0.58, 0.55, hd * 0.25], scale: [0.65, 0.95, 0.65] }
-      );
-      glowParts.push(
-        { geo: boxGeo, color: 0x94a3b8, pos: [hw * 0.36, 1.02, -hd * 0.25 + 0.34], scale: [0.58, 0.44, 0.04] },
-        { geo: boxGeo, color: 0xfdba74, pos: [0, h - 0.25, 0], scale: [0.35, 0.35, 0.35] }
-      );
+    const inX0 = hw - t, inZ0 = hd - t; // inner wall faces
+    // back-wall places between the windows (the windows stand 4.3 m apart, see addWin)
+    const nWin = Math.max(1, Math.floor((w - 2) / 4.3)), gaps = [0, 1, -1, 2, -2].map((i) => i * 4.3 + (nWin % 2 ? 2.15 : 0)).filter((x) => Math.abs(x) < inX0 - 0.85);
+    const plant = (x, z, s = 1) => { put("plant", x, z, { s, ry: x * 3 + z, tint: 0x9a5a3c }); solid(x, z, 0.44 * s, 0.44 * s, 0.9); };
+    if (type === "store") { // the shop: door on +z, goods along the back wall, aisles, drinks on the left, the till on the right
+      const n = Math.max(1, Math.floor((w - 1.8) / 2.42));
+      for (let i = 0; i < n; i++) put("wallshelf", (i - (n - 1) / 2) * 2.42, -inZ0 + 0.24);
+      solid(0, -inZ0 + 0.22, n * 2.42, 0.44, 2.2);
+      const gx = -hw * 0.3, gn = Math.max(1, Math.floor((w * 0.46) / 2.42));
+      for (const gz of [-hd * 0.3, hd * 0.1]) { for (let i = 0; i < gn; i++) put("gondola", gx + (i - (gn - 1) / 2) * 2.42, gz); solid(gx, gz, gn * 2.42, 0.68, 1.35); }
+      for (let i = 0; i < 3; i++) put("cooler", -inX0 + 0.36, hd * 0.02 + 0.2 + i * 1.07, { ry: Math.PI / 2, tint: [0x9c2c26, 0x23508c, 0x9c2c26][i] });
+      solid(-inX0 + 0.36, hd * 0.02 + 1.27, 0.68, 3.2, 2.0);
+      const cx0 = Math.min(hw - 1.5, 3.2), cz0 = hd * 0.35;
+      put("counter", cx0, cz0);
+      put("nameboard", cx0, -inZ0 + 0.05, { y: 2.75, tint: pal.accent });
+      for (let i = 0; i < 3; i++) put("panel", (i - 1) * w * 0.28, 0, { y: h - 0.04 });
+      storeKeeper = { x: wx + cx0, z: wz + cz0 - 1.0, counter: { cx: wx + cx0, cz: wz + cz0, hx: 1.45, hz: 0.5 } };
+    } else if (type === "house") { // living room on the left, bedroom behind the partition, kitchen by the right wall
+      const lx0 = -hw * 0.38, v = Math.round(w * 2 + d * 3) % 4, cloth = [0x4b5a68, 0x6b4a3a, 0x4a5a44, 0x7a6a58][v];
+      put("rug", lx0, -hd * 0.06, { tint: [0x7a2622, 0x2c4258, 0x6a4a2a, 0x3f4f3a][v] });
+      put("sofa", lx0, -hd * 0.36, { tint: cloth }); solid(lx0, -hd * 0.36, 2.6, 0.92, 0.5);
+      put("ctable", lx0, -hd * 0.03); solid(lx0, -hd * 0.03, 1.4, 0.75, 0.45);
+      put("tv", lx0, hd * 0.3, { ry: Math.PI }); solid(lx0, hd * 0.3, 1.86, 0.46, 1.4);
+      put("armchair", lx0 - 1.75, -hd * 0.04, { ry: 1.35, tint: cloth });
+      put("bed", hw * 0.5, -inZ0 + 1.25, { tint: [0x3f5a78, 0x7a3f3a, 0x5a6a48, 0x8a7350][(v + 1) % 4] }); solid(hw * 0.5, -inZ0 + 1.25, 2.0, 2.4, 0.55);
+      put("night", hw * 0.5 + 1.3 < inX0 - 0.3 ? hw * 0.5 + 1.3 : hw * 0.5 - 1.3, -inZ0 + 0.3);
+      put("bookshelf", -inX0 + 0.2, -hd * 0.3, { ry: Math.PI / 2 }); solid(-inX0 + 0.2, -hd * 0.3, 0.34, 0.96, 2.1);
+      const kz = Math.min(hd * 0.36, inZ0 - 2.25);
+      put("kitchen", inX0 - 0.32, kz, { ry: -Math.PI / 2, tint: [0x8a9088, 0xa89a80, 0x6f7f86, 0xb0a898][v] }); solid(inX0 - 0.32, kz, 0.64, 2.6, 0.95);
+      put("fridge", inX0 - 0.38, kz + 1.78, { ry: -Math.PI / 2, tint: 0xc9cbca }); solid(inX0 - 0.38, kz + 1.78, 0.72, 0.8, 1.95);
+      plant(-inX0 + 0.45, inZ0 - 0.45);
+      if (gaps.length && !(w >= 11)) put("painting", gaps[0], -inZ0 + 0.04, { y: 1.95, tint: 0x4a6a78, s: 0.85 });
+      put("fan", lx0, 0, { y: h - 0.55, tint: 0x7a6a58, ry: 0.4 }); put("pendant", hw * 0.45, hd * 0.2, { y: h - 1.15, tint: 0x8a6a3a });
+      addSpot("home_chill", lx0 + 1.5, hd * 0.02, 0, "social_talk");
+      addSpot("work_desk", inX0 - 1.05, kz, Math.PI / 2, "work_type");
+    } else if (type === "slum_shack") { // a mattress, a stove on a table, an old television, water in a drum
+      put("mattress", -hw * 0.4, -inZ0 + 1.1, { tint: 0x8a3f34 });
+      put("crt", hw * 0.4, -inZ0 + 0.4, { tint: 0x8a6a48 }); solid(hw * 0.4, -inZ0 + 0.4, 0.8, 0.6, 1.2);
+      put("stovetop", inX0 - 0.32, hd * 0.12, { ry: -Math.PI / 2 }); solid(inX0 - 0.32, hd * 0.12, 0.6, 1.2, 0.7);
+      put("drum", -inX0 + 0.4, hd * 0.45, { tint: 0x2f5f86 }); solid(-inX0 + 0.4, hd * 0.45, 0.6, 0.6, 0.9);
+      put("rug", 0, hd * 0.05, { tint: 0x5a4632, s: [0.5, 1, 0.5] }); put("bulb", 0, 0, { y: h - 0.6 });
+      put("poster", -inX0 + 0.02, -hd * 0.55, { y: 1.7, ry: Math.PI / 2, tint: 0x8a3a2a }); put("poster", -1.35, -inZ0 + 0.02, { y: 1.75, tint: 0x2f4f6a });
       addSpot("home_chill", 0, -0.4, 0, "social_talk");
-    } else if (type === "cyber_club") {
-      // Cyberpunk Neon Nightclub / Arcade Bar: Glowing Bar Counter, DJ Booth, Arcade Cabinets & Dance Floor
-      furnParts.push(
-        // Bar Counter + Stools
-        { geo: boxGeo, color: 0x1e1b4b, pos: [-hw * 0.45, 0.62, -hd * 0.45], scale: [4.8, 1.08, 0.95] },
-        { geo: cylGeo, color: 0x334155, pos: [-hw * 0.62, 0.42, -hd * 0.22], scale: [0.42, 0.72, 0.42] },
-        { geo: cylGeo, color: 0x334155, pos: [-hw * 0.45, 0.42, -hd * 0.22], scale: [0.42, 0.72, 0.42] },
-        { geo: cylGeo, color: 0x334155, pos: [-hw * 0.28, 0.42, -hd * 0.22], scale: [0.42, 0.72, 0.42] },
-        // DJ Stage & Deck
-        { geo: boxGeo, color: 0x0f172a, pos: [hw * 0.45, 0.65, -hd * 0.48], scale: [3.2, 1.15, 1.4] },
-        // 2 Neon Arcade Machines on East wall
-        { geo: boxGeo, color: 0x1e293b, pos: [hw * 0.74, 1.05, 0.8], scale: [0.85, 1.95, 0.9] },
-        { geo: boxGeo, color: 0x1e293b, pos: [hw * 0.74, 1.05, 2.2], scale: [0.85, 1.95, 0.9] }
-      );
-      glowParts.push(
-        // Neon Dance Floor Grid + Bar Strip + DJ Equalizer + Arcade Screens
-        { geo: boxGeo, color: 0xff007f, pos: [0, 0.17, 0.8], scale: [3.6, 0.04, 3.6] },
-        { geo: boxGeo, color: 0x00f5ff, pos: [-hw * 0.45, 1.18, -hd * 0.45], scale: [4.85, 0.10, 1.0] },
-        { geo: boxGeo, color: 0xbc13fe, pos: [hw * 0.45, 1.45, -hd * 0.42], scale: [2.8, 0.55, 0.12] },
-        { geo: boxGeo, color: 0x39ff14, pos: [hw * 0.68, 1.35, 0.8], scale: [0.06, 0.62, 0.68] },
-        { geo: boxGeo, color: 0x00f5ff, pos: [hw * 0.68, 1.35, 2.2], scale: [0.06, 0.62, 0.68] }
-      );
+    } else if (type === "cyber_club") { // bar on the left, decks on the right, arcade by the east wall
+      const bx = -hw * 0.45, bz = -hd * 0.42;
+      put("bar", bx, bz, { tint: 0x2fb0c8 }); solid(bx, bz, 4.7, 0.8, 1.16);
+      put("backbar", bx, -inZ0 + 0.2, { tint: 0xc8508a }); solid(bx, -inZ0 + 0.2, 3.6, 0.42, 2.3);
+      for (let i = 0; i < 4; i++) put("stool", bx - 1.65 + i * 1.1, bz + 0.95, { tint: 0x6a1f3a });
+      put("dj", hw * 0.45, -hd * 0.48, { tint: 0x8a4ac8 }); solid(hw * 0.45, -hd * 0.48, 3.0, 0.9, 1.1);
+      for (const [i, z] of [[0, 0.8], [1, 1.75], [2, 2.7]]) { put("arcade", inX0 - 0.5, z, { ry: -Math.PI / 2, tint: [0x23407a, 0x7a2340, 0x2a6a5a][i] }); solid(inX0 - 0.5, z, 0.9, 0.8, 1.9); }
+      for (const s of [-1, 1]) { put("speaker", hw * 0.45 + s * 1.98, -hd * 0.6); solid(hw * 0.45 + s * 1.98, -hd * 0.6, 0.78, 0.7, 2.2); }
+      for (const z of [hd * 0.12, hd * 0.52]) { put("sofa", -inX0 + 0.5, z, { ry: Math.PI / 2, tint: 0x4a2a5a, s: [0.72, 1, 1] }); solid(-inX0 + 0.5, z, 0.92, 1.8, 0.5); }
+      // lit dance floor
+      for (let i = 0; i < 25; i++) glowParts.push({ geo: boxGeo, color: [0x7a1f52, 0x1f5a6a, 0x4a2a7a, 0x23203a][(i * 7 + (i >> 2)) % 4], pos: [((i % 5) - 2) * 0.72, 0.17, 0.8 + (Math.floor(i / 5) - 2) * 0.72], scale: [0.68, 0.03, 0.68] });
       addSpot("gang_gather", 0, 0.8, 0, "gang_hype");
       addSpot("gang_gather", -1.4, 1.2, -Math.PI * 0.3, "gang_hype");
       addSpot("work_desk", hw * 0.45, -hd * 0.25, 0, "work_type");
     } else if (type === "office") {
-      // Corporate Office: 4 Dual-Monitor Workstations + Server Rack + Glass Conference Table
-      const desks = [
-        [-hw * 0.48, -hd * 0.36],
-        [ hw * 0.48, -hd * 0.36],
-        [-hw * 0.48,  hd * 0.12],
-        [ hw * 0.48,  hd * 0.12],
-      ];
-      desks.forEach(([dx, dz]) => {
-        furnParts.push(
-          { geo: boxGeo, color: 0x334155, pos: [dx, 0.46, dz], scale: [2.4, 0.78, 1.0] },
-          { geo: boxGeo, color: 0x0f172a, pos: [dx - 0.45, 1.08, dz - 0.25], scale: [0.75, 0.48, 0.08] },
-          { geo: boxGeo, color: 0x0f172a, pos: [dx + 0.45, 1.08, dz - 0.25], scale: [0.75, 0.48, 0.08] },
-          { geo: boxGeo, color: 0x1e293b, pos: [dx, 0.52, dz + 0.85], scale: [0.65, 0.85, 0.65] }
-        );
-        glowParts.push(
-          { geo: boxGeo, color: 0x38bdf8, pos: [dx - 0.45, 1.08, dz - 0.20], scale: [0.65, 0.38, 0.03] },
-          { geo: boxGeo, color: 0x60a5fa, pos: [dx + 0.45, 1.08, dz - 0.20], scale: [0.65, 0.38, 0.03] }
-        );
+      for (const [dx, dz] of [[-hw * 0.48, -hd * 0.3], [hw * 0.48, -hd * 0.3], [-hw * 0.48, hd * 0.16], [hw * 0.48, hd * 0.16]]) {
+        put("desk", dx, dz); solid(dx, dz, 1.8, 0.85, 0.78);
+        put("ochair", dx + 0.95, dz + 0.95, { ry: 2.5, tint: 0x33383f });
         addSpot("work_desk", dx, dz + 0.75, Math.PI, "work_type");
-      });
-      // Blinking Server Rack on Back Wall
-      furnParts.push({ geo: boxGeo, color: 0x09090b, pos: [0, 1.25, -hd * 0.75], scale: [1.4, 2.3, 0.85] });
-      glowParts.push(
-        { geo: boxGeo, color: 0x22c55e, pos: [0, 1.7, -hd * 0.75 + 0.44], scale: [1.1, 0.12, 0.04] },
-        { geo: boxGeo, color: 0x38bdf8, pos: [0, 1.2, -hd * 0.75 + 0.44], scale: [1.1, 0.12, 0.04] }
-      );
-    } else if (type === "police_station") {
-      // Precinct Reception Desk + Holding Jail Cell with Iron Bars + Wanted Board
-      furnParts.push(
-        { geo: boxGeo, color: 0x1e3a8a, pos: [-hw * 0.35, 0.58, -hd * 0.25], scale: [4.2, 1.0, 1.1] },
-        { geo: boxGeo, color: 0x0f172a, pos: [-hw * 0.35, 1.32, -hd * 0.25], scale: [0.9, 0.55, 0.10] },
-        // Holding Cell Bench & Iron Bars on East Side
-        { geo: boxGeo, color: 0x475569, pos: [hw * 0.55, 0.42, -hd * 0.42], scale: [2.4, 0.55, 0.75] }
-      );
-      for (let b = -1.6; b <= 1.6; b += 0.45) {
-        furnParts.push({ geo: cylGeo, color: 0x94a3b8, pos: [hw * 0.18, h * 0.48, -hd * 0.25 + b], scale: [0.08, h * 0.9, 0.08] });
       }
-      glowParts.push(
-        { geo: boxGeo, color: 0x3b82f6, pos: [-hw * 0.35, 1.32, -hd * 0.19], scale: [0.78, 0.44, 0.04] },
-        { geo: boxGeo, color: 0xef4444, pos: [0, h - 0.22, -hd * 0.72], scale: [3.2, 0.16, 0.16] }
-      );
-      addSpot("police_duty", -hw * 0.35, -hd * 0.45, 0, "work_type");
+      for (const s of [-1, 0, 1]) put("rack", s * 0.76, -inZ0 + 0.45); solid(0, -inZ0 + 0.45, 2.3, 0.85, 2.2);
+      put("watercooler", inX0 - 0.25, inZ0 - 0.6, { ry: -Math.PI / 2 }); put("filing", -inX0 + 0.34, inZ0 - 1.5, { ry: Math.PI / 2, tint: 0x6f767c }); solid(-inX0 + 0.34, inZ0 - 1.5, 0.62, 0.96, 1.35);
+      put("copier", -inX0 + 0.36, inZ0 - 2.6, { ry: Math.PI / 2 }); plant(inX0 - 0.45, -inZ0 + 0.45); plant(-inX0 + 0.45, inZ0 - 0.45);
+    } else if (type === "police_station") {
+      const rx = -hw * 0.35, rz = -hd * 0.25;
+      put("reception", rx, rz, { tint: 0x5a4632 }); solid(rx, rz + 0.1, 4.1, 0.6, 1.12);
+      put("ochair", rx - 0.9, rz - 0.95, { ry: 0.3, tint: 0x23303f });
+      // holding cell in the back right corner: bars on two sides, a bunk inside
+      const cxB = hw * 0.36, czB = -hd * 0.18, dep = czB + inZ0, wid = inX0 - cxB;
+      put("bars", cxB, (czB - inZ0) / 2, { ry: Math.PI / 2, s: [dep / 3.6, Math.min(1.1, (h - 0.3) / 2.54), 1] }); put("bars", (cxB + inX0) / 2, czB, { s: [wid / 3.6, Math.min(1.1, (h - 0.3) / 2.54), 1] });
+      solid(cxB, (czB - inZ0) / 2, 0.12, dep, 2.6); solid((cxB + inX0) / 2, czB, wid, 0.12, 2.6);
+      put("bunk", inX0 - 0.42, -inZ0 + 1.15, { ry: -Math.PI / 2 });
+      for (let i = 0; i < 2; i++) put("locker", -inX0 + 0.27, hd * 0.06 + 0.4 + i * 1.02, { ry: Math.PI / 2, tint: 0x4a5a6c }); solid(-inX0 + 0.27, hd * 0.06 + 0.9, 0.54, 2.05, 1.97);
+      put("board", rx, -inZ0 + 0.05, { y: 1.95 }); put("filing", rx + 1.75, -inZ0 + 0.33, { tint: 0x5a6058 }); plant(inX0 - 0.45, inZ0 - 0.45);
+      for (const z of [0.12, 0.3]) put("bench", inX0 - 0.4, hd * z + 0.4, { ry: -Math.PI / 2, tint: 0xffffff, s: [0.8, 1, 1] });
+      glowParts.push({ geo: boxGeo, color: 0x3b6ea8, pos: [rx, 2.95, -inZ0 + 0.05], scale: [2.6, 0.12, 0.05] });
+      addSpot("police_duty", rx, -hd * 0.45, 0, "work_type");
       addSpot("police_duty", -hw * 0.10, hd * 0.15, Math.PI, "social_talk");
-    } else if (type === "mall") {
-      // Grand Mall Atrium: Central Fountain, 4 Boutique Shop Counters & Food Court Tables
-      furnParts.push(
-        { geo: cylGeo, color: 0x94a3b8, pos: [0, 0.42, 0], scale: [4.8, 0.65, 4.8] },
-        { geo: cylGeo, color: 0x0ea5e9, pos: [0, 0.62, 0], scale: [4.2, 0.35, 4.2] }
-      );
-      const counters = [
-        [-hw * 0.66, -hd * 0.42, 0xef4444],
-        [ hw * 0.66, -hd * 0.42, 0x3b82f6],
-        [-hw * 0.66,  hd * 0.32, 0x10b981],
-        [ hw * 0.66,  hd * 0.32, 0xf59e0b],
-      ];
-      counters.forEach(([cx, cz, col]) => {
-        furnParts.push(
-          { geo: boxGeo, color: 0x1e293b, pos: [cx, 0.56, cz], scale: [3.8, 0.95, 1.2] },
-          { geo: boxGeo, color: col, pos: [cx, 2.8, cz - 0.5], scale: [3.8, 0.55, 0.25] }
-        );
-        glowParts.push({ geo: boxGeo, color: col, pos: [cx, 2.8, cz - 0.32], scale: [3.2, 0.32, 0.08] });
+    } else if (type === "mall") { // atrium: fountain, four boutiques, seats and greenery, a snack corner
+      put("fountain", 0, 0, { tint: 0xb8b0a2 }); solid(0, 0, 4.4, 4.4, 0.66);
+      [[-hw * 0.66, -hd * 0.42, 0x8a2f2a], [hw * 0.66, -hd * 0.42, 0x2b4a78], [-hw * 0.66, hd * 0.32, 0x2f5f45], [hw * 0.66, hd * 0.32, 0x9a6a24]].forEach(([cx, cz, col]) => {
+        put("boutique", cx, cz, { tint: col }); solid(cx - 0.9, cz, 2.0, 0.8, 1.05); solid(cx + 1.1, cz, 1.3, 0.5, 1.5);
         addSpot("shop_browse", cx, cz + 1.35, Math.PI, "social_talk");
       });
-    } else if (type === "gang_colony") {
-      // Open-Air Gang Compound: Glowing Campfire Barrel, Boombox, Weight Bench & Crates
-      furnParts.push(
-        { geo: cylGeo, color: 0x27272a, pos: [0, 0.58, 0], scale: [0.85, 1.0, 0.85] },
-        { geo: boxGeo, color: 0x18181b, pos: [-2.8, 0.42, -2.2], scale: [1.4, 0.62, 0.55] },
-        { geo: boxGeo, color: 0x78350f, pos: [3.2, 0.65, -2.5], scale: [1.6, 1.15, 1.6] }
-      );
-      glowParts.push(
-        { geo: cylGeo, color: 0xf97316, pos: [0, 1.15, 0], scale: [0.62, 0.55, 0.62] },
-        { geo: boxGeo, color: 0xef4444, pos: [-2.8, 0.45, -1.9], scale: [1.0, 0.28, 0.06] }
-      );
+      const n = Math.floor((w * 0.42) / 2.42); for (let i = 0; i < n; i++) { const x = (i - (n - 1) / 2) * 2.42; put(i % 2 ? "bookshelf" : "wallshelf", x, -inZ0 + 0.24); } solid(0, -inZ0 + 0.22, n * 2.42, 0.44, 2.2);
+      for (const s of [-1, 1]) {
+        put("bench", s * 3.6, 0, { ry: s * Math.PI / 2 }); put("bench", s * hw * 0.3, hd * 0.6, { ry: Math.PI });
+        put("planter", s * hw * 0.3, -hd * 0.55, { tint: 0x9a9184 }); solid(s * hw * 0.3, -hd * 0.55, 1.5, 1.5, 0.62); plant(s * 3.9, inZ0 - 0.6, 1.4);
+        put("vending", s * (inX0 - 0.45), 0, { ry: -s * Math.PI / 2, tint: s > 0 ? 0x9c2c26 : 0x23508c }); solid(s * (inX0 - 0.45), 0, 0.85, 0.95, 1.9);
+        const tx = s * hw * 0.34, tz = -hd * 0.12; put("dtable", tx, tz, { tint: 0x9a7a55 }); solid(tx, tz, 1.6, 0.9, 0.76); for (const e of [-1, 1]) put("chair", tx + e * 0.42, tz + e * 0.75, { ry: e > 0 ? Math.PI : 0, tint: 0x7a3f34 });
+      }
+    } else if (type === "gang_colony") { // open yard: fire drum, music, weights, sofas dragged outside
+      put("firedrum", 0, 0); solid(0, 0, 0.6, 0.6, 0.9);
+      put("boombox", -2.8, -2.2, { ry: 0.5, tint: 0x7a5a3a }); put("weights", 3.2, -2.5, { ry: -0.4 }); solid(3.2, -2.5, 1.2, 1.4, 0.5);
+      put("sofa", -hw * 0.55, 0.6, { ry: 1.35, tint: 0x5a4a3c }); solid(-hw * 0.55, 0.6, 1.1, 2.6, 0.5); put("armchair", hw * 0.5, 1.0, { ry: -1.2, tint: 0x4a3a34 });
+      put("drum", -inX0 + 0.5, -inZ0 + 0.5, { tint: 0x6a3a24 }); put("drum", -inX0 + 1.15, -inZ0 + 0.45, { tint: 0x2f5060 }); put("pallet", inX0 - 0.8, -inZ0 + 0.7, { ry: 0.2 }); put("pallet", inX0 - 0.8, -inZ0 + 0.7, { y: 0.31, ry: 0.1 });
       addSpot("gang_gather", -1.8,  1.2, -Math.PI * 0.35, "gang_hype");
       addSpot("gang_gather",  1.8,  1.2,  Math.PI * 0.35, "gang_hype");
       addSpot("gang_spar",    0.0, -2.2,  0,              "idle_guard");
@@ -519,22 +473,11 @@ export class InteriorBuilder {
     {
       const inX = hw - t - 0.03; // interior face of E/W walls
       const inZ = hd - t - 0.03; // interior face of N/S walls
-      const pattern = (type === "house" || type === "slum_shack") ? "plank" : "tile";
       const col2 = (c, k) => {
         const r = ((c >> 16) & 255) * k, g = ((c >> 8) & 255) * k, b = (c & 255) * k;
         return (Math.min(255, r) << 16) | (Math.min(255, g) << 8) | Math.min(255, b);
       };
-      // floor pattern (thin overlays just above the slab)
-      if (type !== "gang_colony") {
-        if (pattern === "tile") {
-          const step = type === "mall" ? 3 : 2;
-          for (let ix = -hw + step; ix < hw - 0.5; ix += step) shellParts.push({ geo: boxGeo, color: col2(pal.floor, 0.78), pos: [ix, 0.165, 0], scale: [0.07, 0.01, d - 0.9] });
-          for (let iz = -hd + step; iz < hd - 0.5; iz += step) shellParts.push({ geo: boxGeo, color: col2(pal.floor, 0.78), pos: [0, 0.165, iz], scale: [w - 0.9, 0.01, 0.07] });
-          if (type === "mall" || type === "office") shellParts.push({ geo: boxGeo, color: pal.accent, pos: [0, 0.17, 0], scale: [w - 1.6, 0.008, 0.5] });
-        } else {
-          for (let iz = -hd + 0.7; iz < hd - 0.5; iz += 0.7) shellParts.push({ geo: boxGeo, color: col2(pal.floor, iz % 1.4 > 0.7 ? 0.82 : 0.9), pos: [0, 0.165, iz], scale: [w - 0.9, 0.01, 0.04] });
-        }
-      }
+      if (type === "office") shellParts.push({ geo: boxGeo, k: K_CLOTH, color: 0x3a4450, pos: [0, 0.165, hd * 0.1], scale: [2.0, 0.012, d - 2.4] });
       // baseboards + crown molding along all 4 inside faces
       shellParts.push(
         { geo: boxGeo, color: pal.trim, pos: [0, 0.14, -inZ], scale: [w - 2 * t, 0.26, 0.08] },
@@ -556,7 +499,9 @@ export class InteriorBuilder {
           const P = (a, y, b) => (ns ? [a, y, sg * b] : [sg * b, y, a]);
           const SZ = (a, y, b) => (ns ? [a, y, b] : [b, y, a]);
           const base = off;
-          glowParts.push({ geo: boxGeo, color: 0x8ec5ee, pos: P(base, winY, inner + 0.015), scale: SZ(winW, winH, 0.03) });
+          if (type === "house" && side === "E" && base > -1) return; // the kitchen hangs there
+          if (type === "cyber_club" || (side === "N" && (type === "store" || type === "police_station" || (type === "mall" && Math.abs(base) < w * 0.25))) || (type === "store" && side === "W")) return; // fittings on that wall
+          paneParts.push({ geo: boxGeo, color: 0x05070c, pos: P(base, winY, inner + 0.015), scale: SZ(winW, winH, 0.03) });
           shellParts.push(
             { geo: boxGeo, color: pal.trim, pos: P(base, winY + winH * 0.5 + 0.06, inner), scale: SZ(winW + 0.3, 0.12, 0.14) },
             { geo: boxGeo, color: pal.trim, pos: P(base, winY - winH * 0.5 - 0.06, inner), scale: SZ(winW + 0.4, 0.12, 0.2) },
@@ -565,13 +510,7 @@ export class InteriorBuilder {
             { geo: boxGeo, color: pal.trim, pos: P(base, winY, inner - 0.01), scale: SZ(0.07, winH, 0.12) },
             { geo: boxGeo, color: pal.trim, pos: P(base, winY, inner - 0.01), scale: SZ(winW, 0.06, 0.12) }
           );
-          // curtains for homes
-          if (type === "house") {
-            shellParts.push(
-              { geo: boxGeo, color: 0xb91c1c, pos: P(base - winW * 0.5 - 0.3, winY, inner - 0.04), scale: SZ(0.42, winH + 0.3, 0.1) },
-              { geo: boxGeo, color: 0xb91c1c, pos: P(base + winW * 0.5 + 0.3, winY, inner - 0.04), scale: SZ(0.42, winH + 0.3, 0.1) }
-            );
-          }
+          if (type === "house") { const yaw = side === "N" ? 0 : side === "S" ? Math.PI : side === "E" ? -Math.PI / 2 : Math.PI / 2, p = P(base, winY, inner - 0.02); put("curtain", p[0], p[2], { y: winY, ry: yaw, tint: 0x8a4a3c }); }
         };
         ["N", "S", "E", "W"].forEach((side) => {
           if (side === doorSide) return;
@@ -584,9 +523,7 @@ export class InteriorBuilder {
       const ceilY = h - 0.28;
       if (type !== "gang_colony" && type !== "slum_shack") {
         for (let ix = -hw + 2.5; ix < hw - 1; ix += 3.5) shellParts.push({ geo: boxGeo, color: col2(pal.wall, 0.8), pos: [ix, ceilY, 0], scale: [0.22, 0.26, d - 0.9] });
-        if (type !== "cyber_club") {
-          for (let ix = -hw + 2.5; ix < hw - 1; ix += 3.5) for (let iz = -hd + 2.2; iz < hd - 1; iz += 3.6) glowParts.push({ geo: boxGeo, color: type === "house" ? 0xfff0c8 : 0xf4f9ff, pos: [ix + 1.75 > hw ? ix : ix, h - 0.17, iz], scale: [1.1, 0.05, 0.5] });
-        }
+        if (type === "office" || type === "police_station" || type === "mall") for (let ix = -hw + 4.25; ix < hw - 1; ix += 3.5) for (let iz = -hd + 2.2; iz < hd - 1; iz += 3.6) put("panel", ix, iz, { y: h - 0.04 });
       }
       // structural columns (mall / office / police)
       if (type === "mall" || type === "office" || type === "police_station") {
@@ -623,69 +560,14 @@ export class InteriorBuilder {
         }
       }
       // wall art / posters / signage (back wall = -Z), plus per-type extras
-      const art = (x, y, wd, ht, c1, c2) => {
-        shellParts.push({ geo: boxGeo, color: pal.trim, pos: [x, y, -inZ + 0.03], scale: [wd + 0.14, ht + 0.14, 0.06] });
-        glowParts.push({ geo: boxGeo, color: c1, pos: [x, y, -inZ + 0.075], scale: [wd, ht, 0.02] });
-        glowParts.push({ geo: boxGeo, color: c2, pos: [x, y - ht * 0.18, -inZ + 0.09], scale: [wd * 0.7, ht * 0.35, 0.02] });
-      };
       if (doorSide !== "N") {
-        if (type === "house") { art(-hw * 0.5, 2.05, 1.3, 0.9, 0xd9a05b, 0x3b6e8f); art(hw * 0.25, 2.05, 0.8, 1.0, 0x9ca3af, 0xf59e0b); }
-        else if (type === "office") { art(-hw * 0.55, 2.4, 1.8, 1.0, 0xe5e7eb, 0x2563eb); art(hw * 0.55, 2.4, 1.8, 1.0, 0xe5e7eb, 0x16a34a); }
-        else if (type === "police_station") { art(hw * 0.1, 2.4, 1.6, 1.0, 0xfef3c7, 0xdc2626); }
-        else if (type === "cyber_club") { art(0, 2.3, 3.2, 1.3, 0x111827, 0xff007f); }
-        else if (type === "mall") { art(0, 3.3, 5.5, 1.0, 0x0ea5e9, 0xffffff); }
+        if (type === "office") { for (const x of gaps) if (Math.abs(x) > 1.8) put("painting", x, -inZ + 0.03, { y: 2.1, tint: 0x3f5f78, s: 0.85 }); }
+        else if (type === "cyber_club") put("nameboard", hw * 0.45, -inZ + 0.05, { y: 3.1, tint: 0x5a1f4a });
+        else if (type === "mall") put("nameboard", 0, -inZ + 0.05, { y: 3.4, tint: pal.accent, s: [1.9, 1.7, 1] });
       }
       // type extras
-      if (type === "house") {
-        furnParts.push(
-          { geo: boxGeo, color: 0x78350f, pos: [-hw * 0.82, 1.1, -inZ + 0.25], scale: [0.5, 2.1, 0.9] }, // bookshelf
-          { geo: boxGeo, color: 0x1e3a8a, pos: [-hw * 0.82, 1.5, -inZ + 0.25], scale: [0.45, 0.14, 0.8] },
-          { geo: boxGeo, color: 0x166534, pos: [-hw * 0.82, 0.85, -inZ + 0.25], scale: [0.45, 0.14, 0.8] },
-          { geo: cylGeo, color: 0x7c2d12, pos: [-inX + 0.5, 0.25, inZ - 0.5], scale: [0.5, 0.5, 0.5] }, // plant pot
-          { geo: boxGeo, color: 0x15803d, pos: [-inX + 0.5, 0.75, inZ - 0.5], scale: [0.55, 0.65, 0.55] }
-        );
-      } else if (type === "office") {
-        furnParts.push(
-          { geo: cylGeo, color: 0x38bdf8, pos: [inX - 0.5, 0.55, inZ - 0.5], scale: [0.4, 1.1, 0.4] }, // water cooler
-          { geo: boxGeo, color: 0x475569, pos: [-inX + 0.45, 0.5, inZ - 1.5], scale: [0.6, 1.0, 1.2] }, // filing
-          { geo: cylGeo, color: 0x7c2d12, pos: [inX - 0.5, 0.25, -inZ + 0.5], scale: [0.5, 0.5, 0.5] },
-          { geo: boxGeo, color: 0x15803d, pos: [inX - 0.5, 0.75, -inZ + 0.5], scale: [0.55, 0.65, 0.55] }
-        );
-      } else if (type === "police_station") {
-        furnParts.push(
-          { geo: boxGeo, color: 0x334155, pos: [-inX + 0.35, 1.0, hd * 0.1], scale: [0.55, 2.0, 0.55] }, // lockers
-          { geo: boxGeo, color: 0x334155, pos: [-inX + 0.35, 1.0, hd * 0.1 + 0.6], scale: [0.55, 2.0, 0.55] },
-          { geo: boxGeo, color: 0x334155, pos: [-inX + 0.35, 1.0, hd * 0.1 + 1.2], scale: [0.55, 2.0, 0.55] },
-          { geo: boxGeo, color: 0x78350f, pos: [hw * 0.1, 1.9, -inZ + 0.1], scale: [2.6, 1.3, 0.08] } // evidence board
-        );
-        glowParts.push({ geo: boxGeo, color: 0xef4444, pos: [hw * 0.1, 2.0, -inZ + 0.16], scale: [1.4, 0.04, 0.02] });
-      } else if (type === "cyber_club") {
-        furnParts.push(
-          { geo: boxGeo, color: 0x0b0b12, pos: [-inX + 0.45, 1.1, -hd * 0.1], scale: [0.8, 2.2, 0.8] }, // speakers
-          { geo: boxGeo, color: 0x0b0b12, pos: [inX - 0.45, 1.1, -hd * 0.1], scale: [0.8, 2.2, 0.8] }
-        );
-        glowParts.push(
-          { geo: boxGeo, color: 0x00f5ff, pos: [0, h - 0.4, 0], scale: [w - 1, 0.05, 0.1] },
-          { geo: boxGeo, color: 0xff007f, pos: [0, h - 0.4, hd * 0.5], scale: [w - 1, 0.05, 0.1] },
-          { geo: boxGeo, color: 0xbc13fe, pos: [0, h - 0.4, -hd * 0.5], scale: [w - 1, 0.05, 0.1] }
-        );
-        for (let z of [hd * 0.2, hd * 0.55]) furnParts.push(
-          { geo: boxGeo, color: 0x4c1d95, pos: [-inX + 0.55, 0.4, z], scale: [0.9, 0.8, 1.6] }
-        );
-      } else if (type === "mall") {
-        for (const [x, z] of [[-hw * 0.3, hd * 0.55], [hw * 0.3, hd * 0.55]]) {
-          furnParts.push(
-            { geo: boxGeo, color: 0x92400e, pos: [x, 0.3, z], scale: [2.0, 0.12, 0.6] },
-            { geo: boxGeo, color: 0x1e293b, pos: [x, 0.15, z], scale: [1.8, 0.3, 0.5] }
-          );
-        }
-        for (const [x, z] of [[-hw * 0.3, -hd * 0.6], [hw * 0.3, -hd * 0.6], [0, hd * 0.75]]) {
-          furnParts.push(
-            { geo: cylGeo, color: 0x57534e, pos: [x, 0.35, z], scale: [1.0, 0.7, 1.0] },
-            { geo: boxGeo, color: 0x15803d, pos: [x, 1.0, z], scale: [0.9, 0.8, 0.9] }
-          );
-        }
-        glowParts.push({ geo: boxGeo, color: 0x0ea5e9, pos: [0, h - 0.5, 0], scale: [w * 0.6, 0.06, 0.3] });
+      if (type === "cyber_club") {
+        for (const [z, c] of [[0, 0x2a8aa0], [0.5, 0xa03060], [-0.5, 0x7040a0]]) glowParts.push({ geo: boxGeo, color: c, pos: [0, h - 0.4, hd * z], scale: [w - 1, 0.04, 0.06] });
       } else if (type === "slum_shack") {
         shellParts.push(
           { geo: boxGeo, color: 0x57534e, pos: [0, h - 0.3, 0], scale: [w - 0.9, 0.12, 0.14] },
@@ -694,7 +576,7 @@ export class InteriorBuilder {
       }
     }
 
-    const shellMesh = new THREE.Mesh(mergeColoredParts(shellParts), shellMat);
+    const shellMesh = new THREE.Mesh(surfaceGeo(shellParts, pal.trim), shellMat);
     shellMesh.castShadow = true;
     shellMesh.receiveShadow = true;
     shellMesh.userData.disposeGeo = true;
@@ -702,7 +584,7 @@ export class InteriorBuilder {
 
     let roofMesh = null;
     if (roofParts.length > 0) {
-      roofMesh = new THREE.Mesh(mergeColoredParts(roofParts), shellMat);
+      roofMesh = new THREE.Mesh(surfaceGeo(roofParts, -1, K_CONCRETE), shellMat);
       roofMesh.castShadow = true;
       roofMesh.receiveShadow = true;
       roofMesh.userData.disposeGeo = true;
@@ -710,11 +592,9 @@ export class InteriorBuilder {
     }
 
     const interiorGroup = new THREE.Group();
-    if (furnParts.length > 0) {
-      const fMesh = new THREE.Mesh(mergeColoredParts(furnParts), interiorMat);
-      fMesh.userData.disposeGeo = true;
-      interiorGroup.add(fMesh);
-    }
+    const furnGeo = furn.build();
+    if (furnGeo) interiorGroup.add(FurnList.mesh(furnGeo));
+    if (paneParts.length) interiorGroup.add(new THREE.Mesh(mergeColoredParts(paneParts), paneMaterial()));
     if (glowParts.length > 0) {
       const gMesh = new THREE.Mesh(mergeColoredParts(glowParts), glowMat);
       gMesh.userData.disposeGeo = true;
@@ -763,11 +643,11 @@ InteriorBuilder.buildEnterableTower = function ({
   const fy = (k) => TOP0 + k * FH;
   const hw = w / 2, hd = d / 2;
   const wx = worldX + lx, wz = worldZ + lz;
-  const facade = pick([0x94a3b8, 0xa8a29e, 0x8b9bb0, 0xb0a99f, 0x7f8ea3]);
+  const facade = pick([0xb8aea0, 0xa8a29e, 0xa3a39c, 0xb0a99f, 0x9c958a]);
   const accent = pick([0x0ea5e9, 0xf59e0b, 0xe11d48, 0x22c55e, 0x8b5cf6]);
-  const floorCol = 0x6b7280, trim = 0x1e293b, inner = 0xe5e7eb;
+  const trim = 0x2c3036, inner = 0xe2ddd2;
 
-  const shell = [], roof = [], furn = [], glow = [], colliders = [], walls = [], decks = [], activitySpots = [];
+  const shell = [], roof = [], panes = [], glow = [], F = Array.from({ length: floors }, () => new FurnList()), colliders = [], walls = [], decks = [], activitySpots = [];
   const B = (list, color, x, y, z, sx, sy, sz) => list.push({ geo: boxGeo, color, pos: [x, y, z], scale: [sx, sy, sz] });
   const C = (list, color, x, y, z, sx, sy, sz) => list.push({ geo: cylGeo, color, pos: [x, y, z], scale: [sx, sy, sz] });
   const addCollider = (cx, cz, sx, sz) =>
@@ -808,7 +688,7 @@ InteriorBuilder.buildEnterableTower = function ({
         const a = (i - (n - 1) / 2) * 3.2;
         if (k === 0 && side === doorSide && Math.abs(a) < doorW / 2 + 1.4) continue;
         const y = fy(k) + 2.0;
-        glow.push({ geo: boxGeo, color: k % 2 ? 0x9fd2f5 : 0xbfe3fa, pos: P(a, y), scale: S(1.8, 1.7, t + 0.1) });
+        panes.push({ geo: boxGeo, color: rnd() < 0.62 ? pick([0xffc878, 0xffd9a0, 0xe8e2c8]) : 0x05070c, pos: P(a, y), scale: S(1.8, 1.7, t + 0.1) });
         shell.push(
           { geo: boxGeo, color: trim, pos: P(a, y - 0.92), scale: S(2.1, 0.12, t + 0.3) },
           { geo: boxGeo, color: trim, pos: P(a, y), scale: S(0.07, 1.7, t + 0.12) }
@@ -818,7 +698,7 @@ InteriorBuilder.buildEnterableTower = function ({
   });
 
   // ---- ground slab + roof
-  B(shell, floorCol, 0, TOP0 / 2, 0, w, TOP0, d);
+  shell.push({ geo: boxGeo, k: K_TILE, color: 0xb0aaa0, pos: [0, TOP0 / 2, 0], scale: [w, TOP0, d] });
   B(roof, 0x374151, 0, H + 0.18, 0, w + 0.5, 0.36, d + 0.5);
   B(roof, 0x4b5563, 0, H + 0.62, hd - 0.15, w + 0.5, 0.9, 0.3);
   B(roof, 0x4b5563, 0, H + 0.62, -hd + 0.15, w + 0.5, 0.9, 0.3);
@@ -864,7 +744,7 @@ InteriorBuilder.buildEnterableTower = function ({
   // ---- floor slabs with the stair hole cut out
   const slabPiece = (k, x0, x1, z0, z1, shrinkZ = 0) => {
     if (x1 - x0 < 0.05 || z1 - z0 < 0.05) return;
-    B(shell, floorCol, (x0 + x1) / 2, fy(k) - 0.15, (z0 + z1) / 2, x1 - x0, 0.3, z1 - z0);
+    shell.push({ geo: boxGeo, k: k % 2 ? K_PLANK : K_TILE, color: k % 2 ? 0x9a7048 : 0xa8a49c, pos: [(x0 + x1) / 2, fy(k) - 0.15, (z0 + z1) / 2], scale: [x1 - x0, 0.3, z1 - z0] });
     B(shell, 0x9ca3af, (x0 + x1) / 2, fy(k) - 0.31, (z0 + z1) / 2, x1 - x0 - 0.1, 0.06, z1 - z0 - 0.1); // ceiling tint below
     decks.push({ cx: wx + (x0 + x1) / 2, cz: wz + (z0 + z1) / 2, halfW: (x1 - x0) / 2, halfL: (z1 - z0) / 2 - shrinkZ, y0: baseY + fy(k), y1: baseY + fy(k) });
   };
@@ -886,53 +766,26 @@ InteriorBuilder.buildEnterableTower = function ({
     B(shell, col, cx, y + h / 2, cz, sx, h, sz);
     walls.push({ cx: wx + cx, cz: wz + cz, halfW: sx / 2, halfL: sz / 2, minY: baseY + y - 0.3, maxY: baseY + y + h });
   };
-  const bed = (k, x, z, rot = 0) => {
-    const y = fy(k);
-    const sx = rot ? 2.4 : 1.9, sz = rot ? 1.9 : 2.4;
-    B(furn, 0x5b3a1e, x, y + 0.3, z, sx, 0.4, sz);
-    B(furn, pick([0x2563eb, 0xbe185d, 0x15803d, 0x7c3aed]), x, y + 0.58, z, sx - 0.1, 0.2, sz - 0.1);
-    if (rot) { B(furn, 0xf8fafc, x - 0.8, y + 0.78, z - 0.5, 0.5, 0.16, 0.7); B(furn, 0xf8fafc, x - 0.8, y + 0.78, z + 0.5, 0.5, 0.16, 0.7); }
-    else { B(furn, 0xf8fafc, x - 0.5, y + 0.78, z - 0.8, 0.7, 0.16, 0.5); B(furn, 0xf8fafc, x + 0.5, y + 0.78, z - 0.8, 0.7, 0.16, 0.5); }
-  };
-  const sofa = (k, x, z, rot = 0, col = 0x334155) => {
-    const y = fy(k);
-    const a = rot % 2 ? [0.95, 2.6] : [2.6, 0.95];
-    B(furn, col, x, y + 0.32, z, a[0], 0.5, a[1]);
-    if (rot === 0) B(furn, col, x, y + 0.75, z - 0.42, a[0], 0.5, 0.2);
-    else if (rot === 1) B(furn, col, x + 0.42, y + 0.75, z, 0.2, 0.5, a[1]);
-    else if (rot === 2) B(furn, col, x, y + 0.75, z + 0.42, a[0], 0.5, 0.2);
-    else B(furn, col, x - 0.42, y + 0.75, z, 0.2, 0.5, a[1]);
-  };
-  const table = (k, x, z, sx = 1.4, sz = 0.9, col = 0x78350f) => {
-    const y = fy(k);
-    B(furn, col, x, y + 0.62, z, sx, 0.1, sz);
-    B(furn, 0x292524, x - sx / 2 + 0.1, y + 0.3, z - sz / 2 + 0.1, 0.08, 0.6, 0.08);
-    B(furn, 0x292524, x + sx / 2 - 0.1, y + 0.3, z - sz / 2 + 0.1, 0.08, 0.6, 0.08);
-    B(furn, 0x292524, x - sx / 2 + 0.1, y + 0.3, z + sz / 2 - 0.1, 0.08, 0.6, 0.08);
-    B(furn, 0x292524, x + sx / 2 - 0.1, y + 0.3, z + sz / 2 - 0.1, 0.08, 0.6, 0.08);
-  };
-  const chair = (k, x, z, col = 0x1f2937) => { const y = fy(k); B(furn, col, x, y + 0.3, z, 0.5, 0.1, 0.5); B(furn, col, x, y + 0.55, z - 0.22, 0.5, 0.5, 0.08); C(furn, 0x111827, x, y + 0.15, z, 0.1, 0.3, 0.1); };
-  const plant = (k, x, z) => { const y = fy(k); C(furn, 0x7c2d12, x, y + 0.25, z, 0.5, 0.5, 0.5); B(furn, 0x15803d, x, y + 0.85, z, 0.6, 0.8, 0.6); B(furn, 0x16a34a, x, y + 1.25, z, 0.4, 0.5, 0.4); };
-  const tv = (k, x, z, rot) => { const y = fy(k); B(furn, 0x111827, x, y + 0.4, z, rot ? 0.5 : 1.8, 0.8, rot ? 1.8 : 0.5); glow.push({ geo: boxGeo, color: 0x38bdf8, pos: [x + (rot === 1 ? -0.27 : rot === 3 ? 0.27 : 0), y + 1.1, z + (rot === 0 ? 0.27 : rot === 2 ? -0.27 : 0)], scale: [rot % 2 ? 0.05 : 1.5, 0.9, rot % 2 ? 1.5 : 0.05] }); };
-  const desk = (k, x, z) => {
-    const y = fy(k);
-    B(furn, 0x475569, x, y + 0.4, z, 1.8, 0.8, 0.9);
-    B(furn, 0x0f172a, x - 0.4, y + 1.0, z - 0.2, 0.7, 0.42, 0.07);
-    B(furn, 0x0f172a, x + 0.4, y + 1.0, z - 0.2, 0.7, 0.42, 0.07);
-    glow.push({ geo: boxGeo, color: 0x60a5fa, pos: [x - 0.4, y + 1.0, z - 0.15], scale: [0.6, 0.34, 0.03] });
-    glow.push({ geo: boxGeo, color: 0x38bdf8, pos: [x + 0.4, y + 1.0, z - 0.15], scale: [0.6, 0.34, 0.03] });
-    chair(k, x, z + 0.85);
-  };
-  const rug = (k, x, z, sx, sz, col) => B(furn, col, x, fy(k) + 0.02, z, sx, 0.04, sz);
+  const put = (kind, k, x, z, o = {}) => F[k].add(kind, x, fy(k) + (o.y || 0), z, o);
+  // furniture you bump into: a low wall on that floor only
+  const block = (k, x, z, sx, sz, top) => walls.push({ cx: wx + x, cz: wz + z, halfW: sx / 2, halfL: sz / 2, minY: baseY + fy(k) - 0.1, maxY: baseY + fy(k) + top });
+  const bed = (k, x, z) => { put("bed", k, x, z, { tint: pick([0x3f5a78, 0x7a3f3a, 0x5a6a48, 0x8a7350]) }); block(k, x, z, 2.0, 2.35, 0.55); };
+  const YAW = [0, -Math.PI / 2, Math.PI, Math.PI / 2];
+  const sofa = (k, x, z, rot = 0, col = 0x4b5a68) => { put("sofa", k, x, z, { ry: YAW[rot], tint: col }); block(k, x, z, rot % 2 ? 0.92 : 2.6, rot % 2 ? 2.6 : 0.92, 0.5); };
+  const table = (k, x, z, sx = 1.6, sz = 0.9, col = 0x7a5232) => { put("dtable", k, x, z, { tint: col, s: [sx / 1.6, 1, sz / 0.9] }); block(k, x, z, sx, sz, 0.76); };
+  const chair = (k, x, z, ry = 0) => put("chair", k, x, z, { ry, tint: 0x6a5a48 });
+  const plant = (k, x, z) => put("plant", k, x, z, { ry: x + z, tint: 0x9a5a3c });
+  const desk = (k, x, z) => { put("desk", k, x, z); block(k, x, z, 1.8, 0.85, 0.78); put("ochair", k, x + 0.15, z + 0.85, { ry: Math.PI + 0.3, tint: 0x33383f }); };
+  const rug = (k, x, z, sx, sz, col) => put("rug", k, x, z, { tint: col, s: [sx / 3.7, 1, sz / 2.8] });
   const lights = (k) => {
     for (let ix = mx0 + 1.4; ix < mx1; ix += 3.4) for (let iz = mz0 + 1.6; iz < mz1; iz += 4.2)
-      glow.push({ geo: boxGeo, color: 0xf8fbff, pos: [ix, fy(k) + FH - 0.34, iz], scale: [1.2, 0.05, 0.55] });
-    glow.push({ geo: boxGeo, color: 0xf8fbff, pos: [-hw + 3.0, fy(k) + FH - 0.34, hd - 2.5], scale: [1.2, 0.05, 0.55] });
+      put("panel", k, ix, iz, { y: FH - 0.39 });
+    put("panel", k, -hw + 3.0, hd - 2.5, { y: FH - 0.39 });
     // baseboards on the main walls
     B(shell, trim, mcx, fy(k) + 0.1, mz1 + 0.12, mx1 - mx0, 0.2, 0.08);
     B(shell, trim, mx1 + 0.08, fy(k) + 0.1, mcz, 0.08, 0.2, mz1 - mz0);
   };
-  const lobbyCorner = (k) => { plant(k, -hw + 1.1, hd - 1.2); plant(k, -hw + 5.0, hd - 1.2); B(furn, 0x92400e, -hw + 3.0, fy(k) + 0.25, hd - 1.2, 2.2, 0.5, 0.6); };
+  const lobbyCorner = (k) => { plant(k, -hw + 1.1, hd - 1.2); plant(k, -hw + 5.0, hd - 1.2); put("bench", k, -hw + 3.0, hd - 1.0, { ry: Math.PI }); };
 
   const themes = ["apartments", "office", "lounge", "apartments", "office"];
   for (let k = 0; k < floors; k++) {
@@ -941,19 +794,15 @@ InteriorBuilder.buildEnterableTower = function ({
     lights(k);
     lobbyCorner(k);
     // wall art
-    B(furn, trim, mcx, y + 2.3, mz1 - 0.02 + 0.2 - 0.2 + 0.0, 2.2, 1.1, 0.06);
-    glow.push({ geo: boxGeo, color: pick([0xf59e0b, 0x38bdf8, 0xe879f9, 0x34d399]), pos: [mcx, y + 2.3, mz1 - 0.05], scale: [2.0, 0.9, 0.03] });
+    put("painting", k, 4.8, mz1 + 0.16, { y: 2.2, ry: Math.PI, tint: pick([0x4a6a78, 0x6a5a3a, 0x3f5f48]) });
     if (theme === "lobby") {
-      table(k, mcx + 1.0, mz0 + 2.0, 4.2, 1.0, 0x1e293b);
-      glow.push({ geo: boxGeo, color: accent, pos: [mcx + 1.0, y + 0.7, mz0 + 2.52], scale: [4.0, 0.08, 0.04] });
-      desk(k, mcx + 1.0, mz0 + 0.9);
-      sofa(k, mcx - 0.2, mcz + 2.2, 0, 0x475569);
-      sofa(k, mcx + 3.0, mcz + 2.2, 0, 0x475569);
-      table(k, mcx + 1.4, mcz + 3.3, 1.8, 0.8, 0x78350f);
-      // elevator doors on the east wall
-      B(furn, 0x9ca3af, mx1, y + 1.2, mcz, 0.12, 2.4, 2.8);
-      glow.push({ geo: boxGeo, color: 0xfde047, pos: [mx1 - 0.08, y + 2.6, mcz], scale: [0.03, 0.2, 0.6] });
-      addSpotOn(0, mcx + 1.0, mz0 + 1.7, 0, "work_desk");
+      put("reception", k, mcx + 1.0, mz0 + 2.0, { tint: 0x5a4632 }); block(k, mcx + 1.0, mz0 + 2.1, 4.1, 0.6, 1.12);
+      put("filing", k, mcx + 2.4, mz0 + 0.3, { tint: 0x5a6058 }); put("watercooler", k, mcx - 1.2, mz0 + 0.2);
+      rug(k, mcx + 1.4, mcz + 3.0, 5.4, 3.2, 0x3a4656);
+      sofa(k, mcx - 0.2, mcz + 2.0, 0, 0x5a6670); sofa(k, mcx + 2.9, mcz + 2.0, 0, 0x5a6670);
+      put("ctable", k, mcx + 1.4, mcz + 3.4); block(k, mcx + 1.4, mcz + 3.4, 1.4, 0.75, 0.45);
+      put("lift", k, mx1 + 0.12, mcz, { ry: -Math.PI / 2 });
+      addSpotOn(0, mcx + 1.0, mz0 + 1.15, 0, "work_desk");
     } else if (theme === "apartments") {
       const dzp = mcz;
       part(k, mx0, dzp, mcx - 1.3, dzp);
@@ -961,74 +810,78 @@ InteriorBuilder.buildEnterableTower = function ({
       part(k, mcx, mz0, mcx, dzp - 1.6); // splits the north flat
       bed(k, mx0 + 1.6, mz0 + 1.7, 0);
       bed(k, mx1 - 1.8, mz0 + 1.7, 0);
-      B(furn, 0x6b4423, mcx - 0.9, y + 1.0, mz0 + 0.5, 1.4, 2.0, 0.6);
-      B(furn, 0x6b4423, mcx + 0.9, y + 1.0, mz0 + 0.5, 1.4, 2.0, 0.6);
+      put("wardrobe", k, mcx - 0.42, mz0 + 2.6, { ry: -Math.PI / 2, tint: 0x6b4628 }); put("night", k, mx0 + 2.9, mz0 + 0.45); put("wardrobe", k, mcx + 0.42, mz0 + 2.6, { ry: Math.PI / 2, tint: 0x6b4628 });
       rug(k, mx0 + 1.6, mz0 + 2.0, 3.0, 3.4, 0x7f1d1d);
-      sofa(k, mcx - 1.2, mz1 - 1.5, 0, pick([0x334155, 0x7c2d12, 0x14532d]));
-      tv(k, mcx - 1.2, dzp + 0.9, 0);
-      table(k, mcx - 1.2, mz1 - 3.0, 1.5, 0.9);
-      sofa(k, mx1 - 1.2, mcz + 2.6, 3, 0x1e3a8a);
-      table(k, mx1 - 3.2, mz1 - 1.6, 1.6, 0.9);
-      chair(k, mx1 - 3.8, mz1 - 1.6); chair(k, mx1 - 2.6, mz1 - 1.6);
-      B(furn, 0xe2e8f0, mx1 - 0.5, y + 0.5, mcz - 0.2, 0.9, 1.0, 1.8);
+      rug(k, mx0 + 2.4, mz1 - 1.9, 3.4, 2.4, 0x3f4f3a); sofa(k, mx0 + 2.0, mz1 - 0.6, 2, pick([0x4b5a68, 0x6b4a3a, 0x4a5a44])); put("tv", k, mx0 + 0.9 + 0.2, dzp + 0.4, { s: [0.7, 1, 1] });
+      
+      put("ctable", k, mx0 + 2.0, mz1 - 2.0);
+      put("kitchen", k, mx1 - 0.12, mcz + 2.0, { ry: -Math.PI / 2, tint: 0x8a9088 }); block(k, mx1 - 0.12, mcz + 2.0, 0.64, 2.6, 0.95); put("fridge", k, mx1 - 0.2, mcz + 3.85, { ry: -Math.PI / 2, tint: 0xc9cbca });
+      table(k, mx1 - 2.4, mz1 - 1.3, 1.6, 0.9);
+      chair(k, mx1 - 2.8, mz1 - 2.05); chair(k, mx1 - 2.0, mz1 - 2.05);
       plant(k, mx0 + 0.6, mz1 - 0.6);
     } else if (theme === "office") {
       for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) {
         const dx = mx0 + 1.4 + c * 2.35, dz = mz0 + 1.6 + r * 3.1;
         if (dx > mx1 - 0.9) continue;
         desk(k, dx, dz);
-        part(k, dx - 1.0, dz - 0.9, dx + 1.0, dz - 0.9 + 0.1, 0x94a3b8); // low cubicle screen visual only
+        shell.push({ geo: boxGeo, k: K_CLOTH, color: 0x66727c, pos: [dx, y + 0.7, dz - 0.85], scale: [2.2, 1.4, 0.07] }); block(k, dx, dz - 0.85, 2.2, 0.12, 1.4); // cubicle screen
       }
       // glass meeting room (SE corner)
       const gx = mx1 - 3.6, gz = mz1 - 3.8;
-      part(k, gx, gz, gx, mz1, 0xbfdbfe);
-      part(k, gx, gz, mx1 - 1.3, gz, 0xbfdbfe);
-      table(k, mx1 - 1.9, mz1 - 1.9, 2.4, 1.2, 0x334155);
-      chair(k, mx1 - 3.0, mz1 - 1.9); chair(k, mx1 - 0.9, mz1 - 1.9);
-      B(furn, 0x1e293b, mx0 + 0.6, y + 0.5, mz1 - 1.0, 0.9, 1.0, 1.1); // copier
-      C(furn, 0x38bdf8, mx0 + 1.9, y + 0.55, mz1 - 0.6, 0.4, 1.1, 0.4);
+      part(k, gx, gz, gx, mz1);
+      part(k, gx, gz, mx1 - 1.3, gz);
+      table(k, mx1 - 1.9, mz1 - 1.9, 2.2, 1.1, 0x6a5a48);
+      for (const e of [-1, 1]) for (const a of [-0.55, 0.55]) put("ochair", k, mx1 - 1.9 + a, mz1 - 1.9 + e * 0.95, { ry: e > 0 ? Math.PI : 0, tint: 0x33383f });
+      put("copier", k, mx0 + 0.6, mz1 - 0.3, { ry: Math.PI }); put("watercooler", k, mx0 + 1.6, mz1 - 0.1, { ry: Math.PI }); put("filing", k, mx0 + 2.6, mz1 - 0.2, { ry: Math.PI, tint: 0x6f767c });
     } else if (theme === "lounge") {
-      B(furn, 0x3b0764, mx1 - 0.7, y + 0.6, mcz, 1.0, 1.2, 6.0);
-      glow.push({ geo: boxGeo, color: accent, pos: [mx1 - 1.22, y + 1.22, mcz], scale: [0.05, 0.06, 6.0] });
-      for (let i = -2; i <= 2; i++) C(furn, 0x334155, mx1 - 1.9, y + 0.4, mcz + i * 1.1, 0.4, 0.8, 0.4);
-      for (let i = 0; i < 3; i++) { table(k, mx0 + 1.5 + i * 2.2, mz0 + 2.0, 1.1, 1.1, 0x44403c); chair(k, mx0 + 1.5 + i * 2.2, mz0 + 3.0); }
-      sofa(k, mx0 + 2.0, mz1 - 1.3, 0, 0x7c2d12); sofa(k, mx0 + 5.0, mz1 - 1.3, 0, 0x7c2d12);
+      put("bar", k, mx1 - 1.35, mcz, { ry: -Math.PI / 2, tint: accent }); block(k, mx1 - 1.35, mcz, 0.8, 4.7, 1.16); put("backbar", k, mx1 + 0.05, mcz, { ry: -Math.PI / 2, tint: 0xc89a5a });
+      for (let i = -2; i <= 2; i++) put("stool", k, mx1 - 2.25, mcz + i * 0.95, { tint: 0x5a2f2a });
+      for (let i = 0; i < 3; i++) { table(k, mx0 + 1.5 + i * 2.2, mz0 + 2.0, 1.1, 0.9, 0x5a4632); chair(k, mx0 + 1.5 + i * 2.2, mz0 + 2.8, Math.PI); chair(k, mx0 + 1.5 + i * 2.2, mz0 + 1.2); }
+      sofa(k, mx0 + 1.5, mz1 - 0.6, 2, 0x6b4a3a); sofa(k, mx0 + 4.3, mz1 - 0.6, 2, 0x6b4a3a);
       glow.push({ geo: boxGeo, color: 0xf0abfc, pos: [mcx, y + FH - 0.45, mz0 + 0.4], scale: [mx1 - mx0 - 1, 0.07, 0.07] });
-      rug(k, mcx - 0.5, mcz + 0.5, 4.6, 3.6, 0x4c1d95);
+      rug(k, mcx - 0.5, mcz + 0.5, 4.6, 3.6, 0x4a3448);
     } else if (theme === "penthouse") {
-      rug(k, mcx, mcz, 5.5, 4.4, 0x831843);
-      sofa(k, mcx, mcz + 1.7, 2, 0x111827); sofa(k, mcx, mcz - 1.7, 0, 0x111827);
-      table(k, mcx, mcz, 1.8, 1.0, 0xe5e7eb);
-      B(furn, 0x111827, mx1 - 0.8, y + 0.55, mz0 + 1.4, 1.6, 1.1, 2.4); // piano
-      B(furn, 0xf8fafc, mx1 - 1.4, y + 1.12, mz0 + 1.4, 0.4, 0.06, 2.3);
-      table(k, mx0 + 1.4, mz1 - 1.6, 2.6, 1.2, 0x15803d); // pool table
-      B(furn, 0x14532d, mx0 + 1.4, y + 0.7, mz1 - 1.6, 2.4, 0.04, 1.0);
+      rug(k, mcx, mcz, 5.5, 4.4, 0x5a2a34);
+      sofa(k, mcx, mcz + 1.7, 2, 0x3a3734); sofa(k, mcx, mcz - 1.7, 0, 0x3a3734);
+      put("ctable", k, mcx, mcz); block(k, mcx, mcz, 1.4, 0.75, 0.45);
+      put("piano", k, mx1 - 1.2, mz0 + 1.5); block(k, mx1 - 1.2, mz0 + 1.4, 1.5, 1.8, 1.0);
+      put("pool", k, mx0 + 1.6, mz1 - 1.3); block(k, mx0 + 1.6, mz1 - 1.3, 2.5, 1.4, 0.8);
       part(k, mx0, mz0 + 3.6, mx0 + 3.2, mz0 + 3.6);
       bed(k, mx0 + 1.6, mz0 + 1.6, 0);
-      glow.push({ geo: boxGeo, color: 0xfbbf24, pos: [mcx, y + FH - 0.4, mcz], scale: [2.4, 0.08, 2.4] });
+      for (const e of [-0.5, 0.5]) put("pendant", k, mcx + e, mcz, { y: 2.6, tint: 0x2a2826 });
     }
   }
   function addSpotOn(k, sx, sz, yaw, kind) {
     activitySpots.push({ type: kind, buildingType: "tower", x: wx + sx, y: baseY + fy(k) + 0.0, z: wz + sz, yaw, anim: "work_type", occupiedBy: null });
   }
 
-  const shellMesh = new THREE.Mesh(mergeColoredParts(shell), shellMat);
+  const shellMesh = new THREE.Mesh(surfaceGeo(shell, trim), shellMat);
   shellMesh.castShadow = true; shellMesh.receiveShadow = true; shellMesh.userData.disposeGeo = true;
-  const roofMesh = new THREE.Mesh(mergeColoredParts(roof), shellMat);
+  const roofMesh = new THREE.Mesh(surfaceGeo(roof, -1, K_CONCRETE), shellMat);
   roofMesh.castShadow = true; roofMesh.receiveShadow = true; roofMesh.userData.disposeGeo = true;
   const group = new THREE.Group();
   group.position.set(lx, baseY, lz);
   group.add(shellMesh, roofMesh);
   const interiorGroup = new THREE.Group();
-  const fMesh = new THREE.Mesh(mergeColoredParts(furn), interiorMat); fMesh.userData.disposeGeo = true;
+  const pMesh = new THREE.Mesh(mergeColoredParts(panes), paneMaterial()); pMesh.userData.disposeGeo = true; group.add(pMesh); // seen from the street too
   const gMesh = new THREE.Mesh(mergeColoredParts(glow), glowMat); gMesh.userData.disposeGeo = true;
-  interiorGroup.add(fMesh, gMesh);
+  interiorGroup.add(gMesh);
   group.add(interiorGroup);
 
   const meta = {
     type: "tower", wx, wz, baseY, h: H, floors, floorH: FH, floor0: TOP0,
     minX: wx - hw, maxX: wx + hw, minZ: wz - hd, maxZ: wz + hd,
     roofMesh, interiorMesh: interiorGroup,
+    // the windows are opaque, so a storey is furnished only when somebody comes near it (one per frame at most)
+    furnish(px, py, pz) {
+      const by = Math.max(Math.abs(px - wx) - hw, Math.abs(pz - wz) - hd) < 9; let made = false;
+      for (let k = 0; k < floors; k++) {
+        const on = by && Math.abs(py - baseY - fy(k)) < FH * 1.15, f = F[k];
+        if (on && !f.mesh && !made) { made = true; const g = f.build(); if (g) { f.mesh = FurnList.mesh(g); f.mesh.userData.disposeGeo = true; interiorGroup.add(f.mesh); f.mesh.updateWorldMatrix(true, false); f.mesh.matrixAutoUpdate = false; // chunks are static: nobody else would place it
+          } }
+        if (f.mesh) f.mesh.visible = on;
+      }
+    },
   };
   return { group, colliders, activitySpots, walls, decks, meta };
 };

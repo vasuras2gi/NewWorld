@@ -8,11 +8,11 @@ import { GFX, chainCompile } from '../engine/GfxShared';
 
 // name: [roughness, metalness, code]; code 0 paint / metal, 1 wood, 2 light, 3 cloth, 4 stone, 5 plastic / rubber
 const MAT = { steel: [0.38, 0.9, 0], paint: [0.42, 0.25, 0], iron: [0.55, 0.6, 0], wood: [0.72, 0, 1], glow: [0.6, 0, 2], cloth: [0.92, 0, 3], stone: [0.9, 0, 4], plastic: [0.45, 0, 5], rubber: [0.85, 0, 5], glass: [0.06, 0.2, 5], food: [0.6, 0, 5], card: [0.9, 0, 3] };
-const TINT = -1; // colour comes from the instance
+export const TINT = -1; // colour comes from the instance
 const rng = (s) => () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
 const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _c = new THREE.Color(), _o = new THREE.Vector3(1, 1, 1);
 
-class PropKit {
+export class PropKit {
   constructor(lod) { this.lod = lod; this.P = []; this.N = []; this.C = []; this.U = []; this.A = []; this.r = rng(77); }
   put(geo, mat, color, x, y, z, o = {}) {
     if (this.lod && o.fine) return this;
@@ -71,7 +71,7 @@ const heap = (k, mat, col, w, d, h, size, n, seed) => { // round goods piled up
 };
 
 /** Hand-painted lettering in the manner of a Hindi signboard: a headline with letters hanging from it (read from -z). */
-const lettering = (k, mat, col, x0, y, z, w, h, seed) => {
+export const lettering = (k, mat, col, x0, y, z, w, h, seed) => {
   if (k.lod) { k.box(mat, col, -x0 - w / 2, y - h * 0.45, z, w, h * 0.5, 0.004); return; }
   const R = rng(seed), b = (x, yy, ww, hh, rz = 0) => k.box(mat, col, -x, yy, z, ww, hh, 0.004, { rz: -rz }); let x = x0;
   while (x < x0 + w - h) {
@@ -80,7 +80,7 @@ const lettering = (k, mat, col, x0, y, z, w, h, seed) => {
     x += W + h * 0.45;
   }
 };
-const packets = (k, w, y, z, seed, h = 0.2) => { const R = rng(seed), c = [0xa8281f, 0x23508c, 0xc79a2a, 0x2f6b3f, 0xd9d0bd, 0x6a3a70, 0xb8691d]; for (let x = -w / 2 + 0.07; x < w / 2 - 0.05;) { const q = 0.07 + R() * 0.08, hh = h * (0.6 + R() * 0.4); k.box('card', c[Math.floor(R() * 7)], x + q / 2, y + hh / 2, z, q, hh, 0.1, { fine: true, c: 0.002 }); x += q + 0.012; } };
+export const packets = (k, w, y, z, seed, h = 0.2) => { const R = rng(seed), c = [0xa8281f, 0x23508c, 0xc79a2a, 0x2f6b3f, 0xd9d0bd, 0x6a3a70, 0xb8691d]; for (let x = -w / 2 + 0.07; x < w / 2 - 0.05;) { const q = 0.07 + R() * 0.08, hh = h * (0.6 + R() * 0.4); k.box('card', c[Math.floor(R() * 7)], x + q / 2, y + hh / 2, z, q, hh, 0.1, { fine: true, c: 0.002 }); x += q + 0.012; } };
 
 // ---------------------------------------------------------------- the models: { size: [w, h, d] it is made at, far: drawn up to, f(kit) }, y = 0 at its foot
 export const PROPS = {
@@ -270,9 +270,9 @@ function graft(k, g, x, y, z) { const P = g.attributes.position.array; for (let 
 
 export function buildProp(kind, lod = 0) { const k = new PropKit(lod); PROPS[kind].f(k); if (PROPS[kind].lift) for (let i = 1; i < k.P.length; i += 3) k.P[i] += PROPS[kind].lift; return k.build(); }
 
-export function propMaterial() {
+export function propMaterial(wear = 1) { // wear 0: indoors, no chipped paint or rust
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0 });
-  return chainCompile(m, 'props1', (sh) => {
+  return chainCompile(m, 'props1' + wear, (sh) => {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aM; varying vec4 vPM; varying vec2 vPU; varying vec3 vPL, vPW;')
       .replace('#include <color_vertex>', '#include <color_vertex>\nfloat pc = floor(aM.w * 25.5 + 0.5); vPM = vec4(aM.xyz, floor(pc * 0.5)); if (mod(pc, 2.0) < 0.5) vColor.rgb = color;')
@@ -296,7 +296,7 @@ export function propMaterial() {
           } else if (pk == 4) { diffuseColor.rgb *= (0.70 + 0.42 * big) * (0.84 + 0.30 * mid) * (1.0 - 0.18 * smoothstep(0.6, 0.85, fin) * pF); pH = (mid * 0.010 + fin * 0.0022) * pF;
           } else if (pk == 5) { diffuseColor.rgb *= 0.90 + 0.18 * mid; pR = (big - 0.5) * 0.25;
           } else { // paint over metal: chips on the edges, a little rust under them
-            float chip = clamp(vPM.z * smoothstep(0.42, 0.68, mid * 0.6 + fin * 0.45) + smoothstep(0.80, 0.86, big * 0.55 + mid * 0.45), 0.0, 1.0) * (0.35 + 0.65 * pF);
+            float chip = clamp(vPM.z * smoothstep(0.42, 0.68, mid * 0.6 + fin * 0.45) + smoothstep(0.80, 0.86, big * 0.55 + mid * 0.45), 0.0, 1.0) * (0.35 + 0.65 * pF) * ${wear.toFixed(2)};
             diffuseColor.rgb *= 0.88 + 0.2 * big; diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.30, 0.28, 0.26), vec3(0.20, 0.09, 0.04), smoothstep(0.35, 0.6, fin)), chip * 0.75); pR = chip * 0.25 + (big - 0.5) * 0.2; pMe = mix(pMe, 0.35, chip);
           }
           // dust and splashes near the ground, dirt in streaks
