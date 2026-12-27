@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getTerrainHeight } from '../world/Terrain';
 import { createEmptyPose } from '../animation/AnimationController';
 import { BloodFX } from '../entities/BloodFX';
+import { Piece } from '../engine/HumanBatch';
 
 // Real walkable surface (roads, kerbs, footpaths, bridges, plazas), not just the raw terrain under them.
 // Bodies used to sink into raised pavements and drop straight through flyovers because only terrain was tested.
@@ -9,6 +10,21 @@ const groundY = (x, z, refY) => {
   const f = typeof window !== 'undefined' ? window.__SURFACE_HEIGHT__ : null;
   return f ? f(x, z, refY) : getTerrainHeight(x, z);
 };
+
+// a lump of flesh: noisy, flattened, colour varied per vertex
+function lump(r, flat, seed) {
+  const g = new THREE.IcosahedronGeometry(r, 3), P = g.attributes.position, C = new Float32Array(P.count * 3);
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i) / r, y = P.getY(i) / r, z = P.getZ(i) / r;
+    const n = Math.sin(x * 5.1 + seed) * Math.sin(y * 6.3 + seed * 2) * Math.sin(z * 5.7) * 0.5 + Math.sin(x * 13 + z * 11) * Math.sin(y * 12 + x * 9) * 0.22;
+    const k = r * (1 + n * 0.32), c = 0.75 + n * 0.9;
+    P.setXYZ(i, x * k, y * k * flat, z * k);
+    C[i * 3] = Math.max(0.25, c); C[i * 3 + 1] = Math.max(0.2, c * 0.9 + n * 0.8); C[i * 3 + 2] = Math.max(0.2, c * 0.8 + n * 0.5);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(C, 3));
+  g.computeVertexNormals();
+  return g;
+}
 
 // Skeleton Node Indices:
 // 0: pelvis, 1: chest, 2: head
@@ -145,9 +161,9 @@ export class RagdollSystem {
       // chestBox: new THREE.BoxGeometry(0.42, 0.42, 0.24),
       hand: new THREE.SphereGeometry(0.055, 6, 6),
       shoe: new THREE.BoxGeometry(0.13, 0.09, 0.22),
-      stumpMeat: new THREE.SphereGeometry(0.082, 6, 6),
-      boneShaft: new THREE.CylinderGeometry(0.026, 0.030, 0.16, 6),
-      boneShard: new THREE.ConeGeometry(0.025, 0.15, 5),
+      stumpMeat: lump(0.056, 0.55, 3),
+      boneShaft: new THREE.CylinderGeometry(0.013, 0.015, 0.05, 8),
+      boneShard: new THREE.ConeGeometry(0.012, 0.075, 6),
       intestine: new THREE.CylinderGeometry(0.036, 0.032, 1, 6),
       vein: new THREE.CylinderGeometry(0.014, 0.011, 1, 5),
       organLump: new THREE.DodecahedronGeometry(0.062, 0),
@@ -160,61 +176,40 @@ export class RagdollSystem {
       visorDark: new THREE.MeshStandardMaterial({ color: 0x0b0f17, roughness: 0.25, metalness: 0.4 }),
       gold: new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3, metalness: 0.8 }),
       glasses: new THREE.MeshStandardMaterial({ color: 0x0b0f17, roughness: 0.15, metalness: 0.7 }),
-      meat: new THREE.MeshStandardMaterial({ color: 0x7f1111, roughness: 0.35, metalness: 0.08 }),
-      bone: new THREE.MeshStandardMaterial({ color: 0xf4efe6, roughness: 0.42 }),
+      meat: new THREE.MeshStandardMaterial({ color: 0x4d0b0a, roughness: 0.32, vertexColors: true }),
+      bone: new THREE.MeshStandardMaterial({ color: 0xcdbb9c, roughness: 0.5 }),
       intestine: new THREE.MeshStandardMaterial({ color: 0xc24a5e, roughness: 0.24, metalness: 0.12 }),
       vein: new THREE.MeshStandardMaterial({ color: 0x990a14, roughness: 0.22, metalness: 0.18 }),
       organ: new THREE.MeshStandardMaterial({ color: 0x6b0f1a, roughness: 0.28 }),
     };
   }
 
+  // a wet pool: irregular edge from layered noise, thick and nearly black in the middle, a few drops around it
   createSplatterTexture() {
-    const c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 128;
-    const ctx = c.getContext('2d');
-    const cx = 64;
-    const cy = 64;
-
-    // Irregular jagged central blood puddle (NO perfect circle!)
-    ctx.fillStyle = '#4e0303';
-    ctx.beginPath();
-    const pts = 26;
-    for (let i = 0; i <= pts; i++) {
-      const a = (i / pts) * Math.PI * 2;
-      const r = 20 + Math.sin(a * 3.0) * 6 + Math.cos(a * 5.0 + 1.2) * 5 + (i % 2 === 0 ? 4 : -3);
-      const px = cx + Math.cos(a) * r;
-      const py = cy + Math.sin(a) * r;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
+    const N = 256, c = document.createElement('canvas');
+    c.width = c.height = N;
+    const ctx = c.getContext('2d'), img = ctx.createImageData(N, N), D = img.data;
+    const h = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+    const noise = (x, y) => {
+      const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g);
+      return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v;
+    };
+    const st = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const drops = [];
+    for (let i = 0; i < 26; i++) { const a = h(i, 3) * 6.283, d = 0.60 + h(i, 5) * 0.34; drops.push([Math.cos(a) * d, Math.sin(a) * d, 0.010 + h(i, 9) * h(i, 11) * 0.045]); }
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const p = (x / N) * 2 - 1, q = (y / N) * 2 - 1;
+      const n = noise(p * 2.6 + 9, q * 2.6 + 4) * 0.55 + noise(p * 6 + 2, q * 6 + 7) * 0.28 + noise(p * 15, q * 15) * 0.17;
+      const d = Math.hypot(p, q) + (n - 0.5) * 0.75;
+      let a = st(0.62, 0.575, d), t = st(0.62, 0.22, d); // coverage, thickness
+      for (const [u, v, r] of drops) { const e = Math.hypot(p - u, q - v) + (n - 0.5) * r * 0.8; const k = st(r, r * 0.75, e); if (k > a) { a = k; t = 0.35; } }
+      const o = (y * N + x) * 4, m = 0.85 + n * 0.3;
+      D[o] = (104 - 62 * t) * m; D[o + 1] = (7 - 5 * t) * m; D[o + 2] = (6 - 4 * t) * m; D[o + 3] = a * 255;
     }
-    ctx.closePath();
-    ctx.fill();
-
-    // Darker coagulated center
-    ctx.fillStyle = '#2d0101';
-    ctx.beginPath();
-    ctx.arc(cx - 2, cy + 2, 13, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 18 Radial arterial splash streaks & scattered micro-droplets!
-    ctx.fillStyle = '#5c0404';
-    for (let i = 0; i < 18; i++) {
-      const a = (i / 18) * Math.PI * 2 + (i % 3) * 0.14;
-      const dist = 26 + ((i * 19) % 28);
-      const len = 6 + ((i * 11) % 14);
-      const w = 1.6 + (i % 3) * 1.1;
-      ctx.save();
-      ctx.translate(cx + Math.cos(a) * dist, cy + Math.sin(a) * dist);
-      ctx.rotate(a);
-      ctx.beginPath();
-      ctx.ellipse(0, 0, len * 0.5, w, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
+    ctx.putImageData(img, 0, 0);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
     return tex;
   }
 
@@ -228,11 +223,11 @@ export class RagdollSystem {
       poolGeo,
       new THREE.MeshStandardMaterial({
         map: this.splatterTex,
-        roughness: 0.16,
-        metalness: 0.22,
+        roughness: 0.14,
+        metalness: 0,
         transparent: true,
-        alphaTest: 0.08,
-        opacity: 0.92,
+        alphaTest: 0.04,
+        opacity: 0.96,
         depthWrite: false,
       }),
       this.maxPools
@@ -247,8 +242,8 @@ export class RagdollSystem {
 
     this.maxDrops = 220;
     this.dropIdx = 0;
-    const dropGeo = new THREE.ConeGeometry(0.022, 0.13, 4);
-    dropGeo.rotateX(Math.PI / 2);
+    const dropGeo = new THREE.IcosahedronGeometry(0.013, 1); // a drop, stretched along its flight
+    dropGeo.scale(1, 1, 3.4);
     this.dropMesh = new THREE.InstancedMesh(
       dropGeo,
       new THREE.MeshBasicMaterial({ color: 0xffffff }),
@@ -306,13 +301,7 @@ export class RagdollSystem {
       d.scale = isBrain ? 1.35 : isBone ? 1.18 : isChunk ? 1.35 : 0.7 + Math.random() * 0.55;
       d.isChunk = isChunk || isBone || isBrain;
 
-      const hex = isBone
-        ? 0xf5efe6
-        : isBrain
-          ? (i % 4 === 2 ? 0xd9929c : 0xc97b88)
-          : isChunk
-            ? 0x7f0e0e
-            : 0xb91c1c;
+      const hex = isBrain ? 0x6b2020 : isBone ? 0x5a1512 : isChunk ? 0x4a0a0a : i % 2 ? 0x5e0606 : 0x780a08;
       this.color.setHex(hex);
       this.dropMesh.setColorAt(idx, this.color);
     }
@@ -323,14 +312,14 @@ export class RagdollSystem {
     const g = new THREE.Group();
     const meat = new THREE.Mesh(this.geos.stumpMeat, this.mats.meat);
     const bone = new THREE.Mesh(this.geos.boneShaft, this.mats.bone);
-    bone.position.y = 0.08;
+    bone.position.y = 0.022;
     const v1 = new THREE.Mesh(this.geos.vein, this.mats.vein);
-    v1.position.set(0.035, 0.06, 0.02);
-    v1.scale.set(1, 0.14, 1);
+    v1.position.set(0.026, 0.028, 0.012);
+    v1.scale.set(0.45, 0.05, 0.45);
     v1.rotation.z = -0.35;
     const v2 = new THREE.Mesh(this.geos.vein, this.mats.vein);
-    v2.position.set(-0.032, 0.05, -0.02);
-    v2.scale.set(1, 0.12, 1);
+    v2.position.set(-0.022, 0.026, -0.014);
+    v2.scale.set(0.4, 0.045, 0.4);
     v2.rotation.z = 0.4;
     g.add(meat, bone, v1, v2);
     g.visible = false;
@@ -1347,8 +1336,52 @@ export class RagdollSystem {
       r.lFootMesh.visible = !!sv.lLeg;
       r.rFootMesh.visible = !!sv.rLeg;
       const lm = r.limbMeshes;
+      const H = (r.drive ? r.drive.rig : r.owner?.rig)?.human;
+      if (H) { this._tornParts(r, H, sv); return; }
       const side = { lUpperArm: sv.lArm, lForearm: sv.lArm, rUpperArm: sv.rArm, rForearm: sv.rArm, lThigh: sv.lLeg, lShin: sv.lLeg, rThigh: sv.rLeg, rShin: sv.rLeg, neck: false };
       for (const k in lm) if (lm[k].visible && !side[k]) lm[k].visible = false;
+    }
+  }
+
+  // A realistic body lost a limb: the piece on the ground is that same limb, in the same sleeve
+  _tornParts(r, H, sv) {
+    r.headMesh.visible = r.lHandMesh.visible = r.rHandMesh.visible = r.lFootMesh.visible = r.rFootMesh.visible = false;
+    r.ribcageMesh.visible = r.organLump.visible = false;
+    for (const k in r.limbMeshes) r.limbMeshes[k].visible = false;
+    H.dead = true;
+    if (r.pieceOwner !== H) {
+      for (const k in r.pieces || {}) r.pieces[k].node.removeFromParent();
+      r.pieces = {};
+      r.pieceOwner = H;
+      r.soaked = {};
+    }
+    const N = r.nodes, dy = r.group.position.y;
+    for (const zone of ['head', 'lArm', 'rArm', 'lLeg', 'rLeg']) {
+      const on = zone === 'head' ? sv.head && !r.headCrushed : sv[zone];
+      let p = r.pieces[zone];
+      if (!on) { if (p) p.node.visible = false; continue; }
+      if (!p) { p = r.pieces[zone] = new Piece(H, zone); r.group.add(p.node); }
+      p.node.visible = true;
+      p.size = H.scale;
+      if (!r.soaked[zone]) { // both ends of the cut are soaked in blood
+        r.soaked[zone] = true;
+        const g = H.rig, s = zone[0] === 'l' ? -1 : 1;
+        if (zone === 'head') H.wound(g.spine, this._v1.set(0, 0.44, -0.04), 0.11);
+        else if (zone.endsWith('Arm')) H.wound(g.spine, this._v1.set(s * 0.17, 0.38, 0), 0.13);
+        else H.wound(g.pelvis, this._v1.set(s * 0.10, -0.06, -0.04), 0.14);
+      }
+      if (zone === 'head') {
+        const a = N[2], q = r.headMesh.quaternion, u = this._v1.set(0, 1, 0).applyQuaternion(q), b = this._v2.set(0, 0, 1).applyQuaternion(q);
+        p.p[0] = a.x - u.x * 0.13; p.p[1] = a.y - u.y * 0.13 + dy; p.p[2] = a.z - u.z * 0.13;
+        p.p[3] = a.x + u.x * 0.1; p.p[4] = a.y + u.y * 0.1 + dy; p.p[5] = a.z + u.z * 0.1;
+        p.z[0] = b.x; p.z[1] = b.y; p.z[2] = b.z;
+        continue;
+      }
+      const i = zone === 'lArm' ? 3 : zone === 'rArm' ? 6 : zone === 'lLeg' ? 9 : 12;
+      for (let k = 0; k < 3; k++) { const n = N[i + k]; p.p[k * 3] = n.x; p.p[k * 3 + 1] = n.y + dy; p.p[k * 3 + 2] = n.z; }
+      // the knee / elbow points to the outside of the bend
+      const m = p.p, x = (m[0] + m[6]) / 2 - m[3], y = (m[1] + m[7]) / 2 - m[4], z = (m[2] + m[8]) / 2 - m[5], f = zone.endsWith('Leg') ? 1 : -1;
+      if (x * x + y * y + z * z > 1e-4) { p.z[0] = x * f; p.z[1] = y * f; p.z[2] = z * f; } else { p.z[0] = 0; p.z[1] = -1; p.z[2] = 0; }
     }
   }
 
@@ -1400,6 +1433,7 @@ export class RagdollSystem {
       if (rig.rightArm) rig.rightArm.visible = true;
       if (rig.leftLeg) rig.leftLeg.visible = true;
       if (rig.rightLeg) rig.rightLeg.visible = true;
+      if (rig.human) rig.human.dead = false;
       BloodFX.clear(rig);
     }
     if (d.mesh) d.mesh.visible = false;

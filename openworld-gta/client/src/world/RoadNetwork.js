@@ -6,6 +6,8 @@ import { resolveLandmarks } from './Landmarks';
 import { finishDeadEnds } from './DeadEnds';
 import { TextureFactory } from './TextureFactory';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { FAR_LAYER } from '../engine/ShaderPatch.js';
+import { applySurface } from './SurfaceShading';
 
 function createAsphaltTexture(variant = 'avenue') {
   const isWide = variant === 'highway';
@@ -436,24 +438,38 @@ export class RoadNetwork {
       toneMapped: false,
     });
 
+    for (const m of [this.highwayMat, this.avenueMat]) applySurface(m, 'road');
+    applySurface(this.sidewalkMat, 'pave');
+    applySurface(this.plazaMat, 'pave');
+    this.plazaMat.color.setHex(0x4a4a48);
+    applySurface(this.structMat, 'concrete');
+    this.structMat.metalness = 0.02;
+    this.structMat.roughness = 0.88;
+
     this.buildMultiLevelPlannedCity();
     this.buildSampleGrid();
 
-    const structMesh = mergeFlatParts(this.structParts, this.structMat);
-    if (structMesh) {
-      structMesh.castShadow = true;
-      structMesh.receiveShadow = true;
-      this.group.add(structMesh);
-    }
-    const glowMesh = mergeFlatParts(this.glowParts, this.glowMat);
-    if (glowMesh) {
-      this.group.add(glowMesh);
-    }
-    const puddleMesh = mergeFlatParts(this.puddleParts, this.puddleMat);
-    if (puddleMesh) {
-      puddleMesh.renderOrder = 2;
-      this.group.add(puddleMesh);
-    }
+    // one mesh per 160 m tile: a single world-sized mesh is never frustum-culled (it was ~half a million triangles in
+    // every pass, for a view that shows a tenth of them)
+    const tiled = (parts, mat, setup) => {
+      const tiles = new Map();
+      for (const p of parts) {
+        const k = `${Math.floor(p.pos[0] / 160)},${Math.floor(p.pos[2] / 160)}`;
+        let a = tiles.get(k);
+        if (!a) tiles.set(k, (a = []));
+        a.push(p);
+      }
+      for (const a of tiles.values()) {
+        const m = mergeFlatParts(a, mat);
+        if (!m) continue;
+        m.userData.noMerge = true;
+        setup?.(m);
+        this.group.add(m);
+      }
+    };
+    tiled(this.structParts, this.structMat, (m) => { m.castShadow = true; m.receiveShadow = true; });
+    tiled(this.glowParts, this.glowMat);
+    tiled(this.puddleParts, this.puddleMat, (m) => { m.renderOrder = 2; });
 
     // roadside lamp posts + power lines: one instanced mesh per 360 m tile (frustum-culled) so each pole can break
     this._buildUtilityMeshes();
@@ -1435,7 +1451,7 @@ export class RoadNetwork {
       merged += b.items.length;
     }
     for (const o of [...this.group.children]) this.group.remove(o);
-    for (const o of keep) this.group.add(o);
+    for (const o of keep) { this.group.add(o); if (o.isMesh && o.castShadow) o.layers.enable(FAR_LAYER); }
     this._mergedCount = merged;
   }
 

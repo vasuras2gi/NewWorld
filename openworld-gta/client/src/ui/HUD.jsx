@@ -244,7 +244,7 @@ export default function HUD() {
       {/* Top-Right Wanted Stars / Crime Heat */}
       {!studioOpen && (
         <div className="hud-wanted" style={{
-          position: "fixed", top: 16, right: 24, textAlign: "right",
+          position: "fixed", top: 52, right: 16, textAlign: "right",
           pointerEvents: "none", userSelect: "none",
         }}>
           {wantedLevel > 0 ? (

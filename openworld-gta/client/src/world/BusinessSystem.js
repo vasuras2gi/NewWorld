@@ -74,19 +74,19 @@ export class BusinessSystem {
     this.rob = null;
     this.cool = {}; // robbery cooldowns
     this.mats = {};
-    const beamGeo = new THREE.CylinderGeometry(0.55, 0.55, 16, 10, 1, true);
+    const beamGeo = new THREE.CylinderGeometry(0.10, 0.10, 16, 8, 1, true);
     const ringGeo = new THREE.RingGeometry(1.4, 1.9, 28);
     ringGeo.rotateX(-Math.PI / 2);
     for (const m of this.markers) {
       const k = KIND[m.kind];
-      const mat = new THREE.MeshBasicMaterial({ color: k.color, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+      const mat = new THREE.MeshBasicMaterial({ color: k.color, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
       m.mat = mat;
       const beam = new THREE.Mesh(beamGeo, mat);
       beam.position.set(m.x, m.y + 8, m.z);
-      const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: k.color, transparent: true, opacity: 0.9, toneMapped: false, side: THREE.DoubleSide }));
+      const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: k.color, transparent: true, opacity: 0.4, toneMapped: false, side: THREE.DoubleSide }));
       ring.position.set(m.x, m.y + 0.2, m.z);
       const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeLabel(m.name, k.label, '#' + k.color.toString(16).padStart(6, '0')), transparent: true, depthWrite: false }));
-      sprite.scale.set(7, 1.75, 1);
+      sprite.scale.set(4.2, 1.05, 1);
       sprite.position.set(m.x, m.y + 5.2, m.z);
       m.group = new THREE.Group();
       m.group.add(beam, ring, sprite);

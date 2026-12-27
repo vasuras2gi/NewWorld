@@ -379,6 +379,11 @@ export const BloodFX = {
     const m = new THREE.Mesh(woundPlane || (woundPlane = new THREE.PlaneGeometry(1, 1)), mats[kind]);
     m.scale.set(size, size, 1);
     const lp = best.worldToLocal(worldPoint.clone());
+    if (rig.human) { // real bodies soak the blood into their skin and clothes (character shader)
+      rig.human.wound(best, lp, Math.min(0.105, 0.045 + amount * 0.0011));
+      list.push(m);
+      return;
+    }
     m.position.copy(lp);
     // face the shooter: plane normal = direction back toward where the bullet came from
     const n = new THREE.Vector3(-(shotDir?.x || 0), -(shotDir?.y || 0), -(shotDir?.z || 1));
@@ -411,6 +416,7 @@ export const BloodFX = {
   clear(rig) {
     const list = rig?._wounds;
     if (!list || !list.length) return;
+    rig.human?.clearWounds();
     for (const m of list) m.parent?.remove(m);
     list.length = 0;
   },

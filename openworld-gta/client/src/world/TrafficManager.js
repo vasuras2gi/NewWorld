@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { VehicleFactory, VEHICLE_SPECS } from '../entities/VehicleFactory';
 import { getTerrainHeight, ROAD_CONFIG } from './Terrain';
+import { setPartHidden } from '../engine/RigidBatcher';
 
 const CAR_SHAPE = { r: 1.05, o: [1.3, 0, -1.3] };
 const TRUCK_SHAPE = { r: 1.25, o: [2.6, 1.0, -1.0, -2.6] };
@@ -575,7 +576,7 @@ export class TrafficManager {
     const cut = lvl === 0 ? 0 : lvl === 1 ? 80 : 200;
     for (const p of c._lodParts) {
       const hide = p.tris < cut;
-      if (hide) p.o.layers.set(1); else p.o.layers.set(0);
+      setPartHidden(p.o, hide);
       p.o.castShadow = lvl === 0 && p.cast;
     }
   }

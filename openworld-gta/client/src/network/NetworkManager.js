@@ -204,7 +204,7 @@ export class NetworkManager {
     const rig = CharacterFactory.createHumanoid({
       role: 'npc', gender: 'male', job: 'citizen',
       shirtColor: tag ? tagColor(tag) : 0x64748b, pantsColor: 0x1f2937,
-      skinColor: SKIN[h % SKIN.length], hairColor: HAIR[(h >> 3) % HAIR.length],
+      skinColor: SKIN[h % SKIN.length], hairColor: HAIR[(h >> 3) % HAIR.length], batch: false,
     });
     const foot = new THREE.Group();
     foot.add(rig.group);
@@ -330,7 +330,7 @@ export class NetworkManager {
       g.rotation.y += dr * k;
       if (a.inCar && !a.carBuilt) {
         a.carBuilt = true;
-        const model = VehicleFactory.createVehicle('sports', tagColor(a.tag), { sharedLights: true });
+        const model = VehicleFactory.createVehicle('sports', tagColor(a.tag), { sharedLights: true, batch: false });
         model.traverse((o) => { if (o.isMesh) o.castShadow = true; });
         a.car.add(model);
       }

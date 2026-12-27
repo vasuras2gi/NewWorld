@@ -19,20 +19,22 @@ export const GFX = {
   // Tuned against the old defaults (sun 1, hemi 1, env 1, exposure 1.14, sat 1.18, contrast 0.22, bloom 0.52):
   // less flat ambient + stronger sun = real shadows and depth; richer grade; haze / fog only at distance.
   look: {
-    sun: 1.4, // direct sun multiplier (day)
-    hemi: 0.55, // sky/ground ambient multiplier (day)
-    env: 0.45, // image-based ambient multiplier (day)
+    sun: 1.75, // direct sun multiplier (day)
+    hemi: 0.6, // sky/ground ambient multiplier (day)
+    env: 0.5, // image-based ambient multiplier (day)
     exposure: 1.0,
-    sat: 1.3,
-    contrast: 0.36,
-    bloom: 0.28,
-    haze: 0.55, // aerial perspective multiplier
+    sat: 0.96,
+    contrast: 0.2,
+    bloom: 0.10,
+    haze: 0.7, // aerial perspective multiplier
     fog: 0.5, // volumetric fog density multiplier
     fogStart: 25, // metres of clear air before the volumetric fog starts
-    ao: 1.0,
-    warm: 0.35, // cinematic split-tone: warm highlights / teal shadows
-    gamma: 1.08, // mid-tone density (>1 = richer, deeper mids)
-    glare: 0.45, // veiling glare around the sun
+    hazeGrey: 0.6, // 0..1 how far distance haze is pulled from sky blue toward grey
+    sharp: 0.45,
+    ao: 0.75,
+    warm: 0.5, // cinematic split-tone: warm highlights / teal shadows
+    gamma: 1.0, // mid-tone density (>1 = richer, deeper mids)
+    glare: 0.4, // veiling glare around the sun
     shafts: 0.4, // bloom-buffer sun shafts (the depth-based god rays are separate)
   },
   u: {

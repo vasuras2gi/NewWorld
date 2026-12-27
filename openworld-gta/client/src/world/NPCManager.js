@@ -11,6 +11,7 @@ import { findPerch, perchHolds } from "./Perch";
 import { FIGHT_STYLES, NPC_STYLES } from "../animation/FightStyles";
 import { animLibrary } from "../animation/AnimationClips";
 import { probeVault, startVault, stepVault } from "./Vault";
+import { setPartHidden } from "../engine/RigidBatcher";
 
 const ENEMY_MELEE_MOVES = [
   "punch_jab",
@@ -1643,6 +1644,7 @@ export class NPCManager {
     if (rig.rightArm) rig.rightArm.visible = true;
     if (rig.leftLeg) rig.leftLeg.visible = true;
     if (rig.rightLeg) rig.rightLeg.visible = true;
+    if (rig.human) rig.human.dead = false;
     const r = n.corpse;
     if (r && r.owner === n) { r.owner = null; r.group.position.y = 0; this.ragdollSystem.release(r); }
     n.corpse = null;
@@ -2185,7 +2187,7 @@ export class NPCManager {
             });
           }
           const cut = lod === 0 ? 0 : lod === 1 ? 41 : 131;
-          for (const p of n._lodParts) p.o.layers.set(p.tris < cut ? 1 : 0);
+          for (const p of n._lodParts) setPartHidden(p.o, p.tris < cut);
           n._lod = lod;
         }
       }

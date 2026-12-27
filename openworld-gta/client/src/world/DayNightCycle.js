@@ -164,12 +164,9 @@ export class DayNightCycle {
 
     this.car.setHeadlights(lampFactor > 0.32);
 
-    const lampsOn = lampFactor > 0.05;
+    // The lamps stay "visible" all day: a changing light count would need a second copy of every shader in the game.
+    // A lamp with intensity 0 costs one uniform branch per draw (see ShaderPatch).
     const cap = this.lightCap ?? this.streetLights.length;
-    for (let i = 0; i < this.streetLights.length; i++) {
-      const vis = lampsOn; // all-or-none: a stable point-light count = no shader recompiles (cap is applied via intensity)
-      if (this.streetLights[i].visible !== vis) this.streetLights[i].visible = vis; // off by day: shaders drop the point-light loop
-    }
     if (lampFactor > 0.05) {
       const nearest = this.chunkManager.getNearestStreetlights(playerX, playerZ, this.streetLights.length);
       const intensity = lampFactor * 150; // warm pools of light on the street

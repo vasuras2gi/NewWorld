@@ -3,6 +3,9 @@ import { BusinessSystem } from "../world/BusinessSystem";
 import { GangSystem } from "../world/GangSystem";
 import { executeMonster, canExecute } from "../world/MonsterBrain";
 import * as THREE from "three";
+import { FarShadow } from "./ShaderPatch.js"; // must come before anything that compiles a material
+import { RigidBatcher, updateSceneMatrices } from "./RigidBatcher";
+import { HumanBatch } from "./HumanBatch";
 import { BloodFX } from "../entities/BloodFX";
 import { BulletHoles } from "../entities/BulletHoles";
 import { useGameStore } from "../entities/store/useGameStore";
@@ -95,6 +98,14 @@ export class GameEngine {
     if (this.isTouch) this.setQuality(1);
     this.initRearviewMirror();
 
+    // every NPC / officer / driver body in one draw call, and all pooled cars' wheels in another
+    this.scene.matrixWorldAutoUpdate = false; // see updateSceneMatrices() in the loop
+    CharacterFactory.initAssets();
+    VehicleFactory.initAssets();
+    if (CharacterFactory.humanData) this.humans = CharacterFactory.humans = new HumanBatch(this.scene, CharacterFactory.humanData);
+    else this.bodyBatch = CharacterFactory.batch = new RigidBatcher(this.scene, CharacterFactory.bodyMat, { instances: 2600, vertices: 800000, indices: 1700000, name: "bodyBatch" });
+    this.wheelBatch = VehicleFactory.wheelBatch = new RigidBatcher(this.scene, VehicleFactory.mats.wheel, { instances: 500, vertices: 60000, name: "wheelBatch" });
+
     this.input = new InputManager();
     this.chunkManager = new ChunkManager(this.scene);
     this.metro = new MetroTrains(this.scene, this.chunkManager.roadNetwork);
@@ -104,6 +115,7 @@ export class GameEngine {
     this.player.onReloadSound = (n, id) => this.audio?.reloadSfx?.(n, id);
     this.fpView = new FPViewModel(this.scene);
     this.player.fpView = this.fpView;
+    this.fpView.setOwner(this.player.rig.human);
 
     this.studioCallbacks = { onPoseDrag: null, onSelectPart: null };
     this.studioGizmo = new StudioGizmo(
@@ -120,6 +132,7 @@ export class GameEngine {
       shirtColor: 0xd9383a,
       pantsColor: 0x1e293b,
       skinColor: 0xe0ac82,
+      batch: false,
     });
     this.dummyRig.group.visible = false;
     this.scene.add(this.dummyRig.group);
@@ -2741,7 +2754,7 @@ export class GameEngine {
     this.quality = 2;
     this.isTouch = typeof window !== "undefined" && (new URLSearchParams(window.location.search).has("touch") || ((navigator.maxTouchPoints || 0) > 0 && window.matchMedia("(pointer: coarse)").matches));
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isTouch,
+      antialias: false, // edges are handled by PostFX; an MSAA backbuffer only made its fullscreen passes slower
       powerPreference: "high-performance",
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.35));
@@ -2769,6 +2782,7 @@ export class GameEngine {
     window.__SETQUALITY__ = (q, manual = false) => { if (manual) this._qManual = true; this.setQuality(q); };
     window.__GFX__ = GFX; // A/B switches: __GFX__.flags.reflection = false ...
     if (this.isTouch) this.setQuality(1); // phones start in the light preset
+    else this._applyRatio();
   }
 
   // 0 = lite (phones / tunnel), 1 = medium, 2 = full
@@ -2780,10 +2794,8 @@ export class GameEngine {
     GFX.setQuality(q);
     this._lowT = 0;
     this._highT = 0;
-    this._drs = 1;
-    const dpr = window.devicePixelRatio || 1;
-    this.renderer.setPixelRatio(q === 0 ? Math.min(dpr, 0.85) : q === 1 ? Math.min(dpr, 1) : Math.min(dpr, 1.35));
-    if (!auto) this.usePostFX = q >= 2; // bloom / grading passes only on HIGH (or desktop)
+    this._drs = q >= 2 && !this.isTouch ? 0.9 : 1; // HIGH starts a notch below native and climbs when the GPU has room
+    if (!auto) this.usePostFX = q >= 2 || !this.isTouch; // phones on MED / LITE draw straight to the screen
     if (this.scene?.fog) {
       this.scene.fog.near = q === 0 ? 45 : 90;
       this.scene.fog.far = q === 0 ? 135 : 320;
@@ -2798,6 +2810,10 @@ export class GameEngine {
     }
     // fewer per-pixel lights on lighter presets (every light costs on every lit pixel)
     if (this.dayNight) this.dayNight.lightCap = q >= 2 ? 4 : 2;
+    if (this.humans) {
+      this.humans.lodBias = q >= 2 ? 1 : q === 1 ? 1.4 : 2.2; // people switch to their lighter models earlier
+      this.humans.uniforms.uHDetail.value = q ? 1 : 0;
+    }
     if (this.renderer.shadowMap) this.renderer.shadowMap.type = THREE.PCFShadowMap;
     if (this.sunLight) {
       this.sunLight.shadow.radius = q >= 2 ? 3 : q === 1 ? 2 : 1; // PCF penumbra in shadow-map texels (soft edges, no extra cost)
@@ -2809,9 +2825,7 @@ export class GameEngine {
         this.sunLight.shadow.map = null;
       }
     }
-    const w = this.container.clientWidth, h = this.container.clientHeight;
-    this.renderer.setSize(w, h);
-    this.postFX?.resize(w, h);
+    this._applyRatio();
   }
 
   initLights() {
@@ -2842,8 +2856,7 @@ export class GameEngine {
       const h = this.container.clientHeight;
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
-      this.renderer.setSize(w, h);
-      this.postFX?.resize(w, h);
+      this._applyRatio();
     };
     window.addEventListener("resize", this.onResize);
 
@@ -2968,7 +2981,8 @@ export class GameEngine {
   // One-off GPU warm-up: everything hidden until something happens (ragdoll gore parts, blood decals, muzzle
   // flashes, interiors, vehicle FX...) is drawn once so its shaders / geometry / textures are compiled and
   // uploaded now, instead of freezing the game the first time you e.g. run someone over.
-  _warmupGPU() {
+  /** Everything that is otherwise created on first use: its shaders should be compiled with the rest. */
+  _prepareScene() {
     // InstancedMesh gets its instanceColor buffer lazily on the first setColorAt(), which flips the shader to a
     // different variant and recompiles it mid-game (the first blood spray / smoke puff). Create it up front.
     for (const m of [this.ragdolls?.dropMesh, this.weapons?.bloodMesh, this.weapons?.muzzlePartMesh, this.weapons?.bulletMesh, this.vehicleFX?.smokeMesh]) {
@@ -2981,47 +2995,74 @@ export class GameEngine {
     BloodFX.prewarm();
     // every gun model is otherwise built (and its shaders compiled) the first time you switch to it
     if (this.player?.ensureWeaponMesh) for (const id in WEAPON_DEFS) this.player.ensureWeaponMesh(id);
+  }
+
+  /** Draws every object once, so textures and vertex buffers are on the GPU before the player can move. */
+  _warmupGPU() {
     const saved = [];
     this.scene.traverse((o) => {
       if (!o.visible || o.frustumCulled) saved.push([o, o.visible, o.frustumCulled]);
       o.visible = true;
       o.frustumCulled = false;
     });
-    const lights = this.dayNight?.streetLights || [];
-    const lv = lights.map((l) => l.visible);
+    updateSceneMatrices(this.scene, this.camera);
     try {
-      for (let pass = 0; pass < 2; pass++) { // street point lights off / on -> both shader variants get compiled
-        lights.forEach((l) => (l.visible = pass === 1));
+      for (let pass = 0; pass < 2; pass++) { // three compiles the shadow-depth shaders once more after the lights were first set up
         this.renderer.shadowMap.needsUpdate = true;
         if (!this.usePostFX) {
           this.renderer.setRenderTarget(null);
           this.renderer.render(this.scene, this.camera);
-        } else this.postFX.render({ sunDir: this.dayNight.sunDir, sunStrength: this.dayNight.sunStrength || 0, nightFactor: pass === 1 ? 1 : 0 });
+        } else this.postFX.render({ sunDir: this.dayNight.sunDir, sunStrength: this.dayNight.sunStrength || 0, nightFactor: pass });
       }
     } catch (err) { console.warn("warmup failed", err); }
-    lights.forEach((l, i) => (l.visible = lv[i]));
     for (const [o, v, fc] of saved) { o.visible = v; o.frustumCulled = fc; }
     this.renderer.shadowMap.needsUpdate = true;
   }
 
-  start() {
+  /**
+   * Loading, behind the loading screen: let the world stream in around the spawn point, compile all shaders at the same
+   * time (the browser does that on worker threads, so the page keeps moving), draw everything once, then run.
+   * onProgress(stage, 0..1) with stage "world" | "shaders" | "ready".
+   */
+  async start(onProgress = () => {}) {
     if (this.isRunning) return;
-    if (this._warmed === undefined) this._warmed = false;
-    this._warmFrames = this._warmFrames || 0;
-    this.lastTime = performance.now();
     this.isRunning = true;
+    // a tab in the background gets no animation frames, but it should still finish loading
+    const frame = () => new Promise((res) => { requestAnimationFrame(res); setTimeout(res, 80); });
+    const r = this.renderer;
+    for (let i = 0; i < 40; i++) {
+      this.update(1 / 60, 1 / 60);
+      if (i % 5 === 0) { onProgress("world", i / 40); await frame(); if (!this.isRunning) return; }
+    }
+    this._prepareScene();
+    updateSceneMatrices(this.scene, this.camera);
+    const tm = r.toneMapping;
+    try {
+      if (this.usePostFX) { r.setRenderTarget(this.postFX.sceneRT); r.toneMapping = THREE.NoToneMapping; } // both are part of a shader's key
+      r.compile(this.scene, this.camera);
+      if (this.usePostFX) this.postFX.compile();
+    } catch (err) { console.warn("precompile failed", err); }
+    r.setRenderTarget(null);
+    r.toneMapping = tm;
+    const todo = new Set(r.info.programs), n = todo.size || 1, t0 = performance.now();
+    while (todo.size && performance.now() - t0 < 90000) {
+      for (const p of todo) if (p.isReady()) todo.delete(p);
+      onProgress("shaders", 1 - todo.size / n);
+      await frame();
+      if (!this.isRunning) return;
+    }
+    this._warmupGPU();
+    this._warmed = true;
+    await frame();
+    if (!this.isRunning) return;
+    this.lastTime = performance.now();
     this.loop();
+    onProgress("ready", 1);
   }
 
   loop = () => {
     if (!this.isRunning) return;
     this.animationFrameId = requestAnimationFrame(this.loop);
-    if (!this._warmed && ++this._warmFrames === 40) {
-      this._warmed = true;
-      this._warmupGPU();
-      this.lastTime = performance.now();
-    }
-
     const now = performance.now();
     const rawDelta = Math.min((now - this.lastTime) / 1000, 0.05);
     this.lastTime = now;
@@ -3068,6 +3109,14 @@ export class GameEngine {
         this.camera.updateProjectionMatrix();
       }
     }
+    updateSceneMatrices(this.scene, this.camera);
+    this._gpuBegin();
+    {
+      const sl = this.sunLight, p = sl.target.position;
+      this._sunTo = (this._sunTo || new THREE.Vector3()).copy(sl.position).sub(p);
+      this.farShadow = this.farShadow || new FarShadow(this.renderer, this.scene);
+      this.farShadow.update(p, this._sunTo, this.quality >= 1 && sl.castShadow && sl.intensity > 0.05 && !this.chunkManager.activeInterior);
+    }
     // Render live rearview mirror right before main PostFX pass!
     this.renderRearviewMirror();
 
@@ -3106,10 +3155,12 @@ export class GameEngine {
       sunStrength: this.dayNight.sunStrength || 0,
       vol: this._volFogParams(),
     });
+    this._gpuEnd();
     this.lastDrawCalls = this.renderer.info.render.calls;
     {
       const end = performance.now();
       this._hLastEnd = end;
+      this._cpuMs = this._cpuMs ? this._cpuMs + (end - _hT0 - this._cpuMs) * 0.05 : end - _hT0;
       this._reportHitch(end - _hT0 + _hGap, _hGap, _hT1 - _hT0, end - _hT1,
         (_hInfo.programs ? _hInfo.programs.length : 0) - _hP0, _hInfo.memory.geometries - _hG0, _hInfo.memory.textures - _hX0);
     }
@@ -4233,13 +4284,67 @@ export class GameEngine {
     gs.heading = activeHeading;
   }
 
+  // ---- GPU clock: how long the graphics card really needs per frame (browser timer query, every 3rd frame).
+  // FPS alone cannot tell a GPU limit from a CPU limit, and with vsync it cannot show spare power either.
+  _gpuBegin() {
+    if (this._gpuExt === undefined) {
+      const gl = this.renderer.getContext();
+      this._gpuExt = gl.getExtension("EXT_disjoint_timer_query_webgl2") || null;
+      this._gpuQ = [];
+      this._gpuMs = 0;
+    }
+    if (!this._gpuExt || window.__NO_GPU_CLOCK__) return;
+    const gl = this.renderer.getContext(), ext = this._gpuExt;
+    const q0 = this._gpuQ[0];
+    if (q0 && gl.getQueryParameter(q0, gl.QUERY_RESULT_AVAILABLE)) {
+      this._gpuQ.shift();
+      if (!gl.getParameter(ext.GPU_DISJOINT_EXT)) {
+        const ms = gl.getQueryParameter(q0, gl.QUERY_RESULT) / 1e6;
+        if (ms > 0 && ms < 200) this._gpuMs = this._gpuMs ? this._gpuMs + (ms - this._gpuMs) * 0.12 : ms;
+      }
+      gl.deleteQuery(q0);
+    }
+    this._gpuTick = (this._gpuTick || 0) + 1;
+    if (this._gpuTick % 3 !== 0 || this._gpuQ.length > 3) return;
+    this._gpuCur = gl.createQuery();
+    gl.beginQuery(ext.TIME_ELAPSED_EXT, this._gpuCur);
+  }
+
+  _gpuEnd() {
+    if (!this._gpuCur) return;
+    this.renderer.getContext().endQuery(this._gpuExt.TIME_ELAPSED_EXT);
+    this._gpuQ.push(this._gpuCur);
+    this._gpuCur = null;
+  }
+
+  // Dynamic resolution from the GPU clock: aims for ~13 ms of GPU work (60 FPS with a margin), on every preset and
+  // also when the player picked HIGH by hand. If the CPU is the slower side anyway, the picture keeps its pixels.
+  _scaleFromGpu(dt) {
+    if (!this._gpuMs || !this.usePostFX) return false;
+    this._scaleT = (this._scaleT || 0) + dt;
+    const drs = this._drs ?? 1, g = this._gpuMs;
+    const budget = Math.min(15.5, Math.max(13.2, (this._cpuMs || 0) * 0.95));
+    let want = drs;
+    if (g > budget * 1.1 && this._scaleT > 0.9) want = Math.max(0.66, drs * Math.max(0.8, Math.sqrt(budget / g)));
+    else if (g < budget * 0.8 && drs < 1 && this._scaleT > 2.5) want = Math.min(1, drs * Math.min(1.1, Math.sqrt((budget * 0.93) / g)));
+    if (Math.abs(want - drs) >= 0.035 || (want === 1 && drs < 1 && this._scaleT > 2.5)) {
+      this._scaleT = 0;
+      this._gpuMs *= (want * want) / (drs * drs); // expected result, so the filter does not overshoot
+      this._drs = want;
+      this._applyRatio();
+    }
+    return true;
+  }
+
   // GTA-style smart rendering: dynamic resolution first (cheap, invisible steps), preset change only when that is not enough,
   // and the quality climbs back up on its own once the frame rate has been healthy for a while.
   adaptiveQuality(fps, dt) {
     if (this._qManual || this.studioOpen || !(this.chunkManager?.activeChunks.size > 4)) return;
     const t = (this._aqT = (this._aqT || 0) + dt);
     const low = 26, high = 30; // below 26 for ~1 s: lower; 30+ for 12 s: restore
-    const drs = this._drs ?? 1;
+    const clocked = !!this._gpuMs && this.usePostFX; // resolution is handled by _scaleFromGpu
+    if (clocked && fps < low && this._gpuMs > 16 && (this._drs ?? 1) > 0.7) return; // let the resolution drop first
+    const drs = clocked ? (fps < low ? 0 : 1) : this._drs ?? 1;
     if (fps < low) {
       this._lowT = (this._lowT || 0) + dt;
       this._highT = 0;
@@ -4251,7 +4356,6 @@ export class GameEngine {
         } else if (this.quality > 0) {
           this._qCap = this.quality - 1; // do not climb back to the level that just failed (for a while)
           this._qCapT = t + 45;
-          this._drs = 1;
           this.setQuality(this.quality - 1, true);
           this._lastDown = t;
           this.showToast?.(`Auto graphics: ${["LITE", "MED", "HIGH"][this.quality]}`);
@@ -4282,11 +4386,21 @@ export class GameEngine {
   _applyRatio() {
     const dpr = window.devicePixelRatio || 1;
     const q = this.quality;
-    const base = q === 0 ? Math.min(dpr, 0.85) : q === 1 ? Math.min(dpr, 1) : Math.min(dpr, 1.35);
-    this.renderer.setPixelRatio(base * (this._drs ?? 1));
+    const drs = this._drs ?? 1;
     const w = this.container.clientWidth, h = this.container.clientHeight;
-    this.renderer.setSize(w, h);
-    this.postFX?.resize(w, h);
+    let ratio;
+    if (this.usePostFX && this.postFX) {
+      // the canvas stays at display resolution; only the 3D image behind it scales, and PostFX sharpens it back up
+      ratio = Math.min(dpr, 1.35);
+      this.postFX.lite = q < 2;
+      this.postFX.setRenderScale(Math.max(0.5, (q === 0 ? 0.62 : q === 1 ? 0.8 : 1) * drs));
+    } else ratio = (q === 0 ? Math.min(dpr, 0.85) : q === 1 ? Math.min(dpr, 1) : Math.min(dpr, 1.35)) * drs;
+    if (Math.abs(this.renderer.getPixelRatio() - ratio) > 1e-3 || this._sizedW !== w || this._sizedH !== h) {
+      this._sizedW = w; this._sizedH = h;
+      this.renderer.setPixelRatio(ratio);
+      this.renderer.setSize(w, h);
+      this.postFX?.resize(w, h);
+    }
   }
 
   trackPerformance() {
@@ -4326,6 +4440,7 @@ export class GameEngine {
         );
       if (window.__GAME_STATE__) { window.__GAME_STATE__.gfx = this.quality; window.__GAME_STATE__.gfxAuto = !this._qManual; }
       this._fps = fps;
+      if (!this.studioOpen && this.chunkManager?.activeChunks.size > 4) this._scaleFromGpu(0.12);
       this.adaptiveQuality(fps, 0.12);
       this.frameCount = 0;
       this.lastStatsUpdate = now;
@@ -4351,6 +4466,13 @@ export class GameEngine {
     delete window.__SURFACE_HEIGHT__;
 
     this.postFX?.destroy();
+    this.farShadow?.dispose();
+    CharacterFactory.batch = null;
+    CharacterFactory.humans = null;
+    this.humans?.dispose();
+    VehicleFactory.wheelBatch = null;
+    this.bodyBatch?.dispose();
+    this.wheelBatch?.dispose();
     this.mirrorRT?.dispose();
     this.car?.destroy();
     this.dayNight.skyDome?.destroy();

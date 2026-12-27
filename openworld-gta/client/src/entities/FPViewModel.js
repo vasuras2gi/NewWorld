@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { getFlashGeometry, makeFlashMaterial } from "./MuzzleFX";
 import { buildWeaponMesh, setWeaponOptic, setWeaponSilencer, WEAPON_DEFS } from "./WeaponDefs";
+import { Piece } from "../engine/HumanBatch";
 import { evalReload, applyReloadParts, resetReloadParts, dropPart, dropBrass, ReloadFX } from "./ReloadAnim";
 
 // First-person weapon view model: the gun + both forearms drawn in front of the camera.
@@ -18,7 +19,14 @@ const MAT = {
   flash: makeFlashMaterial(0xffdd88),
 };
 const GEO = { box: new THREE.BoxGeometry(1, 1, 1), flash: getFlashGeometry() };
-const _wp = new THREE.Vector3();
+const _wp = new THREE.Vector3(), _v = new THREE.Vector3(), _w = new THREE.Vector3(), _h = new THREE.Vector3();
+// hands on the gun, in the gun's own axes (x right, y up, z back): palm direction frame and where the wrist sits from the grip
+const HANDS = {
+  R: { rot: new THREE.Matrix4().makeBasis(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -0.2, 0.98), new THREE.Vector3(0, -0.98, -0.2)), wrist: [0.004, -0.040, 0.084], shoulder: [0.17, -0.27, 0.06], elbow: [0.45, -1, 0.1], curl: 0.86 },
+  L: { rot: new THREE.Matrix4().makeRotationY(-0.62).multiply(new THREE.Matrix4().makeRotationZ(-0.25)).multiply(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0))), wrist: [-0.056, -0.040, 0.070], shoulder: [-0.17, -0.27, 0.04], elbow: [-0.7, -1, 0], curl: 0.62 },
+  P: { rot: new THREE.Matrix4().makeRotationY(-0.35).multiply(new THREE.Matrix4().makeBasis(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -0.2, 0.98), new THREE.Vector3(0, -0.98, -0.2))), wrist: [-0.052, -0.044, 0.070], shoulder: [-0.17, -0.27, 0.04], elbow: [-0.6, -1, 0], curl: 0.8 }, // two hands on a pistol
+};
+const _hm = new THREE.Matrix4();
 
 function part(geo, mat, sx, sy, sz, x, y, z) {
   const m = new THREE.Mesh(geo, mat);
@@ -48,6 +56,39 @@ export class FPViewModel {
     this.optic = "iron";
     for (const id of Object.keys(WEAPON_DEFS)) if (WEAPON_DEFS[id].isGun) this._build(id);
     this._buildOverlay();
+  }
+
+  /** Use the player's own sleeves and hands instead of the simple block arms. */
+  setOwner(human) {
+    if (!human) return;
+    this.hands = { R: new Piece(human, "rArm"), L: new Piece(human, "lArm") };
+    for (const k in this.hands) {
+      const p = this.hands[k];
+      p.cast = false;
+      p.end = new Float64Array(16);
+      p.zb = new Float64Array(3);
+      this.root.add(p.node);
+    }
+    for (const id in this.models) for (const k in this.models[id].arms) for (const c of this.models[id].arms[k].a.children) c.visible = false;
+  }
+
+  _placeHands(m, on) {
+    for (const k in this.hands) {
+      const p = this.hands[k], H = k === "R" ? HANDS.R : m.info.twoHandPistol ? HANDS.P : HANDS.L;
+      p.node.visible = on;
+      if (!on) continue;
+      const a = m.arms[k].a;
+      _hm.multiplyMatrices(a.matrixWorld, H.rot);
+      const e = p.end;
+      for (let i = 0; i < 12; i++) e[i] = _hm.elements[i];
+      _w.set(H.wrist[0], H.wrist[1], H.wrist[2]).applyMatrix4(a.matrixWorld);
+      _v.set(H.shoulder[0], H.shoulder[1], H.shoulder[2]).applyMatrix4(this.root.matrixWorld);
+      _h.set(H.elbow[0], H.elbow[1], H.elbow[2]).transformDirection(this.root.matrixWorld);
+      p.reach(_v.x, _v.y, _v.z, _w.x, _w.y, _w.z, _h.x, _h.y, _h.z);
+      const l = 1 / (Math.hypot(p.z[0], p.z[1], p.z[2]) || 1);
+      for (let i = 0; i < 3; i++) p.zb[i] = p.z[i] * l * 0.45 + e[8 + i] * 0.55; // the forearm turns half the way with the hand
+      p.g[0] = p.g[1] = H.curl;
+    }
   }
 
   _build(id) {
@@ -219,6 +260,7 @@ export class FPViewModel {
       f.rotation.z = ctx.flashRot || 0;
     }
     this.root.updateMatrixWorld(true);
+    if (this.hands) this._placeHands(m, !scoped);
   }
 
   _setScoped(on) {

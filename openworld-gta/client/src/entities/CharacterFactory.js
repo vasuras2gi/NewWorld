@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { chainCompile } from '../engine/GfxShared';
+import { Human } from '../engine/HumanBatch';
+import { pickLook } from './HumanLooks';
 
 // Main Player Outfit Preset: 'suit' (Business Man) | 'adventurer' (Adventurer + 3D Backpack)
 const PLAYER_STYLE = 'adventurer';
@@ -295,6 +297,9 @@ const BACKPACK_RINGS = [
 export class CharacterFactory {
   static geos = null;
   static bodyMat = null;
+  static batch = null; // RigidBatcher for every NPC body (set by the engine)
+  static humanData = null; // realistic bodies (engine/HumanBatch loadHumans), null when they could not be loaded
+  static humans = null; // HumanBatch drawing them (set by the engine)
 
   static initAssets() {
     if (this.geos) return;
@@ -428,6 +433,31 @@ export class CharacterFactory {
     };
   }
 
+  // The same joints as below without any painted meshes: HumanBatch draws a real skinned body on them.
+  static _createHuman(o) {
+    const look = pickLook(o, this.humanData.info);
+    const f = look.sex === 'f';
+    const joint = (parent, x, y, z) => { const j = new THREE.Group(); j.position.set(x, y, z); parent?.add(j); return j; };
+    const group = new THREE.Group();
+    const pelvis = joint(group, 0, 0.84, 0);
+    const spine = joint(pelvis, 0, 0.08, 0);
+    const head = joint(spine, 0, f ? 0.485 : 0.495, 0);
+    const rig = { group, pelvis, spine, head };
+    for (const s of [-1, 1]) {
+      const n = s < 0 ? 'left' : 'right', k = s < 0 ? 'l' : 'r';
+      const arm = (rig[n + 'Arm'] = joint(spine, s * (f ? 0.162 : 0.184), f ? 0.385 : 0.400, 0));
+      rig[k + 'Elbow'] = joint(arm, 0, -0.285, 0);
+      const leg = (rig[n + 'Leg'] = joint(pelvis, s * (f ? 0.080 : 0.082), -0.04, 0));
+      const knee = (rig[k + 'Knee'] = joint(leg, 0, -0.39, 0));
+      rig[k + 'Ankle'] = joint(knee, 0, -0.335, 0);
+    }
+    rig.rHandSocket = joint(rig.rElbow, 0, -0.295, -0.025);
+    const human = (rig.human = pelvis._human = new Human(this.humans, rig, look));
+    // callers switch these two meshes' castShadow by distance
+    rig.shadowMeshes = [{ get castShadow() { return human.cast; }, set castShadow(v) { human.cast = v; } }, { castShadow: true }];
+    return rig;
+  }
+
   static createHumanoid({
     role = 'npc',
     gender = 'male',
@@ -439,7 +469,9 @@ export class CharacterFactory {
     hairColor = 0x1c1614,
     hasGlasses = false,
     style = null,
+    batch = true, // false: keep separate meshes (player, studio dummy, network avatars that get disposed)
   } = {}) {
+    if (this.humans) return this._createHuman(arguments[0] || {});
     this.initAssets();
     const g = this.geos;
     const isFemale = gender === 'female' && role !== 'police' && role !== 'player';
@@ -1171,6 +1203,7 @@ export class CharacterFactory {
 
     const leftLegBuilt = buildLeg(-1);
     const rightLegBuilt = buildLeg(1);
+    if (batch && role !== 'player') this.batch?.addTree(group);
 
     return {
       group,

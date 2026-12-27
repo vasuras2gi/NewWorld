@@ -1076,7 +1076,15 @@ export class VehicleFactory {
     return grp;
   }
 
-  static createVehicle(
+  static wheelBatch = null; // RigidBatcher for the wheels of pooled cars (set by the engine)
+
+  static createVehicle(type, colorHex, opts = {}) {
+    const root = this._buildVehicle(type, colorHex, opts);
+    if (this.wheelBatch && opts.sharedLights && opts.batch !== false) for (const w of root.userData.wheels || []) this.wheelBatch.add(w);
+    return root;
+  }
+
+  static _buildVehicle(
     type = 'sedan',
     colorHex = 0xe63946,
     { redSirenMat = null, blueSirenMat = null, sharedLights = false, variant = 'sport' } = {}

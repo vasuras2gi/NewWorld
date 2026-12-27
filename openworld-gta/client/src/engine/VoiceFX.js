@@ -195,8 +195,17 @@ export class VoiceFX {
     const t = v.when + delay;
     const dur = Math.min(clip[1], maxLen);
     src.start(t, clip[0], dur);
+    this._mouth(n, dur / src.playbackRate.value, tone >= 0, delay);
     // soft tail so cut clips never click
     if (dur < clip[1]) { try { v.out.gain.setTargetAtTime(0.0001, t + dur - 0.05, 0.02); } catch { /* ignore */ } }
+  }
+
+  // the lips move while a sound comes out
+  _mouth(n, sec, loud, delay = 0) {
+    const h = n?.rig?.human;
+    if (!h) return;
+    const go = () => { h.talk = sec; h.loud = loud; };
+    if (delay > 0.05) setTimeout(go, delay * 1000); else go();
   }
 
   setHindi(on) { this.hindi = !!on; try { localStorage.setItem("hindiLines", on ? "1" : "0"); } catch { /* optional */ } }
@@ -332,6 +341,7 @@ export class VoiceFX {
       this.speakPrio = prio;
       this.speakUntil = now + 500 + text.length * 80;
       P.st = now;
+      this._mouth(n, text.length * 0.075, false);
       try { syn.speak(u); } catch { /* speech not available */ }
     };
     if (delay > 0) setTimeout(go, delay * 1000); else go();

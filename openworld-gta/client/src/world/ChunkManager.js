@@ -18,6 +18,8 @@ import { RoadNetwork } from "./RoadNetwork";
 import { compoundKind, buildCompound } from "./Compounds";
 import { themedTownChunk } from "./Towns";
 import { InteriorBuilder } from "./InteriorBuilder";
+import { FAR_LAYER } from "../engine/ShaderPatch.js";
+import { GLSL_NZ } from "../engine/NoiseTex.js";
 
 const INTERIOR_LABELS = {
   mall: "GRAND PLAZA MALL (INDOORS)",
@@ -98,25 +100,35 @@ export class ChunkManager {
 
     // procedural ground detail (no textures): large-scale colour drift that breaks tiling, a two-octave normal
     // perturbation from analytic noise gradients, and wet / dry roughness patches. Fades out by ~190 m.
-    chainCompile(this.groundMat, "groundDetail1", (shader) => {
+    chainCompile(this.groundMat, "groundDetail2", (shader) => {
       addWorldPos(shader);
       shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\n" + GLSL_NZ)
         .replace(
           "#include <color_fragment>",
           `#include <color_fragment>
           float gdFade = (1.0 - smoothstep(70.0, 190.0, distance(gWP, cameraPosition))) * uGDetail;
+          vec4 gn0 = vec4(0.5), gn1 = vec4(0.5);
+          {
+            // ground paints were tuned bright and very saturated: bring grass / earth / paving back to natural pigments
+            float gl = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+            float gmx = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), gmn = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+            float gs = (gmx - gmn) / max(gmx, 1e-3);
+            bool green = diffuseColor.g > diffuseColor.r * 1.08 && diffuseColor.g > diffuseColor.b * 1.15;
+            diffuseColor.rgb = mix(vec3(gl), diffuseColor.rgb, mix(1.0, 0.62, smoothstep(0.2, 0.85, gs)));
+            if (green) diffuseColor.rgb *= vec3(1.10, 0.94, 0.72); // olive, not billiard cloth
+          }
           if (gdFade > 0.001) {
-            float macro = gFbm(gWP.xz * 0.012);
-            float mid = gNoise(gWP.xz * 0.3);
-            float fine = gNoise(gWP.xz * 2.6);
-            vec3 tint = mix(vec3(0.90, 0.93, 0.88), vec3(1.07, 1.04, 0.96), macro);
-            diffuseColor.rgb *= mix(vec3(1.0), tint * (0.92 + 0.16 * mid) * (0.94 + 0.12 * fine), gdFade);
+            gn0 = nz(gWP.xz * 0.05);
+            gn1 = nz(gWP.xz * 1.1);
+            vec3 tint = mix(vec3(0.84, 0.88, 0.82), vec3(1.12, 1.07, 0.96), gn0.b);
+            diffuseColor.rgb *= mix(vec3(1.0), tint * (0.86 + 0.28 * gn1.b) * (0.94 + 0.12 * gn1.r), gdFade);
           }`
         )
         .replace(
           "#include <roughnessmap_fragment>",
           `#include <roughnessmap_fragment>
-          roughnessFactor = clamp(roughnessFactor + (gNoise(gWP.xz * 0.21) - 0.5) * 0.24 * gdFade, 0.45, 1.0);`
+          roughnessFactor = clamp(roughnessFactor + (gn0.r - 0.5) * 0.24 * gdFade, 0.45, 1.0);`
         )
         .replace(
           "#include <normal_fragment_maps>",
@@ -126,14 +138,10 @@ export class ChunkManager {
             if (Nw.y <= 0.55) {
               // cliffs: ragged rock relief (strata + fractures), sampled on a vertical-ish plane so it does not stretch
               vec2 cp = vec2(gWP.x * 0.8 + gWP.z * 0.8, gWP.y * 1.7);
-              vec3 ca = gNoiseD(cp);
-              vec3 cb = gNoiseD(cp * 3.1 + 5.7);
-              Nw = gTiltUp(Nw, ca.yz * 0.8 + cb.yz * 1.6, 0.16 * gdFade);
+              Nw = gTiltUp(Nw, nzGrad(cp).xy * 0.8 + nzGrad(cp * 3.1 + 5.7).zw * 1.6, 0.16 * gdFade);
               normal = normalize((viewMatrix * vec4(Nw, 0.0)).xyz);
             } else {
-              vec3 na = gNoiseD(gWP.xz * 0.85);
-              vec3 nb = gNoiseD(gWP.xz * 3.4 + 11.3);
-              vec2 gr = na.yz * 0.85 * 0.55 + nb.yz * 3.4 * 0.22;
+              vec2 gr = nzGrad(gWP.xz * 0.85).xy * 0.47 + nzGrad(gWP.xz * 3.4 + 11.3).zw * 0.75;
               Nw = gTiltUp(Nw, gr, 0.075 * gdFade);
               normal = normalize((viewMatrix * vec4(Nw, 0.0)).xyz);
             }
@@ -157,12 +165,13 @@ export class ChunkManager {
       flatShading: true,
       bumpMap: TextureFactory.getDetailBumpTexture(),
       bumpScale: 0.035,
-      roughness: 0.76,
-      metalness: 0.14,
+      roughness: 0.9,
+      metalness: 0.0,
       // trim / parapets / cornices hug the building boxes: win depth ties instead of flickering at distance
+      // (constant bias only: a slope-scaled one pulls steep walls in front of the parapet they stand behind)
       polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
+      polygonOffsetFactor: 0,
+      polygonOffsetUnits: -10,
     });
 
     applyArchWeathering(this.archMat);
@@ -488,7 +497,10 @@ export class ChunkManager {
   _freezeStatic(group) {
     if (!group) return;
     group.updateMatrixWorld(true);
-    group.traverse((o) => { o.matrixAutoUpdate = false; });
+    group.traverse((o) => {
+      o.matrixAutoUpdate = false;
+      if (o.isMesh && o.castShadow) o.layers.enable(FAR_LAYER); // also drawn into the city-wide shadow map
+    });
     group.matrixWorldAutoUpdate = false;
   }
 
@@ -506,21 +518,19 @@ export class ChunkManager {
       g.fillStyle = col;
       for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) g.fillRect(x + ox, y + oy, w, h);
     };
-    for (let i = 0; i < 90; i++) { // soft mottled patches
-      const v = 150 + Math.floor(rnd() * 100);
-      wrapDot(rnd() * S, rnd() * S, 18 + rnd() * 50, 18 + rnd() * 50, `rgba(${v},${v},${v},0.3)`);
+    // round grains only: rectangles and scuff lines read as brush strokes once the tile repeats
+    const disc = (x, y, r, col) => {
+      g.fillStyle = col;
+      for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { g.beginPath(); g.arc(x + ox, y + oy, r, 0, 6.3); g.fill(); }
+    };
+    for (let i = 0; i < 70; i++) { const v = 150 + Math.floor(rnd() * 100); disc(rnd() * S, rnd() * S, 8 + rnd() * 26, `rgba(${v},${v},${v},0.10)`); }
+    for (let i = 0; i < 5200; i++) { // soil, sand, clippings
+      const v = 90 + Math.floor(rnd() * 165);
+      wrapDot(rnd() * S, rnd() * S, 1 + rnd(), 1 + rnd(), `rgba(${v},${v},${v},0.32)`);
     }
-    for (let i = 0; i < 34; i++) { // faint wear lines / scuffs so big flat areas don't read as plastic
-      wrapDot(rnd() * S, rnd() * S, 6 + rnd() * 26, 1, 'rgba(90,90,90,0.28)');
-      wrapDot(rnd() * S, rnd() * S, 1, 5 + rnd() * 20, 'rgba(90,90,90,0.22)');
-    }
-    for (let i = 0; i < 2600; i++) { // grass blades / specks
-      const v = 120 + Math.floor(rnd() * 135);
-      wrapDot(rnd() * S, rnd() * S, 1 + rnd() * 1.5, 2 + rnd() * 4, `rgba(${v},${v},${v},0.28)`);
-    }
-    for (let i = 0; i < 160; i++) { // pebbles
-      const v = 200 + Math.floor(rnd() * 55);
-      wrapDot(rnd() * S, rnd() * S, 2, 2, `rgba(${v},${v},${v},0.4)`);
+    for (let i = 0; i < 260; i++) { // pebbles with a dark side
+      const x = rnd() * S, y = rnd() * S, r = 0.8 + rnd() * 1.3, v = 170 + Math.floor(rnd() * 80);
+      disc(x + 0.7, y + 0.7, r, 'rgba(50,50,50,0.35)'); disc(x, y, r, `rgba(${v},${v},${v},0.5)`);
     }
     const tex = new THREE.CanvasTexture(c);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
