@@ -1678,6 +1678,11 @@ function animateLive(mgr, m, dt, playerPos, dist) {
     R.wingR.rotation.y = lerp(R.wingR.rotation.y, -spread - flap * 0.8, k);
     R.wingL.rotation.z = lerp(R.wingL.rotation.z, -flap * 0.5, k);
     R.wingR.rotation.z = lerp(R.wingR.rotation.z, flap * 0.5, k);
+    if (R.wingTipL) { // the outer half trails the beat
+      const lag = Math.sin(ph * (fly ? 2.4 : 0.8) - 0.9) * (fly ? 0.6 : 0.12) + (fly ? 0.05 : 0.45);
+      R.wingTipL.rotation.y = lerp(R.wingTipL.rotation.y, lag, k);
+      R.wingTipR.rotation.y = lerp(R.wingTipR.rotation.y, -lag, k);
+    }
   }
   // body pitch (dive)
   m.model.rotation.x = lerp(m.model.rotation.x, m.pitch || 0, k);

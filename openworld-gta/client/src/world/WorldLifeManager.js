@@ -4,7 +4,8 @@ import { VehicleFactory } from "../entities/VehicleFactory";
 import { buildWeaponMesh } from "../entities/WeaponDefs";
 import { AnimationController } from "../animation/AnimationController";
 import { getDistrict, getTerrainHeight, ROAD_CONFIG } from "./Terrain";
-import { buildMonster } from "./MonsterFactory";
+import { GFX } from "../engine/GfxShared";
+import { buildMonster, warmMonsterMesh, prepareMonsterBodies, MONSTER_BODIES } from "./MonsterFactory";
 import { MONSTER_TYPES, initMonsterBrain, updateMonster as brainUpdate, hitMonster as brainHit } from "./MonsterBrain";
 import { initFighter, fightStep, shadowStep, applyFightPose, fighterReceiveMelee, fighterStagger, pickFighterStyle } from "./FighterAI";
 
@@ -95,8 +96,18 @@ export class WorldLifeManager {
     this.enabled = true;
     this.time = 0;
 
-    const fbGeo = new THREE.IcosahedronGeometry(0.45, 1);
-    const fireMat = new THREE.MeshBasicMaterial({ color: 0xff8a1f, toneMapped: false });
+    // a comet of fire: white-hot core, ragged flames streaming back (+z)
+    const fbGeo = new THREE.IcosahedronGeometry(0.45, 5);
+    const fireMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { t: GFX.u.uGTime },
+      vertexShader: `uniform float t; varying float vF, vB; varying vec3 vP;
+        void main() { vec3 p = position / 0.45; vP = p; float b = max(0.0, p.z), w = sin(p.x * 7.0 + t * 19.0) * sin(p.y * 8.0 - t * 23.0);
+          vec3 q = position; q.z += b * b * (1.5 + 0.7 * w) * 0.9; q.xy *= (1.0 - 0.6 * b * b) * (1.0 + 0.12 * w * (0.4 + b)); vB = b;
+          vec4 m = modelViewMatrix * vec4(q, 1.0); vF = abs(dot(normalize(normalMatrix * p), normalize(-m.xyz))); gl_Position = projectionMatrix * m; }`,
+      fragmentShader: `uniform float t; varying float vF, vB; varying vec3 vP;
+        void main() { float n = 0.5 + 0.5 * sin(vP.x * 9.0 + sin(vP.y * 7.0 + t * 9.0) * 1.7 + vP.z * 5.0 - t * 26.0), h = clamp(vF * vF * 1.5 - vB * 0.75 + n * 0.25, 0.0, 1.0);
+          vec3 c = mix(vec3(1.3, 0.12, 0.01), mix(vec3(2.4, 0.75, 0.08), vec3(3.2, 2.3, 1.2), smoothstep(0.55, 1.0, h)), smoothstep(0.1, 0.6, h)); gl_FragColor = vec4(c, smoothstep(0.0, 0.45, vF * (1.1 - vB * 0.75) - n * 0.12)); }`,
+    });
     for (let i = 0; i < 20; i++) {
       const m = new THREE.Mesh(fbGeo, fireMat);
       m.visible = false;
@@ -105,12 +116,15 @@ export class WorldLifeManager {
     }
     // slash / swing trails (pooled additive crescents)
     this.swooshes = [];
-    this._swGeo = new THREE.RingGeometry(0.5, 1, 30, 1, -1.05, 2.1);
-    this._swFull = new THREE.RingGeometry(0.55, 1, 36);
+    this._swGeo = new THREE.RingGeometry(0.5, 1, 30, 5, -1.05, 2.1);
+    this._swFull = new THREE.RingGeometry(0.55, 1, 36, 5);
+    for (const [g, arc] of [[this._swGeo, true], [this._swFull, false]]) { // bright at the edge of the blade, fading inwards and towards the ends
+      const p = g.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { const r = Math.hypot(p.getX(i), p.getY(i)), a = Math.atan2(p.getY(i), p.getX(i)), k = Math.max(0, (r - 0.5) / 0.5) ** 2.6 * (arc ? Math.max(0, Math.cos((a / 1.05) * 1.5708)) ** 0.7 : 1); c.fill(k, i * 3, i * 3 + 3); } g.setAttribute("color", new THREE.BufferAttribute(c, 3));
+    }
     for (let i = 0; i < 10; i++) {
       const g = new THREE.Group();
       g.rotation.order = "YXZ";
-      const mesh = new THREE.Mesh(this._swGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
+      const mesh = new THREE.Mesh(this._swGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, opacity: 0, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
       mesh.renderOrder = 6;
       g.add(mesh);
       g.visible = false;
@@ -119,10 +133,11 @@ export class WorldLifeManager {
     }
     // attack telegraph rings
     this.rings = [];
-    const ringGeo = new THREE.RingGeometry(0.82, 1, 40);
+    const ringGeo = new THREE.RingGeometry(0.5, 1, 56, 8);
+    { const p = ringGeo.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { const r = Math.hypot(p.getX(i), p.getY(i)), a = Math.atan2(p.getY(i), p.getX(i)), k = Math.exp(-(((r - 0.92) / 0.055) ** 2)) * (r > 0.99 ? 0 : 1) + 0.1 * Math.max(0, (r - 0.5) * 2) * (r > 0.99 ? 0 : 1) * (0.7 + 0.3 * Math.sin(a * 9)); c.fill(k, i * 3, i * 3 + 3); } ringGeo.setAttribute("color", new THREE.BufferAttribute(c, 3)); }
     ringGeo.rotateX(-Math.PI / 2);
     for (let i = 0; i < 4; i++) {
-      const mesh = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xff4422, transparent: true, opacity: 0.5, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
+      const mesh = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xff4422, vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, opacity: 0.5, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
       mesh.visible = false;
       mesh.renderOrder = 5;
       this.group.add(mesh);
@@ -198,6 +213,7 @@ export class WorldLifeManager {
       const m = this.monsters[i];
       if (!m.active) continue;
       this.updateMonster(m, dt, playerPos, chunkManager);
+      m.setFar(Math.hypot(m.pos.x - playerPos.x, m.pos.z - playerPos.z) > 13 + 7 * m.height);
       if (!m.dead && Math.hypot(m.pos.x - playerPos.x, m.pos.z - playerPos.z) > 170 && !m.boss) this.freeMonster(m);
     }
     this.updateFireballs(dt, playerPos);
@@ -1026,31 +1042,42 @@ export class WorldLifeManager {
   // ===================================================================================
   //  MONSTERS
   // ===================================================================================
+  /** Loading: a speck with the monsters' material, so their shaders are compiled with the rest. */
+  warmMonsters() { this.group.add(warmMonsterMesh()); }
+
+  /** Once the game runs: one hidden monster of each kind, so nothing has to be modelled in a fight. */
+  async prepareMonsters() { await prepareMonsterBodies(); for (const t of MONSTER_BODIES) if (!this.monsters.some((m) => m.type === t)) this._makeMonster(t); }
+
+  _makeMonster(type) {
+    const def = MONSTER_TYPES[type];
+    const built = buildMonster(type);
+    this.group.add(built.group);
+    const m = {
+      kind: "monster",
+      type,
+      mesh: built.group,
+      model: built.model,
+      parts: built.parts,
+      setFar: built.setFar,
+      mats: built.mats,
+      pos: built.group.position,
+      scale: built.scale,
+      height: def.height,
+      radius: def.radius,
+      boss: !!def.boss,
+      active: false,
+      dead: false,
+    };
+    m.onHit = (dmg, dir, zone, melee, opts) => this.hitMonster(m, dmg, dir, zone, !!melee, opts);
+    this.monsters.push(m);
+    m.mesh.visible = false;
+    return m;
+  }
+
   spawnMonster(type, x, z, chunkManager) {
     const def = MONSTER_TYPES[type];
     if (!def) return null;
-    let m = this.monsters.find((q) => !q.active && q.type === type);
-    if (!m) {
-      const built = buildMonster(type);
-      this.group.add(built.group);
-      m = {
-        kind: "monster",
-        type,
-        mesh: built.group,
-        model: built.model,
-        parts: built.parts,
-        mats: built.mats,
-        pos: built.group.position,
-        scale: built.scale,
-        height: def.height,
-        radius: def.radius,
-        boss: !!def.boss,
-        active: false,
-        dead: false,
-      };
-      m.onHit = (dmg, dir, zone, melee, opts) => this.hitMonster(m, dmg, dir, zone, !!melee, opts);
-      this.monsters.push(m);
-    }
+    const m = this.monsters.find((q) => !q.active && q.type === type) || this._makeMonster(type);
     m.active = true;
     m.dead = false;
     m.hp = m.maxHp = def.hp;
@@ -1218,9 +1245,8 @@ export class WorldLifeManager {
       f.life -= dt;
       f.mesh.position.addScaledVector(f.vel, dt);
       f.mesh.scale.setScalar(f.size * (1 + Math.sin(f.life * 30) * 0.15));
-      f.mesh.rotation.x += dt * 6;
-      f.mesh.rotation.y += dt * 4;
       const p = f.mesh.position;
+      f.mesh.lookAt((this._fbAt || (this._fbAt = new THREE.Vector3())).copy(p).sub(f.vel)); // tail behind the flight
       const dx = p.x - playerPos.x;
       const dy = p.y - (playerPos.y + 1.0);
       const dz = p.z - playerPos.z;

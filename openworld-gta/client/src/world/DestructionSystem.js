@@ -9,6 +9,8 @@
 //    low, jumpable rubble pile.  Collapsed buildings persist while streaming chunks.
 // =====================================================================================
 import * as THREE from "three";
+import { getPuffTexture } from "../entities/MuzzleFX";
+import { GFX } from "../engine/GfxShared";
 
 const MAX_DEBRIS = 420;
 const MAX_DUST = 90;
@@ -25,8 +27,11 @@ export class DestructionSystem {
     this.dummy = new THREE.Object3D();
     this.color = new THREE.Color();
 
-    const dGeo = new THREE.BoxGeometry(1, 1, 1);
-    this.debrisMesh = new THREE.InstancedMesh(dGeo, new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true }), MAX_DEBRIS);
+    // a broken lump of masonry: a ball cut by a dozen random planes
+    const dGeo = new THREE.IcosahedronGeometry(1, 3), dp = dGeo.attributes.position, v = new THREE.Vector3(), cuts = [];
+    for (let i = 0; i < 13; i++) { const a = i * 2.4, y = 1 - (i + 0.5) / 6.5, r = Math.sqrt(1 - y * y), h = Math.sin(i * 91.7) * 43758.5; cuts.push([new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r), 0.42 + 0.2 * (h - Math.floor(h))]); }
+    for (let i = 0; i < dp.count; i++) { v.fromBufferAttribute(dp, i).normalize(); let k = 0.72; for (const [n, d] of cuts) { const q = v.dot(n); if (q > 0.01) k = Math.min(k, d / q); } dp.setXYZ(i, v.x * k, v.y * k, v.z * k); }
+    this.debrisMesh = new THREE.InstancedMesh(dGeo, new THREE.MeshStandardMaterial({ color: 0x9c9488, roughness: 0.95, flatShading: true }), MAX_DEBRIS);
     this.debrisMesh.frustumCulled = false;
     this.debrisMesh.castShadow = false;
     this.debris = [];
@@ -40,8 +45,18 @@ export class DestructionSystem {
     this.debrisMesh.instanceMatrix.needsUpdate = true;
     scene.add(this.debrisMesh);
 
-    const pGeo = new THREE.IcosahedronGeometry(1, 1);
-    this.dustMesh = new THREE.InstancedMesh(pGeo, new THREE.MeshBasicMaterial({ color: 0xb9b2a8, transparent: true, opacity: 0.2, depthWrite: false }), MAX_DUST);
+    // soft camera-facing puffs, lit by the time of day, thinner near the lens
+    const pGeo = new THREE.PlaneGeometry(2.9, 2.9);
+    this.dustA = new THREE.InstancedBufferAttribute(new Float32Array(MAX_DUST), 1).setUsage(THREE.DynamicDrawUsage);
+    pGeo.setAttribute("aA", this.dustA);
+    this.dustMesh = new THREE.InstancedMesh(pGeo, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, uniforms: { map: { value: getPuffTexture() }, day: GFX.u.uGDay },
+      vertexShader: `attribute float aA; varying vec2 vU; varying float vA;
+        void main() { vec4 c = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0); float s = length(instanceMatrix[0].xyz), r = float(gl_InstanceID) * 2.4, k = cos(r), n = sin(r);
+          vU = uv; c.xy += vec2(position.x * k - position.y * n, position.x * n + position.y * k) * s; vA = aA * smoothstep(0.8, 4.0, -c.z); gl_Position = projectionMatrix * c; }`,
+      fragmentShader: `uniform sampler2D map; uniform float day; varying vec2 vU; varying float vA;
+        void main() { float a = texture2D(map, vU).a * vA; if (a < 0.004) discard; gl_FragColor = vec4(vec3(0.42, 0.385, 0.335) * (0.12 + 0.88 * day) * (0.85 + 0.3 * vU.y), a); }`,
+    }), MAX_DUST);
     this.dustMesh.frustumCulled = false;
     this.dust = [];
     for (let i = 0; i < MAX_DUST; i++) {
@@ -354,15 +369,16 @@ export class DestructionSystem {
       p.vz *= 0.985;
       p.vy *= 0.99;
       const t = 1 - p.life / p.max;
-      const sc = p.life <= 0 ? 0.0001 : p.s * (0.35 + Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.5) * 0.9) * (t > 0.7 ? 1 - (t - 0.7) / 0.3 : 1);
+      const sc = p.life <= 0 ? 0.0001 : p.s * (0.35 + Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.5) * 0.9) * 1;
       if (p.life <= 0) p.active = false;
       this.dummy.position.set(p.x, p.y, p.z);
       this.dummy.rotation.set(0, 0, 0);
       this.dummy.scale.setScalar(Math.max(0.0001, sc));
+      this.dustA.setX(i, 0.55 * Math.min(1, t * 9) * Math.max(0, 1 - t) ** 1.2);
       this.dummy.updateMatrix();
       pm.setMatrixAt(i, this.dummy.matrix);
     }
-    if (anyP) pm.instanceMatrix.needsUpdate = true;
+    if (anyP) pm.instanceMatrix.needsUpdate = this.dustA.needsUpdate = true;
   }
 
   destroy() {

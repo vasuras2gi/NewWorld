@@ -3051,6 +3051,7 @@ export class GameEngine {
       this.update(1 / 60, 1 / 60);
       if (i % 5 === 0) { onProgress("world", i / 40); await frame(); if (!this.isRunning) return; }
     }
+    this.life?.warmMonsters?.();
     this._prepareScene();
     updateSceneMatrices(this.scene, this.camera);
     const tm = r.toneMapping;
@@ -3075,6 +3076,7 @@ export class GameEngine {
     this.lastTime = performance.now();
     this.loop();
     onProgress("ready", 1);
+    setTimeout(() => this.isRunning && this.life?.prepareMonsters?.(), 1500); // modelled in a worker while the game runs
   }
 
   loop = () => {

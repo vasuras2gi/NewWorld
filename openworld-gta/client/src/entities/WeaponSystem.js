@@ -46,7 +46,7 @@ export class WeaponSystem {
     this.maxSparks = 90;
     this.sparkIdx = 0;
     this.sparkMesh = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.1, 0.1, 0.1),
+      new THREE.CylinderGeometry(0.012, 0.004, 1, 4).rotateX(Math.PI / 2), // a streak along its flight
       new THREE.MeshBasicMaterial({ color: 0xffaa22, toneMapped: false }),
       this.maxSparks
     );
@@ -734,10 +734,10 @@ export class WeaponSystem {
         s.vel.z *= 0.6;
       }
 
-      const scale = s.life / s.maxLife;
+      const scale = s.life / s.maxLife, sp = s.vel.length();
       this.dummy.position.copy(s.pos);
-      this.dummy.rotation.set(s.life * 8, s.life * 6, 0);
-      this.dummy.scale.set(scale, scale, scale);
+      this.dummy.quaternion.setFromUnitVectors(this._fwd || (this._fwd = new THREE.Vector3(0, 0, 1)), this._sv = (this._sv || new THREE.Vector3()).copy(s.vel).divideScalar(sp || 1));
+      this.dummy.scale.set(0.4 + 0.6 * scale, 0.4 + 0.6 * scale, Math.max(0.03, Math.min(0.5, sp * 0.035)) * scale);
       this.dummy.updateMatrix();
       mesh.setMatrixAt(i, this.dummy.matrix);
     }
