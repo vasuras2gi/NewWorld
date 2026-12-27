@@ -117,11 +117,73 @@ function createAsphaltTexture(variant = 'avenue') {
     }
   }
 
+  if (variant === 'avenue' || variant === 'highway') {
+    // ---- worn, lived-in tarmac: polished / darkened wheel tracks, expansion seams, patches, cracks, oil drips.
+    // A matching roughness map (tracks are smoother -> streetlamps and headlights streak on them at night) and a bump map.
+    let sd = isWide ? 777 : 4242;
+    const rn = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+    const mk = () => { const k = document.createElement('canvas'); k.width = W; k.height = 512; return k; };
+    const rc = mk(), bc = mk();
+    const rx = rc.getContext('2d'), bx = bc.getContext('2d');
+    rx.fillStyle = '#e4e4e4'; rx.fillRect(0, 0, W, 512);
+    bx.fillStyle = '#808080'; bx.fillRect(0, 0, W, 512);
+    for (let i = 0; i < (isWide ? 2600 : 1500); i++) { // aggregate grain
+      const g = 90 + Math.floor(rn() * 90);
+      bx.fillStyle = `rgb(${g},${g},${g})`;
+      bx.fillRect(rn() * W, rn() * 512, 1 + rn() * 1.5, 1 + rn() * 1.5);
+    }
+    const centers = isWide ? [29, 65, 106, 150, 191, 227] : [W * 0.25, W * 0.75];
+    const off = isWide ? 8 : 10;
+    for (const cx of centers) {
+      for (const sg of [-1, 1]) {
+        for (let y = 0; y < 512; y += 6) {
+          const a = 0.18 + rn() * 0.2;
+          const x0 = cx + sg * off - 5 + (rn() - 0.5) * 1.5;
+          ctx.fillStyle = `rgba(6,7,10,${a})`; ctx.fillRect(x0, y, 10, 6);
+          rx.fillStyle = 'rgb(150,150,150)'; rx.fillRect(x0 + 1, y, 8, 6); // polished: lower roughness
+          bx.fillStyle = 'rgb(112,112,112)'; bx.fillRect(x0 + 1, y, 8, 6);
+        }
+      }
+      ctx.fillStyle = 'rgba(255,255,255,0.02)'; ctx.fillRect(cx - 3, 0, 6, 512); // dusty hump between the tracks
+    }
+    for (let y = 40; y < 512; y += 160 + Math.floor(rn() * 40)) { // expansion seams
+      ctx.fillStyle = 'rgba(4,4,6,0.8)'; ctx.fillRect(10, y, W - 20, 2.2);
+      bx.fillStyle = 'rgb(40,40,40)'; bx.fillRect(10, y, W - 20, 2);
+    }
+    for (let i = 0; i < (isWide ? 9 : 5); i++) { // repair patches
+      const px = 12 + rn() * (W - 50), py = rn() * 480, pw = 16 + rn() * 34, ph = 24 + rn() * 60;
+      ctx.fillStyle = rn() > 0.5 ? 'rgba(0,0,0,0.32)' : 'rgba(120,125,135,0.14)'; ctx.fillRect(px, py, pw, ph);
+      rx.fillStyle = 'rgb(238,238,238)'; rx.fillRect(px, py, pw, ph);
+      bx.fillStyle = 'rgb(150,150,150)'; bx.fillRect(px, py, pw, ph);
+      bx.fillStyle = 'rgb(70,70,70)'; bx.fillRect(px, py, pw, 1.5); bx.fillRect(px, py + ph, pw, 1.5);
+    }
+    for (let i = 0; i < (isWide ? 14 : 8); i++) { // cracks
+      let x = 12 + rn() * (W - 24), y = rn() * 512;
+      ctx.strokeStyle = 'rgba(5,5,7,0.85)'; ctx.lineWidth = 1.3;
+      bx.strokeStyle = 'rgb(35,35,35)'; bx.lineWidth = 1.4;
+      ctx.beginPath(); bx.beginPath(); ctx.moveTo(x, y); bx.moveTo(x, y);
+      for (let k = 0; k < 6; k++) { x += (rn() - 0.5) * 12; y += 5 + rn() * 14; ctx.lineTo(x, y); bx.lineTo(x, y); }
+      ctx.stroke(); bx.stroke();
+    }
+    for (let i = 0; i < (isWide ? 10 : 6); i++) { // oil drips: dark and glossy
+      const ox = 14 + rn() * (W - 28), oy = rn() * 512, orx = 2 + rn() * 5, ory = 3 + rn() * 9;
+      ctx.fillStyle = 'rgba(2,2,5,0.4)'; ctx.beginPath(); ctx.ellipse(ox, oy, orx, ory, 0, 0, 6.3); ctx.fill();
+      rx.fillStyle = 'rgb(105,105,105)'; rx.beginPath(); rx.ellipse(ox, oy, orx, ory, 0, 0, 6.3); rx.fill();
+    }
+    const edgeG = ctx.createLinearGradient(0, 0, W, 0); // gutter dirt along both kerbs
+    edgeG.addColorStop(0, 'rgba(40,34,26,0.4)'); edgeG.addColorStop(0.07, 'rgba(40,34,26,0)');
+    edgeG.addColorStop(0.93, 'rgba(40,34,26,0)'); edgeG.addColorStop(1, 'rgba(40,34,26,0.4)');
+    ctx.fillStyle = edgeG; ctx.fillRect(0, 0, W, 512);
+    const wrap = (k) => { const t = new THREE.CanvasTexture(k); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; };
+    var extra = { rough: wrap(rc), bump: wrap(bc) };
+  }
+
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.anisotropy = 8;
   tex.colorSpace = THREE.SRGBColorSpace;
+  if (typeof extra !== 'undefined') tex.userData.maps = extra;
   return tex;
 }
 
@@ -305,7 +367,10 @@ export class RoadNetwork {
 
     this.highwayMat = new THREE.MeshStandardMaterial({
       map: this.highwayTex,
-      roughness: 0.88,
+      roughnessMap: this.highwayTex.userData.maps?.rough,
+      bumpMap: this.highwayTex.userData.maps?.bump,
+      bumpScale: 1.2,
+      roughness: 1.0,
       metalness: 0.08,
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -313,7 +378,10 @@ export class RoadNetwork {
     });
     this.avenueMat = new THREE.MeshStandardMaterial({
       map: this.avenueTex,
-      roughness: 0.90,
+      roughnessMap: this.avenueTex.userData.maps?.rough,
+      bumpMap: this.avenueTex.userData.maps?.bump,
+      bumpScale: 1.2,
+      roughness: 1.0,
       metalness: 0.06,
       polygonOffset: true,
       polygonOffsetFactor: -1,
