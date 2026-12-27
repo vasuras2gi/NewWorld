@@ -32,7 +32,7 @@ export function helpers(ctx) {
 }
 
 // clothes line: a thin wire (optionally between two poles) with shirts, saris and towels pegged along it
-const LAUNDRY = [0xe11d74, 0xfacc15, 0x38bdf8, 0xffffff, 0xf97316, 0x84cc16, 0xf8fafc, 0x7c3aed, 0xdc2626, 0x14b8a6];
+const LAUNDRY = [0xa8325f, 0xc9a030, 0x4a88a8, 0xe8e4da, 0xc06a2a, 0x7f9440, 0xd8d3c6, 0x5a4684, 0x9c2c26, 0x2f8078];
 function laundryLine(ctx, rnd, ax, x, y, z, len, n, gy = null) {
   const { D } = helpers(ctx);
   const X = ax === 'x';
@@ -41,7 +41,8 @@ function laundryLine(ctx, rnd, ax, x, y, z, len, n, gy = null) {
   for (let i = 0; i < n; i++) {
     const t = -len / 2 + (len * (i + 0.5)) / n + (rnd() - 0.5) * 0.15;
     const cw = 0.38 + rnd() * 0.32, ch = rnd() < 0.2 ? 1.2 + rnd() * 0.3 : 0.5 + rnd() * 0.45; // some are long saris
-    D(pick(rnd, LAUNDRY), X ? x + t : x, y - ch / 2 - 0.03, X ? z : z + t, X ? cw : 0.03, ch, X ? 0.03 : cw, [0, 0, (rnd() - 0.5) * 0.12]);
+    const long = ch > 1.1;
+    ctx.prop(long ? 'sari' : 'shirt', X ? x + t : x, y - ch - 0.01, X ? z : z + t, { ry: X ? 0 : Math.PI / 2, rz: (rnd() - 0.5) * 0.06, tint: pick(rnd, LAUNDRY), fit: [long ? cw * 1.2 : cw, ch, 0] });
   }
 }
 
@@ -59,9 +60,9 @@ export function slumBlock(ctx, lx, lz, seed) {
   const { B, D, G, C, solid } = helpers(ctx);
   // weathered paint / plaster instead of neon: the saturated colours live on doors, shutters and laundry only
   const pal = [0xc9b79c, 0xb08968, 0x8fa3a0, 0xc97b63, 0xa7a58f, 0xd4b483, 0x8d9db6, 0xb5655a, 0x9aa88a, 0xcfc3ad, 0xbfa58a, 0x9b8f86];
-  const accent = [0x0e7490, 0xb91c1c, 0xca8a04, 0x15803d, 0x1d4ed8, 0xea580c, 0x7c3aed];
-  const cloth = [0xe11d74, 0xfacc15, 0x38bdf8, 0xffffff, 0xf97316, 0x84cc16];
-  const roofs = [0x9a3412, 0x6b7280, 0x3b5a7a, 0x78716c, 0x4d7c6f, 0x7f2d2d, 0x8a6b3c];
+  const accent = [0x2b6f7c, 0x8c2f24, 0xa87a1c, 0x2f6b3f, 0x2b5288, 0xa8551f, 0x5d4a7c];
+  const cloth = LAUNDRY, P = ctx.prop;
+  const roofs = [0x8a4a2c, 0x7d8388, 0x4f6a80, 0x857d74, 0x5f7f74, 0x7a3a34, 0x8a6f4a];
   const placed = [];
   const n = 3 + Math.floor(rnd() * 3);
 
@@ -106,30 +107,30 @@ export function slumBlock(ctx, lx, lz, seed) {
       B(shadeC(uw, 0.72), ux, top + h2 - 0.1, uz - td / 2 - 0.03, tw + 0.1, 0.2, 0.1);
       // upper-storey window + a slab balcony with a pipe railing
       const bz = uz - td / 2;
-      G(rnd() > 0.5 ? 0xfde68a : 0x7dd3fc, ux - tw * 0.22, top + h2 * 0.58, bz - 0.05, 0.75, 0.75, 0.05);
+      D(0x1a2229, ux - tw * 0.22, top + h2 * 0.58, bz - 0.05, 0.75, 0.75, 0.05);
       B(trim, ux - tw * 0.22, top + h2 * 0.58, bz - 0.03, 0.95, 0.95, 0.04);
+      P('hwin', ux - tw * 0.22, top + h2 * 0.58 - 0.48, bz - 0.075, { fit: [1.05, 0.96, 0] });
+      P('railing', ux + tw * 0.2, top + 0.13, bz, { tint: 0x4a4f55, fit: [Math.min(tw * 0.45, 2.2), 0.85, 0.98] });
       B(0x78716c, ux + tw * 0.2, top + 0.06, bz - 0.5, Math.min(tw * 0.45, 2.2), 0.14, 1.0);
-      D(0x44403c, ux + tw * 0.2, top + 0.6, bz - 0.98, Math.min(tw * 0.45, 2.2), 0.05, 0.05);
-      for (let k = -1; k <= 1; k += 1) D(0x44403c, ux + tw * 0.2 + k * Math.min(tw * 0.2, 1.0), top + 0.35, bz - 0.98, 0.05, 0.6, 0.05);
       top += h2;
       upper = true;
-      D(pick(rnd, cloth), ux + tw * 0.2, top - h2 + 0.55, bz - 0.99, 0.9, 0.55, 0.03); // laundry over the railing
+      P('shirt', ux + tw * 0.2, top - h2 + 0.32, bz - 1.02, { tint: pick(rnd, cloth), fit: [0.6, 0.66, 0] }); // laundry over the railing
     }
 
     // roof: corrugated tin sheets with ribs, overhang and a rusty patch
     const rc = pick(rnd, roofs);
     const rrot = [0.06, 0, (rnd() - 0.5) * 0.18];
     B(rc, x, top + 0.16, z, tw + 0.8, 0.2, td + 0.8, rrot);
-    for (let k = -Math.floor(tw / 0.6) / 2; k <= Math.floor(tw / 0.6) / 2; k += 1) D(shadeC(rc, 0.85), x + k * 0.6, top + 0.3, z, 0.07, 0.07, td + 0.8, rrot);
+    P('tinroof', x, top + 0.24, z, { rx: rrot[0], rz: rrot[2], tint: rc, fit: [tw + 0.95, 0, td + 0.95] });
     if (rnd() > 0.5) B(0x8a4b2a, x + (rnd() - 0.5) * tw * 0.5, top + 0.275, z + (rnd() - 0.5) * td * 0.4, 1.1, 0.03, 1.0, rrot); // rust patch
     // stones / tyres holding the sheets down
-    for (let k = 0; k < 3; k++) C(p.cyl, 0x1c1917, x + (rnd() - 0.5) * tw * 0.8, top + 0.4, z + (rnd() - 0.5) * td * 0.8, 0.55, 0.22, 0.55, null, ctx.detail);
+    for (let k = 0; k < 3; k++) P(k ? 'tyre' : 'boulder', x + (rnd() - 0.5) * tw * 0.8, top + 0.27, z + (rnd() - 0.5) * td * 0.8, { tint: k ? 0x1c1b1b : 0x857d74, ry: k * 2, fit: k ? [0.6, 0.2, 0.6] : [0.5, 0.36, 0.45] });
 
     // door: frame, leaf, step and a small awning
     const dx = x + (rnd() - 0.5) * w * 0.3;
     B(trim, dx, y + 1.05, fz - 0.03, 1.15, 2.1, 0.08);
-    D(ac, dx, y + 1.0, fz - 0.07, 0.9, 2.0, 0.06);
-    D(0xfde68a, dx + 0.3, y + 1.0, fz - 0.11, 0.06, 0.06, 0.04); // handle
+    D(ac, dx, y + 1.0, fz - 0.05, 0.9, 2.0, 0.06);
+    P('hdoor', dx, y + 0.02, fz - 0.07, { tint: ac, fit: [1.17, 2.14, 0] });
     B(0x78716c, dx, y + 0.08, fz - 0.38, 1.5, 0.16, 0.7);
     if (rnd() > 0.5) B(pick(rnd, roofs), dx, y + 2.35, fz - 0.45, 1.7, 0.08, 1.0, [0.22, 0, 0]);
 
@@ -140,11 +141,8 @@ export function slumBlock(ctx, lx, lz, seed) {
       if (Math.abs(wxp - dx) < 1.2) continue;
       const wy = y + h * 0.62;
       B(trim, wxp, wy, fz - 0.03, 1.05, 0.95, 0.08);
-      G(rnd() > 0.5 ? 0xfde68a : 0x7dd3fc, wxp, wy, fz - 0.07, 0.78, 0.68, 0.04);
-      B(0xd6d3d1, wxp, wy - 0.52, fz - 0.14, 1.2, 0.08, 0.28);
-      D(0x1c1917, wxp, wy, fz - 0.1, 0.04, 0.7, 0.03);
-      D(0x1c1917, wxp, wy, fz - 0.1, 0.8, 0.04, 0.03);
-      if (rnd() > 0.45) for (const s of [-1, 1]) D(ac, wxp + s * 0.62, wy, fz - 0.1, 0.42, 0.86, 0.05, [0, s * 0.5, 0]);
+      const lit = rnd() > 0.6; (lit ? G : D)(lit ? 0xfde68a : 0x1a2229, wxp, wy, fz - 0.07, 0.78, 0.68, 0.04);
+      P(lit ? 'hwinlit' : rnd() > 0.45 ? 'hwinopen' : 'hwin', wxp, wy - 0.48, fz - 0.08, { tint: ac, fit: [0, 0.96, 0] });
     }
     // weathering: rain streaks under the roofline / sills, damp mould at the base, peeling posters and graffiti tags
     for (let k = 0; k < 3 + Math.floor(rnd() * 4); k++) {
@@ -168,16 +166,15 @@ export function slumBlock(ctx, lx, lz, seed) {
     // side wall: drainpipe, split AC unit, meter box, cables
     if (rnd() > 0.4) D(0x57534e, x + w / 2 + 0.07, y + h / 2, z + d * 0.3, 0.1, h, 0.1);
     if (rnd() > 0.45) {
-      D(0xe5e7eb, x - w / 2 - 0.2, y + h * 0.55, z + (rnd() - 0.5) * d * 0.5, 0.4, 0.34, 0.8);
-      C(p.cyl, 0x4b5563, x - w / 2 - 0.42, y + h * 0.55, z, 0.3, 0.04, 0.3, [0, 0, Math.PI / 2], ctx.detail);
+      P('acunit', x - w / 2, y + h * 0.55, z + (rnd() - 0.5) * d * 0.5, { ry: Math.PI / 2, soft: true });
     }
     if (rnd() > 0.5) D(0x6b7280, x + w * 0.35, y + 1.5, fz - 0.1, 0.3, 0.42, 0.14);
     if (rnd() > 0.5) D(0x111827, x, y + h * 0.82, fz - 0.2, w * 1.1, 0.035, 0.035, [0, 0, (rnd() - 0.5) * 0.12]);
     // front clutter
     const cl = rnd();
-    if (cl < 0.25) { B(0x1d4ed8, x + w * 0.38, y + 0.55, fz - 0.7, 0.7, 1.1, 0.7); D(0x93c5fd, x + w * 0.38, y + 1.15, fz - 0.7, 0.6, 0.06, 0.6); } // water drum
-    else if (cl < 0.5) { D(0x78350f, x - w * 0.38, y + 0.3, fz - 0.6, 0.9, 0.6, 0.5); D(0x15803d, x - w * 0.38, y + 0.8, fz - 0.6, 0.5, 0.45, 0.5); } // crate with plant
-    else if (cl < 0.7) { D(0xdc2626, x + w * 0.35, y + 0.28, fz - 0.55, 0.5, 0.56, 0.5); D(0xdc2626, x + w * 0.35 + 0.55, y + 0.28, fz - 0.55, 0.5, 0.56, 0.5); } // plastic stools
+    if (cl < 0.25) { ctx.smash({ x: x + w * 0.38, y, z: fz - 0.7, sx: 0.66, sy: 1.0, sz: 0.66, color: 0x2b5288, hp: 2, kind: 'drum' }); ctx.smash({ x: x + w * 0.38 - 0.6, y, z: fz - 0.75, sx: 0.38, sy: 0.4, sz: 0.38, color: 0x9c2c26, hp: 1, kind: 'bucket' }); } // water drum
+    else if (cl < 0.5) { ctx.smash({ x: x - w * 0.38, y, z: fz - 0.6, sx: 0.8, sy: 0.55, sz: 0.5, color: 0x9a7447, hp: 1, kind: 'crate' }); C(p.bush, 0x15803d, x - w * 0.38, y + 0.8, fz - 0.6, 0.55, 0.5, 0.5, null, ctx.detail); } // crate with plant
+    else if (cl < 0.7) { for (const q of [0, 0.55]) ctx.smash({ x: x + w * 0.35 + q, y, z: fz - 0.6, sx: 0.42, sy: 0.45, sz: 0.42, color: q ? 0x2b5288 : 0xa8281f, hp: 1, kind: 'stool' }); } // plastic stools
 
     // laundry across the front of the house, and somebody doing it / bathing in daylight
     if (rnd() > 0.3) laundryLine(ctx, rnd, 'x', x, y + 2.7, fz - 1.0, Math.max(2.6, w * 0.9), 3 + Math.floor(rnd() * 4), y);
@@ -186,17 +183,16 @@ export function slumBlock(ctx, lx, lz, seed) {
       const side = dx > x ? -1 : 1, spx = x + side * w * 0.28, spz = fz - 1.55, roll = rnd();
       if (roll < 0.3) {
         if (ctx.activity && ctx.activity('wash_clothes', spx, spz, Math.PI, 'wash_clothes', { dayOnly: true })) {
-          D(pick(rnd, [0x2563eb, 0xdc2626, 0x15803d]), spx, y + 0.16, spz + 0.55, 0.8, 0.32, 0.55); // basin
-          D(0x93c5fd, spx, y + 0.33, spz + 0.55, 0.68, 0.02, 0.43);
-          D(0xf8fafc, spx + 0.8, y + 0.12, spz + 0.45, 0.5, 0.24, 0.4); // washed pile
-          D(0x1d4ed8, spx - 0.7, y + 0.22, spz + 0.4, 0.34, 0.44, 0.34); // bucket
+          ctx.smash({ x: spx, y, z: spz + 0.55, sx: 0.8, sy: 0.32, sz: 0.55, color: pick(rnd, [0x2b5288, 0x9c2c26, 0x2f6b3f]), hp: 1, kind: 'basin' });
+          D(0xe4e0d6, spx + 0.8, y + 0.08, spz + 0.45, 0.5, 0.16, 0.4, [0, 0.4, 0]); D(0x8fa3b5, spx + 0.78, y + 0.19, spz + 0.46, 0.4, 0.1, 0.34, [0, -0.2, 0]); // washed pile
+          ctx.smash({ x: spx - 0.7, y, z: spz + 0.4, sx: 0.38, sy: 0.42, sz: 0.38, color: 0x2b5288, hp: 1, kind: 'bucket' });
         }
       } else if (roll < 0.5) {
         if (ctx.activity && ctx.activity('bathe', spx, spz, Math.PI, 'bathe', { dayOnly: true })) {
           const tin = pick(rnd, [0x4d7c6f, 0x3b5a7a, 0x78716c]);
           D(tin, spx, y + 0.7, spz - 0.62, 1.4, 1.4, 0.05); // screen facing the street
           for (const sg of [-1, 1]) D(shadeC(tin, 0.85), spx + sg * 0.7, y + 0.7, spz - 0.05, 0.05, 1.4, 1.25);
-          D(0x1d4ed8, spx + 0.38, y + 0.22, spz + 0.3, 0.4, 0.44, 0.4); // bucket + mug
+          ctx.smash({ x: spx + 0.38, y, z: spz + 0.3, sx: 0.38, sy: 0.42, sz: 0.38, color: 0x2b5288, hp: 1, kind: 'bucket' }); // bucket + mug
           D(0xef4444, spx - 0.3, y + 0.08, spz + 0.35, 0.16, 0.16, 0.16);
         }
       }
@@ -209,17 +205,14 @@ export function slumBlock(ctx, lx, lz, seed) {
     // rooftop clutter
     const rr = rnd();
     if (rr < 0.35) {
-      C(p.cyl, 0x1d4ed8, x + tw * 0.25, top + 1.0, z, 1.5, 1.7, 1.5, null, ctx.arch); // water tank
-      C(p.cyl, 0x1e40af, x + tw * 0.25, top + 1.9, z, 1.56, 0.1, 1.56, null, ctx.arch); // lid rim
+      P('sintex', x + tw * 0.22, top + 0.7, z, { tint: rnd() > 0.5 ? 0x15181c : 0x2b5288, soft: true });
       B(0x44403c, x + tw * 0.25, top + 0.45, z, 1.6, 0.5, 1.6);
     } else if (rr < 0.6) {
-      C(p.cyl, 0xe5e7eb, x - tw * 0.2, top + 0.65, z + td * 0.15, 1.3, 0.2, 1.3, [0.5, 0, 0.3]); // sat dish
-      C(p.cyl, 0x374151, x - tw * 0.2, top + 0.35, z + td * 0.15, 0.1, 0.7, 0.1);
+      P('dish', x - tw * 0.2, top + 0.27, z + td * 0.15, { ry: rnd() * 0.8 - 0.4, soft: true });
     } else if (rr < 0.8) {
       B(0x78350f, x, top + 0.9, z, 0.2, 1.8, 0.2);
       B(0x78350f, x, top + 1.6, z, 1.8, 0.12, 0.12);
-      D(pick(rnd, cloth), x + 0.5, top + 1.2, z, 0.9, 0.5, 0.05); // laundry
-      D(pick(rnd, cloth), x - 0.4, top + 1.15, z, 0.6, 0.7, 0.05);
+      P('shirt', x + 0.5, top + 0.85, z, { tint: pick(rnd, cloth), fit: [0.6, 0.72, 0] }); P('sari', x - 0.4, top + 0.55, z, { tint: pick(rnd, cloth), fit: [0.55, 1.02, 0] });
     } else {
       G(0xff7a1a, x + w * 0.3, top + 0.3, z + td * 0.3, 0.5, 0.5, 0.5); // roof barrel fire
     }
@@ -238,7 +231,7 @@ export function slumBlock(ctx, lx, lz, seed) {
     if (rnd() > 0.4) D(0x111827, mx, wy - 0.3, mz, 0.03, 0.03, len, [0, yaw, 0.02]);
     for (let k = 0, nc = 1 + Math.floor(rnd() * 3); k < nc; k++) {
       const t = (k + 0.5) / nc - 0.5;
-      D(pick(rnd, LAUNDRY), mx + Math.sin(yaw) * len * t, wy - 0.42, mz + Math.cos(yaw) * len * t, 0.03, 0.7, 0.5, [0, yaw, 0]);
+      ctx.prop('shirt', mx + Math.sin(yaw) * len * t, wy - 0.76, mz + Math.cos(yaw) * len * t, { ry: yaw + Math.PI / 2, tint: pick(rnd, LAUNDRY), fit: [0.5, 0.75, 0] });
     }
   }
 
@@ -285,11 +278,7 @@ export function jungleBlock(ctx, lx, lz, seed) {
   if (k < 0.3) {
     // ----- GIANT BUTTRESS TREE -----
     const H = 20 + rnd() * 16;
-    C(p.cyl, 0x5b3a1f, lx, y + H / 2, lz, 2.5, H, 2.5);
-    for (let r = 0; r < 5; r++) {
-      const a = (r / 5) * Math.PI * 2 + rnd();
-      B(0x4a2f19, lx + Math.cos(a) * 1.9, y + 1.6, lz + Math.sin(a) * 1.9, 0.7, 3.4, 2.6, [0, -a, 0.18]);
-    }
+    ctx.prop('giant', lx, y - 0.2, lz, { ry: rnd() * 6.28, fit: [5.4, H + 0.6, 5.4] });
     const greens = [0x166534, 0x15803d, 0x14532d, 0x1f7a3a];
     for (let c = 0; c < 6; c++) {
       const s = 8 + rnd() * 7;
@@ -299,7 +288,11 @@ export function jungleBlock(ctx, lx, lz, seed) {
       const vh = 7 + rnd() * 9;
       D(0x14532d, lx + (rnd() - 0.5) * 8, y + H - vh / 2, lz + (rnd() - 0.5) * 8, 0.14, vh, 0.14);
     }
-    for (let f = 0; f < 3; f++) G(pick(rnd, [0xf472b6, 0x38bdf8, 0xfacc15]), lx + (rnd() - 0.5) * 6, y + 0.5 + rnd() * 2.5, lz + (rnd() - 0.5) * 6, 0.35, 0.35, 0.35);
+    for (let f = 0; f < 4; f++) { // flowering shrubs at the foot
+      const a = rnd() * 6.28, fx = lx + Math.cos(a) * 3.6, fz = lz + Math.sin(a) * 3.6, fy = height(ctx.worldX + fx, ctx.worldZ + fz), fc = pick(rnd, [0xb85a86, 0xd8d0e0, 0xc79a3a]);
+      C(p.bush, 0x2f5a2a, fx, fy + 0.3, fz, 0.9, 0.7, 0.9, null, ctx.detail);
+      for (let q = 0; q < 6; q++) C(p.bush, fc, fx + (rnd() - 0.5) * 0.8, fy + 0.45 + rnd() * 0.25, fz + (rnd() - 0.5) * 0.8, 0.13, 0.1, 0.13, null, ctx.detail);
+    }
     solid(lx, lz, 1.7, 1.7, y + H);
   } else if (k < 0.5) {
     // ----- OVERGROWN STONE RUINS -----
@@ -352,7 +345,7 @@ export function jungleBlock(ctx, lx, lz, seed) {
       const r = 3 + rnd() * 5;
       D(0x16a34a, lx + Math.cos(a) * r, y + 0.3, lz + Math.sin(a) * r, 0.18, 1.8 + rnd() * 1.2, 0.18); // reeds
     }
-    for (let i = 0; i < 5; i++) G(0xa3e635, lx + (rnd() - 0.5) * 9, y + 1.2 + rnd() * 2.0, lz + (rnd() - 0.5) * 9, 0.16, 0.16, 0.16); // fireflies
+    for (let i = 0; i < 5; i++) G(0xa3e635, lx + (rnd() - 0.5) * 9, y + 1.2 + rnd() * 2.0, lz + (rnd() - 0.5) * 9, 0.05, 0.05, 0.05); // fireflies
     palm(lx + 6.5, lz - 5);
   } else {
     // ----- DENSE FLORA: ferns, giant mushrooms, neon flowers, palms -----
@@ -550,10 +543,10 @@ export function harborBlock(ctx, lx, lz, seed, r) {
     for (const [ox, oz] of [[-5.5, -3], [5.5, -3], [-5.5, 3], [5.5, 3]]) solid(ox + lx, lz + oz, 0.7, 0.7, y + 20);
   } else if (r < 0.3) {
     // CONTAINER STACKS (3 high)
-    const cols = [0xb91c1c, 0x1d4ed8, 0xd97706, 0x15803d, 0x475569, 0x7c3aed, 0x0e7490];
+    const cols = [0x8c2f24, 0x274a78, 0xa8601f, 0x2f5d43, 0x4a5560, 0x7a7466, 0x2b6070];
     for (let i = 0; i < 3; i++) {
       const hgt = 1 + Math.floor(rnd() * 3);
-      for (let t = 0; t < hgt; t++) B(pick(rnd, cols), lx + (i - 1) * 3.4, y + 1.3 + t * 2.6, lz + (rnd() - 0.5) * 0.6, 3.0, 2.55, 11.5);
+      for (let t = 0; t < hgt; t++) ctx.prop('container', lx + (i - 1) * 3.4, y + 0.02 + t * 2.6, lz + (rnd() - 0.5) * 0.6, { ry: Math.PI / 2 + (rnd() < 0.5 ? Math.PI : 0), tint: pick(rnd, cols), fit: [11.5, 2.6, 2.9] });
       solid(lx + (i - 1) * 3.4, lz, 1.6, 5.8, y + hgt * 2.6 + 0.2);
     }
   } else if (r < 0.42) {
@@ -733,11 +726,11 @@ export function alpineTownChunk(ctx, towns) {
 // ------------------------------------------------------------------------------------
 export const MEERUT = { x: -1150, z: 1080, hx: 140, hz: 150 };
 const M_WALL = [0xe9c9a0, 0xd9a78b, 0xc9d6bf, 0xe8d8c3, 0xb9c7d2, 0xe6b9b9, 0xd4b07a, 0xa9a28f, 0xf0e1b5, 0x9fb8a8, 0xc7a98e];
-const M_SHUT = [0x6b7280, 0x1d4ed8, 0x15803d, 0x7f1d1d, 0x374151, 0xb45309, 0x0f766e];
-const M_SIGN = [0xdc2626, 0xfacc15, 0x2563eb, 0x16a34a, 0xf97316, 0xf8fafc, 0xdb2777, 0x0ea5e9];
+const M_SHUT = [0x7d8388, 0x35598c, 0x3a6b48, 0x7a332c, 0x4a525a, 0x9a5a24, 0x2f6f69];
+const M_SIGN = [0xa8281f, 0xb8891c, 0x2b5288, 0x2f6b3f, 0xb05a1f, 0x5a4684, 0x963460, 0x2b7590];
 
 export function meerutBlock(ctx, lx, lz, seed, r) {
-  const rnd = makeRng(seed);
+  const rnd = makeRng(seed), P = ctx.prop;
   const { p, worldX, worldZ, clear, height, tree } = ctx;
   const { B, D, G, C, solid } = helpers(ctx);
   const wx = worldX + lx, wz = worldZ + lz;
@@ -807,15 +800,17 @@ export function meerutBlock(ctx, lx, lz, seed, r) {
         const pz = fc.ax === 'z' ? lz + fc.s * (d / 2 + 0.08) : lz + off;
         const sx = fc.ax === 'z' ? bw - 0.35 : 0.1;
         const sz = fc.ax === 'z' ? 0.1 : bw - 0.35;
+        const fry = fc.ax === 'z' ? 0 : -Math.PI / 2, on = (o) => [px + (fc.ax === 'x' ? fc.s * o : 0), pz + (fc.ax === 'z' ? fc.s * o : 0)];
         if (open) {
           B(0x1c1917, px, y + 1.35, pz, sx, 2.3, sz);
           G(0xffd58a, px, y + 1.9, pz + (fc.ax === 'z' ? fc.s * 0.04 : 0), fc.ax === 'z' ? bw - 0.9 : 0.06, 0.12, fc.ax === 'z' ? 0.06 : bw - 0.9); // tube light
-          D(pick(rnd, [0xef4444, 0xfacc15, 0x22c55e, 0x3b82f6, 0xf97316]), px, y + 0.95, pz, fc.ax === 'z' ? bw - 1.0 : 0.3, 0.9, fc.ax === 'z' ? 0.3 : bw - 1.0); // stock
+          { const [qx, qz] = on(0.05); P('shopfront', qx, y + 0.12, qz, { ry: fry, tint: pick(rnd, M_SHUT), fit: [bw - 0.3, 2.42, 0] }); }
         } else {
-          B(pick(rnd, M_SHUT), px, y + 1.35, pz, sx, 2.3, sz); // rolling shutter
-          D(0x1f2937, px, y + 1.35, pz, fc.ax === 'z' ? sx : 0.12, 0.06, fc.ax === 'z' ? 0.12 : sz); // shutter seam
+          const shut = pick(rnd, M_SHUT); B(shut, px, y + 1.35, pz, sx, 2.3, sz); // rolling shutter
+          { const [qx, qz] = on(0.05); P('shutter', qx, y + 0.12, qz, { ry: fry, tint: shut, fit: [bw - 0.3, 2.42, 0] }); }
         }
         B(sign, px, y + 2.95, pz + (fc.ax === 'z' ? fc.s * 0.1 : 0), fc.ax === 'z' ? bw - 0.15 : 0.14, 0.62, fc.ax === 'z' ? 0.14 : bw - 0.15); // signboard
+        { const [qx, qz] = on(fc.ax === 'z' ? 0.17 : 0.07); P((rnd() < 0.6 ? 'signboard' : 'signplain') + ['', 2, 3, 4][Math.floor(rnd() * 4)], qx, y + 2.63, qz, { ry: fry, tint: sign, fit: [bw - 0.12, 0.64, 0] }); }
         if (rnd() < 0.2) G(sign, px, y + 2.95, pz + (fc.ax === 'z' ? fc.s * 0.2 : fc.s * 0.12), fc.ax === 'z' ? bw - 0.6 : 0.04, 0.18, fc.ax === 'z' ? 0.04 : bw - 0.6);
         if (rnd() < 0.35) C(p.box, pick(rnd, [0xdc2626, 0x15803d, 0x2563eb, 0xea580c]), px, y + 2.7, pz + (fc.ax === 'z' ? fc.s * 0.6 : fc.s * 0.6) * (fc.ax === 'z' ? 1 : 0) + (fc.ax === 'x' ? fc.s * 0.6 : 0), fc.ax === 'z' ? bw - 0.2 : 1.2, 0.09, fc.ax === 'z' ? 1.2 : bw - 0.2, [fc.ax === 'z' ? -fc.s * 0.25 : 0, 0, fc.ax === 'x' ? fc.s * 0.25 : 0], ctx.detail); // striped awning
       }
@@ -828,20 +823,21 @@ export function meerutBlock(ctx, lx, lz, seed, r) {
         const x = lx - w / 2 + (w / n) * (k + 0.5);
         const lit = rnd() < 0.3;
         (lit ? G : D)(lit ? 0xfde68a : 0x1f2937, x, wy, lz - d / 2 - 0.05, 1.15, 1.35, 0.07);
-        D(0xd6d3d1, x, wy + 0.85, lz - d / 2 - 0.2, 1.6, 0.08, 0.4);
-        if (rnd() < 0.18) D(0xe5e7eb, x + 0.1, wy - 0.95, lz - d / 2 - 0.35, 0.7, 0.5, 0.5); // AC
+        P(lit ? 'hwinlit' : rnd() < 0.35 ? 'hwinopen' : 'hwin', x, wy - 0.7, lz - d / 2 - 0.085, { tint: pick(rnd, M_SHUT), fit: [0, 1.42, 0] });
+        if (rnd() < 0.18) P('acunit', x + 0.1, wy - 1.35, lz - d / 2, { soft: true });
       }
       const m = Math.max(2, Math.floor(d / 2.8));
       for (let k = 0; k < m; k++) {
         const z = lz - d / 2 + (d / m) * (k + 0.5);
         const lit = rnd() < 0.3;
         (lit ? G : D)(lit ? 0xfde68a : 0x1f2937, lx + w / 2 + 0.05, wy, z, 0.07, 1.35, 1.15);
+        P(lit ? 'hwinlit' : 'hwin', lx + w / 2 + 0.085, wy - 0.7, z, { ry: -Math.PI / 2, fit: [0, 1.42, 0] });
       }
       if (rnd() < 0.55) { // balcony with railing and hung laundry
         const bx = lx + (rnd() - 0.5) * (w - 3);
         B(0xcbd5e1, bx, y + f * fh + 0.12, lz - d / 2 - 0.65, 2.8, 0.18, 1.3);
-        D(0x57534e, bx, y + f * fh + 0.75, lz - d / 2 - 1.28, 2.8, 0.9, 0.06);
-        D(pick(rnd, [0xef4444, 0x3b82f6, 0xfacc15, 0xffffff, 0xec4899]), bx + 0.5, y + f * fh + 1.2, lz - d / 2 - 1.1, 0.9, 0.7, 0.04);
+        P('railing', bx, y + f * fh + 0.2, lz - d / 2, { tint: pick(rnd, [0x2f3338, 0x35598c, 0x3a6b48]), fit: [2.75, 0.95, 1.3] });
+        P('sari', bx + 0.6, y + f * fh + 0.35, lz - d / 2 - 1.31, { tint: pick(rnd, LAUNDRY), fit: [0.8, 0.85, 0] });
         laundryLine(ctx, rnd, 'x', bx, y + f * fh + 2.35, lz - d / 2 - 1.15, 2.6, 4); // drying line under the next slab
       }
     }
@@ -854,24 +850,19 @@ export function meerutBlock(ctx, lx, lz, seed, r) {
     if (rnd() < 0.8) {
       const tx = lx + (rnd() - 0.5) * (w - 3), tz = lz + (rnd() - 0.5) * (d - 3);
       B(0x57534e, tx, top + 0.6, tz, 1.4, 1.2, 1.4);
-      C(p.cyl, 0x111827, tx, top + 1.7, tz, 1.5, 1.3, 1.5);
-      C(p.dome, 0x111827, tx, top + 2.35, tz, 1.5, 0.5, 1.5);
+      P('sintex', tx, top + 1.2, tz, { tint: rnd() < 0.75 ? 0x15181c : 0x2b5288, soft: true });
     }
     if (rnd() < 0.6) laundryLine(ctx, rnd, 'x', lx + (rnd() - 0.5) * 2, top + 1.9, lz + d * 0.3, Math.min(w - 2, 6), 5 + Math.floor(rnd() * 3), top); // rooftop dhobi line
     if (rnd() < 0.5) B(wall, lx - w * 0.28, top + 1.2, lz + d * 0.22, 2.4, 2.4, 2.4); // staircase mumty
     if (rnd() < 0.5) {
-      D(0x44403c, lx + w * 0.3, top + 1.6, lz - d * 0.2, 0.08, 1.6, 0.08);
-      C(p.cyl, 0xe5e7eb, lx + w * 0.3, top + 2.6, lz - d * 0.2, 1.0, 0.08, 1.0, [0.9, 0, 0], ctx.detail); // dish
+      P('dish', lx + w * 0.3, top, lz - d * 0.2, { ry: rnd() - 0.5, soft: true });
     }
     // vertical hanging signboard + street props
     D(pick(rnd, M_SIGN), lx + w / 2 + 0.45, y + 4.0, lz - d / 2 + 0.6, 0.1, 1.6, 1.0);
     // electric pole with a transformer and tangled wires
     if (rnd() < 0.6) {
       const px = lx - w / 2 - 1.0, pz = lz - d / 2 - 1.0;
-      B(0x57534e, px, y + 4.2, pz, 0.2, 8.4, 0.2);
-      D(0x44403c, px, y + 7.6, pz, 1.8, 0.12, 0.12);
-      D(0x44403c, px, y + 7.0, pz, 1.4, 0.1, 0.1);
-      if (rnd() < 0.3) D(0x6b7280, px + 0.5, y + 5.8, pz, 0.7, 0.9, 0.6);
+      P('pole', px, y, pz, { soft: true });
       for (let k = 0; k < 3; k++) D(0x111827, px + 6, y + 7.5 - k * 0.3 + (rnd() - 0.5) * 0.4, pz + (rnd() - 0.5) * 0.4, 12, 0.04, 0.04, [0, 0, (rnd() - 0.5) * 0.05]);
       solid(px, pz, 0.15, 0.15, y + 8.4);
     }
@@ -886,9 +877,7 @@ export function meerutBlock(ctx, lx, lz, seed, r) {
       C(p.roofPyramid, pick(rnd, M_SIGN), sx, y + 2.0, sz, 2.2, 0.7, 2.2, null, ctx.detail);
       D(pick(rnd, [0xef4444, 0xfacc15, 0x16a34a, 0xf97316]), sx, y + 1.0, sz, 1.2, 0.3, 0.6);
     } else if (q < 0.55) {
-      D(pick(rnd, [0x111827, 0xb91c1c, 0x1d4ed8]), sx, y + 0.55, sz, 0.5, 0.5, 1.7);
-      D(0x111827, sx, y + 0.28, sz - 0.6, 0.16, 0.56, 0.16);
-      D(0x111827, sx, y + 0.28, sz + 0.6, 0.16, 0.56, 0.16);
+      P('scooter', sx, y, sz, { ry: rnd() * 0.5 - 0.25, tint: pick(rnd, [0x1c1f24, 0x8c2f24, 0x2b5288]) });
     } else if (q < 0.62) {
       D(0xf1f5f9, sx, y + 0.65, sz, 0.8, 0.8, 1.9);
       D(0xe2e8f0, sx, y + 1.1, sz - 1.0, 0.5, 0.5, 0.6);
@@ -1174,12 +1163,11 @@ export function realismDetails(ctx, lx, lz, seed, district) {
           }
           P('handtruck', x + 0.95, y, z, { ry: yaw, tint: 0xa81d18, soft: true });
           break;
-        default: // graffiti tag + trash bags against the wall
+        default: // trash bags
           if (ctx.smash) {
             ctx.smash({ x, y, z, sx: 0.7, sy: 0.8, sz: 0.6, color: pick(rnd, [0x1f4a33, 0x15181c]), hp: 1, kind: 'bag', ry: yaw });
             ctx.smash({ x: x + 0.7, y, z: z + 0.1, sx: 0.6, sy: 0.7, sz: 0.55, color: 0x15181c, hp: 1, kind: 'bag', ry: yaw + 2 });
           }
-          G(pick(rnd, [0xf43f5e, 0x22d3ee, 0xfacc15]), x, y + 1.6, z + 0.5, 1.6, 0.5, 0.03);
       }
     }
   }

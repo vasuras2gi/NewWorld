@@ -399,20 +399,23 @@ export class GangSystem {
   makeTurf(t) {
     const g = new THREE.Group();
     const col = t.owner === "player" ? CREW_COLOR : (GANGS[t.gang]?.hp || 0xef4444);
-    const mat = new THREE.MeshBasicMaterial({ color: col, toneMapped: false });
-    const postGeo = new THREE.BoxGeometry(0.28, 2.6, 0.28);
+    // the border: thin iron poles with a cloth pennant in the gang's colour
+    const mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.9, side: THREE.DoubleSide }), iron = new THREE.MeshStandardMaterial({ color: 0x3b4046, roughness: 0.6, metalness: 0.5 });
+    const postGeo = new THREE.CylinderGeometry(0.03, 0.04, 2.7, 7), penGeo = new THREE.PlaneGeometry(0.75, 0.42, 6, 1);
+    { const p = penGeo.attributes.position; for (let i = 0; i < p.count; i++) { const u = p.getX(i) / 0.75 + 0.5; p.setXYZ(i, u * 0.72 + 0.03, p.getY(i) * (1 - u * 0.85) - u * 0.08, Math.sin(u * 5) * 0.06); } penGeo.computeVertexNormals(); }
     const n = 18;
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2;
       const x = t.x + Math.cos(a) * t.r, z = t.z + Math.sin(a) * t.r;
-      const post = new THREE.Mesh(postGeo, mat);
-      post.position.set(x, surfaceY(x, z, 60) + 1.3, z);
-      g.add(post);
+      const post = new THREE.Mesh(postGeo, iron), pen = new THREE.Mesh(penGeo, mat);
+      post.position.set(x, surfaceY(x, z, 60) + 1.3, z); pen.position.set(x, post.position.y + 1.1, z); pen.rotation.y = i * 0.7;
+      g.add(post, pen);
     }
     const pole = new THREE.Mesh(new THREE.BoxGeometry(0.2, 9, 0.2), new THREE.MeshLambertMaterial({ color: 0x374151 }));
     pole.position.set(t.x, surfaceY(t.x, t.z, 60) + 4.5, t.z);
     g.add(pole);
-    const flag = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.8), new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, toneMapped: false }));
+    const flag = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.8, 12, 3), new THREE.MeshStandardMaterial({ color: col, side: THREE.DoubleSide, roughness: 0.9 }));
+    { const p = flag.geometry.attributes.position; for (let i = 0; i < p.count; i++) { const u = p.getX(i) / 3.2 + 0.5; p.setZ(i, Math.sin(u * 7 + p.getY(i)) * 0.2 * u); } flag.geometry.computeVertexNormals(); }
     flag.position.set(t.x + 1.7, surfaceY(t.x, t.z, 60) + 8, t.z);
     g.add(flag);
     this.scene.add(g);

@@ -1005,8 +1005,9 @@ export class ChunkManager {
     };
 
     // modelled street furniture (Props.js): the box it stands for only carries the collider, plant() swaps it for the model
-    const prop = (kind, lx, y, lz, { ry = 0, tint, s = 1, soft = false } = {}) => {
+    const prop = (kind, lx, y, lz, { ry = 0, rx = 0, rz = 0, tint, s = 1, fit, soft = false } = {}) => { // fit: [w, h, d] it is stretched to
       const [w, h, d] = PROPS[kind].size;
+      if (fit) { detailParts.push({ geo: null, color: 0, pos: [lx, y, lz], prop: { kind, y, ry, rx, rz, tint, s: fit.map((v, i) => (v ? v / PROPS[kind].size[i] : 1)) } }); return; }
       detailParts.push({ geo: soft ? null : p.box, color: 0, pos: [lx, y + (h * s) / 2, lz], rot: [0, ry, 0], scale: [w * s, h * s, d * s], prop: { kind, y, ry, tint, s: [s, s, s] } });
     };
     const addBench = (lx, lz, rotY) => {
