@@ -1,15 +1,16 @@
 // Live air traffic for Bayview International: airliners push back, taxi, take off, fly a circuit over the bay and the city,
 // come back, land, roll out and taxi to a gate; high-altitude overflights cross the sky.
 import * as THREE from "three";
-import { mergeFlatParts } from "./RoadNetwork";
-import { planeParts, RUNWAY, TAXI_Z } from "./AirportBuilder";
+import { RUNWAY, TAXI_Z } from "./AirportBuilder";
+import { tintedProp } from "./Props";
+import { furnitureMaterial } from "./Furniture";
 import { AIRPORT } from "./maps/BayMap";
 
 const GY = AIRPORT.y;
 const RZ = RUNWAY.z;
 const LIFT_V = 58, APPROACH_V = 62, CRUISE_V = 78;
 const GATES = [-1160, -1105, -1050];
-const LIVERIES = [0x2563eb, 0xdc2626, 0x16a34a, 0xf59e0b, 0x7c3aed];
+const LIVERIES = [0x23508c, 0xa8281f, 0x2f6b3f, 0xb8862c, 0x54407a];
 const wrapPi = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 
 export class AirTraffic {
@@ -17,15 +18,9 @@ export class AirTraffic {
     this.planes = [];
     this.runwayBusy = null;
     this.group = new THREE.Group();
-    const box = rn.prims.box, cyl = rn.prims.cyl;
     const build = (kind, liv) => {
-      const { solid, glow } = planeParts(kind, liv);
-      const conv = (l) => l.map((q) => ({ geo: q.k === "c" ? cyl : box, color: q.c, pos: q.o, scale: q.s, rot: q.r }));
-      const g = new THREE.Group();
-      const a = mergeFlatParts(conv(solid), rn.structMat);
-      const e = mergeFlatParts(conv(glow), rn.glowMat);
-      if (a) { a.castShadow = true; g.add(a); }
-      if (e) g.add(e);
+      const g = new THREE.Group(), a = new THREE.Mesh(tintedProp(kind, liv), furnitureMaterial());
+      a.castShadow = true; g.add(a);
       return g;
     };
     // 3 gate-based airliners that run the full cycle + 2 high overflights

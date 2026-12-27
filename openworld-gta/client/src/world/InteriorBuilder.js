@@ -885,3 +885,19 @@ InteriorBuilder.buildEnterableTower = function ({
   };
   return { group, colliders, activitySpots, walls, decks, meta };
 };
+
+/** An open-fronted shop (front +z): shell, stock, till. Two meshes; hide the second one from afar. */
+InteriorBuilder.buildKiosk = function ({ w: W, d: D, h: T, wall, accent, kind }) {
+  const L = [], f = new FurnList(), trim = 0x4a443e, y = 0.12, put = (k, x, z, o = {}) => f.add(k, x, o.y ?? y, z, o);
+  const b = (color, x, yy, z, sx, sy, sz, k) => L.push({ geo: boxGeo, color, k, pos: [x, yy, z], scale: [sx, sy, sz] });
+  b(0x9a9288, 0, y / 2, 0, W + 0.2, y, D + 0.2, K_TILE);
+  b(wall, 0, T / 2, -D / 2, W, T, 0.2); for (const s of [-1, 1]) { b(wall, s * W / 2, T / 2, 0, 0.2, T, D); b(trim, s * (W / 2 - 0.1), T / 2 - 0.3, D / 2, 0.24, T - 0.6, 0.24); }
+  b(0x8a857c, 0, T + 0.1, 0.1, W + 0.8, 0.2, D + 0.9, K_CONCRETE); b(trim, 0, T - 0.12, D / 2 + 0.02, W, 0.24, 0.2); b(trim, 0, 0.22, -D / 2 + 0.12, W, 0.2, 0.05);
+  put("nameboard", 0, D / 2 + 0.16, { y: T - 0.2, tint: accent, s: [2.3, 1.35, 1] });
+  const zb = -D / 2 + 0.32, zc = D / 2 - 0.9;
+  if (kind === "bank" || kind === "hotel") { put("reception", 0, zc - 0.1, { tint: kind === "bank" ? 0x5a4632 : 0x6a4428, s: [1.3, 1, 1] }); put("filing", -2.4, zb, { tint: 0x5a6058 }); put("filing", 2.4, zb, { tint: 0x5a6058 }); put("painting", 0, -D / 2 + 0.13, { y: 2.0, tint: 0x4a6a78 }); put("plant", 1.2, zb); }
+  else if (kind === "club") { put("bar", 0, zc, { tint: accent, s: [1.12, 1, 1] }); put("backbar", 0, zb - 0.05, { tint: accent }); put("speaker", -2.9, zb + 0.1); put("speaker", 2.9, zb + 0.1); }
+  else { for (const s of [-1, 1]) put("wallshelf", s * 1.21, zb); put("counter", 1.36, zc); put("counter", -1.44, zc); if (kind === "gunshop" || kind === "dealer" || kind === "chop") { put("locker", -2.9, zb + 0.05, { tint: 0x4a5048 }); put("locker", 2.9, zb + 0.05, { tint: 0x4a5048 }); } else { put("cooler", -2.95, zb + 0.1, { tint: 0x9c2c26, s: [0.8, 1, 1] }); put("fridge", 2.95, zb + 0.1, { tint: 0xb8bcbc }); } }
+  put("bulb", 0, 0.2, { y: T - 0.62 }); put("panel", 0, -0.6, { y: T - 0.05 });
+  const g = new THREE.Group(), shell = new THREE.Mesh(surfaceGeo(L, trim), shellMat), stock = FurnList.mesh(f.build()); shell.castShadow = shell.receiveShadow = true; g.add(shell, stock); return { group: g, stock };
+};

@@ -233,41 +233,11 @@ export class BusinessSystem {
       }
     }
     const g = new THREE.Group();
-    const std = (c, r = 0.8) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
-    const box = (c, x, y, z, sx, sy, sz, mat) => {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat || std(c));
-      b.position.set(x, y, z);
-      b.castShadow = true; b.receiveShadow = true;
-      g.add(b);
-      return b;
-    };
     const kc = KIND[m.kind].color;
-    const wallCol = { gunshop: 0x4b5563, bank: 0xd6d3d1, hotel: 0xe7d5b5, club: 0x1e1b3a, dealer: 0x3f3f46, fence: 0x57534e, buyer: 0x6b5b4b, chop: 0x9ca3af }[m.kind] || 0xf1e7d0;
+    const wallCol = { gunshop: 0x8a8578, bank: 0xd6d0c4, hotel: 0xe0cfae, club: 0x3a3040, dealer: 0x7a736a, fence: 0x8a7f72, buyer: 0x9a8670, chop: 0x9a9890 }[m.kind] || 0xe0d4bc;
     // front is +z in local space
-    box(0x8b7355, 0, 0.06, 0, W + 0.2, 0.12, D + 0.2);                      // floor
-    box(wallCol, 0, T / 2, -D / 2, W, T, 0.2);                              // back wall
-    box(wallCol, -W / 2, T / 2, 0, 0.2, T, D);                              // side walls
-    box(wallCol, W / 2, T / 2, 0, 0.2, T, D);
-    box(0x374151, 0, T + 0.12, 0.1, W + 0.8, 0.24, D + 0.9);                // roof slab
-    box(kc, 0, T - 0.3, D / 2 + 0.05, W, 0.7, 0.16, new THREE.MeshStandardMaterial({ color: kc, emissive: kc, emissiveIntensity: 0.55 })); // sign band
-    for (const sx of [-1, 1]) box(0x44403c, sx * (W / 2 - 0.1), T / 2 - 0.3, D / 2, 0.3, T - 0.6, 0.3); // front pillars
-    // counter + till
-    box(0x5b3a1e, 0, 0.52, D / 2 - 0.9, W - 1.6, 1.04, 0.7);
-    box(0xd6c7a1, 0, 1.07, D / 2 - 0.9, W - 1.4, 0.08, 0.85);
-    box(0x20252b, W / 2 - 1.5, 1.28, D / 2 - 0.9, 0.5, 0.32, 0.4);
-    // back-wall shelves with goods
-    const goods = { gunshop: [0x1f2937, 0x78350f, 0x111827], bank: [0xfacc15, 0x16a34a, 0x2563eb], hotel: [0xb45309, 0xfbbf24, 0x7c3aed], club: [0xef4444, 0x22d3ee, 0xa855f7], shop: [0xef4444, 0xfacc15, 0x22c55e, 0x3b82f6, 0xf97316] }[m.kind] || [0xef4444, 0xfacc15, 0x22c55e, 0x3b82f6];
-    for (let row = 0; row < 3; row++) {
-      box(0x6b4423, 0, 0.8 + row * 0.72, -D / 2 + 0.38, W - 0.8, 0.07, 0.5);
-      for (let k = 0; k < 9; k++) {
-        const gh = 0.28 + ((k * 7 + row * 3) % 4) * 0.06;
-        box(goods[(k + row) % goods.length], -W / 2 + 0.9 + k * ((W - 1.8) / 8), 0.8 + row * 0.72 + gh / 2 + 0.04, -D / 2 + 0.38, 0.4, gh, 0.32);
-      }
-    }
-    if (m.kind === 'gunshop') for (let k = 0; k < 5; k++) box(0x111827, -2.4 + k * 1.2, 2.55, -D / 2 + 0.2, 0.12, 0.12, 1.0).rotation.x = 0.0; // rifle rack
-    if (m.kind === 'bank') box(0x93c5fd, 0, 1.7, D / 2 - 1.4, W - 1.6, 1.3, 0.06, new THREE.MeshStandardMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.25 })); // teller glass
-    if (m.kind === 'club') box(0xec4899, 0, 2.9, -D / 2 + 0.15, W - 0.6, 0.12, 0.08, new THREE.MeshStandardMaterial({ color: 0xec4899, emissive: 0xec4899, emissiveIntensity: 1.4 }));
-    box(0xfff1c2, 0, T - 0.05, 0, 2.6, 0.08, 0.4, new THREE.MeshStandardMaterial({ color: 0xfff1c2, emissive: 0xfff1c2, emissiveIntensity: 1.6 })); // tube light
+    const shop = InteriorBuilder.buildKiosk({ w: W, d: D, h: T, wall: wallCol, accent: kc, kind: m.kind });
+    g.add(shop.group);
     rig.group.position.set(0, 0.12, D / 2 - 1.9);
     g.add(rig.group);
 
@@ -293,7 +263,7 @@ export class BusinessSystem {
       g.rotation.y = 0;
     }
     this.scene.add(g);
-    const k = { m, g, rig, anim: new AnimationController(rig), hands: 0, yaw: 0, baseYaw: g.rotation.y };
+    const k = { m, g, rig, stock: shop.stock, anim: new AnimationController(rig), hands: 0, yaw: 0, baseYaw: g.rotation.y };
     k.anim.setBase('idle', 1.0);
     m.keeper = k;
     this.keepers.push(k);
@@ -304,7 +274,7 @@ export class BusinessSystem {
       if (!KEEPER_KINDS.has(m.kind)) continue;
       const d2 = (m.x - pos.x) ** 2 + (m.z - pos.z) ** 2;
       if (!m.keeper && d2 < 90 * 90) this.makeKeeper(m);
-      const k = m.keeper;
+      const k = m.keeper; if (k?.stock) k.stock.visible = d2 < 65 * 65;
       if (!k) continue;
       const near = d2 < (k.interior ? 60 * 60 : 140 * 140);
       k.g.visible = near;

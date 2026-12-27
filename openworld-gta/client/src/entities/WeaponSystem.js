@@ -1,6 +1,7 @@
 import { vehicleOf } from './RealVehicle';
 import { BloodFX } from "./BloodFX";
 import * as THREE from 'three';
+import { mergeColoredParts } from '../utils/GeometryMerger';
 import { CoverSystem } from '../physics/CoverSystem';
 import { getTerrainHeight } from '../world/Terrain';
 import { getPuffTexture } from './MuzzleFX';
@@ -145,9 +146,14 @@ export class WeaponSystem {
 
     // 5. Live RPG-7 Rocket Projectiles (Pool of 6)
     this.rockets = [];
-    const rocketGeo = new THREE.CylinderGeometry(0.05, 0.06, 0.55, 6);
-    rocketGeo.rotateX(Math.PI / 2);
-    const rocketMat = new THREE.MeshBasicMaterial({ color: 0xff9922, toneMapped: false });
+    // warhead, motor tube, folded fins; the bright tail is the burning motor (vertex colours above 1 bloom)
+    const rocketGeo = mergeColoredParts([
+      { geo: new THREE.LatheGeometry([[0, -0.03], [0.02, -0.03], [0.022, 0.12], [0.05, 0.2], [0.052, 0.3], [0.03, 0.42], [0.008, 0.47], [0, 0.48]].map(([a, b]) => new THREE.Vector2(a, b)), 12), color: 0x3f4a2e, rot: [Math.PI / 2, 0, 0] },
+      { geo: new THREE.CylinderGeometry(0.018, 0.018, 0.42, 8), color: 0x6b5a3a, rot: [Math.PI / 2, 0, 0], pos: [0, 0, -0.22] },
+      ...[0, 1, 2, 3].map((i) => ({ geo: new THREE.BoxGeometry(0.16, 0.004, 0.07), color: 0x2a2c2e, rot: [0, 0, (i * Math.PI) / 4], pos: [0, 0, -0.4] })),
+      { geo: new THREE.ConeGeometry(0.035, 0.3, 8), color: 0xffb040, rot: [-Math.PI / 2, 0, 0], pos: [0, 0, -0.58] },
+    ]);
+    const rocketMat = new THREE.MeshBasicMaterial({ vertexColors: true });
     for (let i = 0; i < 6; i++) {
       const mesh = new THREE.Mesh(rocketGeo, rocketMat);
       mesh.visible = false;

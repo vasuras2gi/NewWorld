@@ -5,9 +5,10 @@ import * as THREE from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { chamferBox, sidePlate, withEdge } from '../utils/Shapes';
 import { GFX, chainCompile } from '../engine/GfxShared';
+import { cow, jet, light, liner } from './Aircraft';
 
 // name: [roughness, metalness, code]; code 0 paint / metal, 1 wood, 2 light, 3 cloth, 4 stone, 5 plastic / rubber
-const MAT = { steel: [0.38, 0.9, 0], paint: [0.42, 0.25, 0], iron: [0.55, 0.6, 0], wood: [0.72, 0, 1], glow: [0.6, 0, 2], cloth: [0.92, 0, 3], stone: [0.9, 0, 4], plastic: [0.45, 0, 5], rubber: [0.85, 0, 5], glass: [0.06, 0.2, 5], food: [0.6, 0, 5], card: [0.9, 0, 3] };
+const MAT = { gloss: [0.24, 0.12, 5], steel: [0.38, 0.9, 0], paint: [0.42, 0.25, 0], iron: [0.55, 0.6, 0], wood: [0.72, 0, 1], glow: [0.6, 0, 2], cloth: [0.92, 0, 3], stone: [0.9, 0, 4], plastic: [0.45, 0, 5], rubber: [0.85, 0, 5], glass: [0.06, 0.2, 5], food: [0.6, 0, 5], card: [0.9, 0, 3] };
 export const TINT = -1; // colour comes from the instance
 const rng = (s) => () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
 const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _c = new THREE.Color(), _o = new THREE.Vector3(1, 1, 1);
@@ -89,6 +90,12 @@ export const PROPS = {
     for (let i = 0; i < 5; i++) k.box('wood', 0x7b4a2a, 0, 0.465, -0.2 + i * 0.085, 1.78, 0.032, 0.07, { c: 0.008 });
     for (let i = 0; i < 4; i++) k.box('wood', 0x7b4a2a, 0, 0.56 + i * 0.1, 0.205 + i * 0.026, 1.78, 0.075, 0.03, { rx: 0.25, c: 0.008 });
   } },
+  glasswall: { size: [8, 9, 0.5], lift: 1, far: 420, f(k) { // one bay of a terminal's curtain wall
+    k.box('glass', 0x2c3f4a, 0, 5.5, 0, 8, 9, 0.12); for (let i = 0; i <= 4; i++) k.box('steel', 0xaab0b5, -4 + i * 2, 5.5, -0.1, i % 4 ? 0.09 : 0.22, 9, i % 4 ? 0.16 : 0.4); for (let i = 0; i <= 4; i++) k.box('steel', 0xaab0b5, 0, 1.05 + i * 2.22, -0.1, 8, 0.09, 0.16);
+    for (let i = 0; i < 3; i++) k.box('glow', 0xf0dcae, -2.6 + i * 2.6, 9.0, -0.064, 1.5, 0.05, 0.01); k.box('plastic', 0x55666e, 0, 3.4, -0.063, 7.8, 0.12, 0.01, { fine: true });
+  } },
+  cow: { size: [1.1, 1.4, 2.7], f: cow },
+  liner: { size: [36, 12.4, 43], far: 700, f: liner }, jet: { size: [17, 6.8, 18], far: 450, f: jet }, light: { size: [11, 3, 8], far: 300, f: light },
   hydrant: { size: [0.5, 0.88, 0.5], f(k) {
     k.lathe('paint', TINT, 0, 0, 0, [[0, 0], [0.185, 0], [0.185, 0.045], [0.13, 0.055], [0.12, 0.1], [0.115, 0.5], [0.135, 0.52], [0.16, 0.53], [0.16, 0.575], [0.13, 0.585], [0.125, 0.64], [0.145, 0.65], [0.145, 0.68], [0.12, 0.74], [0.075, 0.79], [0.03, 0.81], [0.03, 0.86], [0, 0.86]], { seg: 20 });
     for (const [a, r] of [[0, 0.06], [Math.PI, 0.06], [Math.PI / 2, 0.08]]) { const c = Math.cos(a), s = Math.sin(a); k.cyl('paint', TINT, c * 0.16, 0.42, s * 0.16, r, r, 0.13, { rz: Math.PI / 2, ry: -a, seg: 14 }); k.cyl('steel', 0xaab0b6, c * 0.235, 0.42, s * 0.235, r * 0.85, r * 0.85, 0.035, { rz: Math.PI / 2, ry: -a, seg: 6 }); }
@@ -269,6 +276,9 @@ function win(k, glass, mat = 'glass') { // framed window with an iron grille, a 
 function graft(k, g, x, y, z) { const P = g.attributes.position.array; for (let i = 0; i < P.length; i += 3) k.P.push(P[i] + x, P[i + 1] + y, P[i + 2] + z); for (const [n, a] of [['normal', k.N], ['color', k.C], ['uv', k.U], ['aM', k.A]]) for (const v of g.attributes[n].array) a.push(v); }
 
 export function buildProp(kind, lod = 0) { const k = new PropKit(lod); PROPS[kind].f(k); if (PROPS[kind].lift) for (let i = 1; i < k.P.length; i += 3) k.P[i] += PROPS[kind].lift; return k.build(); }
+
+/** A prop that moves on its own: the tint is baked in, draw it with furnitureMaterial(). */
+export function tintedProp(kind, tint, lod = 0) { const g = buildProp(kind, lod), C = g.attributes.color, A = g.attributes.aM.array; _c.setHex(tint); for (let i = 0; i < C.count; i++) if (Math.floor(A[i * 4 + 3] / 10 + 0.5) % 2) C.setXYZ(i, C.getX(i) * _c.r, C.getY(i) * _c.g, C.getZ(i) * _c.b); return g; }
 
 export function propMaterial(wear = 1) { // wear 0: indoors, no chipped paint or rust
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0 });

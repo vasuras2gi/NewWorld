@@ -15,7 +15,7 @@ import { chainCompile, addWorldPos } from "../engine/GfxShared";
 import { autoSolidify, clearRoadProps } from "./AutoCollide";
 import { airportChunk } from "./AirportBuilder";
 import { landmarkChunk } from "./Landmarks";
-import { bazaarStall, makeRng, lotFiller, miniLot, slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutBlock, meerutLandmarks, cityClutter, realismDetails, boundaryWalls, parkourExtras } from "./DistrictBuilders";
+import { meerutSite, bazaarStall, makeRng, lotFiller, miniLot, slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutBlock, meerutLandmarks, cityClutter, realismDetails, boundaryWalls, parkourExtras } from "./DistrictBuilders";
 import { RoadNetwork } from "./RoadNetwork";
 import { compoundKind, buildCompound } from "./Compounds";
 import { themedTownChunk } from "./Towns";
@@ -1144,9 +1144,10 @@ export class ChunkManager {
     if (district === "airport") {
       airportChunk({
         p, arch: archParts, detail: detailParts, glow: emissiveParts, colliders, worldX, worldZ,
-        palm: addPalmTree,
+        palm: addPalmTree, prop,
       });
       this.plant(key, archParts, worldX, worldZ);
+      this.plant(key, detailParts, worldX, worldZ);
       if (archParts.length > 0) {
         const archMesh = new THREE.Mesh(mergeColoredParts(archParts, 'plain'), this.archMat);
         archMesh.userData.disposeGeo = true;
@@ -1367,6 +1368,7 @@ export class ChunkManager {
         const baseY = getTerrainHeight(wx, wz);
         const streetSide = bz === 0 ? "N" : bz === 3 ? "S" : bx === 0 ? "W" : "E";
 
+        if (district === "meerut" && meerutSite(wx, wz)) continue;
         if (district !== "jungle") realismDetails(lifeCtx, lx, lz, seed, district);
         boundaryWalls(lifeCtx, lx, lz, seed, district);
         if (furnitureDistricts.has(district)) {

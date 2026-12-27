@@ -396,6 +396,17 @@ export class GangSystem {
   }
 
   // ------------------------------------------------------------------ turf
+  /** The flag stands beside whatever was built on the spot, not in its doorway. */
+  placeFlag(t, pp) {
+    const C = this.hooks.chunks; if (t.flagSet || !t.pole || !pp || !C || Math.hypot(pp.x - t.x, pp.z - t.z) > 70) return;
+    t.flagSet = true;
+    for (let i = 0; i < 24; i++) {
+      const r = 4.6 + Math.floor(i / 8) * 2.2, a = i * 0.785 + 0.39, x = t.x + Math.cos(a) * r, z = t.z + Math.sin(a) * r, y = surfaceY(x, z, 60);
+      if (C.roomAt(x, z) || C.roadNetwork?.isNearCurvedRoad(x, z, 1) || C.resolveCollision(x, z, 1.1, y + 0.6).hit) continue;
+      t.pole.position.set(x, y + 4.5, z); t.flag.position.set(x + 1.63, y + 8, z); return;
+    }
+  }
+
   makeTurf(t) {
     const g = new THREE.Group();
     const col = t.owner === "player" ? CREW_COLOR : (GANGS[t.gang]?.hp || 0xef4444);
@@ -411,7 +422,7 @@ export class GangSystem {
       post.position.set(x, surfaceY(x, z, 60) + 1.3, z); pen.position.set(x, post.position.y + 1.1, z); pen.rotation.y = i * 0.7;
       g.add(post, pen); posts.push([post, pen]);
     }
-    const pole = new THREE.Mesh(new THREE.BoxGeometry(0.2, 9, 0.2), new THREE.MeshLambertMaterial({ color: 0x374151 }));
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.07, 9, 10), new THREE.MeshLambertMaterial({ color: 0x374151 }));
     pole.position.set(t.x, surfaceY(t.x, t.z, 60) + 4.5, t.z);
     g.add(pole);
     const flag = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.8, 12, 3), new THREE.MeshStandardMaterial({ color: col, side: THREE.DoubleSide, roughness: 0.9 }));
@@ -419,7 +430,7 @@ export class GangSystem {
     flag.position.set(t.x + 1.7, surfaceY(t.x, t.z, 60) + 8, t.z);
     g.add(flag);
     this.scene.add(g);
-    return { ...t, group: g, posts, flag, mat, flagMat: flag.material, alert: 0, spawned: false, defenders: [], raidSpawned: 0 };
+    return { ...t, group: g, posts, pole, flag, mat, flagMat: flag.material, alert: 0, spawned: false, defenders: [], raidSpawned: 0 };
   }
 
   recolor(t) {
@@ -1235,7 +1246,7 @@ export class GangSystem {
   // ------------------------------------------------------------------ main loop
   update(dt, pp) {
     this.clock += dt;
-    if (this.clock > (this.postAt || 0)) { this.postAt = this.clock + 1.5; for (const t of this.turfs) for (const [a, b] of t.posts || []) a.visible = b.visible = !this.hooks.chunks?.roomAt(a.position.x, a.position.z); } // no border poles inside houses
+    if (this.clock > (this.postAt || 0)) { this.postAt = this.clock + 1.5; for (const t of this.turfs) for (const [a, b] of t.posts || []) a.visible = b.visible = !this.hooks.chunks?.roomAt(a.position.x, a.position.z); for (const t of this.turfs) this.placeFlag(t, pp); } // no border poles inside houses
     this.recruitCd = Math.max(0, this.recruitCd - dt);
     this.hurtT = Math.max(0, (this.hurtT || 0) - dt);
     this.rivalShooters = 0;

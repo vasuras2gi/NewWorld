@@ -728,6 +728,10 @@ const M_WALL = [0xe9c9a0, 0xd9a78b, 0xc9d6bf, 0xe8d8c3, 0xb9c7d2, 0xe6b9b9, 0xd4
 const M_SHUT = [0x7d8388, 0x35598c, 0x3a6b48, 0x7a332c, 0x4a525a, 0x9a5a24, 0x2f6f69];
 const M_SIGN = [0xa8281f, 0xb8891c, 0x2b5288, 0x2f6b3f, 0xb05a1f, 0x5a4684, 0x963460, 0x2b7590];
 
+// the old market's monuments stand on their own ground: [x, z, clear radius] from the middle of the quarter
+const MEERUT_SITES = [[35, -40, 17], [120, 35, 13], [-110, -40, 13], [135, -5, 15]];
+export const meerutSite = (x, z) => MEERUT_SITES.some(([a, b, r]) => Math.hypot(x - MEERUT_BOX.x - a, z - MEERUT_BOX.z - b) < r);
+
 export function meerutBlock(ctx, lx, lz, seed, r) {
   const rnd = makeRng(seed), P = ctx.prop;
   const { p, worldX, worldZ, clear, height, tree } = ctx;
@@ -877,9 +881,8 @@ export function meerutBlock(ctx, lx, lz, seed, r) {
       D(pick(rnd, [0xef4444, 0xfacc15, 0x16a34a, 0xf97316]), sx, y + 1.0, sz, 1.2, 0.3, 0.6);
     } else if (q < 0.55) {
       P('scooter', sx, y, sz, { ry: rnd() * 0.5 - 0.25, tint: pick(rnd, [0x1c1f24, 0x8c2f24, 0x2b5288]) });
-    } else if (q < 0.62) {
-      D(0xf1f5f9, sx, y + 0.65, sz, 0.8, 0.8, 1.9);
-      D(0xe2e8f0, sx, y + 1.1, sz - 1.0, 0.5, 0.5, 0.6);
+    } else if (q < 0.64) {
+      P('cow', sx, y, sz, { ry: rnd() * 6.28, tint: pick(rnd, [0xd9d2c4, 0xb89a78, 0x8a6246, 0xc9c0b0]) });
     }
     solid(lx, lz, w / 2, d / 2, top + 1.2);
   }
