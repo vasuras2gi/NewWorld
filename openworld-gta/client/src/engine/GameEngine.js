@@ -15,6 +15,7 @@ import { Player } from "../entities/Player";
 import { FPViewModel } from "../entities/FPViewModel";
 import { DayNightCycle } from "../world/DayNightCycle";
 import { TrafficManager } from "../world/TrafficManager";
+import { ParkedCars } from "../world/ParkedCars";
 import { MetroTrains } from "../world/Metro";
 import { AirTraffic } from "../world/AirTraffic";
 import { NPCManager } from "../world/NPCManager";
@@ -165,6 +166,7 @@ export class GameEngine {
       this.chunkManager.chunkSize,
       30
     );
+    this.parked = new ParkedCars(this.scene, this.chunkManager);
     this.ragdolls = new RagdollSystem(this.scene, 14);
     this.audio = new AudioManager();
     this.voice = new VoiceFX(this.audio);
@@ -1258,6 +1260,7 @@ export class GameEngine {
     for (let i = 0; i < trafficCars.length; i++) {
       if (trafficCars[i].mesh.visible) list.push(trafficCars[i].mesh);
     }
+    this.parked?.meshes(list);
     return list;
   }
 
@@ -1864,6 +1867,16 @@ export class GameEngine {
           : 999;
         const nearTraffic = this.traffic.findNearestHijackable(pPos, 4.6);
         const nearCop = this.police.findNearestHijackable(pPos, 4.6);
+        const nearParked = this.parked.findNearestHijackable(pPos, 4.6);
+        let nearProp = null; // cars of crime scenes (thieves' / dealers' / kidnappers' cars)
+        {
+          let bd = 4.6 * 4.6;
+          for (const v of this.life.vehicles) {
+            if (!v.active || !v.mesh.visible) continue;
+            const ddx = v.mesh.position.x - pPos.x, ddz = v.mesh.position.z - pPos.z, dd = ddx * ddx + ddz * ddz;
+            if (dd < bd && Math.abs(v.mesh.position.y - pPos.y) < 2.6) { bd = dd; nearProp = v; }
+          }
+        }
 
         let target = null;
         if (distOwn < ownRange) {
@@ -1879,6 +1892,10 @@ export class GameEngine {
         } else if (nearCop) {
           nearCop.isHijackFrozen = true;
           target = { kind: "police", carMesh: nearCop.car, ref: nearCop };
+        } else if (nearParked) {
+          target = { kind: "parked", carMesh: nearParked.mesh, ref: nearParked };
+        } else if (nearProp) {
+          target = { kind: "prop", carMesh: nearProp.mesh, ref: nearProp };
         }
 
         if (target) {
@@ -1891,7 +1908,7 @@ export class GameEngine {
             getSurfaceY(doorX, doorZ, target.carMesh.position.y),
             doorZ
           );
-          const drvGrp = target.kind !== "own" ? target.carMesh.userData?.driver : null;
+          const drvGrp = target.kind !== "own" && target.kind !== "parked" && target.kind !== "prop" ? target.carMesh.userData?.driver : null;
           const useRig = !!(drvGrp && drvGrp.userData?.rig);
           this.carjackSeq = {
             ...target,
@@ -2096,7 +2113,7 @@ export class GameEngine {
       if (seq.kind === "own") seq.ref.setDoorOpen(true);
       else seq.ref.doorTarget = -1.18;
 
-      if (seq.kind !== "own" && t >= 0.4 && !seq.pulledDriver) {
+      if (seq.kind !== "own" && seq.kind !== "parked" && seq.kind !== "prop" && t >= 0.4 && !seq.pulledDriver) {
         seq.pulledDriver = true;
         this.player.anim.playAction("punch_hook");
         // driver appears seated at the wheel, then gets yanked through the door
@@ -2169,6 +2186,21 @@ export class GameEngine {
       this.car.mesh.rotation.y = info.heading;
       this.car.swapVehicle(info.type, info.colorHex, info.hp);
       seq.ref.doorTarget = 0;
+    }
+    else if (seq.kind === "parked") {
+      const info = this.parked.take(seq.ref);
+      this.car.mesh.position.copy(info.pos);
+      this.car.heading = info.heading;
+      this.car.mesh.rotation.y = info.heading;
+      this.car.swapVehicle(info.type, info.colorHex, info.hp);
+    } else if (seq.kind === "prop") {
+      const v = seq.ref;
+      this.car.mesh.position.copy(v.mesh.position);
+      this.car.heading = v.mesh.rotation.y;
+      this.car.mesh.rotation.y = v.mesh.rotation.y;
+      this.car.swapVehicle(v.type, v.color ?? 0xe63946);
+      v.active = false; v.driving = false; v.stolen = true; v.mesh.visible = false;
+      this.police.reportCrime(v.mesh.position, 25, "minor");
     }
     this.car.setDoorOpen(false);
     if (seq.kind === "own" && this.car.bikeDown) this.car.standBike();
@@ -4063,6 +4095,7 @@ export class GameEngine {
         ? this.car
         : null;
 
+    this.parked.update(delta, activePos);
     this.traffic.update(
       delta,
       activePos,

@@ -64,6 +64,8 @@ export class ChunkManager {
     this.roadNetwork = new RoadNetwork(scene, this.smash);
     this.destruction = new DestructionSystem(scene, this);
     this.smash.destruction = this.destruction;
+    this.parkingSpots = new Map(); // chunk key -> [{id,x,y,z,yaw,h,collider}]
+    this.stolenSpots = new Set();
     if (import.meta.env?.DEV) window.__mkStall = (kind, x, y, z, r = 0) => bazaarStall({ smash: (o) => this.smash.add('dev', o), activity: () => {} }, makeRng((x * 31 + z) | 0), x, y, z, r, kind, false);
     window.__SURFACE_HEIGHT__ = (x, z, refY = 0) =>
       this.roadNetwork.getSurfaceHeight(x, z, refY);
@@ -446,6 +448,7 @@ export class ChunkManager {
             }
           });
           this.smash.removeKey(chunkKey);
+          this.parkingSpots.delete(chunkKey);
           this.activeChunks.delete(chunkKey);
           this.chunkColliders.delete(chunkKey);
           this.chunkLamps.delete(chunkKey);
@@ -1329,6 +1332,18 @@ export class ChunkManager {
       clear: (wx, wz, w, d, pad) => isFootprintClearOfRoads(wx, wz, w, d, pad),
       height: getTerrainHeight,
       activity: addOutdoorActivity,
+      park: (lx, lz, yaw) => {
+        const wx = worldX + lx, wz = worldZ + lz, id = Math.round(wx * 2) + "_" + Math.round(wz * 2);
+        if (this.stolenSpots.has(id)) return true;
+        const y = getTerrainHeight(wx, wz), h = Math.abs(Math.round(wx * 7.3 + wz * 13.1)) | 0;
+        const long = Math.abs(Math.cos(yaw)) > 0.7 ? [0.95, 2.15] : [2.15, 0.95];
+        const collider = { minX: wx - long[0], maxX: wx + long[0], minZ: wz - long[1], maxZ: wz + long[1], maxY: y + 1.6 };
+        colliders.push(collider);
+        let l = this.parkingSpots.get(key);
+        if (!l) this.parkingSpots.set(key, (l = []));
+        l.push({ id, key, chunk: key, x: wx, y, z: wz, yaw, h, collider });
+        return true;
+      },
       smash: (o) => this.smash.add(key, { ...o, x: worldX + o.x, z: worldZ + o.z }),
       palm: addPalmTree,
       tree: addTree,
@@ -1700,6 +1715,7 @@ export class ChunkManager {
 
     // blocks that came out empty get a use (car park, pocket park, construction site, market, court, billboard plaza)
     if (!compoundBuilt && (district === "downtown" || district === "civic" || district === "mall" || district === "town" || district === "industrial")) {
+      const greens = [];
       for (let bx = 0; bx < 4; bx++) {
         for (let bz = 0; bz < 4; bz++) {
           if (hasCenterLandmark && (bx === 1 || bx === 2) && (bz === 1 || bz === 2)) continue;
@@ -1708,12 +1724,33 @@ export class ChunkManager {
             buildingSlots.some((sl) => Math.abs(sl.lx - lx) < 9.5 && Math.abs(sl.lz - lz) < 9.5) ||
             colliders.some((cl) => (cl.maxX - cl.minX > 2.2 || cl.maxZ - cl.minZ > 2.2) && Math.abs((cl.minX + cl.maxX) / 2 - wx) < 9.5 && Math.abs((cl.minZ + cl.maxZ) / 2 - wz) < 9.5);
           if (busy) continue;
+          const cell = { lx, lz, lotted: false };
+          if (district !== "industrial") greens.push(cell);
           const big = isFootprintClearOfRoads(wx, wz, 14, 14, 0.3);
           const small = !big && isFootprintClearOfRoads(wx, wz, 8, 8, 0.4);
           if (!big && !small) continue;
           if (import.meta.env?.DEV) (window.__LOTS = window.__LOTS || []).push([wx, wz, big ? 1 : 0]);
           const sd = (cx * 73856093) ^ (cz * 19349663) ^ ((bx * 4 + bz) * 2654435761);
+          cell.lotted = true;
           if (big) lotFiller(lifeCtx, lx, lz, sd); else miniLot(lifeCtx, lx, lz, sd);
+        }
+      }
+      // ground that nothing was built on turns into lawn (soft-edged), with trees: no more bare grey plazas next to the parks
+      if (greens.length) {
+        const gc = terrainGeo.attributes.color, gp = terrainGeo.attributes.position;
+        for (let i = 0; i < gp.count; i++) {
+          const x = gp.getX(i), z = gp.getZ(i);
+          let t = 0;
+          for (const g of greens) { const dd = Math.max(Math.abs(x - g.lx), Math.abs(z - g.lz)); const k = 1 - Math.min(1, Math.max(0, (dd - 6.6) / 2.4)); t = Math.max(t, k * k * (3 - 2 * k)); }
+          if (t <= 0) continue;
+          const n = 0.88 + 0.2 * (0.5 + 0.5 * Math.sin((worldX + x) * 0.31) * Math.cos((worldZ + z) * 0.27));
+          gc.setXYZ(i, gc.getX(i) + (0.19 * n - gc.getX(i)) * t, gc.getY(i) + (0.40 * n - gc.getY(i)) * t, gc.getZ(i) + (0.14 * n - gc.getZ(i)) * t);
+        }
+        gc.needsUpdate = true;
+        for (const g of greens) {
+          if (g.lotted) continue;
+          const r0 = this.seededRandom((cx * 7919) ^ (cz * 104729) ^ ((g.lx * 31 + g.lz) | 0));
+          for (let k = 0; k < 3; k++) addTree(g.lx + (((r0 * (k + 3) * 13.7) % 1) - 0.5) * 11, g.lz + (((r0 * (k + 5) * 7.9) % 1) - 0.5) * 11, false);
         }
       }
     }

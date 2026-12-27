@@ -535,6 +535,8 @@ export class WorldLifeManager {
     }
     v.active = true;
     v.driving = false;
+    v.stolen = false;
+    v.color = color;
     v.vel = 0;
     v.mesh.visible = true;
     return v;

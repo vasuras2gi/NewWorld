@@ -1051,6 +1051,7 @@ export function cityClutter(ctx, lx, lz, seed) {
       case 7: { // parked car
         const col = carCols[Math.floor(rnd() * carCols.length)];
         const along = side < 2;
+        if (ctx.park && ctx.park(x, z, along ? 0 : Math.PI / 2)) break;
         const sx = along ? 2.0 : 4.4, sz = along ? 4.4 : 2.0;
         B(col, x, y + 0.6, z, sx, 0.7, sz);
         B(0x1e293b, x, y + 1.15, z, along ? 1.7 : 2.4, 0.5, along ? 2.4 : 1.7);
@@ -1498,6 +1499,7 @@ export function parkourExtras(ctx, district, cx, cz, slots) {
 //  street market, basketball court or a billboard plaza with a food truck.
 // ------------------------------------------------------------------------------------
 function parkedCar(ctx, rnd, x, y, z, yaw) {
+  if (ctx.park && ctx.park(x, z, yaw)) return; // a real, drivable car is streamed in for this spot (ParkedCars)
   const { B, D, solid } = helpers(ctx);
   const col = pick(rnd, [0xb91c1c, 0x1d4ed8, 0xe5e7eb, 0x111827, 0x15803d, 0xd97706, 0x6b7280, 0x7c3aed]);
   const o = (ox, oz) => [x + ox * Math.cos(yaw) + oz * Math.sin(yaw), z - ox * Math.sin(yaw) + oz * Math.cos(yaw)];
