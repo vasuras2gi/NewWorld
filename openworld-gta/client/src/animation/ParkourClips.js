@@ -96,6 +96,17 @@ export function buildParkourClips(C) {
     ],
   };
 
+  // one hand (right) on top, chest turned to it, both legs swing past on the other side, outer leg lands first
+  const svKeys = [
+    K(0.0, P({ pelvisY: 0.8, spine: [-0.28, 0.1, 0], head: [0.1, 0, 0], leftArm: [0.8, 0, -0.15], lElbow: [1.2, 0, 0], rightArm: [0.7, 0, 0.15], rElbow: [1.0, 0, 0], leftLeg: [1.05, 0, 0], lKnee: [-1.2, 0, 0], rightLeg: [-0.55, 0, 0], rKnee: [-0.5, 0, 0] }), FO),
+    K(0.22, P({ pelvisY: 0.9, pelvis: [0.05, -0.15, 0.1], spine: [-0.42, -0.1, -0.1], head: [0.22, 0.05, 0], leftArm: [0.9, 0, -0.7], lElbow: [0.9, 0, 0], rightArm: [1.4, 0, 0.25], rElbow: [0.2, 0, 0], leftLeg: [1.35, 0, -0.35], lKnee: [-0.9, 0, 0], rightLeg: [0.2, 0, -0.1], rKnee: [-1.5, 0, 0] })),
+    K(0.48, P({ pelvisY: 0.94, pelvis: [0.12, -0.3, 0.16], spine: [-0.38, -0.1, -0.12], head: [0.18, 0.2, 0], leftArm: [0.6, 0, -1.15], lElbow: [0.6, 0, 0], rightArm: [0.9, 0, 0.35], rElbow: [0.15, 0, 0], leftLeg: [1.4, 0, -0.4], lKnee: [-0.35, 0, 0], rightLeg: [1.45, 0, -0.3], rKnee: [-1.0, 0, 0] })),
+    K(0.72, P({ pelvisY: 0.88, pelvis: [0.02, -0.15, 0.05], spine: [-0.3, 0, 0], head: [0.1, 0.05, 0], leftArm: [0.1, 0, -0.7], lElbow: [0.8, 0, 0], rightArm: [-0.2, 0, 0.35], rElbow: [0.5, 0, 0], leftLeg: [0.6, 0, -0.1], lKnee: [-0.25, 0, 0], rightLeg: [1.2, 0, -0.05], rKnee: [-1.3, 0, 0] })),
+    K(1.0, P({ pelvisY: 0.79, spine: [-0.26, 0, 0], head: [0.05, 0, 0], leftArm: [0.7, 0, -0.12], lElbow: [1.3, 0, 0], rightArm: [-0.5, 0, 0.12], rElbow: [1.1, 0, 0], leftLeg: [-0.4, 0, 0], lKnee: [-0.45, 0, 0], rightLeg: [0.95, 0, 0], rKnee: [-1.15, 0, 0] })),
+  ];
+  clips.pk_svault_r = { id: "pk_svault_r", name: "Parkour One-hand Vault (R)", category: "parkour", mask: "full", duration: 0.56, loop: false, keys: svKeys };
+  clips.pk_svault_l = { id: "pk_svault_l", name: "Parkour One-hand Vault (L)", category: "parkour", mask: "full", duration: 0.56, loop: false, keys: svKeys.map((k) => ({ ...k, pose: mirror(k.pose) })) };
+
   // ---------------------------------------------------------------- WALL RUN (loop) ----
   // wall on the RIGHT: torso leans into the wall, inner arm reaches it, strides are long and light
   const wr = (t, s) => {

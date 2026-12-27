@@ -827,7 +827,12 @@ export class Player {
       if (t.ref && (t.ref.dead || (t.ref.hp !== undefined && t.ref.hp <= 0))) continue;
       const dot = (dx / dist) * fwdX + (dz / dist) * fwdZ;
       if (hasIntent && dot < -0.2) continue;
-      const score = dist - dot * dirW;
+      let score = dist - dot * dirW;
+      // the fight flows to whoever is still standing and coming at him, not to the one already on the floor
+      const ts = t.ref?.state;
+      if (ts === "knockdown" || ts === "getup") score += 3;
+      else if (ts === "flee") score += 1.2;
+      else if (ts === "aggro" || ts === "blocking" || ts === "stagger") score -= 0.8;
       if (score < bestScore) {
         bestScore = score;
         bestTarget = t;

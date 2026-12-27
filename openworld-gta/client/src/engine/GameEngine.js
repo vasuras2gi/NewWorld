@@ -1514,7 +1514,7 @@ export class GameEngine {
         }
       }
 
-      if (!this.player.inCover) {
+      if (!this.player.inCover && !this.player.parkour?.crossing) {
         const wallCol = this.chunkManager.resolveCollision(
           pPos.x,
           pPos.z,
@@ -2113,7 +2113,7 @@ export class GameEngine {
     // stagger: shoved back along the blow, gut or head reaction
     P.vx += info.dirX * (P.blocking ? 1.2 : 2.6);
     P.vz += info.dirZ * (P.blocking ? 1.2 : 2.6);
-    if (!P.blocking && info.body) P.anim.playImpact("impact_gut_fold");
+    if (!P.blocking) P.anim.playImpact(info.body ? "impact_gut_fold" : Math.random() < 0.5 ? "impact_head_snap" : "impact_stagger_left");
   }
 
   startPlayerRagdoll(vx, vz, vy = 3.2, dmg = 0) {
@@ -3579,7 +3579,8 @@ export class GameEngine {
       activePos = this.player.mesh.position;
       activeHeading = this.player.heading;
 
-      if (!this.player.inCover && !isHijacking && !isFinisher) {
+      // a vault or a ledge pull-up goes over the very box that would push him back
+      if (!this.player.inCover && !isHijacking && !isFinisher && !this.player.parkour?.crossing) {
         const col = this.chunkManager.resolveCollision(
           activePos.x,
           activePos.z,

@@ -89,6 +89,22 @@ const BONE_DEFS = [
   { a: 2, b: 6, len: 0.28, joint: 'head',      minOnly: true },
 ];
 
+BONE_DEFS.push(
+  // limbs do not pass through the body or each other
+  { a: 5, b: 0, len: 0.2, joint: 'lArmLower', minOnly: true }, { a: 8, b: 0, len: 0.2, joint: 'rArmLower', minOnly: true },
+  { a: 5, b: 1, len: 0.2, joint: 'lArmLower', minOnly: true }, { a: 8, b: 1, len: 0.2, joint: 'rArmLower', minOnly: true },
+  { a: 4, b: 1, len: 0.23, joint: 'lArmUpper', minOnly: true }, { a: 7, b: 1, len: 0.23, joint: 'rArmUpper', minOnly: true },
+  { a: 4, b: 0, len: 0.2, joint: 'lArmUpper', minOnly: true }, { a: 7, b: 0, len: 0.2, joint: 'rArmUpper', minOnly: true },
+  { a: 5, b: 2, len: 0.15, joint: 'lArmLower', minOnly: true }, { a: 8, b: 2, len: 0.15, joint: 'rArmLower', minOnly: true },
+  { a: 10, b: 13, len: 0.14, joint: 'lLegUpper', minOnly: true }, { a: 11, b: 14, len: 0.12, joint: 'lLegLower', minOnly: true },
+  { a: 10, b: 1, len: 0.34, joint: 'lLegUpper', minOnly: true }, { a: 13, b: 1, len: 0.34, joint: 'rLegUpper', minOnly: true },
+);
+// hinges: [root, middle, end, +1 knee bends forward / -1 elbow bends back, joint]
+const HINGES = [[9, 10, 11, 1, 'lLegLower'], [12, 13, 14, 1, 'rLegLower'], [3, 4, 5, -1, 'lArmLower'], [6, 7, 8, -1, 'rArmLower']];
+const GRAV = 14.5, MU = 0.72;
+// how much of a push each part takes when someone is knocked over (feet stay behind, the chest goes first)
+const TOPPLE = [0.62, 1.12, 1.2, 1.1, 0.95, 0.85, 1.1, 0.95, 0.85, 0.55, 0.32, 0.1, 0.55, 0.32, 0.1];
+
 const FIXED_DT = 1 / 90;
 
 export class RagdollSystem {
@@ -114,6 +130,8 @@ export class RagdollSystem {
     this._v3 = new THREE.Vector3();
     this._v4 = new THREE.Vector3();
     this._v5 = new THREE.Vector3();
+    this._v6 = new THREE.Vector3();
+    this._qTw = new THREE.Quaternion();
     this._m4 = new THREE.Matrix4();
     this._qPelvis = new THREE.Quaternion();
     this._qPelvisInv = new THREE.Quaternion();
@@ -644,6 +662,19 @@ export class RagdollSystem {
 
       const uLocal = this._v1.copy(uDir).applyQuaternion(parentInv);
       this._qTmp.setFromUnitVectors(this.downVec, uLocal);
+      // turn the limb about its own length so the drawn knee / elbow opens the way the bones really lie
+      if (lDir.lengthSq() > 1e-5) {
+        const l = this._v2.copy(lDir).normalize().applyQuaternion(parentInv);
+        const d = l.dot(uLocal), sb = Math.sqrt(Math.max(0, 1 - d * d)), w = THREE.MathUtils.smoothstep(sb, 0.12, 0.4);
+        if (w > 0) {
+          l.addScaledVector(uLocal, -d).multiplyScalar((isArm ? -1 : 1) / Math.max(1e-4, sb)); // wanted z axis
+          const z = this._v3.set(0, 0, 1).applyQuaternion(this._qTmp);
+          let tw = Math.atan2(this._v6.crossVectors(z, l).dot(uLocal), z.dot(l)) * w;
+          const cap = isArm ? 2.2 : 0.9;
+          tw = THREE.MathUtils.clamp(tw, -cap, cap);
+          this._qTmp.premultiply(this._qTw.setFromAxisAngle(uLocal, tw));
+        }
+      }
       this._eTmp.setFromQuaternion(this._qTmp, 'XYZ');
       outPose[upperKey][0] = this._eTmp.x;
       outPose[upperKey][1] = this._eTmp.y;
@@ -1042,19 +1073,25 @@ export class RagdollSystem {
       }
     }
 
+    this._fitBones(r, sourceRig);
     const maxSpd = isLive ? 13.5 : 24;
     const rawSpd = Math.hypot(impulseVec.x || 0, impulseVec.y || 0, impulseVec.z || 0);
-    const scaleCap = rawSpd > maxSpd ? maxSpd / rawSpd : 1.0;
+    const fly = !!goreOpts.explosive || goreOpts.sourceType === 'car' || goreOpts.sourceType === 'explosion' || rawSpd > 11.5;
+    // a fist or a bullet tips a body over, it does not throw it across the street
+    const scaleCap = rawSpd > maxSpd ? maxSpd / rawSpd : fly || rawSpd < 0.1 ? 1.0 : ((1.5 + rawSpd * 0.27) * (instantLimp ? 0.5 : 1)) / rawSpd; // a head shot drops him where he stands
     const ix = (impulseVec.x || 0) * scaleCap;
     const iy = (impulseVec.y || 2.0) * scaleCap;
     const iz = (impulseVec.z || 0) * scaleCap;
 
     const zoneNode = r.woundNode;
+    // whoever was running keeps running into the fall
+    const rv = sourceRig?._v, carry = rv && Math.hypot(rv.x, rv.z) < 14 ? rv : { x: 0, z: 0 };
     for (let i = 0; i < 15; i++) {
-      const boost = i === zoneNode ? 1.48 : 0.72 + Math.random() * 0.24;
-      r.nodes[i].vx = ix * boost + (Math.random() - 0.5) * 1.1;
-      r.nodes[i].vy = iy * boost + Math.random() * 0.8;
-      r.nodes[i].vz = iz * boost + (Math.random() - 0.5) * 1.1;
+      // blast or car: the whole body flies. Fist, bullet, shove: the body topples over its own feet
+      const boost = fly ? (i === zoneNode ? 1.48 : 0.72 + Math.random() * 0.24) : TOPPLE[i] * (i === zoneNode ? 1.4 : 1);
+      r.nodes[i].vx = ix * boost + (Math.random() - 0.5) * 0.7 + carry.x;
+      r.nodes[i].vy = iy * boost * (fly ? 1 : 0.42);
+      r.nodes[i].vz = iz * boost + (Math.random() - 0.5) * 0.7 + carry.z;
     }
 
     if (!isLive) {
@@ -1065,6 +1102,64 @@ export class RagdollSystem {
     }
 
     return r;
+  }
+
+  // bones as long as the character's own: the body does not stretch or jump when physics takes over
+  _fitBones(r, rig) {
+    const J = rig && rig.lKnee && rig.lElbow && rig.leftArm && rig.head ? rig : null;
+    let P = null, k = 1;
+    if (J) {
+      const e = J.pelvis.matrixWorld.elements; k = Math.hypot(e[0], e[1], e[2]) || 1;
+      const v = (...a) => a.reduce((o, p) => [o[0] + p.x, o[1] + p.y, o[2] + p.z], [0, 0, 0]), Y = (y) => ({ x: 0, y, z: 0 }), sp = J.spine.position;
+      P = [[0, 0, 0], v(sp, Y(0.35)), v(sp, J.head.position, Y(0.04)),
+        v(sp, J.leftArm.position), v(sp, J.leftArm.position, J.lElbow.position), v(sp, J.leftArm.position, J.lElbow.position, Y(-0.26)),
+        v(sp, J.rightArm.position), v(sp, J.rightArm.position, J.rElbow.position), v(sp, J.rightArm.position, J.rElbow.position, Y(-0.26)),
+        v(J.leftLeg.position), v(J.leftLeg.position, J.lKnee.position), v(J.leftLeg.position, J.lKnee.position, Y(-0.35)),
+        v(J.rightLeg.position), v(J.rightLeg.position, J.rKnee.position), v(J.rightLeg.position, J.rKnee.position, Y(-0.35))];
+    }
+    for (let i = 0; i < r.constraints.length; i++) {
+      const q = r.constraints[i];
+      if (q.len0 === undefined) q.len0 = q.len;
+      if (!P) { q.len = q.len0; continue; }
+      const a = P[q.a], b = P[q.b], d = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      q.len = (q.minOnly ? Math.min(q.len0, d * 0.94) : d) * k;
+    }
+  }
+
+  // knees only bend forward, elbows only back, thighs do not swing far behind the hips
+  _joints(r) {
+    const n = r.nodes, A = n[9], B = n[12], C = n[1], D = n[0];
+    let rx = B.x - A.x, ry = B.y - A.y, rz = B.z - A.z, ux = C.x - D.x, uy = C.y - D.y, uz = C.z - D.z;
+    const legs = [rx, ry, rz], S = n[3], T = n[6], arms = [T.x - S.x, T.y - S.y, T.z - S.z];
+    for (let h = 0; h < 4; h++) {
+      const [a, b, c, sg, joint] = HINGES[h];
+      if (r.severed && r.severed[joint.slice(0, 4)]) continue;
+      const ax = h < 2 ? legs : arms;
+      // forward = up x right
+      let fx = uy * ax[2] - uz * ax[1], fy = uz * ax[0] - ux * ax[2], fz = ux * ax[1] - uy * ax[0];
+      const fl = Math.hypot(fx, fy, fz) || 1; fx = (fx / fl) * sg; fy = (fy / fl) * sg; fz = (fz / fl) * sg;
+      const a_ = n[a], b_ = n[b], c_ = n[c];
+      let lx = c_.x - a_.x, ly = c_.y - a_.y, lz = c_.z - a_.z; const ll = Math.hypot(lx, ly, lz) || 1; lx /= ll; ly /= ll; lz /= ll;
+      const dt = fx * lx + fy * ly + fz * lz; fx -= dt * lx; fy -= dt * ly; fz -= dt * lz;
+      const pl = Math.hypot(fx, fy, fz);
+      if (pl < 0.35) continue; // limb points along the axis: no telling front from back
+      fx /= pl; fy /= pl; fz /= pl;
+      const off = (b_.x - a_.x) * fx + (b_.y - a_.y) * fy + (b_.z - a_.z) * fz;
+      if (off < 0.012) {
+        const p = (0.012 - off) * (h < 2 ? 0.5 : 0.3);
+        b_.x += fx * p; b_.y += fy * p; b_.z += fz * p;
+        a_.x -= fx * p * 0.5; a_.y -= fy * p * 0.5; a_.z -= fz * p * 0.5;
+        c_.x -= fx * p * 0.5; c_.y -= fy * p * 0.5; c_.z -= fz * p * 0.5;
+      }
+      if (h < 2) {
+        // thigh against the trunk
+        let gx = uy * ax[2] - uz * ax[1], gy = uz * ax[0] - ux * ax[2], gz = ux * ax[1] - uy * ax[0];
+        gx /= fl; gy /= fl; gz /= fl;
+        const L = Math.hypot(b_.x - a_.x, b_.y - a_.y, b_.z - a_.z) || 1;
+        const back = -((b_.x - a_.x) * gx + (b_.y - a_.y) * gy + (b_.z - a_.z) * gz) / L;
+        if (back > 0.45) { const p = (back - 0.45) * L * 0.4; b_.x += gx * p; b_.y += gy * p; b_.z += gz * p; D.x -= gx * p * 0.5; D.y -= gy * p * 0.5; D.z -= gz * p * 0.5; }
+      }
+    }
   }
 
   stepSingleSubstep(r, dt, chunkManager) {
@@ -1111,7 +1206,7 @@ export class RagdollSystem {
         n.z += n.vz * dt;
       }
     };
-    stepRange(0, 15, 20.5);
+    stepRange(0, 15, GRAV);
     if (r.gutRuptured) stepRange(15, 21, 18.0);
     if (hasVeins) stepRange(21, 25, 16.0);
 
@@ -1148,6 +1243,8 @@ export class RagdollSystem {
           nb.x -= dx * diff; nb.y -= dy * diff; nb.z -= dz * diff;
         }
       }
+
+      if (iter & 1) this._joints(r);
 
       if (r.gutRuptured) {
         const segLen = 0.15;
@@ -1210,10 +1307,15 @@ export class RagdollSystem {
         const n = nodes[i];
         const floorY = n.fy + 0.015;
         const onGround = n.y <= floorY;
-        const damp = onGround ? 0.84 : 0.99;
-        n.vx = (n.x - n.px) * invDt * damp;
-        n.vy = (n.y - n.py) * invDt * (onGround ? 0.35 : 0.99);
-        n.vz = (n.z - n.pz) * invDt * damp;
+        const hit = onGround ? Math.max(0, -n.vy) : 0; // speed it came down with
+        n.vx = (n.x - n.px) * invDt * 0.996;
+        n.vy = (n.y - n.py) * invDt * (onGround ? 0.3 : 0.996);
+        n.vz = (n.z - n.pz) * invDt * 0.996;
+        if (onGround) { // cloth on asphalt: slides, scrapes, stops
+          const v = Math.hypot(n.vx, n.vz), cut = MU * (GRAV * dt * 1.6 + Math.min(4, hit)) + v * 0.02;
+          const q = v > 1e-5 ? Math.max(0, v - cut) / v : 0;
+          n.vx *= q; n.vz *= q;
+        }
       }
     };
     updateVel(0, 15);

@@ -141,6 +141,7 @@ export class AnimationController {
         this._vx = ovx + ((x - this._px) / delta - ovx) * k;
         this._vz = ovz + ((z - this._pz) / delta - ovz) * k;
         this.groundSpeed = Math.hypot(this._vx, this._vz);
+        const rv = this.rig._v || (this.rig._v = { x: 0, z: 0 }); rv.x = this._vx; rv.z = this._vz; // a ragdoll starts with it
         // body axes on the ground: forward = -Z
         const n = Math.hypot(e[8], e[10]) || 1, fx = -e[8] / n, fz = -e[10] / n;
         if (this.groundSpeed > 0.25) this.moveDir = Math.atan2(-this._vx * fz + this._vz * fx, this._vx * fx + this._vz * fz);
@@ -194,9 +195,7 @@ export class AnimationController {
       const joint = r[b];
       if (!joint) continue;
       const rot = pose[b] || [0, 0, 0];
-      joint.rotation.x = lerpAngle(joint.rotation.x, rot[0], k);
-      joint.rotation.y = lerpAngle(joint.rotation.y, rot[1], k);
-      joint.rotation.z = lerpAngle(joint.rotation.z, rot[2], k);
+      joint.quaternion.slerp(_qa.setFromEuler(_ea.set(rot[0], rot[1], rot[2])), k);
     }
     if (r.lAnkle) {
       r.lAnkle.rotation.x += (-0.3 - r.lAnkle.rotation.x) * k * 0.5;
@@ -608,6 +607,12 @@ export class AnimationController {
         imp.playing = false;
         imp.clipId = null;
       }
+    }
+
+    // shoved by a blow: the legs step to catch the body instead of sliding along
+    if (imp.playing && mocap.ready && !baseClip.loco && this.groundSpeed > 0.5 && this.finalPose.pelvisY > 0.55) {
+      this._copyPose(this.loco.update('stand', this.groundSpeed, this.moveDir, dt), this.prevPose);
+      this.blendPose(this.finalPose, this.prevPose, 'lower', clamp((this.groundSpeed - 0.5) / 1.1, 0, 0.9));
     }
 
     // momentum lean, landing dip, then blend out whatever the last frame showed

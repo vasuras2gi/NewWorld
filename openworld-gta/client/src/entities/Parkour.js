@@ -57,13 +57,17 @@ export class Parkour {
     this.m = null; // active move data
     this.cphase = 0;
     this.wrCool = 0;
-    this.contacts = null;
     this.ikTail = null; // last IK targets, faded out after a move ends
     this.ikTailW = 0;
   }
 
   get active() {
     return this.state !== "none";
+  }
+
+  // on a scripted path over an obstacle: wall push-out must leave him alone
+  get crossing() {
+    return this.state === "vault" || this.state === "mantle";
   }
 
   reset() {
@@ -213,12 +217,21 @@ export class Parkour {
   // ------------------------------------------ VAULT ------------------------------------------
   startVault(hit, fx, fz, H, hs) {
     const p = this.p, pos = p.mesh.position;
-    const reach = hit.out + 0.85;
-    const x1 = pos.x + fx * reach, z1 = pos.z + fz * reach;
+    const far = p._cm.rayBox(pos.x, pos.z, fx, fz, 3.4, pos.y); // the search ray is short: measure the real depth
+    const depth = (far && far.box === hit.box ? far.out : hit.out) - hit.dist, sp = Math.max(hs, 3.6);
+    // low and thin at a run: hurdle it; fast: one hand and the legs swing past; slow: both hands and climb through
+    const kind = depth > 1.7 ? "onto" : H < 0.95 && depth < 1.3 && hs > 4.6 && animLibrary.getClip("hurdle")?.dense ? "hurdle" : hs > 4.6 && depth < 1.6 ? "speed" : "both";
+    this.vside = -(this.vside || 1);
+    const reach = kind === "onto" ? hit.dist + 0.8 : hit.dist + depth + (kind === "hurdle" ? 1.1 : 0.85);
+    let x1 = pos.x + fx * reach, z1 = pos.z + fz * reach;
+    if (kind !== "onto") { // something else stands right behind it: land in front of that
+      const w = p._cm.resolveCollision(x1, z1, 0.45, pos.y);
+      if (w.hit) { x1 = w.x; z1 = w.z; }
+    }
     this.m = {
       x0: pos.x, z0: pos.z, y0: pos.y, x1, z1,
-      y1: this.ground(x1, z1, pos.y + 0.6), H, dur: hs > 6 ? 0.52 : 0.66, fx, fz,
-      spd: Math.max(hs, 4), edge: hit.dist, depth: hit.out - hit.dist,
+      y1: kind === "onto" ? hit.top : this.ground(x1, z1, pos.y + 0.6), H, dur: THREE.MathUtils.clamp(reach / (sp * (kind === "onto" ? 0.5 : kind === "both" ? 0.72 : 0.9)), 0.42, 1), fx, fz,
+      spd: sp, edge: hit.dist, depth, kind, side: this.vside,
     };
     this.state = "vault";
     this.t = 0;
@@ -231,21 +244,40 @@ export class Parkour {
     const p = this.p, m = this.m, pos = p.mesh.position;
     this.t += delta;
     const u = Math.min(1, this.t / m.dur);
-    const hu = smooth(0.1, 1, u);
+    // the run carries straight through the move: only a hand-over-hand vault slows down on top
+    const hu = m.kind === "both" ? u + 0.055 * Math.sin(2 * Math.PI * u) : u;
     pos.x = L(m.x0, m.x1, hu);
     pos.z = L(m.z0, m.z1, hu);
-    pos.y = L(m.y0, m.y1, u) + Math.sin(Math.PI * Math.pow(u, 0.75)) * (m.H + 0.4);
-    // both hands plant on the obstacle top while the hips swing over
-    const w = smooth(0.08, 0.22, u) * (1 - smooth(0.5, 0.64, u));
-    const rx = Math.cos(p.heading), rz = -Math.sin(p.heading);
-    const hx = m.x0 + m.fx * (m.edge + Math.min(0.35, m.depth * 0.4)), hz = m.z0 + m.fz * (m.edge + Math.min(0.35, m.depth * 0.4));
-    const ik = [];
-    for (const s of [-1, 1]) ik.push({ arm: true, side: s, x: hx + rx * 0.2 * s, y: m.y0 + m.H + 0.03, z: hz + rz * 0.2 * s, w });
-    this.drive(delta, { clip: "pk_vault", time: u * 0.56, speed: 0, rotZ: Math.sin(Math.PI * u) * 0.18, ik });
+    // apex over the middle of the obstacle
+    const mid = THREE.MathUtils.clamp((m.edge + m.depth / 2) / Math.hypot(m.x1 - m.x0, m.z1 - m.z0), 0.3, 0.7);
+    const arc = Math.sin(Math.PI * Math.pow(u, Math.log(0.5) / Math.log(mid)));
+    const base = L(m.y0, m.y1, u);
+    if (m.kind === "hurdle") {
+      pos.y = base + arc * Math.max(0.1, m.H - 0.42);
+      this.drive(delta, { clip: "hurdle", time: u * 0.8, speed: 0, ik: [] });
+    } else {
+      const one = m.kind === "speed", sd = m.side;
+      pos.y = base + (m.kind === "onto" ? (smooth(0.05, 0.7, u) - u) * m.H + 0.12 * Math.sin(Math.PI * u) : arc * Math.max(0.12, m.H - (one ? 0.58 : 0.36))); // hips just clear the top, so the arm really carries them
+      // the planted hand stays on the top while the hips pass it
+      const w = smooth(0.06, 0.2, u) * (1 - smooth(0.52, 0.7, u));
+      const rx = Math.cos(p.heading), rz = -Math.sin(p.heading);
+      const inn = m.edge + Math.min(0.35, m.depth * 0.45);
+      const hx = m.x0 + m.fx * inn, hz = m.z0 + m.fz * inn;
+      const ik = [];
+      for (const s of [-1, 1]) {
+        if (one && s !== sd) continue;
+        const o = (one ? 0.36 : 0.2) * s;
+        ik.push({ arm: true, side: s, x: hx + rx * o, y: m.y0 + m.H + 0.03, z: hz + rz * o, w });
+      }
+      const tilt = Math.sin(Math.PI * Math.min(1, u * 1.1));
+      this.drive(delta, { clip: one ? (sd > 0 ? "pk_svault_r" : "pk_svault_l") : "pk_vault", time: u * 0.56, speed: 0, rotZ: one ? -sd * tilt * 0.34 : tilt * 0.18, ik });
+    }
     if (u >= 1) {
       p.vx = m.fx * m.spd;
       p.vz = m.fz * m.spd;
       this.endMove(true);
+      if (m.kind === "onto") { p.vx *= 0.6; p.vz *= 0.6; }
+      p.anim.setBase(m.spd > 6 ? "run" : "jog", 1);
       this.cool = 0.18;
     }
     return true;
@@ -339,9 +371,6 @@ export class Parkour {
     p.vx = p.vz = 0;
     p.vy = 0;
     p.isCrouching = false;
-    // contact points (world heights) of hands / feet: they stay planted until the body moves out of reach
-    this.contacts = { hl: pos.y + 1.75, hr: pos.y + 1.95, fl: pos.y + 0.2, fr: pos.y + 0.45 };
-    this.cdisp = { ...this.contacts };
   }
 
   runClimb(delta, input, cm, W, S, A, D, spaceJust) {
@@ -391,8 +420,9 @@ export class Parkour {
       m.lx0 = 0; m.ly0 = 0;
     }
     let sh = (D ? 1 : 0) - (A ? 1 : 0);
-    let vyT = (W || input.isPressed("Space")) ? 2.5 : S ? -3.0 : 0;
+    let vyT = (W || input.isPressed("Space")) ? 1.9 * (1 + 0.3 * Math.sin(this.cphase * Math.PI * 4)) : S ? -2.1 : 0; // two pulls per cycle
     let leapW = 1;
+    let y0c = pos.y;
     if (m.leap > 0) {
       m.leap += delta;
       const lu = Math.min(1, m.leap / 0.42), e = lu * lu * (3 - 2 * lu);
@@ -406,8 +436,6 @@ export class Parkour {
       leapW = 1 - Math.sin(Math.PI * Math.min(1, lu * 1.15)) * 0.85;
       if (lu >= 1) {
         m.leap = 0;
-        const Cc = this.contacts; // regrip fresh holds
-        Cc.hl = pos.y + 1.8; Cc.hr = pos.y + 2.0; Cc.fl = pos.y + 0.25; Cc.fr = pos.y + 0.5;
       }
     }
     if (sh) {
@@ -417,6 +445,7 @@ export class Parkour {
     }
     const h2 = cm.rayBox(pos.x, pos.z, dirx, dirz, 1.4, pos.y);
     if (h2) { pos.x += dirx * (h2.dist - 0.62); pos.z += dirz * (h2.dist - 0.62); }
+    y0c = pos.y;
     pos.y += vyT * delta;
     const gy = this.ground(pos.x, pos.z, pos.y);
     if (pos.y <= gy + 0.02 && vyT < 0) {
@@ -427,34 +456,35 @@ export class Parkour {
       return false;
     }
 
-    // ---- limb contacts: re-grip a hand / foot only when it falls out of comfortable reach ----
-    const C = this.contacts, Dd = this.cdisp, y = pos.y;
-    const step = (key, lo, hi, upT, dnT) => {
-      const rel = C[key] - y;
-      if (rel < lo) C[key] = y + upT;
-      else if (rel > hi) C[key] = y + dnT;
-    };
-    step("hl", 1.4, 2.02, 1.95, 1.55);
-    step("hr", 1.5, 2.05, 2.0, 1.7);
-    step("fl", -0.02, 0.62, 0.5, 0.06);
-    step("fr", 0.12, 0.7, 0.55, 0.12);
-    const k = 1 - Math.exp(-16 * delta);
-    for (const key in C) Dd[key] += (C[key] - Dd[key]) * k;
-
+    // ---- diagonal gait tied to the distance climbed: a gripping limb stays put on the wall while the
+    //      body passes it, then lets go, swings and takes the next hold (left hand with right foot) ----
     const moving = Math.abs(vyT) > 0.1 || sh || m.leap > 0;
-    this.cphase += delta * (moving ? 1.0 : 0);
+    const moved = m.leap > 0 ? 0 : pos.y - y0c;
+    this.cphase += moved / 1.0 + (Math.abs(vyT) < 0.1 ? (sh * 1.7 * delta) / 0.62 : 0);
+    const kg = 1 - Math.exp(-9 * delta);
+    m.av = (m.av ?? 0.6) + ((Math.abs(vyT) > 0.1 ? 1 : sh ? 0.15 : m.av ?? 0.6) - (m.av ?? 0.6)) * kg;
+    m.al = (m.al || 0) + ((sh && Math.abs(vyT) < 0.1 ? 1 : 0) - (m.al || 0)) * kg;
+    const STANCE = 0.62;
+    const limb = (off, hi, span) => {
+      const t = (((this.cphase + off) % 1) + 1) % 1;
+      let g, lift = 0; // g: +0.5 just gripped .. -0.5 about to let go
+      if (t < STANCE) g = 0.5 - t / STANCE;
+      else { const v = (t - STANCE) / (1 - STANCE); g = -0.5 + v * v * (3 - 2 * v); lift = Math.sin(Math.PI * v); }
+      return { h: pos.y + hi + g * span * m.av, x: g * 0.36 * m.al, lift: lift * (moving ? 1 : 0.4) };
+    };
+    const HL = limb(0, 1.77, 0.56), HR = limb(0.5, 1.8, 0.56), FL = limb(0.5, 0.33, 0.56), FR = limb(0, 0.36, 0.56);
     const wx = pos.x + dirx * 0.55, wz = pos.z + dirz * 0.55; // wall face
-    const lat = (s, o) => [wx + rx * o * s, wz + rz * o * s];
-    const [hlx, hlz] = lat(-1, 0.22), [hrx, hrz] = lat(1, 0.22), [flx, flz] = lat(-1, 0.14), [frx, frz] = lat(1, 0.14);
+    const lat = (s, o, l, out) => [wx + rx * (o * s + l.x) - dirx * out * l.lift, wz + rz * (o * s + l.x) - dirz * out * l.lift];
+    const [hlx, hlz] = lat(-1, 0.24, HL, 0.1), [hrx, hrz] = lat(1, 0.24, HR, 0.1), [flx, flz] = lat(-1, 0.16, FL, 0.13), [frx, frz] = lat(1, 0.16, FR, 0.13);
     const ik = [
-      { arm: true, side: -1, x: hlx, y: Dd.hl, z: hlz, w: leapW },
-      { arm: true, side: 1, x: hrx, y: Dd.hr, z: hrz, w: leapW },
-      { arm: false, side: -1, x: flx + dirx * 0.04, y: Dd.fl, z: flz + dirz * 0.04, w: 0.95 * leapW },
-      { arm: false, side: 1, x: frx + dirx * 0.04, y: Dd.fr, z: frz + dirz * 0.04, w: 0.95 * leapW },
+      { arm: true, side: -1, x: hlx, y: HL.h, z: hlz, w: leapW },
+      { arm: true, side: 1, x: hrx, y: HR.h, z: hrz, w: leapW },
+      { arm: false, side: -1, x: flx + dirx * 0.04, y: FL.h, z: flz + dirz * 0.04, w: 0.95 * leapW },
+      { arm: false, side: 1, x: frx + dirx * 0.04, y: FR.h, z: frz + dirz * 0.04, w: 0.95 * leapW },
     ];
-    // torso sway follows whichever limb just re-gripped (clip phase advances with progress)
-    const spd = moving ? (Math.abs(vyT) / 2.5) * 0.9 + (sh ? 0.4 : 0) : 0;
-    this.drive(delta, { clip: moving ? "pk_climb" : "pk_hang", speed: spd || 1, rigZ: -0.3, ik });
+    // the hips shift over the standing foot and the reaching shoulder goes up with its hand
+    const sw = Math.sin((this.cphase + 0.12) * Math.PI * 2) * m.av;
+    this.drive(delta, { clip: moving ? "pk_climb" : "pk_hang", time: moving ? ((((this.cphase - 0.06) % 1) + 1) % 1) * 1.1 : undefined, speed: moving ? 0 : 1, rigX: sw * 0.045, rotZ: sw * 0.06, rigZ: -0.3 + 0.03 * Math.cos(this.cphase * Math.PI * 4) * m.av, ik });
     return true;
   }
 
