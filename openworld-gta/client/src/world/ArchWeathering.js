@@ -77,7 +77,7 @@ export function applyArchWeathering(mat) {
               tone *= 0.90 + 0.18 * n1.r;
               c = mix(c, vec3(dot(c, vec3(0.333))) * vec3(1.02, 1.0, 0.95), 0.25);
             } else {
-              bool reddish = code < 1.5 && base.r > base.g * 1.45 && base.r > base.b * 1.5 && L < 0.30;
+              bool reddish = code < 0.5 && L > 0.05 && base.r > base.g * 1.45 && base.r > base.b * 1.5 && L < 0.30;
               bool grey = sat < 0.22;
               vec2 br = aBrick(q, vec2(0.235, 0.075), 0.009, aa);
               vec3 bc = vec3(0.30, 0.145, 0.095) * br.y * (0.85 + 0.3 * big);
@@ -122,7 +122,7 @@ export function applyArchWeathering(mat) {
         }`
       );
   };
-  mat.customProgramCacheKey = () => 'archWeather4';
+  mat.customProgramCacheKey = () => 'archWeather5';
   // real relief from the same masks: mortar reads as grooves under the sun (normal mapping from a height function)
   chainCompile(mat, 'archNormals2', (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(

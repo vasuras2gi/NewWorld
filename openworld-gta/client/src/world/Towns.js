@@ -60,8 +60,8 @@ function makeQ(ctx, cx0, cz0, y, yaw) {
     },
     tree: (ox, oz, col = 0x2f7d32, trunk = 0x6b4423, sc = 1) => {
       const [x, z] = rot(ox, oz);
-      arch.push({ geo: p.trunk, color: trunk, pos: [x, y + 1.3 * sc, z], scale: [sc, sc, sc] });
-      arch.push({ geo: p.leafCluster, color: col, pos: [x, y + 3.4 * sc, z], scale: [1.7 * sc, 1.5 * sc, 1.7 * sc] });
+      const h = Math.abs(Math.sin((worldX + x) * 7.1 + (worldZ + z) * 3.7) * 9631) % 1, dark = (col >> 8 & 255) < 90;
+      arch.push({ geo: p.trunk, color: trunk, pos: [x, y + 1.3 * sc, z], scale: [sc, sc, sc], tree: { kind: dark ? 'pine' : ['neem', 'neem2', 'peepal'][Math.floor(h * 2.99)], y, s: sc * (0.9 + h * 0.2), ry: h * 6.28 } });
     },
   };
   return Q;

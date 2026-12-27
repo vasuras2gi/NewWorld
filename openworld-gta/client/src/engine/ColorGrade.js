@@ -55,7 +55,7 @@ export class ColorGrade {
     for (const k in W) if (k !== 'inside') W[k] *= 1 - this._in;
     W.inside = this._in;
     if (this.force) for (const k in GRADES) W[k] = k === this.force ? 1 : 0;
-    const M = (!inside && pos && MOODS[getDistrict(Math.round(pos.x / ROAD_CONFIG.chunkSize), Math.round(pos.z / ROAD_CONFIG.chunkSize))]) || NONE;
+    const M = (!inside && pos && MOODS[getDistrict(Math.floor(pos.x / ROAD_CONFIG.chunkSize), Math.floor(pos.z / ROAD_CONFIG.chunkSize))]) || NONE;
     for (let i = 0; i < 7; i++) this._m[i] += ((i < 3 ? M[0][i] : i < 6 ? M[1][i - 3] : M[2]) - this._m[i]) * ease;
     for (const v of K) this[v].set(0, 0, 0);
     for (const n of N) this[n] = 0;

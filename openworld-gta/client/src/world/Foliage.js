@@ -1,10 +1,7 @@
 import * as THREE from 'three';
 import { chainCompile, addWorldPos, GFX } from '../engine/GfxShared';
 
-// Realistic-looking vegetation without image files:
-//  - leaf material: layered leaf-scale noise (dark gaps, light tips, per-leaf colour drift), micro relief from
-//    a height bump, translucent rim glow, and a gentle wind sway
-//  - bark material: vertical fissures + ridges
+// Grass without image files (trees and shrubs: Trees.js):
 //  - grass material: alpha-tested crossed quads with a painted blade-clump texture, swaying in the wind
 
 function grassTexture() {
@@ -39,85 +36,6 @@ function grassTexture() {
 }
 
 export function createFoliageMaterials() {
-  // ---------------- leaves ----------------
-  const leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.0, side: THREE.DoubleSide });
-  chainCompile(leafMat, 'leafTex1', (shader) => {
-    addWorldPos(shader);
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
-      {
-        // wind: crowns sway, more at the top and with the gust strength
-        float wph = gWPv.x * 0.31 + gWPv.z * 0.27;
-        float sway = (sin(uGTime * 1.5 + wph) * 0.5 + sin(uGTime * 2.9 + wph * 1.7) * 0.25) * (0.02 + uGWind * 0.05);
-        transformed.x += sway * max(0.0, position.y) * 0.35 + sin(uGTime * 4.1 + position.x * 5.0 + position.z * 4.0) * 0.012;
-        transformed.z += sway * 0.6 * max(0.0, position.y) * 0.35;
-      }`
-    );
-    // the vertex shader needs the same uniforms + a local world-position helper
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <common>',
-      `#include <common>
-      uniform float uGTime; uniform float uGWind;
-      vec3 gWPv;`
-    ).replace('#include <begin_vertex>', `gWPv = (modelMatrix * vec4(position, 1.0)).xyz;\n#include <begin_vertex>`);
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-        float lfFade = 1.0 - smoothstep(35.0, 140.0, distance(gWP, cameraPosition));
-        float lfH = 0.0;
-        {
-          vec3 q = gWP * vec3(2.6, 2.6, 2.6);
-          float a = gNoise(q.xz + q.y * 0.7);
-          float b = gNoise(q.zy * 2.3 + q.x * 1.3 + 9.1);
-          float cc = gNoise(q.xy * 5.7 + q.z * 2.9 + 3.7);
-          lfH = a * 0.5 + b * 0.3 + cc * 0.2;
-          float gaps = smoothstep(0.18, 0.62, lfH);            // dark cracks between leaf clumps
-          float tips = smoothstep(0.55, 0.85, a * 0.6 + cc * 0.4); // sunlit leaf tips
-          vec3 drift = mix(vec3(0.82, 0.95, 0.70), vec3(1.14, 1.10, 0.74), gNoise(gWP.xz * 0.35 + gWP.y * 0.2));
-          vec3 leafTone = drift * (0.62 + 0.55 * gaps) * (0.94 + 0.22 * tips);
-          diffuseColor.rgb *= mix(vec3(1.0), leafTone, lfFade);
-        }`
-      )
-      .replace(
-        '#include <normal_fragment_maps>',
-        `#include <normal_fragment_maps>
-        if (lfFade > 0.01) normal = gBump(-vViewPosition, normal, lfH * 0.12, 0.7 * lfFade);`
-      )
-      .replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
-        // light shining through the leaves on the sun side
-        totalEmissiveRadiance += diffuseColor.rgb * 0.10 * smoothstep(0.45, 0.9, lfH) * uGSunI * uGDay;`
-      );
-  });
-
-  // ---------------- bark ----------------
-  const barkMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0.0, flatShading: false });
-  chainCompile(barkMat, 'barkTex1', (shader) => {
-    addWorldPos(shader);
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-        float bkH = 0.0;
-        {
-          vec2 uvb = vec2((gWP.x + gWP.z) * 7.0 + gNoise(gWP.xz * 3.0) * 1.5, gWP.y * 1.1);
-          float ridge = gNoise(uvb) * 0.6 + gNoise(uvb * 2.7 + 4.0) * 0.4;
-          float crack = smoothstep(0.35, 0.18, gNoise(vec2(uvb.x * 1.6, uvb.y * 0.5 + 7.0)));
-          bkH = ridge - crack * 0.4;
-          diffuseColor.rgb *= (0.55 + 0.7 * ridge) * (1.0 - 0.45 * crack);
-          diffuseColor.rgb *= mix(vec3(0.9, 0.95, 1.0), vec3(1.1, 1.0, 0.9), gNoise(gWP.xz * 0.5 + gWP.y));
-        }`
-      )
-      .replace(
-        '#include <normal_fragment_maps>',
-        `#include <normal_fragment_maps>
-        normal = gBump(-vViewPosition, normal, bkH * 0.14, 1.2);`
-      );
-  });
-
   // ---------------- grass tufts ----------------
   const grassMat = new THREE.MeshStandardMaterial({
     map: grassTexture(), vertexColors: true, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.9, metalness: 0.0,
@@ -152,7 +70,7 @@ export function createFoliageMaterials() {
       #include <alphatest_fragment>`
     );
   });
-  return { leafMat, barkMat, grassMat };
+  return { grassMat };
 }
 
 // crossed-quad tuft: two quads at 90 degrees, uv.y = 0 at the root

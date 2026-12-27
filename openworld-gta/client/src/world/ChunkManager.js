@@ -6,6 +6,7 @@ import { mergeColoredParts } from "../utils/GeometryMerger";
 import { applyArchWeathering } from "./ArchWeathering";
 import { createFacadeMaterial } from "./FacadeMaterial";
 import { snowZone } from "./SnowZone";
+import { TreeBatch } from "./Trees";
 import { createFoliageMaterials, tuftGeometry } from "./Foliage";
 import { isBeachAt, getDistrict, getTown, getTerrainHeight, ROAD_CONFIG, WORLD_BOUNDS, riverInfluence, getMountainTown, MOUNTAIN_TOWNS, TEMPLE_CHUNK } from "./Terrain";
 import { createWaterMaterial } from "./WaterSurface";
@@ -175,6 +176,7 @@ export class ChunkManager {
     });
 
     applyArchWeathering(this.archMat);
+    this.trees = new TreeBatch(scene);
     this.foliage = createFoliageMaterials(); // leaf / bark / grass shaders (see Foliage.js)
 
     this.lampMat = new THREE.MeshStandardMaterial({
@@ -287,7 +289,6 @@ export class ChunkManager {
       };
       wobble(this.prims.leafCluster, 0.42);
       wobble(this.prims.bush, 0.38);
-      wobble(this.prims.pineCone, 0.22, true);
     }
 
     this.dummy = new THREE.Object3D();
@@ -457,6 +458,7 @@ export class ChunkManager {
             }
           });
           this.smash.removeKey(chunkKey);
+          this.trees.remove(chunkKey);
           this.parkingSpots.delete(chunkKey);
           this.activeChunks.delete(chunkKey);
           this.chunkColliders.delete(chunkKey);
@@ -502,6 +504,37 @@ export class ChunkManager {
       if (o.isMesh && o.castShadow) o.layers.enable(FAR_LAYER); // also drawn into the city-wide shadow map
     });
     group.matrixWorldAutoUpdate = false;
+  }
+
+  /** Takes the trees and green leaf balls out of a part list and grows real plants in their place (Trees.js). */
+  plant(key, parts, worldX, worldZ) {
+    const out = [], hedges = [], c = new THREE.Color(), { bush, leafCluster, box } = this.prims; let w = 0;
+    for (const q of parts) {
+      if (q.tree) { out.push({ ...q.tree, x: worldX + q.pos[0], z: worldZ + q.pos[2] }); continue; }
+      if (q.geo === box && q.scale && !(q.rot && (q.rot[0] || q.rot[2]))) { // a green block on the ground is a clipped hedge
+        const [a, h, b] = q.scale, L = Math.max(a, b), D = Math.min(a, b), wx = worldX + q.pos[0], wz = worldZ + q.pos[2];
+        c.setHex(q.color);
+        if (h < 0.4 && c.g > c.r && c.g > c.b && hedges.some((e) => Math.hypot(e[0] - wx, e[1] - wz) < 0.4)) continue; // the flat lid of a hedge
+        if (h >= 0.4 && h <= 1.7 && D >= 0.35 && D <= 1.8 && L >= 1.2 && c.g > c.r * 1.3 && c.g > c.b * 1.3 && c.g < 0.4 && Math.abs(q.pos[1] - h / 2 - getTerrainHeight(wx, wz)) < 0.35) {
+          const ry = (q.rot?.[1] || 0) + (b > a ? -Math.PI / 2 : 0), n = Math.max(2, Math.round(L / 0.62)), ch = Math.cos(ry), sh = -Math.sin(ry);
+          for (let i = 0; i < n; i++) { const t = ((i + 0.5) / n - 0.5) * (L - 0.3), j = Math.abs(Math.sin(wx * 3.1 + wz * 5.7 + i * 2.3)); out.push({ kind: "bush", x: wx + ch * t, y: q.pos[1] + h * 0.04, z: wz + sh * t, ry: j * 6.28, s: [D * 0.85 + 0.15, h * 0.86, D * 0.85 + 0.15], tint: [0.82 + j * 0.12, 0.86 + j * 0.1, 0.8] }); }
+          hedges.push([wx, wz]);
+          parts[w++] = { ...q, color: 0x1c2a14, scale: [a * 0.78, h * 0.84, b * 0.78] };
+          continue;
+        }
+      }
+      if (q.geo !== bush && q.geo !== leafCluster) { parts[w++] = q; continue; }
+      c.setHex(q.color);
+      if (!(c.g > c.r * 1.12 && c.g > c.b * 1.12)) { parts[w++] = q; continue; } // stones, snow and flowers stay
+      const s = q.scale || [1, 1, 1], r = Math.max(s[0], s[2]), k = q.geo === bush ? "bush" : "clump", l = c.g * 0.72 + c.r * 0.2 + 0.05;
+      const h = Math.abs(Math.sin((worldX + q.pos[0]) * 12.9 + (worldZ + q.pos[2]) * 78.2) * 4375.5) % 1, t = THREE.MathUtils.clamp(0.72 + l * 1.5, 0.78, 1.2);
+      const tint = [t * (0.94 + c.r / (c.g + 0.01) * 0.15), t, t * 0.95], at = (dx, dy, dz, sc) => out.push({ kind: k, x: worldX + q.pos[0] + dx, y: q.pos[1] + dy, z: worldZ + q.pos[2] + dz, ry: (h * 50 + dx * 3) % 6.28, s: sc, tint });
+      if (r <= 4) { at(0, 0, 0, s); continue; }
+      const R = 1.25 * r, H = 1.25 * s[1]; // a huge crown is many clumps
+      for (let i = 0; i < 15; i++) { const y = 1 - ((i + 0.5) / 15) * 1.5, d = Math.sqrt(1 - y * y) * 0.68, a = i * 2.4 + h * 6; at(Math.cos(a) * d * R, y * H * 0.6, Math.sin(a) * d * R, r * (0.32 + ((h * (i + 3) * 7.7) % 1) * 0.1)); }
+    }
+    parts.length = w;
+    if (out.length) this.trees.add(key, out);
   }
 
   // seamless procedural detail (grass blades, soil specks, pebbles) multiplied over the district colours
@@ -915,57 +948,17 @@ export class ChunkManager {
       const y = getTerrainHeight(worldX + lx, worldZ + lz);
       const rr = treeRand(lx, lz);
       const sc = 0.82 + rr() * 0.5;          // overall size
-      const lean = (rr() - 0.5) * 0.1;
       const tone = 0.88 + rr() * 0.26;       // leaf brightness
       const bark = shadeHex(0x5c3d2e, 0.8 + rr() * 0.4);
       const snowy = Math.max(snowZone(worldX + lx, worldZ + lz), y > 30 ? 0.8 : 0); // snow settles on the crown
-      const snowCol = (hex, a) => new THREE.Color(hex).lerp(new THREE.Color(0xf1f6ff), a).getHex();
-      archParts.push(
-        { geo: p.box, color: 0x475569, pos: [lx, y + 0.12, lz], scale: [1.5, 0.24, 1.5] },
-        // root flare + tapered trunk
-        { geo: p.cyl, color: shadeHex(bark, 0.85), pos: [lx, y + 0.45, lz], scale: [0.78 * sc, 0.5, 0.78 * sc], bark: true },
-        { geo: p.trunk, color: bark, pos: [lx, y + 1.3 * sc, lz], rot: [lean, 0, -lean], scale: [sc, sc, sc], bark: true }
-      );
-      if (isPine) {
-        const tiers = 4 + Math.floor(rr() * 2);
-        for (let i = 0; i < tiers; i++) {
-          const t = i / (tiers - 1);
-          const k = (1 - t * 0.72) * sc;
-          archParts.push({
-            fol: true,
-            geo: p.pineCone,
-            color: snowy > 0.3 ? snowCol(shadeHex(0x1b4d34, (0.85 + t * 0.5) * tone), 0.35 + 0.4 * (1 - t) * snowy) : shadeHex(0x1b4d34, (0.85 + t * 0.5) * tone),
-            pos: [lx + (rr() - 0.5) * 0.12, y + (2.7 + i * 1.05) * sc, lz + (rr() - 0.5) * 0.12],
-            rot: [0, rr() * 3, 0],
-            scale: [k, 0.9 * sc, k],
-          });
-        }
-        archParts.push({ fol: true, geo: p.pineCone, color: snowy > 0.3 ? 0xf1f6ff : shadeHex(0x2f8a5c, tone), pos: [lx, y + (2.9 + tiers * 1.05) * sc, lz], scale: [0.22 * sc, 0.55 * sc, 0.22 * sc] });
-      } else {
-        // broadleaf: a branchy crown of 6 leaf lumps, dark underneath, light on top
-        const cy = y + 3.1 * sc;
-        archParts.push(
-          { geo: p.box, color: bark, pos: [lx + 0.5 * sc, cy - 0.2, lz], rot: [0, 0, -0.7], scale: [0.09, 1.3 * sc, 0.09], bark: true },
-          { geo: p.box, color: bark, pos: [lx - 0.45 * sc, cy - 0.15, lz + 0.2], rot: [0.5, 0, 0.6], scale: [0.09, 1.2 * sc, 0.09] }
-        );
-        const lumps = [
-          [-0.55, -0.1, 0.35, 1.18, 0.62], [0.6, 0.05, -0.3, 1.05, 0.7], [0.1, -0.15, -0.7, 0.95, 0.66],
-          [-0.2, 0.7, 0.1, 1.05, 0.95], [0.45, 0.55, 0.45, 0.85, 1.0], [-0.55, 0.5, -0.4, 0.8, 1.05],
-        ];
-        for (const [ox, oy, oz, ls, br] of lumps) {
-          const j = 0.9 + rr() * 0.25;
-          archParts.push({
-            fol: true,
-            geo: p.leafCluster,
-            color: shadeHex(0x3b8463, br * tone * (0.95 + rr() * 0.1)),
-            pos: [lx + ox * sc * 1.2, cy + oy * sc * 1.3 + 0.6, lz + oz * sc * 1.2],
-            rot: [rr() * 3, rr() * 3, 0],
-            scale: [ls * sc * j, ls * 0.8 * sc, ls * sc * j],
-          });
-        }
-      }
-      // undergrowth tuft at the foot
-      archParts.push({ fol: true, geo: p.bush, color: snowy > 0.3 ? snowCol(shadeHex(0x2d6a4f, 0.7 * tone), 0.6) : shadeHex(0x2d6a4f, 0.7 * tone), pos: [lx + 0.9 * sc, y + 0.3, lz - 0.7 * sc], scale: [0.8, 0.55, 0.8] });
+      const kind = isPine ? (rr() < 0.55 ? "pine" : "pine2") : (rr(), ["neem", "peepal", "neem2", "gulmohar", "neem"][Math.floor(rr() * 4.99)]);
+      const warm = 0.94 + rr() * 0.14;
+      // the trunk stays in the part list: it gives the tree its collider and takes it off the road, plant() swaps it for the model
+      archParts.push({
+        geo: p.trunk, color: bark, pos: [lx, y + 1.3 * sc, lz], scale: [sc, sc, sc],
+        tree: { kind, y, s: sc, ry: rr() * 6.28, tint: [tone * warm, tone, tone * (2 - warm)], snow: snowy > 0.3 ? snowy : 0 },
+      });
+      if (rr() < 0.4) archParts.push({ geo: p.bush, tree: { kind: "bush", y: y + 0.3, s: 0.8 * sc, ry: rr() * 6.28, tint: [tone, tone, tone], snow: snowy > 0.3 ? snowy : 0 }, color: 0x2d6a4f, pos: [lx + 0.9 * sc, y + 0.3, lz - 0.7 * sc], scale: [0.8, 0.55, 0.8] });
     };
 
     const addPalmTree = (lx, lz) => {
@@ -974,34 +967,8 @@ export class ChunkManager {
       if (y < WORLD_BOUNDS.waterLevel + 0.5) return;
       const rr = treeRand(lx, lz);
       const sc = 0.85 + rr() * 0.4;
-      const bend = (rr() - 0.5) * 0.5;
-      const frond = shadeHex(0x22c55e, 0.85 + rr() * 0.3);
-      const frondD = shadeHex(0x15803d, 0.9 + rr() * 0.25);
-      // segmented, gently curved trunk with ring marks
-      const segs = 4;
-      let tx = lx, tz = lz, ty = y;
-      for (let i = 0; i < segs; i++) {
-        const hh = 1.45 * sc;
-        archParts.push({ geo: p.cyl, color: i % 2 ? 0x7c5836 : 0x8a6540, pos: [tx + bend * 0.5, ty + hh / 2, tz], rot: [0, 0, -bend * 0.5], scale: [(0.42 - i * 0.04) * sc, hh, (0.42 - i * 0.04) * sc] });
-        tx += bend * 0.5; ty += hh;
-      }
-      const topY = ty;
-      // coconuts
-      for (let i = 0; i < 3; i++) {
-        const a = i * 2.1 + rr();
-        archParts.push({ geo: p.leafCluster, color: 0x5b3a1e, pos: [tx + Math.cos(a) * 0.3, topY - 0.15, tz + Math.sin(a) * 0.3], scale: [0.2, 0.2, 0.2] });
-      }
-      // 8 drooping fronds, each = rachis + two leaf blades
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2 + rr() * 0.3;
-        const dx = Math.cos(a), dz = Math.sin(a);
-        const L = (2.3 + rr() * 0.8) * sc;
-        const col = i % 2 ? frond : frondD;
-        archParts.push(
-          { geo: p.box, color: col, pos: [tx + dx * L * 0.42, topY + 0.28 - L * 0.05, tz + dz * L * 0.42], rot: [0, -a, 0.22], scale: [L * 0.95, 0.07, 0.62 * sc] },
-          { geo: p.box, color: col, pos: [tx + dx * L * 0.88, topY - 0.05, tz + dz * L * 0.88], rot: [0, -a, -0.75], scale: [L * 0.55, 0.06, 0.5 * sc] }
-        );
-      }
+      const tone = 0.9 + rr() * 0.22;
+      archParts.push({ geo: p.cyl, color: 0x7c5836, pos: [lx, y + 1.4 * sc, lz], scale: [0.42 * sc, 2.8 * sc, 0.42 * sc], tree: { kind: rr() < 0.5 ? "palm" : "palm2", y, s: sc, ry: rr() * 6.28, tint: [tone, tone, tone] } });
     };
 
     const addBoulder = (lx, lz, scale = 1.6, snowTop = false) => {
@@ -1018,12 +985,10 @@ export class ChunkManager {
     const addJungleCanopy = (lx, lz, seedVal) => {
       if (this.roadNetwork.isNearCurvedRoad(worldX + lx, worldZ + lz, 4.0)) return;
       const y = getTerrainHeight(worldX + lx, worldZ + lz);
-      const h = 6.5 + seedVal * 5.0;
+      const sc = 0.85 + seedVal * 0.6, t = 0.85 + ((seedVal * 7.3) % 1) * 0.3;
       archParts.push(
-        { geo: p.cyl, color: 0x4a321f, pos: [lx, y + h * 0.5, lz], scale: [0.55, h, 0.55], bark: true },
-        { fol: true, geo: p.leafCluster, color: 0x14532d, pos: [lx, y + h, lz], scale: [3.2, 1.4, 3.2] },
-        { fol: true, geo: p.leafCluster, color: 0x166534, pos: [lx + 1.2, y + h + 0.8, lz - 0.8], scale: [2.2, 1.2, 2.2] },
-        { fol: true, geo: p.bush, color: 0x22c55e, pos: [lx - 1.5, y + 0.8, lz + 1.2], scale: [1.6, 1.1, 1.6] }
+        { geo: p.cyl, color: 0x4a321f, pos: [lx, y + 3 * sc, lz], scale: [0.62 * sc, 6 * sc, 0.62 * sc], tree: { kind: "jungle", y, s: sc, ry: seedVal * 50, tint: [t, t, t] } },
+        { geo: p.bush, color: 0x2c7a3c, pos: [lx - 1.5, y + 0.6, lz + 1.2], scale: [1.6, 1.1, 1.6] }
       );
       if (seedVal > 0.72) {
         emissiveParts.push({
@@ -1193,6 +1158,7 @@ export class ChunkManager {
         p, arch: archParts, detail: detailParts, glow: emissiveParts, colliders, worldX, worldZ,
         palm: addPalmTree,
       });
+      this.plant(key, archParts, worldX, worldZ);
       if (archParts.length > 0) {
         const archMesh = new THREE.Mesh(mergeColoredParts(archParts, 'plain'), this.archMat);
         archMesh.userData.disposeGeo = true;
@@ -1215,6 +1181,7 @@ export class ChunkManager {
 
     if (district === "coast") {
       [[-20, -18], [18, -22], [-16, 20], [22, 16]].forEach(([px, pz]) => addPalmTree(px, pz));
+      this.plant(key, archParts, worldX, worldZ);
       if (archParts.length > 0) {
         const archMesh = new THREE.Mesh(mergeColoredParts(archParts, 'wall'), this.archMat);
         archMesh.userData.disposeGeo = true;
@@ -2026,23 +1993,8 @@ export class ChunkManager {
     this.roadPropsRemoved = (this.roadPropsRemoved || 0) + clearRoadProps([archParts, detailParts], colliders, worldX, worldZ, p, getTerrainHeight, this.roadNetwork);
     autoSolidify([archParts, detailParts], colliders, worldX, worldZ, p, getTerrainHeight);
 
-    // trees: leaves and bark get their own materials (procedural leaf / bark texture + wind), see Foliage.js
-    {
-      const leaf = [], bark = [], rest = [];
-      for (const q of archParts) (q.fol ? leaf : q.bark ? bark : rest).push(q);
-      archParts.length = 0;
-      for (const q of rest) archParts.push(q);
-      if (leaf.length) {
-        const m = new THREE.Mesh(mergeColoredParts(leaf), this.foliage.leafMat);
-        m.userData.disposeGeo = true; m.castShadow = true; m.receiveShadow = true;
-        group.add(m);
-      }
-      if (bark.length) {
-        const m = new THREE.Mesh(mergeColoredParts(bark), this.foliage.barkMat);
-        m.userData.disposeGeo = true; m.castShadow = true; m.receiveShadow = true;
-        group.add(m);
-      }
-    }
+    this.plant(key, archParts, worldX, worldZ);
+    this.plant(key, detailParts, worldX, worldZ);
 
     // grass tufts scattered over the open ground of green districts
     {
@@ -2450,7 +2402,7 @@ export class ChunkManager {
     this.buildingGeo.dispose();
     this.buildingMat.dispose();
     this.archMat.dispose();
-    this.foliage.leafMat.dispose(); this.foliage.barkMat.dispose(); this.foliage.grassMat.map?.dispose(); this.foliage.grassMat.dispose();
+    this.trees.dispose(); this.foliage.grassMat.map?.dispose(); this.foliage.grassMat.dispose();
     this.lampMat.dispose();
     this.lightPoolGeo.dispose();
     this.lightPoolMat.dispose();
