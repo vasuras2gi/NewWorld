@@ -642,8 +642,7 @@ export function alpineTownChunk(ctx, towns) {
       const y = height(t.x + ox, t.z + oz);
       const rnd = makeRng(ti * 977 + i * 31 + 5);
       if (kind === 'lamp') {
-        B(0x334155, lx, y + 2.6, lz, 0.18, 5.2, 0.18);
-        G(0xffe8b0, lx, y + 5.3, lz, 0.6, 0.35, 0.6);
+        ctx.prop('parklamp', lx, y, lz, { s: 1.15, soft: true }); solid(lx, lz, 0.15, 0.15, y + 4.6);
       } else {
         // snowman / bench / lamp cluster
         if (rnd() < 0.5) {
@@ -652,10 +651,7 @@ export function alpineTownChunk(ctx, towns) {
           C(p.bush, 0xffffff, lx, y + 1.95, lz, 0.55, 0.55, 0.55);
           D(0xea580c, lx, y + 1.95, lz - 0.28, 0.08, 0.08, 0.3);
         } else {
-          B(0x78350f, lx, y + 0.45, lz, 1.8, 0.1, 0.6);
-          B(0x78350f, lx, y + 0.85, lz - 0.3, 1.8, 0.5, 0.08);
-          B(0x334155, lx - 0.8, y + 0.22, lz, 0.1, 0.44, 0.5);
-          B(0x334155, lx + 0.8, y + 0.22, lz, 0.1, 0.44, 0.5);
+          ctx.prop('bench', lx, y, lz, { ry: Math.PI });
         }
       }
     });
@@ -997,9 +993,9 @@ export function meerutLandmarks(ctx) {
 //  kiosks, cones, bikes, parked cars, street signs, vending machines.
 // ------------------------------------------------------------------------------------
 export function cityClutter(ctx, lx, lz, seed) {
-  const rnd = makeRng(seed ^ 0x5bd1e995);
+  const rnd = makeRng(seed ^ 0x5bd1e995), P = ctx.prop;
   const { p, worldX, worldZ, clear, height, tree } = ctx;
-  const { B, D, G, C } = helpers(ctx);
+  const { B, D, G, C, solid } = helpers(ctx);
   const count = 3 + Math.floor(rnd() * 3);
   const carCols = [0xb91c1c, 0x1d4ed8, 0xe5e7eb, 0x111827, 0x65a30d, 0xf59e0b, 0x7c3aed, 0x94a3b8];
   for (let i = 0; i < count; i++) {
@@ -1015,39 +1011,22 @@ export function cityClutter(ctx, lx, lz, seed) {
     const big = kind === 7;
     if (!clear(wx, wz, big ? 5.4 : 1.6, big ? 2.6 : 1.6, 0.4)) continue;
     const y = height(wx, wz);
-    const yaw = (side < 2 ? 0 : Math.PI / 2) + (rnd() - 0.5) * 0.1;
+    const yaw = [Math.PI / 2, -Math.PI / 2, 0, Math.PI][side] + (rnd() - 0.5) * 0.1; // the front (-z) looks at the street
     switch (kind) {
-      case 0: // bench
-        D(0x78350f, x, y + 0.5, z, 1.8, 0.1, 0.5, [0, yaw, 0]);
-        D(0x78350f, x, y + 0.85, z - 0.22, 1.8, 0.5, 0.07, [0, yaw, 0]);
-        D(0x334155, x - 0.8, y + 0.25, z, 0.1, 0.5, 0.5);
-        D(0x334155, x + 0.8, y + 0.25, z, 0.1, 0.5, 0.5);
-        break;
-      case 1: // dustbin
-        C(p.cyl, rnd() > 0.5 ? 0x15803d : 0x1d4ed8, x, y + 0.45, z, 0.55, 0.9, 0.55, null, ctx.detail);
-        D(0x0f172a, x, y + 0.92, z, 0.6, 0.08, 0.6);
-        break;
+      case 0: P('bench', x, y, z, { ry: yaw }); break;
+      case 1: ctx.smash({ x, y, z, sx: 0.6, sy: 0.98, sz: 0.6, ry: yaw, color: rnd() > 0.5 ? 0x2f5d43 : 0x274a78, hp: 2, kind: 'bin' }); break;
       case 2: // planter with shrub
-        B(0x9a8f7c, x, y + 0.3, z, 1.8, 0.6, 1.0);
-        C(p.bush, 0x15803d, x, y + 0.85, z, 1.4, 1.0, 0.8, null, ctx.detail);
+        P('planter', x, y, z, { tint: 0x9a8f7c });
+        C(p.bush, 0x15803d, x, y + 0.95, z, 1.05, 0.9, 1.05, null, ctx.detail);
         break;
       case 3: // street tree
         tree(wx, wz, true);
         break;
-      case 4: // bus-stop shelter
-        D(0x475569, x - 1.3, y + 1.2, z, 0.1, 2.4, 0.1);
-        D(0x475569, x + 1.3, y + 1.2, z, 0.1, 2.4, 0.1);
-        D(0x38bdf8, x, y + 2.45, z, 3.0, 0.1, 1.2);
-        D(0x93c5fd, x, y + 1.3, z - 0.55, 2.8, 1.5, 0.05);
-        G(0xfacc15, x, y + 2.0, z - 0.58, 1.0, 0.5, 0.04);
-        break;
+      case 4: P('busstop', x, y, z, { ry: yaw, tint: 0x2c5f7c }); break;
       case 5: // traffic cones
-        for (let k = 0; k < 3; k++) C(p.roofPyramid, 0xf97316, x + k * 0.8, y + 0.3, z, 0.5, 0.6, 0.5, null, ctx.detail);
+        for (let k = 0; k < 3; k++) ctx.smash({ x: x + k * 0.8, y, z, sx: 0.42, sy: 0.72, sz: 0.42, ry: k, color: 0xe4571b, hp: 1, kind: 'cone' });
         break;
-      case 6: // vending machine / ATM kiosk
-        D(rnd() > 0.5 ? 0xdc2626 : 0x2563eb, x, y + 0.95, z, 0.9, 1.9, 0.8);
-        G(0xfef3c7, x, y + 1.2, z - 0.42, 0.7, 1.0, 0.04);
-        break;
+      case 6: P('vending', x, y, z, { ry: yaw, tint: rnd() > 0.5 ? 0xa81d18 : 0x1d4f9a }); break;
       case 7: { // parked car
         const col = carCols[Math.floor(rnd() * carCols.length)];
         const along = side < 2;
@@ -1058,17 +1037,9 @@ export function cityClutter(ctx, lx, lz, seed) {
         B(0x0b0f16, x, y + 0.22, z, sx + 0.04, 0.3, sz - 0.9);
         break;
       }
-      case 8: // street sign post
-        B(0x64748b, x, y + 1.6, z, 0.1, 3.2, 0.1);
-        D(rnd() > 0.5 ? 0x16a34a : 0x1d4ed8, x, y + 3.1, z, 0.9, 0.35, 0.05);
-        break;
-      case 9: // bicycle rack
-        for (let k = 0; k < 3; k++) D(0x1f2937, x + k * 0.5, y + 0.45, z, 0.06, 0.8, 1.2);
-        break;
-      default: // newspaper / food kiosk
-        D(0xe5e7eb, x, y + 0.7, z, 1.2, 1.4, 1.0);
-        D(pick(rnd, [0xdc2626, 0xf59e0b, 0x16a34a, 0x2563eb]), x, y + 1.5, z, 1.5, 0.12, 1.3);
-        break;
+      case 8: P('sign', x, y, z, { ry: yaw, tint: rnd() > 0.5 ? 0x14613a : 0x1d4f9a, soft: true }); solid(x, z, 0.1, 0.1, y + 3.3); break;
+      case 9: P('bikerack', x, y, z, { ry: yaw, tint: pick(rnd, [0xa81d18, 0x1d4f9a, 0x22262b, 0x2f5d43]) }); break;
+      default: P('kiosk', x, y, z, { ry: yaw, tint: pick(rnd, [0x8c3b24, 0x2b6f7c, 0x3f6b35, 0x2f4f86]) }); break;
     }
   }
 }
@@ -1081,9 +1052,9 @@ const URBAN = new Set(["downtown", "cyberpunk", "mall", "civic", "meerut", "slum
 const NATURE = new Set(["park", "forest", "jungle", "hills", "mountains", "grove", "coast", "desert"]);
 
 export function realismDetails(ctx, lx, lz, seed, district) {
-  const rnd = makeRng(seed ^ 0x2f6e2b1);
+  const rnd = makeRng(seed ^ 0x2f6e2b1), P = ctx.prop;
   const { p, worldX, worldZ, clear, height } = ctx;
-  const { B, D, G, C } = helpers(ctx);
+  const { B, D, G, C, solid } = helpers(ctx);
   const urban = URBAN.has(district) || district === "industrial";
   const count = urban ? 4 + Math.floor(rnd() * 3) : 3 + Math.floor(rnd() * 3);
   for (let i = 0; i < count; i++) {
@@ -1106,10 +1077,8 @@ export function realismDetails(ctx, lx, lz, seed, district) {
     if (district === "coast") {
       if (k < 4) { // beach umbrella + towel + lounger
         const col = pick(rnd, [0xef4444, 0xfacc15, 0x38bdf8, 0xf97316, 0xec4899]);
-        D(0xf1f5f9, x, y + 1.1, z, 0.06, 2.2, 0.06);
-        C(p.roofPyramid, col, x, y + 2.25, z, 2.4, 0.55, 2.4, null, ctx.detail);
-        D(col, x + 1.4, y + 0.06, z, 0.9, 0.04, 1.8, [0, yaw, 0]);
-        D(0xfde68a, x - 1.3, y + 0.25, z + 0.3, 0.8, 0.12, 1.9, [0, yaw, 0]);
+        P('parasol', x, y, z, { ry: yaw, tint: col, soft: true });
+        P('lounger', x + 1.0, y, z, { ry: yaw * 0.1, tint: col }); if (k < 2) P('lounger', x - 1.0, y, z, { ry: -yaw * 0.06, tint: 0xd8cfb8 });
       } else if (k < 6) { // lifeguard stand
         D(0xf8fafc, x, y + 1.6, z, 1.4, 0.15, 1.4);
         for (const s of [-0.6, 0.6]) D(0xf8fafc, x + s, y + 0.8, z + s, 0.1, 1.6, 0.1);
@@ -1125,20 +1094,18 @@ export function realismDetails(ctx, lx, lz, seed, district) {
       }
     } else if (district === "desert") {
       if (k < 4) { // saguaro cactus
-        C(p.cyl, 0x4d7c0f, x, y + 1.4, z, 0.45, 2.8, 0.45, null, ctx.detail);
-        D(0x4d7c0f, x + 0.5, y + 1.5, z, 0.7, 0.3, 0.3);
-        C(p.cyl, 0x4d7c0f, x + 0.8, y + 1.9, z, 0.3, 0.8, 0.3, null, ctx.detail);
+        P('cactus', x, y - 0.05, z, { ry: yaw, s: 0.8 + rnd() * 0.45, soft: true }); ctx.colliders.push({ minX: wx - 0.25, maxX: wx + 0.25, minZ: wz - 0.25, maxZ: wz + 0.25, maxY: y + 2.6 });
       } else if (k < 8) { // rocks
-        for (let q = 0; q < 3; q++) D(pick(rnd, [0xa8836a, 0x8b6f57, 0xb89478]), x + q * 0.7, y + 0.25, z + (q % 2) * 0.5, 0.8 + rnd() * 0.8, 0.5 + rnd() * 0.5, 0.7 + rnd() * 0.6, [0, rnd() * 3, 0]);
+        for (let q = 0; q < 3; q++) P('boulder', x + q * 0.95, y - 0.12, z + (q % 2) * 0.7, { ry: rnd() * 6, s: 0.5 + rnd() * 0.75, tint: pick(rnd, [0x9c7a5f, 0x86694f, 0xa9876a]), soft: q > 0 });
       } else { // dry bush / bones
         C(p.bush, 0xa3865a, x, y + 0.35, z, 1.2, 0.7, 1.2, null, ctx.detail);
         D(0xf5f0e1, x + 1, y + 0.05, z, 0.8, 0.08, 0.12, [0, yaw, 0]);
       }
     } else if (NATURE.has(district) && district !== "grove") { // park / forest / jungle / hills / mountains
       if (k < 3) { // boulder cluster
-        for (let q = 0; q < 3; q++) D(pick(rnd, [0x78716c, 0x6b7280, 0x57534e]), x + q * 0.8, y + 0.3, z + (q % 2) * 0.6, 0.9 + rnd() * 0.9, 0.6 + rnd() * 0.6, 0.8 + rnd() * 0.7, [0, rnd() * 3, 0]);
+        for (let q = 0; q < 3; q++) P('boulder', x + q * 0.95, y - 0.12, z + (q % 2) * 0.7, { ry: rnd() * 6, s: 0.5 + rnd() * 0.75, tint: pick(rnd, [0x78716c, 0x6f7378, 0x625d57]), soft: q > 0 });
       } else if (k < 5) { // fallen log + mushrooms
-        D(0x5b4636, x, y + 0.3, z, 3.2, 0.55, 0.55, [0, yaw, 0]);
+        P('log', x, y, z, { ry: yaw });
         D(0xdc2626, x + 1.2, y + 0.12, z + 0.9, 0.18, 0.1, 0.18);
         D(0xfef3c7, x + 1.2, y + 0.05, z + 0.9, 0.06, 0.1, 0.06);
       } else if (k < 8) { // wildflower patch
@@ -1148,22 +1115,15 @@ export function realismDetails(ctx, lx, lz, seed, district) {
           D(pick(rnd, [0xfacc15, 0xf472b6, 0xffffff, 0xa78bfa, 0xfb923c]), fx, y + 0.4, fz, 0.16, 0.1, 0.16);
         }
       } else if (district === "park") { // picnic table
-        D(0x92400e, x, y + 0.8, z, 2.0, 0.1, 0.9, [0, yaw, 0]);
-        D(0x92400e, x, y + 0.45, z + 0.8, 2.0, 0.08, 0.35, [0, yaw, 0]);
-        D(0x92400e, x, y + 0.45, z - 0.8, 2.0, 0.08, 0.35, [0, yaw, 0]);
-        D(0xf8fafc, x, y + 0.86, z, 0.8, 0.02, 0.8, [0, yaw, 0]);
+        P('picnic', x, y, z, { ry: yaw });
       } else { // fern
         C(p.bush, 0x166534, x, y + 0.4, z, 1.3, 0.8, 1.3, null, ctx.detail);
       }
     } else if (district === "grove") { // suburbia
       if (k < 3) { // mailbox
-        D(0x78350f, x, y + 0.55, z, 0.1, 1.1, 0.1);
-        D(0x2563eb, x, y + 1.15, z, 0.3, 0.3, 0.5);
-        D(0xef4444, x + 0.18, y + 1.25, z, 0.04, 0.2, 0.04);
+        P('mailbox', x, y, z, { ry: yaw, tint: pick(rnd, [0x2f5d43, 0x274a78, 0x22262b, 0x8c2f24]) });
       } else if (k < 6) { // picket fence run
-        for (let q = 0; q < 8; q++) D(0xf8fafc, x + q * 0.45, y + 0.5, z, 0.08, 1.0, 0.04, [0, yaw * 0.05, 0]);
-        D(0xf8fafc, x + 1.6, y + 0.8, z, 3.7, 0.08, 0.04);
-        D(0xf8fafc, x + 1.6, y + 0.3, z, 3.7, 0.08, 0.04);
+        P('picket', x + 1.6, y, z, { ry: yaw * 0.05 });
       } else if (k < 8) { // flower bed + sprinkler
         B(0x7c4a2d, x, y + 0.12, z, 2.4, 0.24, 0.9);
         for (let q = 0; q < 6; q++) D(pick(rnd, [0xef4444, 0xfacc15, 0xf472b6, 0xffffff]), x - 1 + q * 0.4, y + 0.38, z + (rnd() - 0.5) * 0.5, 0.18, 0.18, 0.18);
@@ -1173,82 +1133,51 @@ export function realismDetails(ctx, lx, lz, seed, district) {
         D(0x111827, x - 0.5, y + 0.28, z, 0.08, 0.5, 0.5, [0, yaw, 0]);
         C(p.bush, 0xf97316, x + 1.4, y + 0.2, z + 0.4, 0.4, 0.4, 0.4, null, ctx.detail);
       } else { // basketball hoop on a pole
-        D(0x64748b, x, y + 1.6, z, 0.14, 3.2, 0.14);
-        D(0xf8fafc, x, y + 3.1, z + 0.35, 1.2, 0.8, 0.06);
-        D(0xf97316, x, y + 2.75, z + 0.7, 0.5, 0.05, 0.5);
+        P('hoop', x, y, z, { soft: true }); ctx.colliders.push({ minX: wx - 0.1, maxX: wx + 0.1, minZ: wz - 0.1, maxZ: wz + 0.1, maxY: y + 3.2 });
       }
     } else if (district === "industrial") {
       if (k < 4) { // stacked shipping containers
-        const c1 = pick(rnd, [0xb91c1c, 0x1d4ed8, 0x15803d, 0xc2410c, 0x475569]);
-        B(c1, x, y + 1.3, z, 6.0, 2.6, 2.4, [0, yaw > 3 ? 0 : Math.PI / 2, 0]);
-        if (rnd() > 0.5) B(pick(rnd, [0xb91c1c, 0x1d4ed8, 0xca8a04]), x, y + 3.9, z, 6.0, 2.6, 2.4, [0, yaw > 3 ? 0 : Math.PI / 2, 0]);
+        const c1 = pick(rnd, [0x8c2f24, 0x274a78, 0x2f5d43, 0xa04a1e, 0x4a5560]);
+        const cy = yaw > 3 ? 0 : Math.PI / 2; P('container', x, y, z, { ry: cy, tint: c1 }); if (rnd() > 0.5) P('container', x, y + 2.6, z, { ry: cy + Math.PI, tint: pick(rnd, [0x8c2f24, 0x274a78, 0xa87a1c]) });
       } else if (k < 7) { // oil drums
-        for (let q = 0; q < 4; q++) C(p.cyl, pick(rnd, [0x1d4ed8, 0xb91c1c, 0x15803d]), x + (q % 2) * 0.7, y + 0.5, z + Math.floor(q / 2) * 0.7, 0.6, 1.0, 0.6, null, ctx.detail);
+        for (let q = 0; q < 4; q++) ctx.smash({ x: x + (q % 2) * 0.66, y, z: z + Math.floor(q / 2) * 0.66, sx: 0.6, sy: 0.9, sz: 0.6, ry: q, color: pick(rnd, [0x274a78, 0x8c2f24, 0x2f5d43, 0xa87a1c]), hp: 2, kind: 'drum' });
       } else if (k < 9) { // pallets with crates
-        D(0xb08968, x, y + 0.1, z, 1.4, 0.18, 1.2);
-        D(0x92400e, x, y + 0.6, z, 1.2, 0.8, 1.0);
+        P('pallet', x, y, z, { soft: true }); for (const q of [-0.32, 0.32]) ctx.smash({ x: x + q, y: y + 0.15, z, sx: 0.6, sy: 0.6, sz: 0.8, color: 0x9a7447, hp: 1, kind: 'crate' });
       } else { // bollards + hazard stripe
-        for (let q = 0; q < 3; q++) C(p.cyl, 0xfacc15, x + q * 1.2, y + 0.45, z, 0.24, 0.9, 0.24, null, ctx.detail);
+        for (let q = 0; q < 3; q++) P('bollard', x + q * 1.2, y, z);
       }
     } else { // URBAN street life
       switch (k) {
-        case 0: // fire hydrant
-          C(p.cyl, 0xdc2626, x, y + 0.4, z, 0.3, 0.8, 0.3, null, ctx.detail);
-          D(0xb91c1c, x, y + 0.55, z, 0.5, 0.12, 0.14);
-          break;
-        case 1: // manhole + drain grate on the pavement
-          C(p.cyl, 0x1f2937, x, y + 0.03, z, 0.9, 0.05, 0.9, null, ctx.detail);
-          D(0x0b0f16, x + 1.6, y + 0.03, z, 0.7, 0.04, 0.4);
-          break;
+        case 0: P('hydrant', x, y, z, { ry: yaw, tint: 0xb3261e }); break;
+        case 1: P('manhole', x, y, z, { ry: yaw, soft: true }); break;
         case 2: // puddle (dark, a little glossy-blue)
           D(0x2b3a52, x, y + 0.02, z, 2.0 + rnd(), 0.03, 1.2 + rnd() * 0.6, [0, yaw, 0]);
           break;
         case 3: // litter + paper
           for (let q = 0; q < 6; q++) D(pick(rnd, [0xf1f5f9, 0xfde68a, 0xef4444, 0x60a5fa, 0xa3a3a3]), x + (rnd() - 0.5) * 2, y + 0.03, z + (rnd() - 0.5) * 2, 0.12 + rnd() * 0.12, 0.02, 0.1 + rnd() * 0.1, [0, rnd() * 3, 0]);
           break;
-        case 4: // cafe table set with umbrella
-          D(0x94a3b8, x, y + 0.7, z, 0.9, 0.06, 0.9);
-          D(0x64748b, x, y + 0.35, z, 0.08, 0.7, 0.08);
-          D(0x44403c, x - 0.8, y + 0.4, z, 0.45, 0.06, 0.45);
-          D(0x44403c, x + 0.8, y + 0.4, z, 0.45, 0.06, 0.45);
-          D(0xf8fafc, x, y + 1.7, z, 0.05, 2.0, 0.05);
-          C(p.roofPyramid, pick(rnd, [0xdc2626, 0x16a34a, 0xfacc15, 0x2563eb]), x, y + 2.0, z, 2.6, 0.5, 2.6, null, ctx.detail);
-          break;
-        case 5: // utility pole with crossarm + transformer
-          D(0x6b4423, x, y + 4.2, z, 0.22, 8.4, 0.22);
-          D(0x6b4423, x, y + 7.8, z, 2.4, 0.14, 0.14, [0, yaw, 0]);
-          C(p.cyl, 0x64748b, x + 0.35, y + 6.9, z, 0.5, 0.9, 0.5, null, ctx.detail);
-          break;
+        case 4: P('cafe', x, y, z, { ry: yaw, tint: pick(rnd, [0xa81d18, 0x2f6b3f, 0xc98a1c, 0x274a78]) }); break;
+        case 5: P('pole', x, y, z, { ry: yaw, soft: true }); solid(x, z, 0.16, 0.16, y + 8.5); break;
         case 6: // dumpster + crates
           if (ctx.smash) {
-            ctx.smash({ x, y, z, sx: 2.2, sy: 1.45, sz: 1.2, ry: yaw, color: 0x166534, hp: 4 });
-            ctx.smash({ x: x + 1.8, y, z: z + 0.3, sx: 0.7, sy: 0.6, sz: 0.7, color: 0x92400e, hp: 1 });
+            ctx.smash({ x, y, z, sx: 2.2, sy: 1.45, sz: 1.2, ry: yaw, color: 0x1f5a3a, hp: 4, kind: 'dumpster' });
+            ctx.smash({ x: x + 1.8, y, z: z + 0.3, sx: 0.7, sy: 0.6, sz: 0.7, color: 0x9a7447, hp: 1, kind: 'crate' });
           }
           break;
-        case 7: // parked scooter
-          D(pick(rnd, [0xef4444, 0x2563eb, 0x111827, 0xf8fafc]), x, y + 0.5, z, 0.45, 0.4, 1.5, [0, yaw, 0]);
-          D(0x111827, x, y + 0.9, z + 0.5 * Math.cos(yaw), 0.6, 0.06, 0.06, [0, yaw, 0]);
-          D(0x0b0f16, x, y + 0.28, z, 0.2, 0.55, 0.55, [0, yaw, 0]);
-          break;
-        case 8: // A-frame sandwich board
-          D(0xf8fafc, x, y + 0.5, z, 0.75, 1.0, 0.06, [0.18, yaw, 0]);
-          D(0x1e293b, x, y + 0.55, z, 0.6, 0.7, 0.07, [0.18, yaw, 0]);
-          break;
-        case 9: // phone booth / post box
-          D(0xdc2626, x, y + 1.1, z, 0.9, 2.2, 0.9);
-          D(0x93c5fd, x, y + 1.3, z - 0.46, 0.7, 1.4, 0.03);
-          break;
+        case 7: P('scooter', x, y, z, { ry: yaw, tint: pick(rnd, [0x9c241c, 0x274a78, 0x1b1e22, 0xd9d4c6, 0x2b6f7c]) }); break;
+        case 8: P('aframe', x, y, z, { ry: yaw, tint: 0xc98a1c }); break;
+        case 9: if (rnd() < 0.5) P('phone', x, y, z, { ry: yaw, tint: 0xa81d18 }); else P('postbox', x, y, z, { ry: yaw, tint: 0xa81d18 }); break;
         case 10: // stacked delivery boxes + hand truck
           if (ctx.smash) {
-            ctx.smash({ x, y, z, sx: 0.8, sy: 0.6, sz: 0.7, color: 0xb08968, hp: 1 });
-            ctx.smash({ x: x + 0.1, y: y + 0.6, z, sx: 0.6, sy: 0.4, sz: 0.55, color: 0xc9a27a, hp: 1 });
+            ctx.smash({ x, y, z, sx: 0.8, sy: 0.6, sz: 0.7, color: 0xb08a5c, hp: 1, kind: 'carton', ry: yaw });
+            ctx.smash({ x: x + 0.1, y: y + 0.6, z, sx: 0.6, sy: 0.4, sz: 0.55, color: 0xbd9a6c, hp: 1, kind: 'carton', ry: yaw + 0.4 });
           }
-          D(0x1e293b, x + 0.9, y + 0.6, z, 0.06, 1.2, 0.4);
+          P('handtruck', x + 0.95, y, z, { ry: yaw, tint: 0xa81d18, soft: true });
           break;
         default: // graffiti tag + trash bags against the wall
           if (ctx.smash) {
-            ctx.smash({ x, y, z, sx: 0.7, sy: 0.8, sz: 0.6, color: pick(rnd, [0x15803d, 0x111827]), hp: 1 });
-            ctx.smash({ x: x + 0.7, y, z: z + 0.1, sx: 0.6, sy: 0.7, sz: 0.55, color: 0x111827, hp: 1 });
+            ctx.smash({ x, y, z, sx: 0.7, sy: 0.8, sz: 0.6, color: pick(rnd, [0x1f4a33, 0x15181c]), hp: 1, kind: 'bag', ry: yaw });
+            ctx.smash({ x: x + 0.7, y, z: z + 0.1, sx: 0.6, sy: 0.7, sz: 0.55, color: 0x15181c, hp: 1, kind: 'bag', ry: yaw + 2 });
           }
           G(pick(rnd, [0xf43f5e, 0x22d3ee, 0xfacc15]), x, y + 1.6, z + 0.5, 1.6, 0.5, 0.03);
       }
@@ -1542,11 +1471,10 @@ export function lotFiller(ctx, lx, lz, seed) {
     B(0xcbbd9d, lx, y + 0.1, lz, 15, 0.12, 2.0);
     for (const [tx, tz] of [[-4.6, -4.6], [4.6, -4.6], [-4.6, 4.6], [4.8, 5.0]]) if (ctx.tree) ctx.tree(lx + tx, lz + tz, false);
     for (const [bx, bz, r] of [[-1.9, 0, 0], [1.9, 0, 0], [0, -1.9, 1]]) {
-      D(0x92400e, bx + lx, y + 0.5, bz + lz, r ? 0.5 : 0.6, 0.1, r ? 1.6 : 0.6);
-      D(0x44403c, bx + lx, y + 0.25, bz + lz, r ? 0.45 : 0.55, 0.5, r ? 1.5 : 0.55);
+      ctx.prop('bench', bx + lx, y + 0.12, bz + lz, { ry: r ? 0 : bx < 0 ? -Math.PI / 2 : Math.PI / 2 });
     }
     for (let k = 0; k < 8; k++) D(pick(rnd, [0xef4444, 0xfacc15, 0xf472b6, 0xffffff]), lx + (rnd() - 0.5) * 12, y + 0.22, lz + 5.6 + (rnd() - 0.5), 0.22, 0.22, 0.22);
-    B(0x475569, lx + 1.2, y + 2.0, lz + 1.2, 0.14, 4.0, 0.14); G(0xfff1b8, lx + 1.2, y + 4.1, lz + 1.2, 0.5, 0.16, 0.5);
+    ctx.prop('parklamp', lx + 1.4, y + 0.1, lz + 1.4, { soft: true }); solid(lx + 1.4, lz + 1.4, 0.15, 0.15, y + 4);
     ctx.activity?.('park_workout', lx - 3.2, lz + 2.8, Math.PI / 2, 'workout');
     ctx.activity?.('crowd_gather', lx + 3.2, lz - 2.8, -Math.PI / 2, 'social_talk');
   } else if (kind === 2) { // construction site
@@ -1562,9 +1490,9 @@ export function lotFiller(ctx, lx, lz, seed) {
     B(0x44403c, lx, y + 0.1, lz + 1.0, 7, 0.2, 5); // slab / foundation
     for (const [fx, fz] of [[-3, -1.4], [3, -1.4], [-3, 3.4], [3, 3.4]]) B(0x9ca3af, lx + fx, y + 2.1, lz + fz, 0.4, 4.0, 0.4); // columns
     B(0x9ca3af, lx, y + 4.2, lz + 1.0, 7, 0.3, 5.2);
-    B(pick(rnd, [0x2563eb, 0xdc2626, 0x15803d]), lx - 4.6, y + 1.3, lz - 5.2, 5.8, 2.6, 2.4); solid(lx - 4.6, lz - 5.2, 2.9, 1.2, y + 2.6);
+    ctx.prop('container', lx - 4.0, y + 0.08, lz - 5.2, { tint: pick(rnd, [0x274a78, 0x8c2f24, 0x2f5d43]), soft: true }); solid(lx - 4.6, lz - 5.2, 2.9, 1.2, y + 2.6);
     B(0xd6c08a, lx + 5.0, y + 0.8, lz - 4.6, 3.0, 1.6, 3.0);
-    for (let k = 0; k < 6; k++) { B(0xf97316, lx - 6 + k * 1.2, y + 0.4, lz + 6.4, 0.5, 0.8, 0.12); G(0xfbbf24, lx - 6 + k * 1.2, y + 0.9, lz + 6.4, 0.14, 0.14, 0.14); }
+    for (let k = 0; k < 6; k++) { if (k % 2 === 0) ctx.prop('barrier', lx - 5.6 + k * 1.3, y + 0.05, lz + 6.4); }
     B(0xfacc15, lx + 5.6, y + 7, lz + 5.4, 0.7, 14, 0.7); solid(lx + 5.6, lz + 5.4, 0.5, 0.5, y + 14); // tower crane
     B(0xfacc15, lx + 1, y + 14.4, lz + 5.4, 15, 0.6, 0.6);
     B(0x44403c, lx + 7.6, y + 13.6, lz + 5.4, 2.2, 1.6, 1.4);
@@ -1585,9 +1513,7 @@ export function lotFiller(ctx, lx, lz, seed) {
     D(0xf8fafc, lx, y + 0.14, lz, 11.6, 0.02, 0.12); D(0xf8fafc, lx, y + 0.14, lz - 7.6, 11.6, 0.02, 0.12); D(0xf8fafc, lx, y + 0.14, lz + 7.6, 11.6, 0.02, 0.12);
     D(0xf8fafc, lx - 5.8, y + 0.14, lz, 0.12, 0.02, 15.2); D(0xf8fafc, lx + 5.8, y + 0.14, lz, 0.12, 0.02, 15.2);
     for (const sg of [-1, 1]) {
-      B(0x64748b, lx, y + 1.7, lz + sg * 8.1, 0.16, 3.4, 0.16);
-      B(0xf8fafc, lx, y + 3.2, lz + sg * 7.8, 1.8, 1.1, 0.07);
-      D(0xf97316, lx, y + 2.85, lz + sg * 7.45, 0.5, 0.05, 0.5);
+      ctx.prop('hoop', lx, y + 0.05, lz + sg * 7.9, { ry: sg > 0 ? Math.PI : 0, soft: true });
       solid(lx, lz + sg * 8.1, 0.15, 0.15, y + 3.4);
     }
     B(0x9ca3af, lx, y + 1.4, lz - 8.4, 12.4, 2.8, 0.08);
@@ -1599,13 +1525,10 @@ export function lotFiller(ctx, lx, lz, seed) {
     B(0x111827, lx, y + 8.6, lz - 6.8, 9.2, 4.2, 0.3);
     G(pick(rnd, [0x38bdf8, 0xf43f5e, 0xfacc15, 0x4ade80, 0xc084fc]), lx, y + 8.6, lz - 6.62, 8.6, 3.6, 0.1);
     solid(lx - 3, lz - 6.8, 0.25, 0.25, y + 8.4); solid(lx + 3, lz - 6.8, 0.25, 0.25, y + 8.4);
-    const tc = pick(rnd, [0xf97316, 0x0ea5e9, 0xe11d74, 0x84cc16]);
-    B(tc, lx + 1, y + 1.5, lz + 2, 5.0, 2.4, 2.2); B(0xe5e7eb, lx + 1, y + 2.9, lz + 2, 4.6, 0.4, 2.0);
-    G(0xfde68a, lx + 1, y + 1.7, lz + 0.88, 2.2, 0.9, 0.06);
-    B(0xdc2626, lx + 1, y + 2.4, lz + 0.4, 2.8, 0.1, 1.2, [0.3, 0, 0]);
-    for (const wx of [-1.4, 2.4]) D(0x0b0b0d, lx + wx, y + 0.45, lz + 2, 0.4, 0.9, 0.9);
+    const tc = pick(rnd, [0xb8551d, 0x2b7f96, 0x9c2a55, 0x6b8f2c]);
+    ctx.prop('foodtruck', lx + 1, y + 0.08, lz + 2, { tint: tc, soft: true });
     solid(lx + 1, lz + 2, 2.5, 1.1, y + 3.1);
-    for (const [px, pz] of [[-5, 4], [5, 5], [-5, -3]]) { B(0x7c4a2d, lx + px, y + 0.4, lz + pz, 1.4, 0.8, 1.4); D(0x15803d, lx + px, y + 1.1, lz + pz, 1.0, 0.9, 1.0); }
+    for (const [px, pz] of [[-5, 4], [5, 5], [-5, -3]]) { ctx.prop('planter', lx + px, y + 0.05, lz + pz, { tint: 0x8d7a63 }); C(p.bush, 0x15803d, lx + px, y + 1.0, lz + pz, 1.05, 0.9, 1.05, null, ctx.detail); }
     ctx.activity?.('market_buy', lx + 1, lz - 0.1, Math.PI, 'vend_buy');
     ctx.activity?.('crowd_gather', lx - 2.5, lz + 0.6, -Math.PI * 0.3, 'social_talk');
   }
@@ -1622,15 +1545,13 @@ export function miniLot(ctx, lx, lz, seed) {
   if (kind === 0) { // tiny park
     B(0x3f7d3a, lx, y + 0.06, lz, 8, 0.12, 8);
     if (ctx.tree) { ctx.tree(lx - 2, lz - 2, false); ctx.tree(lx + 2.2, lz + 1.8, false); }
-    D(0x92400e, lx + 1.6, y + 0.5, lz - 2.2, 1.6, 0.1, 0.5); D(0x44403c, lx + 1.6, y + 0.25, lz - 2.2, 1.5, 0.5, 0.45);
-    B(0x475569, lx - 3.4, y + 2.0, lz + 3.4, 0.14, 4.0, 0.14); G(0xfff1b8, lx - 3.4, y + 4.1, lz + 3.4, 0.5, 0.16, 0.5);
+    ctx.prop('bench', lx + 1.6, y + 0.1, lz - 2.2, { ry: Math.PI });
+    ctx.prop('parklamp', lx - 3.4, y + 0.1, lz + 3.4, { soft: true }); solid(lx - 3.4, lz + 3.4, 0.15, 0.15, y + 4);
     ctx.activity?.('crowd_gather', lx, lz + 0.5, Math.PI, 'social_talk');
   } else if (kind === 1) { // food truck
     B(0x3b4048, lx, y + 0.04, lz, 8, 0.08, 8);
-    const tc = pick(rnd, [0xf97316, 0x0ea5e9, 0xe11d74, 0x84cc16]);
-    B(tc, lx, y + 1.5, lz + 1.4, 5.0, 2.4, 2.2); B(0xe5e7eb, lx, y + 2.9, lz + 1.4, 4.6, 0.4, 2.0);
-    G(0xfde68a, lx, y + 1.7, lz + 0.28, 2.2, 0.9, 0.06); B(0xdc2626, lx, y + 2.4, lz - 0.2, 2.8, 0.1, 1.2, [0.3, 0, 0]);
-    for (const wx of [-1.7, 1.7]) D(0x0b0b0d, lx + wx, y + 0.45, lz + 1.4, 0.4, 0.9, 0.9);
+    const tc = pick(rnd, [0xb8551d, 0x2b7f96, 0x9c2a55, 0x6b8f2c]);
+    ctx.prop('foodtruck', lx, y + 0.08, lz + 1.4, { tint: tc, soft: true });
     solid(lx, lz + 1.4, 2.5, 1.1, y + 3.1);
     ctx.activity?.('market_buy', lx, lz - 0.6, Math.PI, 'vend_buy');
   } else if (kind === 2) { // two bazaar stalls and a thela
@@ -1643,9 +1564,9 @@ export function miniLot(ctx, lx, lz, seed) {
     for (let i = -1; i <= 1; i++) { D(0xe5e7eb, lx + i * 2.4 - 1.2, y + 0.12, lz, 0.1, 0.02, 4.8); if (i > -1 || rnd() < 0.7) parkedCar(ctx, rnd, lx + i * 2.4, y + 0.1, lz, rnd() < 0.5 ? 0 : Math.PI); }
   } else { // skips and material stacks behind a hoarding
     B(0x6b5b45, lx, y + 0.04, lz, 8, 0.08, 8);
-    B(pick(rnd, [0x2563eb, 0xdc2626, 0x15803d]), lx - 1.5, y + 1.3, lz - 1.5, 5.0, 2.6, 2.2); solid(lx - 1.5, lz - 1.5, 2.5, 1.1, y + 2.6);
+    ctx.prop('container', lx - 1.2, y + 0.08, lz - 1.5, { tint: pick(rnd, [0x274a78, 0x8c2f24, 0x2f5d43]), s: 0.87, soft: true }); solid(lx - 1.5, lz - 1.5, 2.5, 1.1, y + 2.6);
     B(0xd6c08a, lx + 2.4, y + 0.8, lz + 2.2, 2.6, 1.6, 2.4);
-    for (let k = 0; k < 4; k++) { B(0xf97316, lx - 3 + k * 1.5, y + 0.4, lz + 3.6, 0.5, 0.8, 0.12); G(0xfbbf24, lx - 3 + k * 1.5, y + 0.9, lz + 3.6, 0.14, 0.14, 0.14); }
+    for (let k = 0; k < 4; k++) ctx.prop('barrier', lx - 2.4 + k * 1.6, y + 0.05, lz + 3.6);
   }
 }
 
@@ -1656,7 +1577,7 @@ export function miniLot(ctx, lx, lz, seed) {
 //  r = facing (0: customers on the -z side, vendor behind on +z). Returns false when the chunk has no SmashProps.
 // ------------------------------------------------------------------------------------
 let _stallId = 0;
-const VEG = [0xdc2626, 0x65a30d, 0xf97316, 0xa16207, 0x9333ea, 0x16a34a, 0xfacc15, 0xb91c1c, 0xfb923c, 0x84cc16];
+const VEG = [0xb8321f, 0x5c7f24, 0xd06a1c, 0x8f6a35, 0x4d2a55, 0x3f7a34, 0xd9ad2b, 0x8f1f1c, 0xd98a3a, 0x7f9a38]; // tomatoes, limes, oranges, potatoes, aubergines...
 export function bazaarStall(ctx, rnd, x, y, z, r, kind, people = true) {
   if (!ctx.smash) return false;
   const gid = ++_stallId;
@@ -1664,63 +1585,62 @@ export function bazaarStall(ctx, rnd, x, y, z, r, kind, people = true) {
   const W = (lx, lz) => [x + lx * cs + lz * sn, z - lx * sn + lz * cs];
   const put = (lx, lz, w, h, d, color, o = {}) => {
     const [wx, wz] = W(lx, lz);
-    ctx.smash({ x: wx, y: y + (o.dy || 0), z: wz, sx: w, sy: h, sz: d, ry: r + (o.rot || 0), rx: o.rx || 0, color, hp: o.hp ?? 1, core: !!o.core, grp: gid });
+    ctx.smash({ x: wx, y: y + (o.dy || 0), z: wz, sx: w, sy: h, sz: d, ry: r + (o.rot || 0), rx: o.rx || 0, color, kind: o.k, hp: o.hp ?? 1, core: !!o.core, grp: gid });
   };
-  const tarp = pick(rnd, [0xdc2626, 0x0284c7, 0x16a34a, 0xd97706, 0xfacc15, 0xec4899, 0xf8fafc]);
+  const tarp = pick(rnd, [0xa8281f, 0x23668c, 0x2f6b3f, 0xb8691d, 0xc79a2a, 0x9c3a66, 0x5a6b7a]);
   const wood = pick(rnd, [0x78350f, 0x92400e, 0x6b4423]);
   const goods = (n, w0, dy, zs = 0.5) => { // crates of produce along a table
     const cols = [pick(rnd, VEG), pick(rnd, VEG), pick(rnd, VEG)];
     for (let k = 0; k < n; k++) {
       const c = cols[k % 3], lx = -w0 + (k + 0.5) * ((w0 * 2) / n);
-      put(lx, (k % 2 ? 0.2 : -0.2) * zs, (w0 * 2) / n - 0.06, 0.22, 0.46, 0x92400e, { dy: 0.8 });
-      put(lx, (k % 2 ? 0.2 : -0.2) * zs, (w0 * 2) / n - 0.14, 0.2, 0.38, c, { dy: 1.0 });
-      if (rnd() < 0.6) put(lx, (k % 2 ? 0.2 : -0.2) * zs, (w0 * 2) / n - 0.3, 0.16, 0.26, c, { dy: 1.2 });
+      put(lx, (k % 2 ? 0.16 : -0.16) * zs, (w0 * 2) / n - 0.03, 0.42, 0.6, c, { dy: 0.8, k: 'produce', rot: k % 2 ? Math.PI : 0 });
     }
   };
   let vend = [0, 0.95], cust = [[-0.5, -1.25], [0.6, -1.25]];
+  const frame = (hw, hd, h, w, d, y1) => { // bamboo posts and a striped cloth roof, lower towards the customers
+    for (const px of [-hw, hw]) for (const pz of [-hd, hd]) put(px, pz, 0.09, h, 0.09, 0x9a7447, { core: true, k: 'post' });
+    put(0, 0, w, 0.1, d, tarp, { dy: y1, rx: -0.1, core: true, k: 'awning' });
+  };
   if (kind === 'veg' || kind === 'fruit') {
-    put(0, 0, 2.6, 0.8, 1.1, wood, { hp: 2, core: true });
-    for (const px of [-1.3, 1.3]) for (const pz of [-0.55, 0.55]) put(px, pz, 0.08, 2.3, 0.08, 0x57534e, { core: true });
-    put(0, 0, 3.1, 0.1, 1.9, tarp, { dy: 2.3, rx: 0.12, core: true });
+    put(0, 0, 2.6, 0.8, 1.1, wood, { hp: 2, core: true, k: 'table' });
+    frame(1.3, 0.55, 2.3, 3.1, 1.9, 2.2);
     goods(5, 1.15, 0.8);
-    put(1.05, 0.5, 0.35, 0.28, 0.3, 0x6b7280, { dy: 0.8 }); // weighing scale
-    put(0, -0.6, 1.6, 0.34, 0.05, 0xf8fafc, { dy: 1.95 }); // price board
+    put(1.12, 0.42, 0.32, 0.28, 0.28, 0x6b7280, { dy: 0.8, k: 'scale' });
+    put(0, -0.86, 1.6, 0.34, 0.05, 0xf3efe6, { dy: 1.72, k: 'board' });
+    if (rnd() < 0.7) put(1.75, 0.1, 0.6, 0.5, 0.55, 0x9a7447, { k: 'crate', rot: 0.3 });
+    if (rnd() < 0.5) put(-1.7, 0.2, 0.55, 0.42, 0.5, 0xb08a5c, { k: 'carton', rot: -0.2 });
   } else if (kind === 'food' || kind === 'chai') {
-    put(0, 0, 3.0, 0.9, 1.2, pick(rnd, [0x7c2d12, 0x1d4ed8, 0x166534]), { hp: 2, core: true });
-    for (const px of [-1.5, 1.5]) for (const pz of [-0.6, 0.6]) put(px, pz, 0.08, 2.4, 0.08, 0x57534e, { core: true });
-    put(0, 0, 3.4, 0.1, 2.0, tarp, { dy: 2.4, rx: 0.1, core: true });
+    put(0, 0, 3.0, 0.9, 1.2, pick(rnd, [0x7c2d12, 0x23508c, 0x2f6b3f]), { hp: 2, core: true, k: 'counter' });
+    frame(1.5, 0.62, 2.4, 3.4, 2.0, 2.32);
     if (kind === 'food') {
-      put(-0.75, -0.05, 1.3, 0.55, 0.9, 0xbfe3f0, { dy: 0.9 }); // glass case
-      for (let k = 0; k < 4; k++) put(-1.15 + k * 0.38, -0.05, 0.3, 0.22, 0.5, pick(rnd, [0xf59e0b, 0xb45309, 0xd97706]), { dy: 0.95 }); // samosa / jalebi trays
-      put(0.7, 0.05, 0.85, 0.22, 0.85, 0x111827, { dy: 0.9 }); // kadhai
-      put(0.7, 0.05, 0.7, 0.05, 0.7, 0xca8a04, { dy: 1.12 });
+      put(-0.75, -0.05, 1.3, 0.55, 0.9, 0xffffff, { dy: 0.9, k: 'glasscase' });
+      put(0.7, 0.05, 0.55, 0.16, 0.55, 0xffffff, { dy: 0.9, k: 'stove' });
+      put(0.7, 0.05, 0.85, 0.3, 0.85, 0xffffff, { dy: 1.0, k: 'kadhai' });
     } else {
-      put(-0.6, 0, 0.5, 0.55, 0.5, 0x9ca3af, { dy: 0.9 }); // kettle
-      for (let k = 0; k < 4; k++) put(0.1 + k * 0.28, 0.1, 0.16, 0.18, 0.16, 0xf8fafc, { dy: 0.9 }); // cups
-      put(1.0, 0.2, 0.55, 0.28, 0.55, 0x111827, { dy: 0.9 }); // stove
+      put(-0.6, 0, 0.5, 0.55, 0.5, 0xffffff, { dy: 0.9, k: 'kettle' });
+      for (let k = 0; k < 4; k++) put(0.0 + k * 0.2, -0.25 + (k % 2) * 0.12, 0.16, 0.18, 0.16, 0xffffff, { dy: 0.9, rot: k, k: 'cup' });
+      put(1.0, 0.2, 0.55, 0.28, 0.55, 0xffffff, { dy: 0.9, k: 'stove' });
     }
-    put(1.4, 0.5, 0.42, 0.85, 0.42, 0xdc2626, { hp: 1 }); // gas cylinder
-    put(0, -0.64, 1.9, 0.5, 0.05, 0x111827, { dy: 1.75 }); // menu board
-    for (const sx of [-1.0, 0.2, 1.1]) put(sx, -1.55, 0.42, 0.4, 0.42, pick(rnd, [0xdc2626, 0x2563eb, 0xfacc15]), { hp: 1 }); // plastic stools
+    put(1.75, 0.5, 0.36, 0.82, 0.36, 0xa8281f, { hp: 1, k: 'gas' });
+    put(0, -0.93, 1.9, 0.44, 0.05, 0xf3efe6, { dy: 1.78, k: 'board' });
+    for (const sx of [-1.0, 0.2, 1.1]) put(sx, -1.55, 0.42, 0.42, 0.42, pick(rnd, [0xa8281f, 0x23508c, 0xc79a2a]), { hp: 1, k: 'stool' });
     cust = [[-0.9, -1.15], [0.4, -1.15]];
   } else if (kind === 'thela') {
-    const bc = pick(rnd, [0x0f766e, 0x1d4ed8, 0x166534, 0x92400e]);
-    put(0, 0, 0.95, 0.5, 1.9, bc, { dy: 0.55, hp: 2, core: true });
-    for (const sx of [-0.55, 0.55]) put(sx, 0.05, 0.1, 0.7, 0.7, 0x111827, { dy: 0, core: true }); // wheels
-    put(0, 1.55, 0.08, 0.08, 1.2, wood, { dy: 0.8 }); // handle
+    const bc = pick(rnd, [0x1f6f69, 0x23508c, 0x2f6b3f, 0x8a4a20]);
+    put(0, 0, 0.95, 0.5, 1.9, bc, { dy: 0.4, hp: 2, core: true, k: 'cartbed' });
+    for (const sx of [-0.55, 0.55]) put(sx, 0.05, 0.1, 0.7, 0.7, 0xffffff, { core: true, k: 'cartwheel' });
+    put(0, 1.55, 1.1, 0.08, 1.2, wood, { dy: 0.78, k: 'handle' });
     const c1 = pick(rnd, VEG), c2 = pick(rnd, VEG);
-    put(0, 0, 0.85, 0.32, 1.7, c1, { dy: 1.05 });
-    put(0, -0.1, 0.6, 0.26, 1.2, c2, { dy: 1.37 });
-    put(0.35, 0.4, 0.06, 1.6, 0.06, 0x57534e, { dy: 1.05, core: true }); // umbrella
-    put(0.35, 0.4, 2.2, 0.08, 2.2, tarp, { dy: 2.55, rot: 0.78, core: true });
+    put(0, -0.46, 0.84, 0.4, 0.9, c1, { dy: 0.86, k: 'heap' });
+    put(0, 0.46, 0.84, 0.36, 0.86, c2, { dy: 0.86, k: 'heap', rot: Math.PI });
+    put(0.38, 0.1, 0.07, 1.75, 0.07, 0x9a7447, { dy: 0.85, core: true, k: 'post' });
+    put(0.38, 0.1, 2.2, 0.1, 2.2, tarp, { dy: 2.55, core: true, k: 'parasoltop' });
     vend = [0.1, 1.7]; cust = [[0.2, -1.3]];
   } else { // juice / sugarcane cart
-    put(0, 0, 1.4, 0.9, 0.8, 0x9ca3af, { hp: 2, core: true });
-    put(0, 0, 0.9, 0.5, 0.5, 0x4d7c0f, { dy: 0.9 });
-    for (const sx of [-0.6, 0.6]) put(sx, 0.2, 0.12, 1.5, 0.12, 0x65a30d, { dy: 0, rx: sx * 0.2 });
-    for (const sx of [-1.0, 1.0]) put(sx, 0, 0.08, 2.3, 0.08, 0x57534e, { core: true });
-    put(0, 0, 2.6, 0.1, 1.7, tarp, { dy: 2.3, rx: 0.1, core: true });
-    put(0.45, -0.2, 0.25, 0.3, 0.25, 0xfef3c7, { dy: 0.9 });
+    put(0, 0, 1.4, 0.9, 0.8, pick(rnd, [0x2f6b3f, 0x23508c, 0x8a4a20]), { hp: 2, core: true, k: 'press' });
+    put(1.0, 0.45, 0.9, 0.5, 0.5, 0xffffff, { k: 'cane', rot: 0.5 });
+    for (const sx of [-1.0, 1.0]) put(sx, 0, 0.09, 2.3, 0.09, 0x9a7447, { core: true, k: 'post' });
+    put(0, 0, 2.6, 0.1, 1.7, tarp, { dy: 2.22, rx: -0.1, core: true, k: 'awning' });
     vend = [0, 0.95]; cust = [[0, -1.2]];
   }
   if (people) {

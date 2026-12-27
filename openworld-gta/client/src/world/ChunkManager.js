@@ -7,6 +7,7 @@ import { applyArchWeathering } from "./ArchWeathering";
 import { createFacadeMaterial } from "./FacadeMaterial";
 import { snowZone } from "./SnowZone";
 import { TreeBatch } from "./Trees";
+import { PropBatch, PROPS } from "./Props";
 import { createFoliageMaterials, tuftGeometry } from "./Foliage";
 import { isBeachAt, getDistrict, getTown, getTerrainHeight, ROAD_CONFIG, WORLD_BOUNDS, riverInfluence, getMountainTown, MOUNTAIN_TOWNS, TEMPLE_CHUNK } from "./Terrain";
 import { createWaterMaterial } from "./WaterSurface";
@@ -63,7 +64,8 @@ export class ChunkManager {
     this.currentChunkKey = "";
     this.nightGlowVisible = false;
 
-    this.smash = new SmashProps(scene);
+    this.props = new PropBatch(scene);
+    this.smash = new SmashProps(this.props);
     this.roadNetwork = new RoadNetwork(scene, this.smash);
     this.destruction = new DestructionSystem(scene, this);
     this.smash.destruction = this.destruction;
@@ -458,7 +460,7 @@ export class ChunkManager {
             }
           });
           this.smash.removeKey(chunkKey);
-          this.trees.remove(chunkKey);
+          this.trees.remove(chunkKey); this.props.remove(chunkKey);
           this.parkingSpots.delete(chunkKey);
           this.activeChunks.delete(chunkKey);
           this.chunkColliders.delete(chunkKey);
@@ -508,8 +510,9 @@ export class ChunkManager {
 
   /** Takes the trees and green leaf balls out of a part list and grows real plants in their place (Trees.js). */
   plant(key, parts, worldX, worldZ) {
-    const out = [], hedges = [], c = new THREE.Color(), { bush, leafCluster, box } = this.prims; let w = 0;
+    const out = [], furn = [], hedges = [], c = new THREE.Color(), { bush, leafCluster, box } = this.prims; let w = 0;
     for (const q of parts) {
+      if (q.prop) { furn.push({ ...q.prop, x: worldX + q.pos[0], y: q.prop.y, z: worldZ + q.pos[2] }); continue; }
       if (q.tree) { out.push({ ...q.tree, x: worldX + q.pos[0], z: worldZ + q.pos[2] }); continue; }
       if (q.geo === box && q.scale && !(q.rot && (q.rot[0] || q.rot[2]))) { // a green block on the ground is a clipped hedge
         const [a, h, b] = q.scale, L = Math.max(a, b), D = Math.min(a, b), wx = worldX + q.pos[0], wz = worldZ + q.pos[2];
@@ -535,6 +538,7 @@ export class ChunkManager {
     }
     parts.length = w;
     if (out.length) this.trees.add(key, out);
+    if (furn.length) this.props.add(key, furn);
   }
 
   // seamless procedural detail (grass blades, soil specks, pebbles) multiplied over the district colours
@@ -1000,35 +1004,29 @@ export class ChunkManager {
       }
     };
 
+    // modelled street furniture (Props.js): the box it stands for only carries the collider, plant() swaps it for the model
+    const prop = (kind, lx, y, lz, { ry = 0, tint, s = 1, soft = false } = {}) => {
+      const [w, h, d] = PROPS[kind].size;
+      detailParts.push({ geo: soft ? null : p.box, color: 0, pos: [lx, y + (h * s) / 2, lz], rot: [0, ry, 0], scale: [w * s, h * s, d * s], prop: { kind, y, ry, tint, s: [s, s, s] } });
+    };
     const addBench = (lx, lz, rotY) => {
       if (this.roadNetwork.isNearCurvedRoad(worldX + lx, worldZ + lz, 2.4)) return;
-      const y = getTerrainHeight(worldX + lx, worldZ + lz);
-      detailParts.push(
-        { geo: p.box, color: 0x7c4a27, pos: [lx, y + 0.45, lz], rot: [0, rotY, 0], scale: [1.9, 0.12, 0.56] },
-        { geo: p.box, color: 0x7c4a27, pos: [lx, y + 0.75, lz], rot: [0, rotY, 0], scale: [1.9, 0.35, 0.1] },
-        { geo: p.box, color: 0x27272a, pos: [lx, y + 0.22, lz], rot: [0, rotY, 0], scale: [1.65, 0.44, 0.48] }
-      );
+      prop("bench", lx, getTerrainHeight(worldX + lx, worldZ + lz), lz, { ry: rotY });
     };
 
     const addPlanter = (lx, lz) => {
       if (this.roadNetwork.isNearCurvedRoad(worldX + lx, worldZ + lz, 2.2)) return;
       const y = getTerrainHeight(worldX + lx, worldZ + lz);
+      prop("planter", lx, y, lz, { tint: 0x9a958a });
       detailParts.push(
-        { geo: p.box, color: 0x94a3b8, pos: [lx, y + 0.32, lz], scale: [1.45, 0.64, 1.45] },
-        { geo: p.bush, color: 0x2d6a4f, pos: [lx, y + 0.85, lz], scale: [1.0, 0.78, 1.0] }
+        { geo: p.bush, color: 0x2d6a4f, pos: [lx, y + 0.95, lz], scale: [1.0, 0.78, 1.0] }
       );
     };
 
     const addUmbrellaTable = (lx, lz, color) => {
       if (this.roadNetwork.isNearCurvedRoad(worldX + lx, worldZ + lz, 2.8)) return;
       const y = getTerrainHeight(worldX + lx, worldZ + lz);
-      detailParts.push(
-        { geo: p.cyl, color: 0xe2e8f0, pos: [lx, y + 0.9, lz], scale: [1.2, 0.1, 1.2] },
-        { geo: p.cyl, color: 0x475569, pos: [lx, y + 1.35, lz], scale: [0.1, 2.7, 0.1] },
-        { geo: p.roofPyramid, color, pos: [lx, y + 2.75, lz], scale: [2.6, 0.65, 2.6] },
-        { geo: p.box, color: 0x334155, pos: [lx - 0.95, y + 0.42, lz], scale: [0.45, 0.45, 0.45] },
-        { geo: p.box, color: 0x334155, pos: [lx + 0.95, y + 0.42, lz], scale: [0.45, 0.45, 0.45] }
-      );
+      prop("cafe", lx, y, lz, { tint: color });
       addOutdoorActivity("cafe_sit", lx - 1.15, lz, -Math.PI / 2, "social_talk");
       addOutdoorActivity("cafe_sit", lx + 1.15, lz,  Math.PI / 2, "social_talk");
     };
@@ -1036,7 +1034,7 @@ export class ChunkManager {
     const addDumpster = (lx, lz, rotY) => {
       if (this.roadNetwork.isNearCurvedRoad(worldX + lx, worldZ + lz, 2.4)) return;
       const y = getTerrainHeight(worldX + lx, worldZ + lz);
-      this.smash.add(key, { x: worldX + lx, y, z: worldZ + lz, sx: 1.9, sy: 1.3, sz: 1.1, ry: rotY, color: 0x166534, hp: 4 });
+      this.smash.add(key, { x: worldX + lx, y, z: worldZ + lz, sx: 1.9, sy: 1.3, sz: 1.1, ry: rotY, color: 0x1f5a3a, hp: 4, kind: "dumpster" });
     };
 
     // Sidewalk street furniture hugging each block's edge (solid, small colliders)
@@ -1059,74 +1057,28 @@ export class ChunkManager {
         const y = getTerrainHeight(worldX + px, worldZ + pz);
         const wxp = worldX + px;
         const wzp = worldZ + pz;
+        const yaw = Math.atan2(-sx, -sz); // its front (-z) looks at the street
         const solid = (hx, hz) =>
           colliders.push({ minX: wxp - hx, maxX: wxp + hx, minZ: wzp - hz, maxZ: wzp + hz, maxY: y + 4 });
 
         switch (kind) {
-          case 0: // fire hydrant
-            detailParts.push(
-              { geo: p.cyl, color: 0xdc2626, pos: [px, y + 0.38, pz], scale: [0.36, 0.76, 0.36] },
-              { geo: p.cyl, color: 0xb91c1c, pos: [px, y + 0.82, pz], scale: [0.44, 0.12, 0.44] },
-              { geo: p.box, color: 0xdc2626, pos: [px, y + 0.5, pz], scale: [0.62, 0.16, 0.16] }
-            );
-            solid(0.3, 0.3);
-            break;
+          case 0: prop("hydrant", px, y, pz, { ry: yaw, tint: 0xb3261e }); break;
           case 1: // trash can
-            this.smash.add(key, { x: wxp, y, z: wzp, sx: 0.6, sy: 0.95, sz: 0.6, color: 0x3f4a3c, hp: 2 });
+            this.smash.add(key, { x: wxp, y, z: wzp, sx: 0.6, sy: 0.98, sz: 0.6, color: 0x2f5d43, hp: 2, kind: "bin", ry: yaw });
             break;
-          case 2: // mailbox
-            detailParts.push(
-              { geo: p.box, color: 0x1d4ed8, pos: [px, y + 0.55, pz], scale: [0.55, 0.82, 0.5] },
-              { geo: p.cyl, color: 0x1e40af, pos: [px, y + 1.0, pz], scale: [0.5, 0.5, 0.52], rot: [Math.PI / 2, 0, 0] },
-              { geo: p.box, color: 0x374151, pos: [px, y + 0.13, pz], scale: [0.42, 0.26, 0.4] }
-            );
-            solid(0.3, 0.3);
-            break;
+          case 2: prop("postbox", px, y, pz, { ry: yaw, tint: 0xa81d18 }); break;
           case 3: // bollard row
-            for (let b = -1; b <= 1; b++) {
-              const bx = px + -sz * b * 1.25;
-              const bz = pz + sx * b * 1.25;
-              detailParts.push(
-                { geo: p.cyl, color: 0x52525b, pos: [bx, y + 0.45, bz], scale: [0.22, 0.9, 0.22] },
-                { geo: p.cyl, color: 0xfacc15, pos: [bx, y + 0.72, bz], scale: [0.24, 0.16, 0.24] }
-              );
-              colliders.push({ minX: worldX + bx - 0.16, maxX: worldX + bx + 0.16, minZ: worldZ + bz - 0.16, maxZ: worldZ + bz + 0.16, maxY: y + 2 });
-            }
+            for (let b = -1; b <= 1; b++) prop("bollard", px + -sz * b * 1.25, y, pz + sx * b * 1.25);
             break;
           case 4: // street-name sign pole
-            detailParts.push(
-              { geo: p.cyl, color: 0x64748b, pos: [px, y + 1.7, pz], scale: [0.1, 3.4, 0.1] },
-              { geo: p.box, color: 0x15803d, pos: [px, y + 3.25, pz], scale: [sz !== 0 ? 1.15 : 0.08, 0.32, sz !== 0 ? 0.08 : 1.15] },
-              { geo: p.box, color: 0xdc2626, pos: [px, y + 2.55, pz], rot: [0, Math.PI / 4, 0], scale: [0.62, 0.62, 0.06] }
-            );
-            solid(0.2, 0.2);
+            prop("sign", px, y, pz, { ry: yaw, tint: 0x14613a, soft: true }); solid(0.2, 0.2);
             break;
-          case 5: // newsstand kiosk
-            detailParts.push(
-              { geo: p.box, color: 0x92400e, pos: [px, y + 0.95, pz], scale: [1.5, 1.9, 1.05] },
-              { geo: p.box, color: 0xf59e0b, pos: [px, y + 2.0, pz], scale: [1.8, 0.16, 1.35] },
-              { geo: p.box, color: 0xfde68a, pos: [px - sx * 0.54, y + 1.25, pz - sz * 0.54], scale: [sx !== 0 ? 0.04 : 1.1, 0.6, sx !== 0 ? 1.1 : 0.04] }
-            );
-            solid(0.85, 0.65);
-            break;
+          case 5: prop("kiosk", px, y, pz, { ry: yaw, tint: rr > 0.5 ? 0x2b6f7c : 0x8c3b24 }); break;
           case 6: // parking meters
-            for (let m = 0; m < 2; m++) {
-              const mx = px + -sz * (m - 0.5) * 1.6;
-              const mz = pz + sx * (m - 0.5) * 1.6;
-              detailParts.push(
-                { geo: p.cyl, color: 0x6b7280, pos: [mx, y + 0.55, mz], scale: [0.07, 1.1, 0.07] },
-                { geo: p.box, color: 0x374151, pos: [mx, y + 1.2, mz], scale: [0.26, 0.34, 0.2] }
-              );
-              colliders.push({ minX: worldX + mx - 0.12, maxX: worldX + mx + 0.12, minZ: worldZ + mz - 0.12, maxZ: worldZ + mz + 0.12, maxY: y + 2 });
-            }
+            for (let m = 0; m < 2; m++) prop("meter", px + -sz * (m - 0.5) * 1.6, y, pz + sx * (m - 0.5) * 1.6, { ry: yaw });
             break;
           default: // road cones (soft, drive-through)
-            for (let c = 0; c < 3; c++) {
-              detailParts.push(
-                { geo: p.roofPyramid, color: 0xf97316, pos: [px + c * 0.7 * -sz, y + 0.34, pz + c * 0.7 * sx], scale: [0.5, 0.68, 0.5] },
-                { geo: p.box, color: 0x27272a, pos: [px + c * 0.7 * -sz, y + 0.03, pz + c * 0.7 * sx], scale: [0.5, 0.06, 0.5] }
-              );
-            }
+            for (let c = 0; c < 3; c++) this.smash.add(key, { x: wxp + c * 0.7 * -sz, y, z: wzp + c * 0.7 * sx, sx: 0.42, sy: 0.72, sz: 0.42, ry: c, color: 0xe4571b, hp: 1, kind: "cone" });
         }
 
         if (glow && n === 0) {
@@ -1321,6 +1273,7 @@ export class ChunkManager {
         l.push({ id, key, chunk: key, x: wx, y, z: wz, yaw, h, collider });
         return true;
       },
+      prop,
       smash: (o) => this.smash.add(key, { ...o, x: worldX + o.x, z: worldZ + o.z }),
       palm: addPalmTree,
       tree: addTree,
@@ -2402,7 +2355,7 @@ export class ChunkManager {
     this.buildingGeo.dispose();
     this.buildingMat.dispose();
     this.archMat.dispose();
-    this.trees.dispose(); this.foliage.grassMat.map?.dispose(); this.foliage.grassMat.dispose();
+    this.trees.dispose(); this.props.dispose(); this.foliage.grassMat.map?.dispose(); this.foliage.grassMat.dispose();
     this.lampMat.dispose();
     this.lightPoolGeo.dispose();
     this.lightPoolMat.dispose();

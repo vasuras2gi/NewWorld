@@ -3168,6 +3168,7 @@ export class GameEngine {
       );
     }
     this.chunkManager.trees.update(this.camera.position);
+    this.chunkManager.props.update(this.camera.position);
     this._updateReflections();
     if (!this.usePostFX) {
       this.renderer.setRenderTarget(null);

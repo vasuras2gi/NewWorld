@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { propMaterial, roadLampGeometry } from './Props';
 import { getTerrainHeight, registerBridgeZone, riverInfluence, registerRoadCorridor, enableCorridors, MOUNTAIN_TOWNS } from './Terrain';
 import { buildBayRoads } from './maps/BayMap';
 import { buildMetro } from './Metro';
@@ -1319,10 +1320,10 @@ export class RoadNetwork {
           const nb = 1 + Math.floor(rnd() * 3);
           for (let k = 0; k < nb; k++) {
             const sc = 0.3 + rnd() * 0.25;
-            this.smash.add('road', { x: bx + (rnd() - 0.5) * 0.7, y: y0, z: bz + (rnd() - 0.5) * 0.5, sx: sc * 1.2, sy: sc, sz: sc, ry: rnd() * 3.1, color: bagCols[Math.floor(rnd() * bagCols.length)], hp: 1 });
+            this.smash.add('road', { x: bx + (rnd() - 0.5) * 0.7, y: y0, z: bz + (rnd() - 0.5) * 0.5, sx: sc * 1.2, sy: sc, sz: sc, ry: rnd() * 3.1, kind: 'bag', color: bagCols[Math.floor(rnd() * bagCols.length)], hp: 1 });
           }
-          if (rnd() > 0.6) this.smash.add('road', { x: bx + (rnd() - 0.5), y: y0, z: bz + (rnd() - 0.5), sx: 0.7, sy: 0.45, sz: 0.55, ry: rnd() * 3, color: 0xa3825a, hp: 1 });
-          if (rnd() > 0.8) this.smash.add('road', { x: bx + 0.8, y: y0, z: bz - 0.3, sx: 0.6, sy: 0.28, sz: 0.6, ry: rnd(), color: 0x111111, hp: 1 });
+          if (rnd() > 0.6) this.smash.add('road', { x: bx + (rnd() - 0.5), y: y0, z: bz + (rnd() - 0.5), sx: 0.7, sy: 0.45, sz: 0.55, ry: rnd() * 3, color: 0xa3825a, hp: 1, kind: 'carton' });
+          if (rnd() > 0.8) this.smash.add('road', { x: bx + 0.8, y: y0, z: bz - 0.3, sx: 0.6, sy: 0.28, sz: 0.6, ry: rnd(), color: 0x1a1b1e, hp: 1, kind: 'tyre' });
         }
         // puddle in the dip
         if (rnd() > 0.35) {
@@ -1457,21 +1458,8 @@ export class RoadNetwork {
 
   _buildUtilityMeshes() {
     const gBox = this.prims.box, gCyl = this.prims.cyl;
-    const POLE = 0x2c323b;
-    const ARM = 4.6;
-    // lamp-post geometry in local space (+z = towards the road)
-    const postParts = [
-      { geo: gCyl, color: 0x3a2a22, pos: [0, 0.3, 0], scale: [0.5, 0.6, 0.5] },
-      { geo: gCyl, color: POLE, pos: [0, 3.65, 0], scale: [0.2, 7.3, 0.2] },
-      { geo: gBox, color: POLE, pos: [0, 7.0, ARM * 0.5], scale: [0.14, 0.14, ARM] },
-      { geo: gBox, color: 0x4b5563, pos: [0, 6.5, 0], scale: [0.12, 0.12, 1.2] },
-      { geo: gCyl, color: 0x9ca3af, pos: [0, 6.68, 0.5], scale: [0.1, 0.2, 0.1] },
-      { geo: gCyl, color: 0x9ca3af, pos: [0, 6.68, -0.5], scale: [0.1, 0.2, 0.1] },
-    ];
-    const postMesh0 = mergeFlatParts(postParts, this.structMat);
-    const headMesh0 = mergeFlatParts([{ geo: gBox, color: 0xfff3c4, pos: [0, 6.88, ARM - 0.3], scale: [0.5, 0.12, 0.8] }], this.glowMat);
-    this._postGeo = postMesh0.geometry;
-    this._headGeo = headMesh0.geometry;
+    [this._postGeo, this._headGeo] = roadLampGeometry(4.6); // +z = towards the road
+    this._postMat = propMaterial();
     const wireGeo = new THREE.BoxGeometry(1, 1, 1);
     const wc = new Float32Array(wireGeo.attributes.position.count * 3);
     const wcol = new THREE.Color(0x14171c);
@@ -1481,7 +1469,7 @@ export class RoadNetwork {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1);
     for (const t of this._utilTiles.values()) {
       if (t.post.length) {
-        const pm = new THREE.InstancedMesh(this._postGeo, this.structMat, t.post.length);
+        const pm = new THREE.InstancedMesh(this._postGeo, this._postMat, t.post.length);
         const hm = new THREE.InstancedMesh(this._headGeo, this.glowMat, t.head.length);
         for (let i = 0; i < t.post.length; i++) {
           const d = t.post[i];
@@ -1535,7 +1523,7 @@ export class RoadNetwork {
       this._killSpan(b, b.spanNext, b.spanNextTile || b.spanTile);
       if (b.lamp) { b.lamp.dead = true; this.onLampDead?.(b.lamp); }
       if (b.col) { b.col.minY = 1e9; b.col.maxY = -1e9; }
-      this.spawnFall(this._postGeo, this.structMat, b.x, b.y, b.z, dirX, dirZ, b.yaw);
+      this.spawnFall(this._postGeo, this._postMat, b.x, b.y, b.z, dirX, dirZ, b.yaw);
     } else if (b.kind === 'signal') {
       b.onBreak?.();
       if (b.col) { b.col.minY = 1e9; b.col.maxY = -1e9; }

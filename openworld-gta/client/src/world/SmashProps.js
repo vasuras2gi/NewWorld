@@ -1,38 +1,28 @@
 // =====================================================================================
-//  SmashProps — street rubbish (bags, boxes, tyres, crates, bins, dumpsters) as ONE instanced mesh.
+//  SmashProps — everything on the street that breaks (bags, boxes, tyres, crates, bins, stalls), drawn by PropBatch (Props.js).
+//  o.kind names the model; it is stretched to the size asked for (sx, sy, sz).
 //  Every item can be destroyed by a punch / kick swing or by driving a vehicle through it:
 //  the instance disappears and coloured debris flies out (via DestructionSystem.spawnDebris).
 //  Chunk-built items carry a `key` so they vanish with their chunk and are rebuilt when it streams back in.
 // =====================================================================================
 import * as THREE from "three";
+import { PROPS } from "./Props";
 
 const CELL = 6;
 const cellKey = (x, z) => Math.floor(x / CELL) * 73856093 ^ Math.floor(z / CELL) * 19349663;
 
 export class SmashProps {
-  constructor(scene, capacity = 2400) {
+  constructor(props, capacity = 6000) {
+    this.props = props;
     this.cap = capacity;
-    this.mesh = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshStandardMaterial({ roughness: 0.92, flatShading: true }),
-      capacity
-    );
-    this.mesh.frustumCulled = false;
-    this.mesh.castShadow = false;
     this.items = new Array(capacity).fill(null);
     this.free = [];
     for (let i = capacity - 1; i >= 0; i--) this.free.push(i);
     this.grid = new Map();
     this.byKey = new Map();
     this.byGrp = new Map();
-    this.dummy = new THREE.Object3D();
-    this.dummy.rotation.order = "YXZ";
     this.col = new THREE.Color();
-    this.zero = new THREE.Matrix4().makeScale(0, 0, 0);
-    for (let i = 0; i < capacity; i++) this.mesh.setMatrixAt(i, this.zero);
-    this.mesh.instanceMatrix.needsUpdate = true;
     this.destruction = null;
-    scene.add(this.mesh);
   }
 
   add(key, o) {
@@ -40,15 +30,8 @@ export class SmashProps {
     if (id === undefined) return -1;
     const it = { id, key, x: o.x, y: o.y, z: o.z, sy: o.sy, r: o.r ?? Math.max(o.sx, o.sz) * 0.6, hp: o.hp ?? 1, color: o.color, cd: 0, size: o.sx * o.sy * o.sz, core: !!o.core, grp: o.grp != null ? key + ":" + o.grp : null };
     this.items[id] = it;
-    const d = this.dummy;
-    d.position.set(o.x, o.y + o.sy / 2, o.z);
-    d.rotation.set(o.rx ?? 0, o.ry ?? 0, o.rz ?? 0);
-    d.scale.set(o.sx, o.sy, o.sz);
-    d.updateMatrix();
-    this.mesh.setMatrixAt(id, d.matrix);
-    this.mesh.setColorAt(id, this.col.setHex(o.color));
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    const kind = PROPS[o.kind] ? o.kind : "crate", z = PROPS[kind].size;
+    it.prop = this.props.one(kind, o.x, o.y, o.z, { rx: o.rx ?? 0, ry: o.ry ?? 0, rz: o.rz ?? 0, s: [o.sx / z[0], o.sy / z[1], o.sz / z[2]], tint: o.color });
     const ck = cellKey(o.x, o.z);
     let c = this.grid.get(ck);
     if (!c) this.grid.set(ck, (c = []));
@@ -67,8 +50,7 @@ export class SmashProps {
     if (it.grp) { const g = this.byGrp.get(it.grp); if (g) { const gi = g.indexOf(id); if (gi >= 0) g.splice(gi, 1); if (!g.length) this.byGrp.delete(it.grp); } }
     const c = this.grid.get(cellKey(it.x, it.z));
     if (c) { const i = c.indexOf(id); if (i >= 0) c.splice(i, 1); }
-    this.mesh.setMatrixAt(id, this.zero);
-    this.mesh.instanceMatrix.needsUpdate = true;
+    this.props.drop(it.prop);
     this.free.push(id);
   }
 
