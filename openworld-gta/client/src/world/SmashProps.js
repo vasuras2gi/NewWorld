@@ -24,7 +24,9 @@ export class SmashProps {
     for (let i = capacity - 1; i >= 0; i--) this.free.push(i);
     this.grid = new Map();
     this.byKey = new Map();
+    this.byGrp = new Map();
     this.dummy = new THREE.Object3D();
+    this.dummy.rotation.order = "YXZ";
     this.col = new THREE.Color();
     this.zero = new THREE.Matrix4().makeScale(0, 0, 0);
     for (let i = 0; i < capacity; i++) this.mesh.setMatrixAt(i, this.zero);
@@ -36,7 +38,7 @@ export class SmashProps {
   add(key, o) {
     const id = this.free.pop();
     if (id === undefined) return -1;
-    const it = { id, key, x: o.x, y: o.y, z: o.z, sy: o.sy, r: o.r ?? Math.max(o.sx, o.sz) * 0.6, hp: o.hp ?? 1, color: o.color, cd: 0, size: o.sx * o.sy * o.sz };
+    const it = { id, key, x: o.x, y: o.y, z: o.z, sy: o.sy, r: o.r ?? Math.max(o.sx, o.sz) * 0.6, hp: o.hp ?? 1, color: o.color, cd: 0, size: o.sx * o.sy * o.sz, core: !!o.core, grp: o.grp != null ? key + ":" + o.grp : null };
     this.items[id] = it;
     const d = this.dummy;
     d.position.set(o.x, o.y + o.sy / 2, o.z);
@@ -51,6 +53,7 @@ export class SmashProps {
     let c = this.grid.get(ck);
     if (!c) this.grid.set(ck, (c = []));
     c.push(id);
+    if (this.items[id].grp) { let g = this.byGrp.get(this.items[id].grp); if (!g) this.byGrp.set(this.items[id].grp, (g = [])); g.push(id); }
     let k = this.byKey.get(key);
     if (!k) this.byKey.set(key, (k = []));
     k.push(id);
@@ -61,6 +64,7 @@ export class SmashProps {
     const it = this.items[id];
     if (!it) return;
     this.items[id] = null;
+    if (it.grp) { const g = this.byGrp.get(it.grp); if (g) { const gi = g.indexOf(id); if (gi >= 0) g.splice(gi, 1); if (!g.length) this.byGrp.delete(it.grp); } }
     const c = this.grid.get(cellKey(it.x, it.z));
     if (c) { const i = c.indexOf(id); if (i >= 0) c.splice(i, 1); }
     this.mesh.setMatrixAt(id, this.zero);
@@ -79,7 +83,9 @@ export class SmashProps {
     const rgb = this.col.setHex(it.color).toArray();
     const n = Math.min(12, 3 + Math.round(it.size * 6));
     this.destruction?.spawnDebris(it.x, it.y + it.sy * 0.5, it.z, n, rgb, 5 + power * 1.5, dx, dz, Math.min(0.32, 0.12 + it.size * 0.2));
+    const mates = it.core && it.grp ? (this.byGrp.get(it.grp) || []).slice() : null;
     this._drop(it.id);
+    if (mates) for (const id of mates) { const m = this.items[id]; if (m) this._break(Object.assign(m, { core: false }), dx, dz, power); } // the whole stall comes down
   }
 
   // dmg to everything within r of (x,z). returns how many items were destroyed (power: 1 fist, 3 vehicle)

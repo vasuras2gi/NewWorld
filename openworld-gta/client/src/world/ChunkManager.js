@@ -13,7 +13,7 @@ import { chainCompile, addWorldPos } from "../engine/GfxShared";
 import { autoSolidify, clearRoadProps } from "./AutoCollide";
 import { airportChunk } from "./AirportBuilder";
 import { landmarkChunk } from "./Landmarks";
-import { lotFiller, miniLot, slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutBlock, meerutLandmarks, cityClutter, realismDetails, boundaryWalls, parkourExtras } from "./DistrictBuilders";
+import { bazaarStall, makeRng, lotFiller, miniLot, slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutBlock, meerutLandmarks, cityClutter, realismDetails, boundaryWalls, parkourExtras } from "./DistrictBuilders";
 import { RoadNetwork } from "./RoadNetwork";
 import { compoundKind, buildCompound } from "./Compounds";
 import { themedTownChunk } from "./Towns";
@@ -64,6 +64,7 @@ export class ChunkManager {
     this.roadNetwork = new RoadNetwork(scene, this.smash);
     this.destruction = new DestructionSystem(scene, this);
     this.smash.destruction = this.destruction;
+    if (import.meta.env?.DEV) window.__mkStall = (kind, x, y, z, r = 0) => bazaarStall({ smash: (o) => this.smash.add('dev', o), activity: () => {} }, makeRng((x * 31 + z) | 0), x, y, z, r, kind, false);
     window.__SURFACE_HEIGHT__ = (x, z, refY = 0) =>
       this.roadNetwork.getSurfaceHeight(x, z, refY);
     window.__ROAD_NETWORK__ = this.roadNetwork;

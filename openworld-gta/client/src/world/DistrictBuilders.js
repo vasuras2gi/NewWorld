@@ -202,6 +202,7 @@ export function slumBlock(ctx, lx, lz, seed) {
       }
     }
 
+    if (rnd() < 0.16) bazaarStall(ctx, rnd, x - (dx > x ? -1 : 1) * w * 0.28, y, fz - 2.6, Math.PI, pick(rnd, ['thela', 'chai', 'veg', 'food']));
     // unfinished top: rebar poking out
     if (!upper && rnd() > 0.55) for (const sx of [-1, 1]) for (const sz of [-1, 1]) D(0x44403c, x + sx * (w / 2 - 0.2), top + 0.9, z + sz * (d / 2 - 0.2), 0.05, 1.7, 0.05);
 
@@ -881,7 +882,9 @@ export function meerutBlock(ctx, lx, lz, seed, r) {
     // curb-side thela cart / parked scooter / sleeping cow
     const q = rnd();
     const sx = lx + (rnd() - 0.5) * w, sz = lz - d / 2 - 2.0;
-    if (q < 0.3) {
+    if (q < 0.3 && ctx.smash) {
+      bazaarStall(ctx, rnd, sx, y, sz, Math.PI, pick(rnd, ['thela', 'thela', 'veg', 'fruit', 'food', 'chai', 'juice']));
+    } else if (q < 0.3) {
       D(0x92400e, sx, y + 0.75, sz, 1.7, 0.16, 0.9);
       D(0x44403c, sx - 0.8, y + 0.38, sz, 0.14, 0.76, 0.14);
       C(p.roofPyramid, pick(rnd, M_SIGN), sx, y + 2.0, sz, 2.2, 0.7, 2.2, null, ctx.detail);
@@ -1565,18 +1568,15 @@ export function lotFiller(ctx, lx, lz, seed) {
     B(0x44403c, lx + 7.6, y + 13.6, lz + 5.4, 2.2, 1.6, 1.4);
     D(0x111827, lx - 3.5, y + 10.5, lz + 5.4, 0.04, 7.5, 0.04);
     B(0xa16207, lx - 3.5, y + 6.6, lz + 5.4, 1.2, 0.5, 1.2); // hanging load
-  } else if (kind === 3) { // street market
+  } else if (kind === 3) { // bazaar: two rows of stalls facing a walkway, thela carts at the ends
     B(0x4b5563, lx, y + 0.04, lz, 15, 0.08, 15);
+    const kinds = ['veg', 'fruit', 'food', 'chai', 'veg', 'fruit'];
     for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) {
-      const sx = lx - 4.6 + i * 4.6, sz = lz - 3.6 + j * 7.2, aw = pick(rnd, [0xdc2626, 0x0284c7, 0x16a34a, 0xd97706, 0xfacc15, 0xec4899]);
-      B(0x78350f, sx, y + 0.45, sz, 2.6, 0.9, 1.2);
-      for (const px of [-1.3, 1.3]) for (const pz of [-0.7, 0.7]) D(0x57534e, sx + px, y + 1.15, sz + pz, 0.07, 2.3, 0.07);
-      B(aw, sx, y + 2.38, sz, 3.0, 0.1, 1.9, [0.12, 0, 0]);
-      for (let k = 0; k < 5; k++) D(pick(rnd, [0xef4444, 0xfacc15, 0x22c55e, 0xf97316, 0xa855f7]), sx - 1.0 + k * 0.5, y + 1.0, sz + (rnd() - 0.5) * 0.4, 0.4, 0.22, 0.4);
-      solid(sx, sz, 1.4, 0.7, y + 2.4);
-      ctx.activity?.('market_sell', sx, sz + 1.2, 0, 'vend_sell');
-      if (rnd() < 0.7) ctx.activity?.('market_buy', sx + 0.4, sz - 1.25, Math.PI, 'vend_buy');
+      const k = kinds[(i * 2 + j + Math.floor(rnd() * 3)) % kinds.length];
+      bazaarStall(ctx, rnd, lx - 4.6 + i * 4.6, y + 0.1, lz - 4.2 + j * 8.4, j === 0 ? Math.PI : 0, k);
     }
+    bazaarStall(ctx, rnd, lx - 6.4, y + 0.1, lz, Math.PI / 2, 'thela');
+    bazaarStall(ctx, rnd, lx + 6.4, y + 0.1, lz, -Math.PI / 2, rnd() < 0.5 ? 'juice' : 'thela');
   } else if (kind === 4) { // basketball court
     B(0x1d4ed8, lx, y + 0.05, lz, 12, 0.1, 16);
     B(0xb91c1c, lx, y + 0.08, lz, 12, 0.1, 3.6);
@@ -1631,18 +1631,11 @@ export function miniLot(ctx, lx, lz, seed) {
     for (const wx of [-1.7, 1.7]) D(0x0b0b0d, lx + wx, y + 0.45, lz + 1.4, 0.4, 0.9, 0.9);
     solid(lx, lz + 1.4, 2.5, 1.1, y + 3.1);
     ctx.activity?.('market_buy', lx, lz - 0.6, Math.PI, 'vend_buy');
-  } else if (kind === 2) { // two market stalls
+  } else if (kind === 2) { // two bazaar stalls and a thela
     B(0x4b5563, lx, y + 0.04, lz, 8, 0.08, 8);
-    for (const sx of [-2.0, 2.0]) {
-      const aw = pick(rnd, [0xdc2626, 0x0284c7, 0x16a34a, 0xd97706, 0xfacc15]);
-      B(0x78350f, lx + sx, y + 0.45, lz, 2.6, 0.9, 1.2);
-      for (const px of [-1.3, 1.3]) for (const pz of [-0.7, 0.7]) D(0x57534e, lx + sx + px, y + 1.15, lz + pz, 0.07, 2.3, 0.07);
-      B(aw, lx + sx, y + 2.38, lz, 3.0, 0.1, 1.9, [0.12, 0, 0]);
-      for (let k = 0; k < 5; k++) D(pick(rnd, [0xef4444, 0xfacc15, 0x22c55e, 0xf97316, 0xa855f7]), lx + sx - 1.0 + k * 0.5, y + 1.0, lz + (rnd() - 0.5) * 0.4, 0.4, 0.22, 0.4);
-      solid(lx + sx, lz, 1.4, 0.7, y + 2.4);
-      ctx.activity?.('market_sell', lx + sx, lz + 1.2, 0, 'vend_sell');
-      if (rnd() < 0.7) ctx.activity?.('market_buy', lx + sx + 0.4, lz - 1.25, Math.PI, 'vend_buy');
-    }
+    bazaarStall(ctx, rnd, lx - 2.0, y + 0.1, lz - 1.6, Math.PI, pick(rnd, ['veg', 'fruit', 'food', 'chai']));
+    bazaarStall(ctx, rnd, lx + 2.0, y + 0.1, lz - 1.6, Math.PI, pick(rnd, ['veg', 'fruit', 'food', 'chai']));
+    bazaarStall(ctx, rnd, lx, y + 0.1, lz + 2.6, 0, rnd() < 0.5 ? 'thela' : 'juice');
   } else if (kind === 3) { // three parked cars
     B(0x2b2f36, lx, y + 0.05, lz, 8, 0.1, 8);
     for (let i = -1; i <= 1; i++) { D(0xe5e7eb, lx + i * 2.4 - 1.2, y + 0.12, lz, 0.1, 0.02, 4.8); if (i > -1 || rnd() < 0.7) parkedCar(ctx, rnd, lx + i * 2.4, y + 0.1, lz, rnd() < 0.5 ? 0 : Math.PI); }
@@ -1652,4 +1645,86 @@ export function miniLot(ctx, lx, lz, seed) {
     B(0xd6c08a, lx + 2.4, y + 0.8, lz + 2.2, 2.6, 1.6, 2.4);
     for (let k = 0; k < 4; k++) { B(0xf97316, lx - 3 + k * 1.5, y + 0.4, lz + 3.6, 0.5, 0.8, 0.12); G(0xfbbf24, lx - 3 + k * 1.5, y + 0.9, lz + 3.6, 0.14, 0.14, 0.14); }
   }
+}
+
+
+// ------------------------------------------------------------------------------------
+//  BAZAAR STALLS - vegetable / fruit tables, food and chai stalls, thela carts, juice carts. Every piece is a SmashProps item
+//  (grouped: when the frame breaks the whole stall collapses), so a car driven through the market wrecks it.
+//  r = facing (0: customers on the -z side, vendor behind on +z). Returns false when the chunk has no SmashProps.
+// ------------------------------------------------------------------------------------
+let _stallId = 0;
+const VEG = [0xdc2626, 0x65a30d, 0xf97316, 0xa16207, 0x9333ea, 0x16a34a, 0xfacc15, 0xb91c1c, 0xfb923c, 0x84cc16];
+export function bazaarStall(ctx, rnd, x, y, z, r, kind, people = true) {
+  if (!ctx.smash) return false;
+  const gid = ++_stallId;
+  const cs = Math.cos(r), sn = Math.sin(r);
+  const W = (lx, lz) => [x + lx * cs + lz * sn, z - lx * sn + lz * cs];
+  const put = (lx, lz, w, h, d, color, o = {}) => {
+    const [wx, wz] = W(lx, lz);
+    ctx.smash({ x: wx, y: y + (o.dy || 0), z: wz, sx: w, sy: h, sz: d, ry: r + (o.rot || 0), rx: o.rx || 0, color, hp: o.hp ?? 1, core: !!o.core, grp: gid });
+  };
+  const tarp = pick(rnd, [0xdc2626, 0x0284c7, 0x16a34a, 0xd97706, 0xfacc15, 0xec4899, 0xf8fafc]);
+  const wood = pick(rnd, [0x78350f, 0x92400e, 0x6b4423]);
+  const goods = (n, w0, dy, zs = 0.5) => { // crates of produce along a table
+    const cols = [pick(rnd, VEG), pick(rnd, VEG), pick(rnd, VEG)];
+    for (let k = 0; k < n; k++) {
+      const c = cols[k % 3], lx = -w0 + (k + 0.5) * ((w0 * 2) / n);
+      put(lx, (k % 2 ? 0.2 : -0.2) * zs, (w0 * 2) / n - 0.06, 0.22, 0.46, 0x92400e, { dy: 0.8 });
+      put(lx, (k % 2 ? 0.2 : -0.2) * zs, (w0 * 2) / n - 0.14, 0.2, 0.38, c, { dy: 1.0 });
+      if (rnd() < 0.6) put(lx, (k % 2 ? 0.2 : -0.2) * zs, (w0 * 2) / n - 0.3, 0.16, 0.26, c, { dy: 1.2 });
+    }
+  };
+  let vend = [0, 0.95], cust = [[-0.5, -1.25], [0.6, -1.25]];
+  if (kind === 'veg' || kind === 'fruit') {
+    put(0, 0, 2.6, 0.8, 1.1, wood, { hp: 2, core: true });
+    for (const px of [-1.3, 1.3]) for (const pz of [-0.55, 0.55]) put(px, pz, 0.08, 2.3, 0.08, 0x57534e, { core: true });
+    put(0, 0, 3.1, 0.1, 1.9, tarp, { dy: 2.3, rx: 0.12, core: true });
+    goods(5, 1.15, 0.8);
+    put(1.05, 0.5, 0.35, 0.28, 0.3, 0x6b7280, { dy: 0.8 }); // weighing scale
+    put(0, -0.6, 1.6, 0.34, 0.05, 0xf8fafc, { dy: 1.95 }); // price board
+  } else if (kind === 'food' || kind === 'chai') {
+    put(0, 0, 3.0, 0.9, 1.2, pick(rnd, [0x7c2d12, 0x1d4ed8, 0x166534]), { hp: 2, core: true });
+    for (const px of [-1.5, 1.5]) for (const pz of [-0.6, 0.6]) put(px, pz, 0.08, 2.4, 0.08, 0x57534e, { core: true });
+    put(0, 0, 3.4, 0.1, 2.0, tarp, { dy: 2.4, rx: 0.1, core: true });
+    if (kind === 'food') {
+      put(-0.75, -0.05, 1.3, 0.55, 0.9, 0xbfe3f0, { dy: 0.9 }); // glass case
+      for (let k = 0; k < 4; k++) put(-1.15 + k * 0.38, -0.05, 0.3, 0.22, 0.5, pick(rnd, [0xf59e0b, 0xb45309, 0xd97706]), { dy: 0.95 }); // samosa / jalebi trays
+      put(0.7, 0.05, 0.85, 0.22, 0.85, 0x111827, { dy: 0.9 }); // kadhai
+      put(0.7, 0.05, 0.7, 0.05, 0.7, 0xca8a04, { dy: 1.12 });
+    } else {
+      put(-0.6, 0, 0.5, 0.55, 0.5, 0x9ca3af, { dy: 0.9 }); // kettle
+      for (let k = 0; k < 4; k++) put(0.1 + k * 0.28, 0.1, 0.16, 0.18, 0.16, 0xf8fafc, { dy: 0.9 }); // cups
+      put(1.0, 0.2, 0.55, 0.28, 0.55, 0x111827, { dy: 0.9 }); // stove
+    }
+    put(1.4, 0.5, 0.42, 0.85, 0.42, 0xdc2626, { hp: 1 }); // gas cylinder
+    put(0, -0.64, 1.9, 0.5, 0.05, 0x111827, { dy: 1.75 }); // menu board
+    for (const sx of [-1.0, 0.2, 1.1]) put(sx, -1.55, 0.42, 0.4, 0.42, pick(rnd, [0xdc2626, 0x2563eb, 0xfacc15]), { hp: 1 }); // plastic stools
+    cust = [[-0.9, -1.15], [0.4, -1.15]];
+  } else if (kind === 'thela') {
+    const bc = pick(rnd, [0x0f766e, 0x1d4ed8, 0x166534, 0x92400e]);
+    put(0, 0, 0.95, 0.5, 1.9, bc, { dy: 0.55, hp: 2, core: true });
+    for (const sx of [-0.55, 0.55]) put(sx, 0.05, 0.1, 0.7, 0.7, 0x111827, { dy: 0, core: true }); // wheels
+    put(0, 1.55, 0.08, 0.08, 1.2, wood, { dy: 0.8 }); // handle
+    const c1 = pick(rnd, VEG), c2 = pick(rnd, VEG);
+    put(0, 0, 0.85, 0.32, 1.7, c1, { dy: 1.05 });
+    put(0, -0.1, 0.6, 0.26, 1.2, c2, { dy: 1.37 });
+    put(0.35, 0.4, 0.06, 1.6, 0.06, 0x57534e, { dy: 1.05, core: true }); // umbrella
+    put(0.35, 0.4, 2.2, 0.08, 2.2, tarp, { dy: 2.55, rot: 0.78, core: true });
+    vend = [0.1, 1.7]; cust = [[0.2, -1.3]];
+  } else { // juice / sugarcane cart
+    put(0, 0, 1.4, 0.9, 0.8, 0x9ca3af, { hp: 2, core: true });
+    put(0, 0, 0.9, 0.5, 0.5, 0x4d7c0f, { dy: 0.9 });
+    for (const sx of [-0.6, 0.6]) put(sx, 0.2, 0.12, 1.5, 0.12, 0x65a30d, { dy: 0, rx: sx * 0.2 });
+    for (const sx of [-1.0, 1.0]) put(sx, 0, 0.08, 2.3, 0.08, 0x57534e, { core: true });
+    put(0, 0, 2.6, 0.1, 1.7, tarp, { dy: 2.3, rx: 0.1, core: true });
+    put(0.45, -0.2, 0.25, 0.3, 0.25, 0xfef3c7, { dy: 0.9 });
+    vend = [0, 0.95]; cust = [[0, -1.2]];
+  }
+  if (people) {
+    ctx.activity?.('market_sell', ...W(...vend).map((v, i) => v), r, 'vend_sell');
+    if (rnd() < 0.85) { const [a, b] = W(...cust[0]); ctx.activity?.('market_buy', a, b, r + Math.PI, 'vend_buy'); }
+    if (cust[1] && rnd() < 0.55) { const [a, b] = W(...cust[1]); ctx.activity?.('market_buy', a, b, r + Math.PI, 'vend_buy'); }
+  }
+  return true;
 }
