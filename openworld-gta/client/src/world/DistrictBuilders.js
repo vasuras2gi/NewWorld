@@ -1488,3 +1488,168 @@ export function parkourExtras(ctx, district, cx, cz, slots) {
     }
   }
 }
+
+
+// ------------------------------------------------------------------------------------
+//  LOT FILLER - a city block that came out empty gets a believable use: car park, pocket park, construction site,
+//  street market, basketball court or a billboard plaza with a food truck.
+// ------------------------------------------------------------------------------------
+function parkedCar(ctx, rnd, x, y, z, yaw) {
+  const { B, D, solid } = helpers(ctx);
+  const col = pick(rnd, [0xb91c1c, 0x1d4ed8, 0xe5e7eb, 0x111827, 0x15803d, 0xd97706, 0x6b7280, 0x7c3aed]);
+  const o = (ox, oz) => [x + ox * Math.cos(yaw) + oz * Math.sin(yaw), z - ox * Math.sin(yaw) + oz * Math.cos(yaw)];
+  const rot = [0, yaw, 0];
+  B(col, x, y + 0.62, z, 1.8, 0.62, 4.2, rot);
+  const [cx, cz] = o(0, -0.2);
+  B(0x1e293b, cx, y + 1.16, cz, 1.56, 0.52, 2.2, rot);
+  B(col, cx, y + 1.46, cz, 1.62, 0.1, 2.0, rot);
+  for (const sx of [-0.92, 0.92]) for (const sz of [-1.35, 1.35]) { const [wx, wz] = o(sx, sz); D(0x0b0b0d, wx, y + 0.32, wz, 0.3, 0.64, 0.64, rot); }
+  const [hx, hz] = o(0, 2.12); D(0xfde68a, hx, y + 0.7, hz, 1.4, 0.14, 0.05, rot);
+  const [tx, tz] = o(0, -2.12); D(0xb91c1c, tx, y + 0.7, tz, 1.4, 0.14, 0.05, rot);
+  const half = Math.abs(Math.cos(yaw)) > 0.7 ? [0.95, 2.15] : [2.15, 0.95];
+  solid(x, z, half[0], half[1], y + 1.6);
+}
+
+export function lotFiller(ctx, lx, lz, seed) {
+  const rnd = makeRng(seed ^ 0x51f15e);
+  const { p, worldX, worldZ, height } = ctx;
+  const { B, D, G, C, solid } = helpers(ctx);
+  const y = height(worldX + lx, worldZ + lz);
+  const kind = Math.floor(rnd() * 6);
+
+  if (kind === 0) { // car park
+    B(0x2b2f36, lx, y + 0.05, lz, 15, 0.1, 15);
+    for (const rz of [-4.4, 4.4]) {
+      for (let i = -3; i <= 3; i++) {
+        D(0xe5e7eb, lx + i * 2.2 - 1.1, y + 0.12, lz + rz, 0.1, 0.02, 4.4);
+        if (i < 3 && i > -3 && rnd() < 0.62) parkedCar(ctx, rnd, lx + i * 2.2, y + 0.1, lz + rz, rz < 0 ? 0 : Math.PI);
+      }
+    }
+    D(0xf8fafc, lx, y + 0.12, lz, 12, 0.02, 0.12, [0, 0, 0]);
+    B(0x475569, lx + 7.2, y + 3.2, lz - 7.2, 0.22, 6.4, 0.22);
+    G(0xfff1b8, lx + 7.2, y + 6.4, lz - 7.2, 0.7, 0.18, 0.7);
+    B(0x1d4ed8, lx - 6.8, y + 1.4, lz, 0.2, 2.8, 2.2); // P sign
+    G(0xf8fafc, lx - 6.68, y + 2.2, lz, 0.05, 1.0, 1.0);
+    solid(lx + 7.2, lz - 7.2, 0.2, 0.2, y + 6.4);
+  } else if (kind === 1) { // pocket park
+    B(0x3f7d3a, lx, y + 0.06, lz, 15, 0.12, 15);
+    B(0xcbbd9d, lx, y + 0.1, lz, 2.0, 0.12, 15);
+    B(0xcbbd9d, lx, y + 0.1, lz, 15, 0.12, 2.0);
+    for (const [tx, tz] of [[-4.6, -4.6], [4.6, -4.6], [-4.6, 4.6], [4.8, 5.0]]) if (ctx.tree) ctx.tree(lx + tx, lz + tz, false);
+    for (const [bx, bz, r] of [[-1.9, 0, 0], [1.9, 0, 0], [0, -1.9, 1]]) {
+      D(0x92400e, bx + lx, y + 0.5, bz + lz, r ? 0.5 : 0.6, 0.1, r ? 1.6 : 0.6);
+      D(0x44403c, bx + lx, y + 0.25, bz + lz, r ? 0.45 : 0.55, 0.5, r ? 1.5 : 0.55);
+    }
+    for (let k = 0; k < 8; k++) D(pick(rnd, [0xef4444, 0xfacc15, 0xf472b6, 0xffffff]), lx + (rnd() - 0.5) * 12, y + 0.22, lz + 5.6 + (rnd() - 0.5), 0.22, 0.22, 0.22);
+    B(0x475569, lx + 1.2, y + 2.0, lz + 1.2, 0.14, 4.0, 0.14); G(0xfff1b8, lx + 1.2, y + 4.1, lz + 1.2, 0.5, 0.16, 0.5);
+    ctx.activity?.('park_workout', lx - 3.2, lz + 2.8, Math.PI / 2, 'workout');
+    ctx.activity?.('crowd_gather', lx + 3.2, lz - 2.8, -Math.PI / 2, 'social_talk');
+  } else if (kind === 2) { // construction site
+    B(0x6b5b45, lx, y + 0.04, lz, 15, 0.08, 15);
+    for (const sg of [-1, 1]) {
+      B(0x9ca3af, lx, y + 1.0, lz + sg * 7.2, sg < 0 ? 15 : 9, 2.0, 0.1);
+      B(0xf59e0b, lx, y + 1.9, lz + sg * 7.2, sg < 0 ? 15 : 9, 0.14, 0.12);
+      B(0x9ca3af, lx + sg * 7.2, y + 1.0, lz, 0.1, 2.0, 15);
+      B(0xf59e0b, lx + sg * 7.2, y + 1.9, lz, 0.12, 0.14, 15);
+      solid(lx, lz + sg * 7.2, sg < 0 ? 7.5 : 4.5, 0.15, y + 2.0);
+      solid(lx + sg * 7.2, lz, 0.15, 7.5, y + 2.0);
+    }
+    B(0x44403c, lx, y + 0.1, lz + 1.0, 7, 0.2, 5); // slab / foundation
+    for (const [fx, fz] of [[-3, -1.4], [3, -1.4], [-3, 3.4], [3, 3.4]]) B(0x9ca3af, lx + fx, y + 2.1, lz + fz, 0.4, 4.0, 0.4); // columns
+    B(0x9ca3af, lx, y + 4.2, lz + 1.0, 7, 0.3, 5.2);
+    B(pick(rnd, [0x2563eb, 0xdc2626, 0x15803d]), lx - 4.6, y + 1.3, lz - 5.2, 5.8, 2.6, 2.4); solid(lx - 4.6, lz - 5.2, 2.9, 1.2, y + 2.6);
+    B(0xd6c08a, lx + 5.0, y + 0.8, lz - 4.6, 3.0, 1.6, 3.0);
+    for (let k = 0; k < 6; k++) { B(0xf97316, lx - 6 + k * 1.2, y + 0.4, lz + 6.4, 0.5, 0.8, 0.12); G(0xfbbf24, lx - 6 + k * 1.2, y + 0.9, lz + 6.4, 0.14, 0.14, 0.14); }
+    B(0xfacc15, lx + 5.6, y + 7, lz + 5.4, 0.7, 14, 0.7); solid(lx + 5.6, lz + 5.4, 0.5, 0.5, y + 14); // tower crane
+    B(0xfacc15, lx + 1, y + 14.4, lz + 5.4, 15, 0.6, 0.6);
+    B(0x44403c, lx + 7.6, y + 13.6, lz + 5.4, 2.2, 1.6, 1.4);
+    D(0x111827, lx - 3.5, y + 10.5, lz + 5.4, 0.04, 7.5, 0.04);
+    B(0xa16207, lx - 3.5, y + 6.6, lz + 5.4, 1.2, 0.5, 1.2); // hanging load
+  } else if (kind === 3) { // street market
+    B(0x4b5563, lx, y + 0.04, lz, 15, 0.08, 15);
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) {
+      const sx = lx - 4.6 + i * 4.6, sz = lz - 3.6 + j * 7.2, aw = pick(rnd, [0xdc2626, 0x0284c7, 0x16a34a, 0xd97706, 0xfacc15, 0xec4899]);
+      B(0x78350f, sx, y + 0.45, sz, 2.6, 0.9, 1.2);
+      for (const px of [-1.3, 1.3]) for (const pz of [-0.7, 0.7]) D(0x57534e, sx + px, y + 1.15, sz + pz, 0.07, 2.3, 0.07);
+      B(aw, sx, y + 2.38, sz, 3.0, 0.1, 1.9, [0.12, 0, 0]);
+      for (let k = 0; k < 5; k++) D(pick(rnd, [0xef4444, 0xfacc15, 0x22c55e, 0xf97316, 0xa855f7]), sx - 1.0 + k * 0.5, y + 1.0, sz + (rnd() - 0.5) * 0.4, 0.4, 0.22, 0.4);
+      solid(sx, sz, 1.4, 0.7, y + 2.4);
+      ctx.activity?.('market_sell', sx, sz + 1.2, 0, 'vend_sell');
+      if (rnd() < 0.7) ctx.activity?.('market_buy', sx + 0.4, sz - 1.25, Math.PI, 'vend_buy');
+    }
+  } else if (kind === 4) { // basketball court
+    B(0x1d4ed8, lx, y + 0.05, lz, 12, 0.1, 16);
+    B(0xb91c1c, lx, y + 0.08, lz, 12, 0.1, 3.6);
+    D(0xf8fafc, lx, y + 0.14, lz, 11.6, 0.02, 0.12); D(0xf8fafc, lx, y + 0.14, lz - 7.6, 11.6, 0.02, 0.12); D(0xf8fafc, lx, y + 0.14, lz + 7.6, 11.6, 0.02, 0.12);
+    D(0xf8fafc, lx - 5.8, y + 0.14, lz, 0.12, 0.02, 15.2); D(0xf8fafc, lx + 5.8, y + 0.14, lz, 0.12, 0.02, 15.2);
+    for (const sg of [-1, 1]) {
+      B(0x64748b, lx, y + 1.7, lz + sg * 8.1, 0.16, 3.4, 0.16);
+      B(0xf8fafc, lx, y + 3.2, lz + sg * 7.8, 1.8, 1.1, 0.07);
+      D(0xf97316, lx, y + 2.85, lz + sg * 7.45, 0.5, 0.05, 0.5);
+      solid(lx, lz + sg * 8.1, 0.15, 0.15, y + 3.4);
+    }
+    B(0x9ca3af, lx, y + 1.4, lz - 8.4, 12.4, 2.8, 0.08);
+    ctx.activity?.('park_workout', lx - 2, lz + 1, 0, 'workout');
+    ctx.activity?.('crowd_gather', lx + 3, lz - 1, Math.PI, 'social_talk');
+  } else { // billboard plaza + food truck
+    B(0x3b4048, lx, y + 0.04, lz, 15, 0.08, 15);
+    for (const px of [-3, 3]) B(0x475569, lx + px, y + 4.2, lz - 6.8, 0.4, 8.4, 0.4);
+    B(0x111827, lx, y + 8.6, lz - 6.8, 9.2, 4.2, 0.3);
+    G(pick(rnd, [0x38bdf8, 0xf43f5e, 0xfacc15, 0x4ade80, 0xc084fc]), lx, y + 8.6, lz - 6.62, 8.6, 3.6, 0.1);
+    solid(lx - 3, lz - 6.8, 0.25, 0.25, y + 8.4); solid(lx + 3, lz - 6.8, 0.25, 0.25, y + 8.4);
+    const tc = pick(rnd, [0xf97316, 0x0ea5e9, 0xe11d74, 0x84cc16]);
+    B(tc, lx + 1, y + 1.5, lz + 2, 5.0, 2.4, 2.2); B(0xe5e7eb, lx + 1, y + 2.9, lz + 2, 4.6, 0.4, 2.0);
+    G(0xfde68a, lx + 1, y + 1.7, lz + 0.88, 2.2, 0.9, 0.06);
+    B(0xdc2626, lx + 1, y + 2.4, lz + 0.4, 2.8, 0.1, 1.2, [0.3, 0, 0]);
+    for (const wx of [-1.4, 2.4]) D(0x0b0b0d, lx + wx, y + 0.45, lz + 2, 0.4, 0.9, 0.9);
+    solid(lx + 1, lz + 2, 2.5, 1.1, y + 3.1);
+    for (const [px, pz] of [[-5, 4], [5, 5], [-5, -3]]) { B(0x7c4a2d, lx + px, y + 0.4, lz + pz, 1.4, 0.8, 1.4); D(0x15803d, lx + px, y + 1.1, lz + pz, 1.0, 0.9, 1.0); }
+    ctx.activity?.('market_buy', lx + 1, lz - 0.1, Math.PI, 'vend_buy');
+    ctx.activity?.('crowd_gather', lx - 2.5, lz + 0.6, -Math.PI * 0.3, 'social_talk');
+  }
+}
+
+
+// 8 x 8 m versions for gaps squeezed between roads
+export function miniLot(ctx, lx, lz, seed) {
+  const rnd = makeRng(seed ^ 0x7a3c19);
+  const { worldX, worldZ, height } = ctx;
+  const { B, D, G, solid } = helpers(ctx);
+  const y = height(worldX + lx, worldZ + lz);
+  const kind = Math.floor(rnd() * 5);
+  if (kind === 0) { // tiny park
+    B(0x3f7d3a, lx, y + 0.06, lz, 8, 0.12, 8);
+    if (ctx.tree) { ctx.tree(lx - 2, lz - 2, false); ctx.tree(lx + 2.2, lz + 1.8, false); }
+    D(0x92400e, lx + 1.6, y + 0.5, lz - 2.2, 1.6, 0.1, 0.5); D(0x44403c, lx + 1.6, y + 0.25, lz - 2.2, 1.5, 0.5, 0.45);
+    B(0x475569, lx - 3.4, y + 2.0, lz + 3.4, 0.14, 4.0, 0.14); G(0xfff1b8, lx - 3.4, y + 4.1, lz + 3.4, 0.5, 0.16, 0.5);
+    ctx.activity?.('crowd_gather', lx, lz + 0.5, Math.PI, 'social_talk');
+  } else if (kind === 1) { // food truck
+    B(0x3b4048, lx, y + 0.04, lz, 8, 0.08, 8);
+    const tc = pick(rnd, [0xf97316, 0x0ea5e9, 0xe11d74, 0x84cc16]);
+    B(tc, lx, y + 1.5, lz + 1.4, 5.0, 2.4, 2.2); B(0xe5e7eb, lx, y + 2.9, lz + 1.4, 4.6, 0.4, 2.0);
+    G(0xfde68a, lx, y + 1.7, lz + 0.28, 2.2, 0.9, 0.06); B(0xdc2626, lx, y + 2.4, lz - 0.2, 2.8, 0.1, 1.2, [0.3, 0, 0]);
+    for (const wx of [-1.7, 1.7]) D(0x0b0b0d, lx + wx, y + 0.45, lz + 1.4, 0.4, 0.9, 0.9);
+    solid(lx, lz + 1.4, 2.5, 1.1, y + 3.1);
+    ctx.activity?.('market_buy', lx, lz - 0.6, Math.PI, 'vend_buy');
+  } else if (kind === 2) { // two market stalls
+    B(0x4b5563, lx, y + 0.04, lz, 8, 0.08, 8);
+    for (const sx of [-2.0, 2.0]) {
+      const aw = pick(rnd, [0xdc2626, 0x0284c7, 0x16a34a, 0xd97706, 0xfacc15]);
+      B(0x78350f, lx + sx, y + 0.45, lz, 2.6, 0.9, 1.2);
+      for (const px of [-1.3, 1.3]) for (const pz of [-0.7, 0.7]) D(0x57534e, lx + sx + px, y + 1.15, lz + pz, 0.07, 2.3, 0.07);
+      B(aw, lx + sx, y + 2.38, lz, 3.0, 0.1, 1.9, [0.12, 0, 0]);
+      for (let k = 0; k < 5; k++) D(pick(rnd, [0xef4444, 0xfacc15, 0x22c55e, 0xf97316, 0xa855f7]), lx + sx - 1.0 + k * 0.5, y + 1.0, lz + (rnd() - 0.5) * 0.4, 0.4, 0.22, 0.4);
+      solid(lx + sx, lz, 1.4, 0.7, y + 2.4);
+      ctx.activity?.('market_sell', lx + sx, lz + 1.2, 0, 'vend_sell');
+      if (rnd() < 0.7) ctx.activity?.('market_buy', lx + sx + 0.4, lz - 1.25, Math.PI, 'vend_buy');
+    }
+  } else if (kind === 3) { // three parked cars
+    B(0x2b2f36, lx, y + 0.05, lz, 8, 0.1, 8);
+    for (let i = -1; i <= 1; i++) { D(0xe5e7eb, lx + i * 2.4 - 1.2, y + 0.12, lz, 0.1, 0.02, 4.8); if (i > -1 || rnd() < 0.7) parkedCar(ctx, rnd, lx + i * 2.4, y + 0.1, lz, rnd() < 0.5 ? 0 : Math.PI); }
+  } else { // skips and material stacks behind a hoarding
+    B(0x6b5b45, lx, y + 0.04, lz, 8, 0.08, 8);
+    B(pick(rnd, [0x2563eb, 0xdc2626, 0x15803d]), lx - 1.5, y + 1.3, lz - 1.5, 5.0, 2.6, 2.2); solid(lx - 1.5, lz - 1.5, 2.5, 1.1, y + 2.6);
+    B(0xd6c08a, lx + 2.4, y + 0.8, lz + 2.2, 2.6, 1.6, 2.4);
+    for (let k = 0; k < 4; k++) { B(0xf97316, lx - 3 + k * 1.5, y + 0.4, lz + 3.6, 0.5, 0.8, 0.12); G(0xfbbf24, lx - 3 + k * 1.5, y + 0.9, lz + 3.6, 0.14, 0.14, 0.14); }
+  }
+}

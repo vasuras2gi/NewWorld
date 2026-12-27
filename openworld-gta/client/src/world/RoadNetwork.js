@@ -357,12 +357,13 @@ export class RoadNetwork {
     this.prims = {
       box: new THREE.BoxGeometry(1, 1, 1),
       cyl: new THREE.CylinderGeometry(0.5, 0.5, 1, 8),
+      round: new THREE.CylinderGeometry(0.5, 0.5, 1, 24),
     };
 
     this.highwayTex = createAsphaltTexture('highway');
     this.avenueTex = createAsphaltTexture('avenue');
     this.gullyTex = createAsphaltTexture('gully');
-    this.puddleMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.05, metalness: 0.75, transparent: true, opacity: 0.82, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    this.puddleMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.08, metalness: 0.0, transparent: true, opacity: 0.5, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     this.puddleParts = [];
 
     this.highwayMat = new THREE.MeshStandardMaterial({
@@ -1310,13 +1311,13 @@ export class RoadNetwork {
         // puddle in the dip
         if (rnd() > 0.35) {
           const po = (rnd() - 0.5) * halfW * 1.1;
-          this.puddleParts.push({ geo: gC, color: 0x1a2634, pos: [s.x + s.nx * po, y0 + 0.012, s.z + s.nz * po], rot: [0, yawT, 0], scale: [1.4 + rnd() * 1.6, 0.01, 2.0 + rnd() * 2.2] });
+          this.puddleParts.push({ geo: this.prims.round, color: 0x1a2634, pos: [s.x + s.nx * po, y0 + 0.012, s.z + s.nz * po], rot: [0, yawT, 0], scale: [1.4 + rnd() * 1.6, 0.01, 2.0 + rnd() * 2.2] });
         }
       } else {
         const r = rnd();
         const lane = (rnd() > 0.5 ? 1 : -1) * halfW * (0.35 + rnd() * 0.45);
         const px = s.x + s.nx * lane, pz = s.z + s.nz * lane;
-        if (r < 0.5) this.puddleParts.push({ geo: gC, color: 0x1b2430, pos: [px, y0 + 0.012, pz], rot: [0, yawT, 0], scale: [1.6 + rnd() * 1.6, 0.01, 3.0 + rnd() * 3.5] });
+        if (r < 0.5) this.puddleParts.push({ geo: this.prims.round, color: 0x1b2430, pos: [px, y0 + 0.012, pz], rot: [0, yawT, 0], scale: [1.6 + rnd() * 1.6, 0.01, 3.0 + rnd() * 3.5] });
         else if (r < 0.78) { // manhole
           this.structParts.push({ geo: gC, color: 0x2b2f36, pos: [px, y0 + 0.01, pz], scale: [0.95, 0.02, 0.95] });
           this.structParts.push({ geo: gC, color: 0x4b5058, pos: [px, y0 + 0.02, pz], scale: [0.72, 0.02, 0.72] });

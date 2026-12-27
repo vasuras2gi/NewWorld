@@ -13,7 +13,7 @@ import { chainCompile, addWorldPos } from "../engine/GfxShared";
 import { autoSolidify, clearRoadProps } from "./AutoCollide";
 import { airportChunk } from "./AirportBuilder";
 import { landmarkChunk } from "./Landmarks";
-import { slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutBlock, meerutLandmarks, cityClutter, realismDetails, boundaryWalls, parkourExtras } from "./DistrictBuilders";
+import { lotFiller, miniLot, slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutBlock, meerutLandmarks, cityClutter, realismDetails, boundaryWalls, parkourExtras } from "./DistrictBuilders";
 import { RoadNetwork } from "./RoadNetwork";
 import { compoundKind, buildCompound } from "./Compounds";
 import { themedTownChunk } from "./Towns";
@@ -1693,6 +1693,26 @@ export class ChunkManager {
               { geo: p.roofPyramid, color: 0x451a03, pos: [lx + 1.8, baseY + h + 4.3, lz - 1.4], scale: [2.5, 1.1, 2.5] }
             );
           }
+        }
+      }
+    }
+
+    // blocks that came out empty get a use (car park, pocket park, construction site, market, court, billboard plaza)
+    if (!compoundBuilt && (district === "downtown" || district === "civic" || district === "mall" || district === "town" || district === "industrial")) {
+      for (let bx = 0; bx < 4; bx++) {
+        for (let bz = 0; bz < 4; bz++) {
+          if (hasCenterLandmark && (bx === 1 || bx === 2) && (bz === 1 || bz === 2)) continue;
+          const lx = offsets[bx], lz = offsets[bz], wx = worldX + lx, wz = worldZ + lz;
+          const busy =
+            buildingSlots.some((sl) => Math.abs(sl.lx - lx) < 9.5 && Math.abs(sl.lz - lz) < 9.5) ||
+            colliders.some((cl) => (cl.maxX - cl.minX > 2.2 || cl.maxZ - cl.minZ > 2.2) && Math.abs((cl.minX + cl.maxX) / 2 - wx) < 9.5 && Math.abs((cl.minZ + cl.maxZ) / 2 - wz) < 9.5);
+          if (busy) continue;
+          const big = isFootprintClearOfRoads(wx, wz, 14, 14, 0.3);
+          const small = !big && isFootprintClearOfRoads(wx, wz, 8, 8, 0.4);
+          if (!big && !small) continue;
+          if (import.meta.env?.DEV) (window.__LOTS = window.__LOTS || []).push([wx, wz, big ? 1 : 0]);
+          const sd = (cx * 73856093) ^ (cz * 19349663) ^ ((bx * 4 + bz) * 2654435761);
+          if (big) lotFiller(lifeCtx, lx, lz, sd); else miniLot(lifeCtx, lx, lz, sd);
         }
       }
     }
