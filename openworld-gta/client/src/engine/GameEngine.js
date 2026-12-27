@@ -1906,6 +1906,11 @@ export class GameEngine {
           this.player.inCover = false;
           this.player.isCrouching = false;
           this.player.activeStrike = null;
+          // motorbikes get their own choreography: heave a fallen bike upright, yank a rider off, swing a leg over the seat
+          if (target.kind === "own" ? this.car.isBike() : target.kind === "traffic" && target.ref.type === "bike" && !target.ref.fallen) {
+            this.carjackSeq.bike = true;
+            this.carjackSeq.duration = 99;
+          }
         }
       }
     }
@@ -2078,6 +2083,7 @@ export class GameEngine {
     if (!seq) return false;
     seq.elapsed += delta;
     if (seq.kind === "fall") return this.updateFallSequence(delta, seq);
+    if (seq.bike) return this.updateBikeSequence(delta, seq);
     if (seq.useRig) return this.updateCarjackPull(delta, seq);
     const t = Math.min(1, seq.elapsed / seq.duration);
 
@@ -2361,6 +2367,221 @@ export class GameEngine {
     return true;
   }
 
+  _blendBikePose(rig, w) {
+    const J = ["pelvis", "spine", "head", "leftLeg", "lKnee", "rightLeg", "rKnee", "leftArm", "lElbow", "rightArm", "rElbow"];
+    const cur = J.map((k) => [rig[k].rotation.x, rig[k].rotation.y, rig[k].rotation.z]);
+    const py = rig.pelvis.position.y, pz = rig.pelvis.position.z, px = rig.pelvis.position.x;
+    applyBikePose(rig, 0.1, 0);
+    J.forEach((k, i) => {
+      const r = rig[k].rotation;
+      r.set(cur[i][0] + (r.x - cur[i][0]) * w, cur[i][1] + (r.y - cur[i][1]) * w, cur[i][2] + (r.z - cur[i][2]) * w);
+    });
+    rig.pelvis.position.set(px + (0 - px) * w, py + (rig.pelvis.position.y - py) * w, pz + (rig.pelvis.position.z - pz) * w);
+  }
+
+  // Motorbike entry: (1) own bike lying on its side: walk to the exposed flank, crouch, grip bars + seat and heave it upright;
+  // (2) rider on a traffic bike: grab his jacket, haul him off the seat and shove him down (real ragdoll);
+  // (3) always: hand on the bars, swing a leg over and settle onto the seat.
+  updateBikeSequence(delta, seq) {
+    const P = this.player, R = P.rig, cm = seq.carMesh, e = seq.elapsed;
+    const ease = (k) => { k = Math.min(1, Math.max(0, k)); return k * k * (3 - 2 * k); };
+    const lerp = THREE.MathUtils.lerp;
+    const lerpAng = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
+    if (!seq.bk) {
+      const h = cm.rotation.y;
+      const Lx = -Math.cos(h), Lz = Math.sin(h), Fx = -Math.sin(h), Fz = -Math.cos(h);
+      let sx = Lx, sz = Lz, fallen = false;
+      if (seq.kind === "own" && this.car.bikeDown > 0) {
+        cm.updateMatrixWorld(true);
+        const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cm.quaternion);
+        const l = Math.hypot(up.x, up.z) || 1;
+        sx = -up.x / l; sz = -up.z / l; fallen = true; // stand on the flank that faces the sky
+      }
+      const bp = cm.position;
+      const stx = bp.x + sx * 0.95, stz = bp.z + sz * 0.95;
+      const rider = seq.kind === "traffic" && seq.useRig && !!seq.drvGrp?.userData?.rig;
+      seq.bk = {
+        h, Lx, Lz, Fx, Fz, sx, sz, fallen, rider,
+        stand: new THREE.Vector3(stx, getSurfaceY(stx, stz, bp.y), stz),
+        mirror: sx * Lx + sz * Lz < 0,
+        roll0: this.car.bikeSide ? this.car.bikeSide * 1.42 : 0,
+        _ro: fallen && (this.car.runawayT = 0),
+        y0: bp.y,
+        tA: fallen ? 0.6 : rider ? 0.45 : 0.4,
+        tM: fallen ? 2.0 : rider ? 1.6 : 0.4,
+      };
+    }
+    const bk = seq.bk;
+    const bp = cm.position;
+    const faceYaw = Math.atan2(-(bp.x - P.mesh.position.x), -(bp.z - P.mesh.position.z));
+    const mk = (e - bk.tM) / 0.95;
+
+    // ---- player root ----
+    if (e < bk.tA) {
+      P.mesh.position.lerp(bk.stand, 1 - Math.exp(-12 * delta));
+      P.heading = faceYaw; P.mesh.rotation.y = P.heading;
+      P.anim.setBase("walk", 1.1);
+    } else if (e < bk.tM) {
+      P.mesh.position.x += (bk.stand.x - P.mesh.position.x) * (1 - Math.exp(-12 * delta));
+      P.mesh.position.z += (bk.stand.z - P.mesh.position.z) * (1 - Math.exp(-12 * delta));
+      P.heading = faceYaw; P.mesh.rotation.y = P.heading;
+      P.anim.setBase("idle", 1.0);
+    } else {
+      const k = ease(mk);
+      P.mesh.position.x = lerp(bk.stand.x, bp.x, ease((mk - 0.2) / 0.8));
+      P.mesh.position.z = lerp(bk.stand.z, bp.z, ease((mk - 0.2) / 0.8));
+      P.mesh.position.y = lerp(bk.stand.y, bp.y, k) + Math.sin(Math.PI * Math.min(1, mk * 1.1)) * 0.3;
+      P.heading = lerpAng(faceYaw, bk.h, ease((mk - 0.3) / 0.7));
+      P.mesh.rotation.y = P.heading;
+      P.anim.setBase("idle", 1.0);
+    }
+    P.anim.update(delta);
+
+    // ---- rider yanked off a traffic bike ----
+    if (bk.rider) {
+      const rig = seq.drvGrp.userData.rig, g = rig.group;
+      const T_G = bk.tA, T_P = 0.85, T_T = 1.45;
+      if (e >= T_G && !seq.reported) {
+        seq.reported = true;
+        this.police.reportCrime(bp, 35, "minor");
+      }
+      if (e >= T_G && e < T_P) { // startled: head snaps round, hands tighten on the bars
+        const k = ease((e - T_G) / (T_P - T_G));
+        rig.head.rotation.y = 0.9 * k;
+        rig.spine.rotation.z = 0.12 * Math.sin(Math.PI * k);
+      }
+      if (e >= T_P && !seq.victim) {
+        g.updateMatrixWorld(true);
+        const saved = { parent: g.parent, pos: g.position.clone(), rot: g.rotation.clone(), scl: g.scale.clone() };
+        this.scene.attach(g);
+        const V = {
+          rig, grp: seq.drvGrp, anim: new AnimationController(rig), state: "pull",
+          s0: g.scale.x, start: g.position.clone(), r: null, t: 0, yaw: bk.h,
+          pelvisY0: rig.pelvis.position.y, car: cm, brave: Math.random() < 0.4,
+          voiceNpc: { gender: cm.userData?.driverGender || (Math.random() < 0.25 ? "female" : "male"), mesh: g, hp: 100 },
+          restore: () => {
+            this.ragdolls.release(V.r);
+            g.parent?.remove(g);
+            saved.parent?.add(g);
+            g.position.copy(saved.pos); g.rotation.copy(saved.rot); g.scale.copy(saved.scl);
+            g.visible = true;
+            applyBikePose(rig, 0.45, 0);
+            seq.drvGrp.visible = true;
+          },
+        };
+        seq.victim = V;
+        this.voice?.carjack(V.voiceNpc, false);
+        V.target = new THREE.Vector3(bp.x + bk.Lx * 1.5, getSurfaceY(bp.x + bk.Lx * 1.5, bp.z + bk.Lz * 1.5, bp.y), bp.z + bk.Lz * 1.5);
+        this.victims.push(V);
+      }
+      const V = seq.victim;
+      if (V && V.state === "pull") {
+        const k = Math.min(1, (e - T_P) / (T_T - T_P)), a = ease(k);
+        const gy = getSurfaceY(bp.x + bk.Lx * 0.8, bp.z + bk.Lz * 0.8, bp.y);
+        g.position.set(lerp(V.start.x, bp.x + bk.Lx * 0.85, a), lerp(V.start.y, gy + 0.15, a) + Math.sin(Math.PI * a) * 0.18, lerp(V.start.z, bp.z + bk.Lz * 0.85, a));
+        V.yaw = bk.h + a * 0.9;
+        g.rotation.set(0, V.yaw, -1.05 * a); // dragged off sideways over the left flank
+        rig.pelvis.position.y = lerp(V.pelvisY0, 0.84, a);
+        rig.leftLeg.rotation.set(lerp(1.06, 0.7, a) + Math.sin(e * 22) * 0.12, 0.2, lerp(-0.34, -0.9, a));
+        rig.rightLeg.rotation.set(lerp(1.06, 0.2, a), -0.2, lerp(0.34, 0.2, a));
+        rig.lKnee.rotation.x = lerp(-1.68, -0.5, a); rig.rKnee.rotation.x = lerp(-1.68, -0.3, a);
+        rig.leftArm.rotation.set(1.5 + Math.sin(e * 26) * 0.2, 0, -0.5);
+        rig.rightArm.rotation.set(1.1, 0, 0.5); rig.lElbow.rotation.x = 0.9; rig.rElbow.rotation.x = 1.0;
+        rig.spine.rotation.set(lerp(-0.7, 0.3, a), 0, 0);
+        rig.head.rotation.set(0.1, 0.9 * (1 - a), 0);
+        // the bike rocks as the weight leaves it
+        cm.rotation.z = Math.sin(Math.PI * a) * 0.12 * (bk.mirror ? -1 : 1);
+        if (k >= 1) {
+          g.updateMatrixWorld(true);
+          V.r = this.ragdolls.spawn(
+            g.position, V.yaw,
+            { x: bk.Lx * 6.2 + bk.Fx * 1.2, y: 2.6, z: bk.Lz * 6.2 + bk.Fz * 1.2 },
+            {}, "torso", rig, { isLiveKnockdown: true, isUnconscious: false }
+          );
+          V.state = V.r ? "rag" : "getup";
+          V.t = 0; V.settle = 0; V.angry = false;
+          if (!V.r) V.anim.setBase("idle", 1);
+          cm.rotation.z = 0;
+          P.anim.playAction("punch_cross");
+          this.camShake = Math.max(this.camShake, 0.18);
+        }
+      }
+      // player arms: reach, fist closes on the jacket, yank, shove
+      if (e >= T_G && e < T_P) {
+        const k = ease((e - T_G) / (T_P - T_G));
+        R.rightArm.rotation.set(0.5 + 1.1 * k, -0.2 * k, 0.12); R.rElbow.rotation.x = 1.0 - 0.7 * k;
+        R.leftArm.rotation.set(0.5, 0, -0.15);
+      } else if (e >= T_P && e < T_T + 0.1) {
+        const k = (e - T_P) / (T_T - T_P), yank = ease(Math.min(1, k / 0.6)), shove = ease((k - 0.7) / 0.3);
+        R.rightArm.rotation.set(1.5 - 0.5 * yank + 0.9 * shove, -0.25 - 0.3 * shove, 0.12);
+        R.rElbow.rotation.x = 0.3 + 1.1 * yank - 1.2 * shove;
+        R.leftArm.rotation.set(1.2 - 0.3 * yank, 0.3, -0.2); R.lElbow.rotation.x = 0.7;
+        R.spine.rotation.x += 0.1 * Math.sin(Math.PI * Math.min(1, k * 1.3));
+        R.spine.rotation.y += 0.25 * yank - 0.5 * shove;
+      }
+    }
+
+    // ---- heaving a fallen bike upright ----
+    if (bk.fallen) {
+      const tG = bk.tA, tL = 1.1, tE = bk.tM;
+      const car = this.car;
+      if (e >= tG && e < tL) { // crouch, hands on handlebar and seat
+        const k = ease((e - tG) / (tL - tG));
+        R.pelvis.position.y = 0.84 - 0.28 * k;
+        R.leftLeg.rotation.x += 0.95 * k; R.rightLeg.rotation.x += 0.95 * k;
+        R.lKnee.rotation.x -= 1.6 * k; R.rKnee.rotation.x -= 1.6 * k;
+        R.spine.rotation.x += -0.65 * k;
+        R.head.rotation.x += 0.3 * k;
+        R.leftArm.rotation.set(1.25 * k, 0.1, -0.1); R.rightArm.rotation.set(1.05 * k, -0.1, 0.1);
+        R.lElbow.rotation.x = 0.25 * k; R.rElbow.rotation.x = 0.25 * k;
+      } else if (e >= tL && e < tE) { // heave: legs drive, back straightens, the bike swings up
+        const k = ease((e - tL) / (tE - tL));
+        const strain = Math.sin(e * 34) * 0.025 * (1 - k);
+        R.pelvis.position.y = 0.84 - 0.28 * (1 - k) + strain;
+        R.leftLeg.rotation.x += 0.95 * (1 - k); R.rightLeg.rotation.x += 0.95 * (1 - k);
+        R.lKnee.rotation.x -= 1.6 * (1 - k); R.rKnee.rotation.x -= 1.6 * (1 - k);
+        R.spine.rotation.x += -0.65 * (1 - k) + 0.12 * Math.sin(Math.PI * k);
+        R.head.rotation.x += 0.3 * (1 - k);
+        R.leftArm.rotation.set(1.25 - 0.55 * k, 0.1, -0.1); R.rightArm.rotation.set(1.05 - 0.4 * k, -0.1, 0.1);
+        R.lElbow.rotation.x = 0.25 + 0.9 * Math.sin(Math.PI * k); R.rElbow.rotation.x = 0.25 + 0.9 * Math.sin(Math.PI * k);
+        car.roll = bk.roll0 * (1 - k);
+        cm.rotation.set(0, bk.h, car.roll);
+        cm.position.y = bk.y0 - 0.25 * k;
+        if (k > 0.97 && !bk.lifted) this._bikeUpright(bk);
+      }
+      if (e >= tE && !bk.lifted) this._bikeUpright(bk);
+    }
+
+    // ---- swing a leg over and sit down ----
+    if (e >= bk.tM) {
+      const k = ease(mk);
+      const sw = Math.sin(Math.PI * Math.min(1, mk / 0.7)) * (mk < 0.7 ? 1 : 0);
+      const swing = bk.mirror ? R.leftLeg : R.rightLeg, swingK = bk.mirror ? R.lKnee : R.rKnee;
+      R.leftArm.rotation.set(1.05, -0.1, -0.15); R.rightArm.rotation.set(1.05, 0.1, 0.15);
+      R.lElbow.rotation.x = 0.5; R.rElbow.rotation.x = 0.5;
+      R.spine.rotation.x += -0.2 * (1 - k);
+      swing.rotation.set(1.45 * sw + swing.rotation.x * (1 - sw), 0, (bk.mirror ? -1 : 1) * 0.3 * sw);
+      swingK.rotation.x = -0.9 * sw + swingK.rotation.x * (1 - sw);
+      this._blendBikePose(R, ease((mk - 0.4) / 0.6));
+    }
+
+    if (e >= bk.tM + 0.95) {
+      P.mesh.position.copy(bp);
+      this.completeCarjack(seq);
+    }
+    return true;
+  }
+
+  _bikeUpright(bk) {
+    bk.lifted = true;
+    const car = this.car;
+    car.bikeDown = 0;
+    car.roll = 0; car.pitch = 0;
+    car.speed = 0; car.vx = 0; car.vz = 0;
+    car.mesh.rotation.set(0, bk.h, 0);
+    car.runawayT = 0;
+  }
+
   // victims of a carjack: ragdoll -> get up -> run off -> back into the (relocated) car
   updateVictims(delta) {
     if (!this.victims.length) return;
@@ -2441,7 +2662,10 @@ export class GameEngine {
         V.anim.update(delta);
         if (V.t > 4.5 || Math.hypot(g.position.x - pp.x, g.position.z - pp.z) > 45) done = true;
       }
-      if (done) {
+      if (done && V.restore) {
+        V.restore();
+        this.victims.splice(i, 1);
+      } else if (done) {
         // back to his seat group (inside the car that was moved away), invisible to the player
         g.parent?.remove(g);
         V.grp.add(g);
