@@ -24,7 +24,7 @@ export const REGION = { raw: 0, skin: 1, top: 2, bottom: 3, shoes: 4, hair: 5, a
 const LOD_D = [9, 22, 48]; // metres (at 60 degrees field of view) where the next level starts
 
 // ---- loading ------------------------------------------------------------------------------------------------------
-async function inflate(url) {
+export async function inflate(url) {
   const r = await fetch(url);
   if (!r.ok) throw new Error(url + " " + r.status);
   const b = new Uint8Array(await r.arrayBuffer());
@@ -487,6 +487,7 @@ function childAt(P, p) {
   _at[2] = P[14] + P[2] * p.x + P[6] * p.y + P[10] * p.z;
 }
 
+const _hold = new Float64Array(9);
 function arm(h, G, s, C, up, lo, side, all, fore) {
   const l = side < 0, bA = l ? B.lArm : B.rArm, bE = l ? B.lElbow : B.rElbow, bH = l ? B.lHand : B.rHand;
   const u = up.matrixWorld.elements, e = lo.matrixWorld.elements, o = G.o, f = G.f;
@@ -500,7 +501,10 @@ function arm(h, G, s, C, up, lo, side, all, fore) {
     half(l ? B.lArmH : B.rArmH, B.spine, bA, s, o[l ? "lArm" : "rArm"], sx, sy, sz);
     return collapse(fore, _at[0], _at[1], _at[2]);
   }
-  const tx = e[12] - e[4] * 0.21, ty = e[13] - e[5] * 0.21, tz = e[14] - e[6] * 0.21; // the rig's wrist
+  // a hand that holds something fixed (steering wheel, handlebar) stays there: rig.hold, from SeatPose
+  const K = h.rig && h.rig.hold, held = K && h.lod < 2 && lo.rotation.x === K.flex[l ? 0 : 1], i0 = l ? 0 : 12, P = held ? h.rig.pelvis.matrixWorld.elements : null;
+  let tx = e[12] - e[4] * 0.21, ty = e[13] - e[5] * 0.21, tz = e[14] - e[6] * 0.21; // the rig's wrist
+  if (held) { const m = K.m, x = m[i0 + 9], y = m[i0 + 10], z = m[i0 + 11]; tx = P[12] + P[0] * x + P[4] * y + P[8] * z; ty = P[13] + P[1] * x + P[5] * y + P[9] * z; tz = P[14] + P[2] * x + P[6] * y + P[10] * z; }
   joint(sx, sy, sz, tx, ty, tz, G.len[0] * s, G.len[1] * s, e[12], e[13], e[14], u[8] * 0.05, u[9] * 0.05, u[10] * 0.05);
   const jx = _j[0], jy = _j[1], jz = _j[2];
   segment(bA, sx, sy, sz, jx, jy, jz, u[8], u[9], u[10], s, f[l ? "lArm" : "rArm"], o[l ? "lArm" : "rArm"]);
@@ -510,11 +514,15 @@ function arm(h, G, s, C, up, lo, side, all, fore) {
   segment(bE, jx, jy, jz, tx, ty, tz, e[8], e[9], e[10], s, f[l ? "lElbow" : "rElbow"], O);
   quat(bE, k);
   half(l ? B.lElbowH : B.rElbowH, bA, bE, s, O, jx, jy, jz);
-  put(bH, e[0], e[1], e[2], e[4], e[5], e[6], e[8], e[9], e[10], f[l ? "lHand" : "rHand"], o[l ? "lHand" : "rHand"], tx, ty, tz);
+  if (held) {
+    const m = K.m, w = _hold;
+    for (let c = 0; c < 9; c += 3) for (let r = 0; r < 3; r++) w[c + r] = P[r] * m[i0 + c] + P[4 + r] * m[i0 + c + 1] + P[8 + r] * m[i0 + c + 2];
+    put(bH, w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], f[l ? "lHand" : "rHand"], o[l ? "lHand" : "rHand"], tx, ty, tz);
+  } else put(bH, e[0], e[1], e[2], e[4], e[5], e[6], e[8], e[9], e[10], f[l ? "lHand" : "rHand"], o[l ? "lHand" : "rHand"], tx, ty, tz);
   if (h.lod < 2) {
     // a bent arm holds something or guards the face: close the hand quickly, open it slowly (a punch keeps its fist)
     const bend = 1 - (u[4] * e[4] + u[5] * e[5] + u[6] * e[6]) * k * k, i = l ? 0 : 1;
-    const want = h.dead ? 0.15 : Math.max(h.grip[i], Math.min(0.92, Math.max(0, (bend - 0.35) * 1.5)));
+    const want = held ? K.grip : h.dead ? 0.15 : Math.max(h.grip[i], Math.min(0.92, Math.max(0, (bend - 0.35) * 1.5)));
     h.g[i] += Math.max(-h.batch.dt * 1.5, Math.min(h.batch.dt * 9, want - h.g[i]));
   }
   fingers(G, l, h.lod, h.g[l ? 0 : 1]);

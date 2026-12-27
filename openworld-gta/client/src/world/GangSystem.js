@@ -3,7 +3,7 @@ import { CharacterFactory } from "../entities/CharacterFactory";
 import { AnimationController } from "../animation/AnimationController";
 import { buildWeaponMesh } from "../entities/WeaponDefs";
 import { VehicleFactory } from "../entities/VehicleFactory";
-import { applySeatPose } from "../entities/SeatPose";
+import { applySeatPose, applyPassengerPose, passengerSeat } from "../entities/SeatPose";
 import { CoverSystem } from "../physics/CoverSystem";
 import { getTerrainHeight } from "./Terrain";
 import { GANG_TURFS as BAY_TURFS } from "./maps/BayMap";
@@ -1058,6 +1058,7 @@ export class GangSystem {
 
   seatsFor(type) {
     if (type === "bike" || type === "heli" || type === "plane") return [];
+    if (this.playerCar()?.real && passengerSeat(type, 0)) return [0, 1, 2].map((i) => passengerSeat(type, i)).filter(Boolean);
     const all = [
       { x: 0.45, z: 0.4 },    // front passenger
       { x: -0.45, z: -0.45 }, // rear left
@@ -1136,7 +1137,19 @@ export class GangSystem {
     spec.y = t === "sports" ? 0.46 : t === "suv" || t === "monster" ? 0.72 : 0.6;
     spec.s = t === "sports" ? 0.7 : t === "suv" || t === "monster" ? 0.84 : 0.8;
     const v = this._pv || (this._pv = new THREE.Vector3());
+    const body = car.real && car.modelRoot?.userData.bodyGroup;
+    if (body) body.updateWorldMatrix(true, false);
     for (const m of this.passengers) {
+      if (body && m.seat.s) { // a modelled cabin: on the seat cushion, riding on the springs with it
+        const s = m.seat;
+        m.group.visible = true;
+        m.group.position.set(s.x, s.y - 0.46 * s.s, s.z).applyMatrix4(body.matrixWorld);
+        body.getWorldQuaternion(m.group.quaternion);
+        m.group.scale.setScalar(s.s);
+        m.marker.visible = false;
+        applyPassengerPose(m.rig, s.lean);
+        continue;
+      }
       v.set(m.seat.x, spec.y - 0.46 * spec.s, m.seat.z).applyQuaternion(car.mesh.quaternion).add(car.mesh.position);
       m.group.visible = true;
       m.group.position.copy(v);

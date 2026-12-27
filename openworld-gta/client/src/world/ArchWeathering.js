@@ -54,6 +54,8 @@ export function applyArchWeathering(mat) {
           float aa = fwidth(q.x) + fwidth(q.y);
 
           // pigments: saturated paint has faded, pure white is never 100 % white
+          float code = floor(diffuseColor.r * 0.5 + 0.01); // 0 wall, 1 fitting, 2 sheet metal (GeometryMerger.wallCode)
+          diffuseColor.r = max(diffuseColor.r - code * 2.0, 0.0);
           vec3 base = diffuseColor.rgb;
           float L = dot(base, vec3(0.2126, 0.7152, 0.0722));
           float mx = max(base.r, max(base.g, base.b)), mn = min(base.r, min(base.g, base.b));
@@ -75,7 +77,7 @@ export function applyArchWeathering(mat) {
               tone *= 0.90 + 0.18 * n1.r;
               c = mix(c, vec3(dot(c, vec3(0.333))) * vec3(1.02, 1.0, 0.95), 0.25);
             } else {
-              bool reddish = base.r > base.g * 1.45 && base.r > base.b * 1.5 && L < 0.30;
+              bool reddish = code < 1.5 && base.r > base.g * 1.45 && base.r > base.b * 1.5 && L < 0.30;
               bool grey = sat < 0.22;
               vec2 br = aBrick(q, vec2(0.235, 0.075), 0.009, aa);
               vec3 bc = vec3(0.30, 0.145, 0.095) * br.y * (0.85 + 0.3 * big);
@@ -84,6 +86,8 @@ export function applyArchWeathering(mat) {
                 c = mix(bc, base * br.y, 0.35);
                 c = mix(c, vec3(0.36, 0.34, 0.31), br.x * 0.7);
                 h = -br.x * 0.007;
+              } else if (code > 0.5) {
+                c = base * (0.96 + 0.08 * n1.r);
               } else if (grey && id > 0.5 && L > 0.05) {
                 vec2 bl = aBrick(q, vec2(0.40, 0.20), 0.011, aa);                  // concrete block
                 c = base * mix(1.0, bl.y, 0.45) * (1.0 - 0.34 * bl.x);
@@ -118,7 +122,7 @@ export function applyArchWeathering(mat) {
         }`
       );
   };
-  mat.customProgramCacheKey = () => 'archWeather3';
+  mat.customProgramCacheKey = () => 'archWeather4';
   // real relief from the same masks: mortar reads as grooves under the sun (normal mapping from a height function)
   chainCompile(mat, 'archNormals2', (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(

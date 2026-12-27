@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { VehicleFactory, VEHICLE_SPECS } from '../entities/VehicleFactory';
+import { dentFrom, carColor } from '../entities/RealVehicle';
 import { getTerrainHeight, ROAD_CONFIG } from './Terrain';
 import { setPartHidden } from '../engine/RigidBatcher';
 
@@ -7,11 +8,6 @@ const CAR_SHAPE = { r: 1.05, o: [1.3, 0, -1.3] };
 const TRUCK_SHAPE = { r: 1.25, o: [2.6, 1.0, -1.0, -2.6] };
 const BIKE_SHAPE = { r: 0.6, o: [0.55, -0.55] };
 const TRAFFIC_TYPES = ['sedan', 'bike', 'suv', 'truck', 'taxi', 'sedan', 'bike', 'truck', 'sports', 'suv', 'bike', 'sedan'];
-const PAINT_COLORS = [
-  0x3b82f6, 0x10b981, 0xf97316, 0x8b5cf6,
-  0xec4899, 0xe2e8f0, 0x334155, 0xef4444,
-];
-
 const getDriveY = (x, z, refY = 0) =>
   window.__SURFACE_HEIGHT__
     ? window.__SURFACE_HEIGHT__(x, z, refY)
@@ -55,7 +51,7 @@ export class TrafficManager {
   spawnCar(index) {
     const type = TRAFFIC_TYPES[index % TRAFFIC_TYPES.length];
     const colorHex =
-      type === 'taxi' ? 0xf5b800 : PAINT_COLORS[index % PAINT_COLORS.length];
+      type === 'taxi' ? 0xf5b800 : carColor(index * 7 + 3, type);
     const spec = VEHICLE_SPECS[type];
     // bikes come in three real-world styles (sport / cruiser / classic roadster)
     const mesh = VehicleFactory.createVehicle(type, colorHex, {
@@ -939,6 +935,8 @@ export class TrafficManager {
               if (c.bumpCooldown <= 0 && closing > 6.5) {
                 c.bumpCooldown = 0.38;
                 const dmg = closing * 1.15;
+                dentFrom(c.mesh.userData.real, -nx, -nz, closing);
+                dentFrom(playerCar.real, nx, nz, closing);
                 this.damageCar(c, dmg, onExplode);
                 if (onPlayerCrash) onPlayerCrash(dmg * 0.55, c.mesh.position);
               }

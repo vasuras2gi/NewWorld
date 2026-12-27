@@ -10,7 +10,19 @@ const _color = new THREE.Color();
 
 // Bakes every part straight into the output arrays (no per-part geometry clones / toNonIndexed),
 // which keeps chunk streaming cheap: the old version allocated 3 temp geometries per part.
-export function mergeColoredParts(parts) {
+// arch: for the wall shader (ArchWeathering). Only pieces the size of a wall can have crumbled plaster or blocks: shutters,
+// doors, signs and posts get 2 added to their red (3rd state +4: 'plain', sheet metal and glass, no masonry at all).
+const _size = new THREE.Vector3();
+function wallCode(p, arch) {
+  if (arch === 'plain') return 4;
+  const g = p.geo;
+  if (!g.boundingBox) g.computeBoundingBox();
+  g.boundingBox.getSize(_size);
+  const x = _size.x * Math.abs(p.scale?.[0] ?? 1), y = _size.y * Math.abs(p.scale?.[1] ?? 1), z = _size.z * Math.abs(p.scale?.[2] ?? 1);
+  return y >= 1.9 && Math.max(x, z) >= 2.2 && Math.min(x, z) >= 0.14 ? 0 : 2;
+}
+
+export function mergeColoredParts(parts, arch = null) {
   let totalVerts = 0;
   for (let i = 0; i < parts.length; i++) {
     const g = parts[i].geo;
@@ -40,7 +52,7 @@ export function mergeColoredParts(parts) {
     _nm.getNormalMatrix(_mat);
     const m = _mat.elements, n = _nm.elements;
     _color.setHex(p.color);
-    const cr = _color.r, cg = _color.g, cb = _color.b;
+    const cr = _color.r + (arch ? wallCode(p, arch) : 0), cg = _color.g, cb = _color.b;
 
     for (let v = 0; v < count; v++) {
       const s = idx ? idx[v] : v;

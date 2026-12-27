@@ -30,11 +30,14 @@ import { PickupManager } from "../world/PickupManager";
 import { StudioGizmo } from "../animation/StudioGizmo";
 import { CharacterFactory } from "../entities/CharacterFactory";
 import { AnimationController, createEmptyPose } from "../animation/AnimationController";
-import { applyBikePose, applySeatPose, seatSpec } from "../entities/SeatPose";
+import { applyBikePose, applySeatPose, seatSpec, REAL_RIDE, REAL_SEAT } from "../entities/SeatPose";
 import { animLibrary } from "../animation/AnimationClips";
 import { WeatherSystem } from "../world/WeatherSystem";
 import { CheatManager } from "./CheatManager";
 import { VehicleFX, VehicleFactory } from "../entities/VehicleFactory";
+import { registerSeats, dentFrom } from "../entities/RealVehicle";
+import { VehicleBatch } from "./VehicleBatch";
+import { ReflectionCube } from "./ReflectionCube";
 import { getDistrict, DISTRICT_NAMES, getTerrainHeight, getAreaName } from "../world/Terrain";
 import { WorldLifeManager } from "../world/WorldLifeManager";
 import { WaterSystem } from "../world/WaterSystem";
@@ -104,6 +107,11 @@ export class GameEngine {
     VehicleFactory.initAssets();
     if (CharacterFactory.humanData) this.humans = CharacterFactory.humans = new HumanBatch(this.scene, CharacterFactory.humanData);
     else this.bodyBatch = CharacterFactory.batch = new RigidBatcher(this.scene, CharacterFactory.bodyMat, { instances: 2600, vertices: 800000, indices: 1700000, name: "bodyBatch" });
+    if (VehicleFactory.vehicleData) { // modelled cars: all of them in two draw calls, mirroring the city around the player
+      this.vehicles = VehicleFactory.batch = new VehicleBatch(this.scene, VehicleFactory.vehicleData);
+      registerSeats(this.vehicles);
+      this.reflections = new ReflectionCube(this.renderer, this.scene);
+    }
     this.wheelBatch = VehicleFactory.wheelBatch = new RigidBatcher(this.scene, VehicleFactory.mats.wheel, { instances: 500, vertices: 60000, name: "wheelBatch" });
 
     this.input = new InputManager();
@@ -592,7 +600,8 @@ export class GameEngine {
   }
 
   initRearviewMirror() {
-    this.mirrorRT = new THREE.WebGLRenderTarget(256, 96, {
+    this.mirrorRT = new THREE.WebGLRenderTarget(320, 120, {
+      type: THREE.HalfFloatType, // same range as the main picture, so that it is graded the same way
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
     });
@@ -1845,8 +1854,9 @@ export class GameEngine {
           setTimeout(() => this.car.setDoorOpen(false), 650);
         }
 
-        const ex = carPos.x - Math.cos(this.car.heading) * exitOffset;
-        const ez = carPos.z + Math.sin(this.car.heading) * exitOffset;
+        const cabZ = this.car.isAirVehicle() ? 0 : REAL_SEAT[this.car.vehicleType]?.z ?? 0, ahead = cabZ < -1 ? cabZ + 0.15 : 0;
+        const ex = carPos.x - Math.cos(this.car.heading) * exitOffset + Math.sin(this.car.heading) * ahead;
+        const ez = carPos.z + Math.sin(this.car.heading) * exitOffset + Math.cos(this.car.heading) * ahead;
         const exitY = Math.max(getSurfaceY(ex, ez, carPos.y), carPos.y);
         this.player.mesh.position.set(ex, exitY, ez);
         this.player.isGrounded = exitY <= gy + 0.45;
@@ -1914,8 +1924,11 @@ export class GameEngine {
         if (target) {
           if (this.player.rig?.head) this.player.rig.head.visible = true;
           const h = target.carMesh.rotation.y;
-          const doorX = target.carMesh.position.x - Math.cos(h) * 1.65;
-          const doorZ = target.carMesh.position.z + Math.sin(h) * 1.65;
+          // a truck's cab sits far ahead of its middle: stand at the cab door, not at the box
+          const seatZ = REAL_SEAT[target.kind === "own" ? this.car.vehicleType : target.carMesh.userData?.type]?.z ?? 0;
+          const ahead = seatZ < -1 ? seatZ + 0.15 : 0;
+          const doorX = target.carMesh.position.x - Math.cos(h) * 1.65 + Math.sin(h) * ahead;
+          const doorZ = target.carMesh.position.z + Math.sin(h) * 1.65 + Math.cos(h) * ahead;
           const doorPos = new THREE.Vector3(
             doorX,
             getSurfaceY(doorX, doorZ, target.carMesh.position.y),
@@ -2229,11 +2242,11 @@ export class GameEngine {
   }
 
   // blend the player's current pose toward the seated driving pose (w: 0..1)
-  _blendSeatPose(rig, w) {
+  _blendSeatPose(rig, w, seat = null) {
     const J = ["pelvis", "spine", "head", "leftLeg", "lKnee", "rightLeg", "rKnee", "leftArm", "lElbow", "rightArm", "rElbow"];
     const cur = J.map((k) => [rig[k].rotation.x, rig[k].rotation.y, rig[k].rotation.z]);
     const py = rig.pelvis.position.y, pz = rig.pelvis.position.z;
-    applySeatPose(rig, 0);
+    applySeatPose(rig, 0, 0, seat);
     J.forEach((k, i) => {
       const r = rig[k].rotation;
       r.set(cur[i][0] + (r.x - cur[i][0]) * w, cur[i][1] + (r.y - cur[i][1]) * w, cur[i][2] + (r.z - cur[i][2]) * w);
@@ -2250,7 +2263,7 @@ export class GameEngine {
     const cm = seq.carMesh;
     const h = seq.carHeading;
     const T_REACH = 0.4, T_PULL = 0.85, T_THROW = 1.65, T_SIT = 2.55, T_CLOSE = 2.5;
-    const out = new THREE.Vector3(seq.doorPos.x - cm.position.x, 0, seq.doorPos.z - cm.position.z).normalize();
+    const out = new THREE.Vector3(-Math.cos(h), 0, Math.sin(h));
     const fwd = new THREE.Vector3(-Math.sin(h), 0, -Math.cos(h));
     const ud = cm.userData || {};
     const spec = seatSpec(ud.type || "sedan", ud.liftY || 0);
@@ -2405,7 +2418,7 @@ export class GameEngine {
     }
     if (e >= T_THROW) {
       const k = ease((e - T_THROW) / (T_SIT - T_THROW));
-      this._blendSeatPose(R, ease((k - 0.45) / 0.55));
+      this._blendSeatPose(R, ease((k - 0.45) / 0.55), spec);
     }
 
     if (e >= seq.duration) this.completeCarjack(seq);
@@ -2416,7 +2429,7 @@ export class GameEngine {
     const J = ["pelvis", "spine", "head", "leftLeg", "lKnee", "rightLeg", "rKnee", "leftArm", "lElbow", "rightArm", "rElbow"];
     const cur = J.map((k) => [rig[k].rotation.x, rig[k].rotation.y, rig[k].rotation.z]);
     const py = rig.pelvis.position.y, pz = rig.pelvis.position.z, px = rig.pelvis.position.x;
-    applyBikePose(rig, 0.1, 0);
+    applyBikePose(rig, 0, 0, 1);
     J.forEach((k, i) => {
       const r = rig[k].rotation;
       r.set(cur[i][0] + (r.x - cur[i][0]) * w, cur[i][1] + (r.y - cur[i][1]) * w, cur[i][2] + (r.z - cur[i][2]) * w);
@@ -2607,6 +2620,7 @@ export class GameEngine {
       R.spine.rotation.x += -0.2 * (1 - k);
       swing.rotation.set(1.45 * sw + swing.rotation.x * (1 - sw), 0, (bk.mirror ? -1 : 1) * 0.3 * sw);
       swingK.rotation.x = -0.9 * sw + swingK.rotation.x * (1 - sw);
+      R.ride = REAL_RIDE[seq.kind === "own" ? this.car.bikeVariant : cm.userData?.variant] || null;
       this._blendBikePose(R, ease((mk - 0.4) / 0.6));
     }
 
@@ -2717,7 +2731,7 @@ export class GameEngine {
         g.position.set(0, -0.46, 0);
         g.rotation.set(0, 0, 0);
         g.scale.setScalar(1);
-        applySeatPose(rig, 0);
+        applySeatPose(rig, 0, 0, seatSpec(V.car?.userData?.type || "sedan", V.car?.userData?.liftY || 0));
         V.grp.visible = true;
         this.victims.splice(i, 1);
       }
@@ -2814,6 +2828,7 @@ export class GameEngine {
       this.humans.lodBias = q >= 2 ? 1 : q === 1 ? 1.4 : 2.2; // people switch to their lighter models earlier
       this.humans.uniforms.uHDetail.value = q ? 1 : 0;
     }
+    if (this.vehicles) this.vehicles.lodBias = q >= 2 ? 1 : q === 1 ? 1.5 : 2.6;
     if (this.renderer.shadowMap) this.renderer.shadowMap.type = THREE.PCFShadowMap;
     if (this.sunLight) {
       this.sunLight.shadow.radius = q >= 2 ? 3 : q === 1 ? 2 : 1; // PCF penumbra in shadow-map texels (soft edges, no extra cost)
@@ -3109,6 +3124,11 @@ export class GameEngine {
         this.camera.updateProjectionMatrix();
       }
     }
+    if (this.vehicles) {
+      const dark = (this.dayNight.nightFactor || 0) > 0.42 || (this._weatherState?.rain || 0) > 0.55 ? 1 : 0;
+      this.vehicles.night += (dark - this.vehicles.night) * Math.min(1, rawDelta * 2.5);
+      this.car.clockText = this.dayNight.getClockString();
+    }
     updateSceneMatrices(this.scene, this.camera);
     this._gpuBegin();
     {
@@ -3144,6 +3164,7 @@ export class GameEngine {
         this._fps || 60
       );
     }
+    this._updateReflections();
     if (!this.usePostFX) {
       this.renderer.setRenderTarget(null);
       this.renderer.render(this.scene, this.camera);
@@ -3166,6 +3187,16 @@ export class GameEngine {
     }
     this.trackPerformance();
   };
+
+  // what the cars mirror: one side of a small cube every couple of frames, the whole cube after a jump across the map
+  _updateReflections() {
+    const R = this.reflections;
+    if (!R || this.chunkManager.activeInterior) return;
+    const p = this.mode === "car" ? this.car.mesh.position : this.player.mesh.position;
+    const at = (this._reflAt = this._reflAt || new THREE.Vector3(1e6, 0, 0)), jump = at.distanceToSquared(p) > 3600;
+    at.set(p.x, p.y + 1.6, p.z);
+    R.update(at, { sun: this.sunLight, hemi: this.hemiLight, every: this.quality >= 2 ? 2 : this.quality === 1 ? 5 : 12, force: jump });
+  }
 
   // keep the 3rd-person camera from poking through walls: march pivot -> camera and stop at the first solid
   adjustCamZoom(d) {
@@ -3433,9 +3464,12 @@ export class GameEngine {
         if (this.player.rig?.head) {
           this.player.rig.head.visible = !isCarFirstPerson;
         }
-      } else if (!this.car.isAirVehicle()) {
+      } else if (!this.car.isAirVehicle() || this.car.getDriverEyeLocalOffset().node) {
         this.player.syncToCar(this.car, delta);
-        this.player.mesh.visible = !isCarFirstPerson;
+        // a modelled cabin shows the player's own arms and legs, only the head is left out
+        const own = !!this.car.getDriverEyeLocalOffset().node;
+        this.player.mesh.visible = !isCarFirstPerson || own;
+        if (this.player.rig?.head) this.player.rig.head.visible = !(isCarFirstPerson && own);
       } else {
         this.player.mesh.visible = false;
       }
@@ -3541,21 +3575,20 @@ export class GameEngine {
 
         this.car.mesh.updateMatrixWorld(true);
         const eyeOff = this.car.getDriverEyeLocalOffset();
+        const eyeNode = eyeOff.node || this.car.mesh;
         this._fpEye.set(eyeOff.x, eyeOff.y, eyeOff.z);
-        this.car.mesh.localToWorld(this._fpEye);
+        eyeNode.localToWorld(this._fpEye);
         this.camera.position.copy(this._fpEye);
 
         const steerGlance = (this.car.steerAngle || 0) * 0.16;
         this._fpEuler.set(
-          this.fpLookPitch - 0.04,
+          this.fpLookPitch - (this.car.real && this.car.isBike() ? 0.27 : this.car.vehicleType === "heli" ? 0.15 : 0.04),
           this.fpLookYaw + steerGlance,
           0,
           "YXZ"
         );
         this._fpLookQuat.setFromEuler(this._fpEuler);
-        this.camera.quaternion
-          .copy(this.car.mesh.quaternion)
-          .multiply(this._fpLookQuat);
+        eyeNode.getWorldQuaternion(this.camera.quaternion).multiply(this._fpLookQuat);
       } else {
         this._camT += rawDelta;
         const spdR = Math.min(1, Math.abs(this.car.speed) / (this.car.specs?.maxSpeed || 48));
@@ -4166,6 +4199,7 @@ export class GameEngine {
           const dx = this.car.mesh.position.x - pos.x;
           const dz = this.car.mesh.position.z - pos.z;
           const len = Math.hypot(dx, dz) || 1;
+          dentFrom(this.car.real, dx, dz, dmg);
           this.car.applyCrashImpulse(
             { x: (dx / len) * 8, z: (dz / len) * 8 },
             6.2,
@@ -4471,6 +4505,9 @@ export class GameEngine {
     CharacterFactory.humans = null;
     this.humans?.dispose();
     VehicleFactory.wheelBatch = null;
+    VehicleFactory.batch = null;
+    this.vehicles?.dispose();
+    this.reflections?.dispose();
     this.bodyBatch?.dispose();
     this.wheelBatch?.dispose();
     this.mirrorRT?.dispose();

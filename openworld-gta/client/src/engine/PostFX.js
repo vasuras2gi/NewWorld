@@ -179,7 +179,8 @@ export class PostFX {
             float f = max(R * R - vv, 0.0);
             sum += f * f * f * max(vn / (0.012 + vv), 0.0);
           }
-          ao = max(0.0, 1.0 - sum * 1.35 / (R * R * R * R * R * R) * 5.0 / 9.0 * R * uAO);
+          // a soft curve with a floor: corners get darker, they never turn black (daylight finds its way everywhere)
+          ao = 0.24 + 0.76 * exp(-sum * 1.8 / (R * R * R * R * R * R) * 5.0 / 9.0 * R * uAO);
           ao = mix(ao, 1.0, smoothstep(40.0, 70.0, z));
         }
         float rays = 0.0, sh = 0.0;
@@ -313,7 +314,9 @@ export class PostFX {
         }
         if (!sky) {
           // occlusion keeps a little of the surface colour (light bounces between coloured walls, it is not pure black)
-          float ao = fx.r;
+          // (alpha < 1: the surface carries its own baked occlusion, so it takes only that share of this one; what the
+          // sun reaches is lit by the sun and not by the sky, so it takes less as well)
+          float ao = mix(1.0, fx.r, clamp(texture2D(tScene, vUv).a, 0.0, 1.0) * (1.0 - 0.45 * smoothstep(0.35, 1.1, luma0(col))));
           vec3 alb = clamp(col / (luma0(col) + 0.05), 0.0, 1.6);
           col *= mix(vec3(ao), vec3(1.0), (1.0 - ao) * 0.22 * alb);
 

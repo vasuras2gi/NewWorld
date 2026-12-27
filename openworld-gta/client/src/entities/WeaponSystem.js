@@ -1,3 +1,4 @@
+import { vehicleOf } from './RealVehicle';
 import { BloodFX } from "./BloodFX";
 import * as THREE from 'three';
 import { CoverSystem } from '../physics/CoverSystem';
@@ -687,6 +688,8 @@ export class WeaponSystem {
 
   // real ray vs the car's own meshes (the cover test only uses a box): { point, normal, glass } in world space, or null
   exactCarHit(car, origin, dir, maxDist) {
+    const real = vehicleOf(car);
+    if (real) return real.hit(origin, dir, maxDist);
     if (!this._rc) { this._rc = new THREE.Raycaster(); this._nm = new THREE.Matrix3(); }
     const rc = this._rc;
     rc.set(origin, dir); rc.near = 0.02; rc.far = maxDist;

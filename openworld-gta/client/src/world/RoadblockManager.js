@@ -32,6 +32,7 @@ export class RoadblockManager {
         car.rotation.y = heading + Math.PI / 2 + (off < 0 ? 0.12 : -0.12); // parked across the lane
         this.scene.add(car);
         cars.push(car);
+        if (car.userData.real) car.userData.real.siren = Math.random();
         // AABB around a 4.6 x 2.0 car rotated across the road
         const ca = Math.abs(Math.cos(car.rotation.y)), sa = Math.abs(Math.sin(car.rotation.y));
         const hx = 2.3 * sa + 1.0 * ca, hz = 2.3 * ca + 1.0 * sa;

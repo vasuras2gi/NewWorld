@@ -6,9 +6,9 @@
 // =====================================================================================
 import * as THREE from "three";
 import { VehicleFactory, VEHICLE_SPECS } from "../entities/VehicleFactory";
+import { carColor } from "../entities/RealVehicle";
 
 const TYPES = ["sedan", "sedan", "suv", "sports", "taxi", "sedan", "suv", "sports"];
-const PAINT = [0x3b82f6, 0x10b981, 0xf97316, 0x8b5cf6, 0xec4899, 0xe2e8f0, 0x334155, 0xef4444, 0xfacc15, 0x0f172a, 0x94a3b8, 0x7f1d1d];
 const SHOW = 85, HIDE = 110, MAX_PER_TYPE = 9;
 
 export class ParkedCars {
@@ -58,7 +58,7 @@ export class ParkedCars {
         if (Math.hypot(s.x - playerPos.x, s.z - playerPos.z) > SHOW) continue;
         if (made >= 2) return;
         const type = TYPES[s.h % TYPES.length];
-        const c = this._acquire(type, PAINT[(s.h >> 3) % PAINT.length]);
+        const c = this._acquire(type, carColor(s.h >> 3, type));
         if (!c) continue;
         made++;
         c.spot = s; c.hp = c.maxHp; c.doorTarget = 0;

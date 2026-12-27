@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { VehicleFactory, VEHICLE_SPECS } from './VehicleFactory';
+import { CarCabin, dentFrom } from './RealVehicle';
+import { REAL_SEAT, REAL_RIDE, WHEEL_TURN, bikeEye } from './SeatPose';
 import { CockpitInterior } from './CockpitInterior';
 import { getTerrainHeight } from '../world/Terrain';
 
@@ -101,6 +103,8 @@ export class Car {
     this._mirrorTexture = null;
     this.cockpit = new CockpitInterior();
     this.mesh.add(this.cockpit.group);
+    this.cabin = new CarCabin(); // live instruments and mirror of the modelled cars
+    this.clockText = '';
 
     this.doorTarget = 0;
     this.smokeTimer = 0;
@@ -165,8 +169,23 @@ export class Car {
     return 0.68;
   }
 
+  /** The modelled vehicle (engine/VehicleBatch) being driven, or null for the simple built-in ones. */
+  get real() {
+    return this.modelRoot?.userData.real || null;
+  }
+
   getDriverEyeLocalOffset() {
-    if (this.isBike()) return { x: 0, y: 1.50, z: -0.02 };
+    const seat = this.real && REAL_SEAT[this.vehicleType];
+    if (seat) { // the driver's own eyes, in the cabin that rides on the springs
+      const back = (seat.cab.lean ?? 0.36) * 0.72;
+      return {
+        x: seat.x,
+        y: seat.y + seat.s * (0.08 + 0.49 * Math.cos(back) + 0.115),
+        z: seat.z + seat.s * (0.49 * Math.sin(back) - 0.10),
+        node: this.modelRoot.userData.bodyGroup,
+      };
+    }
+    if (this.isBike()) return bikeEye(REAL_RIDE[this.bikeVariant], this) || { x: 0, y: 1.50, z: -0.02 };
     if (this.vehicleType === 'plane') return { x: 0, y: 1.94, z: -0.25 };
     if (this.vehicleType === 'heli') return { x: 0, y: 1.76, z: -0.92 };
     return {
@@ -180,6 +199,14 @@ export class Car {
     this.firstPersonActive = enabled;
     if (mirrorTexture) this._mirrorTexture = mirrorTexture;
     const activeTex = mirrorTexture || this._mirrorTexture || null;
+
+    const inside = enabled && !!this.real && !!REAL_SEAT[this.vehicleType];
+    this.cabin.enter(this.modelRoot, inside, activeTex);
+    if (inside) { // the car itself is modelled inside: nothing to swap
+      this.cockpit.group.visible = false;
+      this.modelRoot.visible = true;
+      return;
+    }
 
     const showCockpit = enabled && !this.isBike();
     this.cockpit.group.visible = showCockpit;
@@ -202,7 +229,7 @@ export class Car {
     const hideExteriorModel = enabled && !this.isBike() && !this.isAirVehicle();
     if (this.modelRoot) {
       this.modelRoot.visible = !hideExteriorModel;
-      if (!hideExteriorModel && VehicleFactory.mats?.glass) {
+      if (!hideExteriorModel && !this.real && VehicleFactory.mats?.glass) {
         this.modelRoot.traverse((child) => {
           if (child.isMesh && child.material === VehicleFactory.mats.glass) {
             child.visible = !enabled || this.isBike();
@@ -215,6 +242,7 @@ export class Car {
   swapVehicle(type = 'sports', colorHex = 0xe63946, hp = null, variant = 'sport') {
     this.bikeDown = 0;
     if (this.modelRoot) {
+      this.cabin.mirror.removeFromParent();
       this.mesh.remove(this.modelRoot);
     }
 
@@ -497,6 +525,7 @@ export class Car {
             vn > 15 ? 10 : 5
           );
         }
+        dentFrom(this.real, nx, nz, vn);
         if (vn > 10) {
           this.damage(vn * (this.isAirVehicle() ? 1.9 : 0.65), onHardCrash);
         }
@@ -508,6 +537,7 @@ export class Car {
 
     // 2. Extreme 120+ km/h Head-On Slam -> Cinematic Flip
     if (this.crashInvuln <= 0) {
+      dentFrom(this.real, nx, nz, vn);
       this.damage(vn * (this.isAirVehicle() ? 2.6 : 1.15), onHardCrash);
       this.applyCrashImpulse(
         {
@@ -646,7 +676,8 @@ export class Car {
       -0.18,
       0.34
     );
-    if (this.modelRoot) {
+    if (this.real && !this.isBike()) this.modelRoot.userData.bodyGroup.position.y = -this.suspensionDip * 0.7; // the wheels stay on the road
+    else if (this.modelRoot) {
       this.modelRoot.position.y = -this.suspensionDip;
     }
     if (this.cockpit.group.visible) {
@@ -1314,14 +1345,17 @@ export class Car {
       const accelPitch =
         (fwd < 0 && this.speed > 5 ? -0.045 : fwd > 0 ? 0.025 : 0) +
         this.shiftKick;
+      const own = !!this.real; // modelled cars lean on their springs, the wheels stay flat (see updateVisuals)
+      this.bodyPitch = accelPitch;
+      this.bodyRoll = bodyRoll;
       this.pitch = THREE.MathUtils.lerp(
         this.pitch,
-        slope.pitch + accelPitch,
+        slope.pitch + (own ? 0 : accelPitch),
         1 - Math.exp(-15 * dt)
       );
       this.roll = THREE.MathUtils.lerp(
         this.roll,
-        slope.roll + bodyRoll,
+        slope.roll + (own ? 0 : bodyRoll),
         1 - Math.exp(-15 * dt)
       );
     }
@@ -1329,9 +1363,31 @@ export class Car {
     this.mesh.rotation.set(this.pitch, this.heading, this.roll);
   }
 
+  // steering wheel, brake and reversing lamps, body lean and the instruments of a modelled car
+  updateReal(delta, ud) {
+    const v = ud.real, k = 1 - Math.exp(-9 * delta);
+    if (ud.steerNode) ud.steerNode.rotation.z = this.steerAngle * WHEEL_TURN;
+    if (!this.isDestroyed) {
+      v.brake = this.brakeInput && this.speed > 0.4 ? 1 : 0;
+      v.reverse = this.gear === 'R' || this.speed < -0.6 ? 1 : 0;
+    }
+    if (!this.isBike() && !this.isAirVehicle()) {
+      const free = this.isAirborne || this.isFlipped;
+      ud.bodyGroup.rotation.x += ((free ? 0 : (this.bodyPitch || 0) * 0.9) - ud.bodyGroup.rotation.x) * k;
+      ud.bodyGroup.rotation.z += ((free ? 0 : (this.bodyRoll || 0) * 0.8) - ud.bodyGroup.rotation.z) * k;
+    }
+    if (this.firstPersonActive && v.type.cab) {
+      this.cabin.draw(delta, {
+        speed: this.getSpeedKmh(), rpm: this.rpm / 8000, gear: this.gear, hp: this.hp / this.maxHp, lights: this.headlightsOn,
+        left: false, right: false, clock: this.clockText,
+      });
+    }
+  }
+
   updateVisuals(delta, vehicleFX, onExplode) {
     const ud = this.modelRoot?.userData;
     if (!ud) return;
+    if (ud.real) this.updateReal(delta, ud);
 
     if (ud.wheels && ud.wheels.length > 0 && !this.isAirborne) {
       const spin =
@@ -1410,6 +1466,7 @@ export class Car {
   }
 
   destroy() {
+    this.cabin.dispose();
     this.cockpit.destroy();
   }
 }

@@ -1,5 +1,5 @@
 import { makeFlashMaterial, getFlashGeometry } from "./MuzzleFX";
-import { seatSpec, applySeatPose } from './SeatPose';
+import { seatSpec, applySeatPose, applyBikePose, REAL_RIDE } from './SeatPose';
 import * as THREE from "three";
 import { CharacterFactory } from "./CharacterFactory";
 import { WEAPON_DEFS, WEAPON_SLOTS, buildWeaponMesh, setWeaponOptic, setWeaponSilencer, weaponFamily, weaponInfo } from "./WeaponDefs";
@@ -1570,12 +1570,19 @@ export class Player {
     this.rigGroup.rotation.set(0, 0, 0);
     const spec = seatSpec(car.vehicleType, car.vehicleType === 'monster' ? 0.56 : 0);
     const off = this._seatV || (this._seatV = new THREE.Vector3());
-    off.set(spec.x, spec.y - 0.46 * spec.s, spec.z).applyQuaternion(car.mesh.quaternion).add(car.mesh.position);
-    this.mesh.position.copy(off);
-    this.mesh.quaternion.copy(car.mesh.quaternion);
+    const body = spec.cab && car.modelRoot?.userData.real ? car.modelRoot.userData.bodyGroup : null; // rides on the springs with the cabin
+    if (body) {
+      body.updateWorldMatrix(true, false);
+      this.mesh.position.set(spec.x, spec.y - 0.46 * spec.s, spec.z).applyMatrix4(body.matrixWorld);
+      body.getWorldQuaternion(this.mesh.quaternion);
+    } else {
+      off.set(spec.x, spec.y - 0.46 * spec.s, spec.z).applyQuaternion(car.mesh.quaternion).add(car.mesh.position);
+      this.mesh.position.copy(off);
+      this.mesh.quaternion.copy(car.mesh.quaternion);
+    }
     this.mesh.scale.setScalar(spec.s);
     this.heading = car.heading;
-    applySeatPose(this.rig, THREE.MathUtils.clamp(car.steerAngle || 0, -1, 1), 0);
+    applySeatPose(this.rig, THREE.MathUtils.clamp(car.steerAngle || 0, -1, 1), 0, spec);
   }
 
   syncToBike(car, delta) {
@@ -1593,6 +1600,13 @@ export class Player {
     const spdRatio = THREE.MathUtils.clamp(Math.abs(car.speed) / 48, 0, 1);
     const steerVis = car.steerAngle || 0;
     const k = 1 - Math.exp(-14 * Math.min(delta, 0.05));
+    r.ride = REAL_RIDE[car.bikeVariant] || REAL_RIDE.sport;
+    if (r.ride) {
+      const slow = Math.abs(car.speed) < 0.9 && !car.gasInput ? 1 : 0;
+      this._foot = (this._foot || 0) + (slow - (this._foot || 0)) * (1 - Math.exp(-(slow ? 5 : 11) * Math.min(delta, 0.05)));
+      applyBikePose(r, spdRatio, steerVis, this._foot);
+      return;
+    }
 
     r.pelvis.position.x = THREE.MathUtils.lerp(r.pelvis.position.x, 0, k);
     r.pelvis.position.y = THREE.MathUtils.lerp(

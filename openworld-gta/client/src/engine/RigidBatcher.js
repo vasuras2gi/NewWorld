@@ -166,6 +166,12 @@ function walk(o, parentWorld, force) {
     force = true;
   }
   if (o._human) o._human.batch.list.push(o._human); // a skinned person hangs on its pelvis joint
+  const v = o._veh;
+  if (v) { // a vehicle (VehicleBatch): from far away nobody sees its doors, wheels and passengers move
+    v.batch.list.push(v);
+    if (v.far) { v.stale = true; return; }
+    if (v.stale) { v.stale = false; force = true; }
+  }
   if (o._batch && !o._lodHide) {
     o._batchF = frame;
     o._batch.mesh.setMatrixAt(o._batchId, o.matrixWorld);

@@ -1194,7 +1194,7 @@ export class ChunkManager {
         palm: addPalmTree,
       });
       if (archParts.length > 0) {
-        const archMesh = new THREE.Mesh(mergeColoredParts(archParts), this.archMat);
+        const archMesh = new THREE.Mesh(mergeColoredParts(archParts, 'plain'), this.archMat);
         archMesh.userData.disposeGeo = true;
         group.add(archMesh);
       }
@@ -1216,7 +1216,7 @@ export class ChunkManager {
     if (district === "coast") {
       [[-20, -18], [18, -22], [-16, 20], [22, 16]].forEach(([px, pz]) => addPalmTree(px, pz));
       if (archParts.length > 0) {
-        const archMesh = new THREE.Mesh(mergeColoredParts(archParts), this.archMat);
+        const archMesh = new THREE.Mesh(mergeColoredParts(archParts, 'wall'), this.archMat);
         archMesh.userData.disposeGeo = true;
         group.add(archMesh);
       }
@@ -2086,14 +2086,14 @@ export class ChunkManager {
     }
 
     if (archParts.length > 0) {
-      const archMesh = new THREE.Mesh(mergeColoredParts(archParts), this.archMat);
+      const archMesh = new THREE.Mesh(mergeColoredParts(archParts, 'wall'), this.archMat);
       archMesh.userData.disposeGeo = true;
       group.add(archMesh);
     }
 
     let detailMesh = null;
     if (detailParts.length > 0) {
-      detailMesh = new THREE.Mesh(mergeColoredParts(detailParts), this.archMat);
+      detailMesh = new THREE.Mesh(mergeColoredParts(detailParts, 'wall'), this.archMat);
       detailMesh.userData.disposeGeo = true;
       detailMesh.visible = Math.abs(cx - playerCx) <= 1 && Math.abs(cz - playerCz) <= 1;
       group.add(detailMesh);

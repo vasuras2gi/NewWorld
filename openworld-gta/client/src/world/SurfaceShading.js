@@ -13,22 +13,22 @@ export function applySurface(mat, kind) {
         float sl = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
         float paint = smoothstep(0.10, 0.30, sl);
         vec3 tar = vec3(0.045 + sl * 2.3) * vec3(1.03, 1.0, 0.96);
-        vec4 n0 = nz(gWP.xz * 0.16), n1 = nz(gWP.xz * 2.6);
+        vec4 n0 = nz(gWP.xz * 0.16), n1 = nz(gWP.xz * 4.3);
         float worn = n1.r * 0.6 + n1.b * 0.4;
         vec3 ln = mix(vec3(sl), diffuseColor.rgb, 0.8) * 0.78;
         sfWear = paint * smoothstep(0.58, 0.72, worn);                 // paint chips off in places
         vec3 rc = mix(tar, ln, paint * (1.0 - 0.75 * sfWear));
         rc *= 0.80 + 0.40 * n0.b;                     // old / new surface, slow colour drift
         rc *= 1.0 - 0.22 * smoothstep(0.55, 0.85, n0.r);
-        rc *= mix(1.0, 0.80 + 0.40 * gHash(floor(gWP.xz * 55.0)), sfNear); // aggregate
+        rc *= mix(1.0, 0.74 + 0.36 * n1.a + 0.16 * n1.g, sfNear); // aggregate: filtered white noise, no squares up close
         sfRough = n0.g;
         diffuseColor.rgb = rc;`,
       pave: `
         vec3 rc = diffuseColor.rgb * vec3(1.02, 1.0, 0.955);
-        vec4 n0 = nz(gWP.xz * 0.40), n1 = nz(gWP.xz * 3.0);
+        vec4 n0 = nz(gWP.xz * 0.40), n1 = nz(gWP.xz * 4.7);
         rc *= 0.78 + 0.42 * n0.b;
         rc *= 1.0 - 0.30 * smoothstep(0.62, 0.86, n0.r * 0.7 + n1.b * 0.3); // spills, damp
-        rc *= mix(1.0, 0.90 + 0.20 * gHash(floor(gWP.xz * 70.0)), sfNear);
+        rc *= mix(1.0, 0.87 + 0.18 * n1.a + 0.08 * n1.g, sfNear);
         sfRough = n0.g;
         diffuseColor.rgb = rc;`,
       concrete: `
@@ -40,7 +40,8 @@ export function applySurface(mat, kind) {
         vec4 n0 = nz(q * vec2(0.6, 0.8));
         rc *= 0.78 + 0.42 * n0.b;
         if (fn.y <= 0.6) rc *= 1.0 - 0.34 * smoothstep(0.52, 0.86, nz(vec2(q.x * 2.2, q.y * 0.2)).r); // water stains
-        rc *= mix(1.0, 0.90 + 0.20 * gHash(floor(q * 60.0)), sfNear);
+        vec4 n2 = nz(q * 4.4);
+        rc *= mix(1.0, 0.86 + 0.18 * n2.a + 0.10 * n2.g, sfNear);
         sfRough = n0.g;
         diffuseColor.rgb = rc;`,
     }[kind];

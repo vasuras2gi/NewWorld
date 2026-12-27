@@ -1,0 +1,3 @@
+import * as Y from './types.mjs'; import { detailed, light } from './assemble.mjs'; import { MATS } from './mats.mjs'; import * as C from './core.mjs';
+const S = Y[process.argv[2]], { K, T } = detailed(S);
+for (const [k, L] of Object.entries(T)) L.forEach((M, i) => { const b = M.p.filter((v) => !(Math.abs(v) < 9)).length, n = M.n.filter((v) => !(Math.abs(v) <= 1.01)).length; if (b || n) { const j = M.p.findIndex((v) => !(Math.abs(v) < 9)), g = M.p.filter((v) => Math.abs(v) < 9); console.log(k, i, MATS[M.m]?.name, 'bad pos', b, 'of', M.p.length, 'bad n', n, 'near', g.slice(0, 3).map((v) => v.toFixed(2)).join()); } });

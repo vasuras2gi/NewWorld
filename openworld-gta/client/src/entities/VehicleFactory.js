@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { CharacterFactory } from './CharacterFactory';
-import { seatSpec, applySeatPose, applyBikePose } from './SeatPose';
+import { seatSpec, applySeatPose, applyBikePose, REAL_SEAT, REAL_RIDE } from './SeatPose';
+import { buildReal, realDamage, realGlassHit, seatDriver } from './RealVehicle';
 
 export const VEHICLE_SPECS = {
   sports:  { name: 'SPORTS COUPE',   category: 'car',   maxSpeed: 48, accel: 25, handling: 3.1, maxHp: 110, radius: 1.9 },
@@ -648,6 +649,7 @@ export class VehicleFactory {
     });
     const d = new THREE.Group();
     d.add(rig.group);
+    rig.ride = REAL_RIDE[bikeRoot.userData.variant] || null;
     applyBikePose(rig, 0.45, 0);
     d.userData.rig = rig;
     bikeRoot.add(d);
@@ -990,6 +992,8 @@ export class VehicleFactory {
 
   // bullet holes / spider-web cracks on the windows; after enough hits the glass shatters
   static glassHit(mesh, worldPoint, countOnly = false) {
+    const real = mesh?.userData?.real ? mesh : mesh?.children?.find((c) => c.userData?.real);
+    if (real) return realGlassHit(real, countOnly); // the exact hit test already said whether it was glass
     const ud = mesh?.userData;
     if (!ud || !ud.glassMesh || ud.glassBroken) return 0;
     const local = mesh.worldToLocal(worldPoint.clone());
@@ -1043,6 +1047,7 @@ export class VehicleFactory {
 
   static resetGlass(mesh) {
     const ud = mesh?.userData;
+    if (ud?.real) { ud.real.glassGone = false; ud.glassBroken = false; ud.glassHits = 0; return; }
     if (!ud || !ud.glassMesh) return;
     for (const d of ud.glassDecals) d.parent?.remove(d);
     ud.glassDecals.length = 0;
@@ -1069,16 +1074,21 @@ export class VehicleFactory {
     const grp = new THREE.Group();
     rig.group.position.set(0, -0.46, 0);
     grp.add(rig.group);
+    grp.userData.rig = rig;
+    if (REAL_SEAT[type]) return seatDriver(grp, type);
     applySeatPose(rig, 0);
     grp.position.set(spec.x, spec.y, spec.z);
     grp.scale.setScalar(spec.s);
-    grp.userData.rig = rig;
     return grp;
   }
 
   static wheelBatch = null; // RigidBatcher for the wheels of pooled cars (set by the engine)
+  static vehicleData = null; // the modelled vehicles (engine/VehicleBatch.js loadVehicles), or null
+  static batch = null; // their VehicleBatch
 
   static createVehicle(type, colorHex, opts = {}) {
+    const real = buildReal(this.batch, type, colorHex, opts, () => (type === 'bike' || type === 'plane' || type === 'heli' ? null : this.makeDriver(type, type === 'police')));
+    if (real) return real;
     const root = this._buildVehicle(type, colorHex, opts);
     if (this.wheelBatch && opts.sharedLights && opts.batch !== false) for (const w of root.userData.wheels || []) this.wheelBatch.add(w);
     return root;
@@ -1550,6 +1560,7 @@ export class VehicleFactory {
   static applyVisualDamage(vehicleRoot, hpRatio) {
     const ud = vehicleRoot.userData;
     if (!ud) return;
+    if (ud.real) { realDamage(vehicleRoot, hpRatio); return; }
     if (hpRatio <= 0) {
       if (ud.bodyMesh) ud.bodyMesh.material = this.mats.wreck;
       if (ud.hoodMesh) ud.hoodMesh.material = this.mats.wreck;

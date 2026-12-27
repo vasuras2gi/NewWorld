@@ -1097,6 +1097,11 @@ export class PoliceManager {
       this.redSirenMat.color.setHex(0x330000);
       this.blueSirenMat.color.setHex(0x001133);
     }
+    const flashing = this.wantedLevel > 0 || anyChasingNPC || parkedCount > 0;
+    for (let i = 0; i < this.units.length; i++) {
+      const rv = this.units[i].car.userData.real;
+      if (rv) rv.siren = flashing && this.units[i].carHp > 0 ? (i * 0.37) % 1 : -1;
+    }
 
     if (this.wantedLevel > 0) {
       this.cooldownTimer -= delta;

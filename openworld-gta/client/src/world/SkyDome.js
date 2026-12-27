@@ -114,6 +114,7 @@ export class SkyDome {
 
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(260, 20, 14), mat);
     this.mesh.frustumCulled = false;
+    this.mesh.userData.inReflections = true; // engine/ReflectionCube.js
     this.scene.add(this.mesh);
   }
 

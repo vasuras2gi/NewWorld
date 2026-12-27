@@ -1,0 +1,5 @@
+import fs from 'fs'; import * as T from './types.mjs'; import { skin, skinMesh } from './car.mjs'; import { mirror, join, bounds } from './core.mjs';
+export function save(file, pieces) { const man = []; const ch = []; let o = 0; const put = (A) => { const b = Buffer.from(A.buffer, A.byteOffset, A.byteLength); ch.push(b); const q = o; o += b.length; return q; };
+  for (const M of pieces) man.push({ m: M.m, name: M.name, v: M.p.length / 3, i: M.t.length, p: put(new Float32Array(M.p)), n: put(new Float32Array(M.n)), t: put(new Uint32Array(M.t)), a: M.ao ? put(new Float32Array(M.ao)) : -1 });
+  fs.mkdirSync('out', { recursive: true }); fs.writeFileSync(`out/${file}.bin`, Buffer.concat(ch)); fs.writeFileSync(`out/${file}.json`, JSON.stringify(man)); }
+if (process.argv[1].endsWith('raw.mjs')) { const t = performance.now(), S = T[process.argv[2] || 'sedan'], K = skin(S), M = skinMesh(K); console.log((performance.now() - t).toFixed(0) + 'ms', M.p.length / 3, bounds(M).map((v) => v.toFixed(3)).join(' ')); save('raw', [M, mirror(M)]); }
