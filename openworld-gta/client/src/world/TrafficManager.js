@@ -243,6 +243,7 @@ export class TrafficManager {
     car.destroyed = false;
     car.driverDead = false;
     car.fallen = null;
+    car.lifting = false;
     car.knock = null;
     car.crashT = 0;
     if (car.driver) { car.driver.rotation.set(0, 0, 0); car.driver.visible = true; car.driver.children.forEach((c) => c.material && c.material.color && c.material.color.offsetHSL(0, 0.2, 0.15)); }
@@ -684,6 +685,7 @@ export class TrafficManager {
       }
 
       if (c.fallen) {
+        if (c.lifting) continue; // somebody is heaving it upright
         const f = c.fallen;
         f.t += delta;
         const sp = Math.hypot(f.vx, f.vz);

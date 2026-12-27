@@ -370,6 +370,7 @@ export class Car {
   }
 
   updateBikeDown(dt) {
+    if (this.lifting) return; // the player is heaving it upright
     this.bikeDown += dt;
     const fwdX = -Math.sin(this.heading);
     const fwdZ = -Math.cos(this.heading);
