@@ -1,3 +1,4 @@
+import { worldFlash } from "../entities/MuzzleFX";
 import * as THREE from 'three';
 import { CharacterFactory } from '../entities/CharacterFactory';
 import { VehicleFactory, VEHICLE_SPECS } from '../entities/VehicleFactory';
@@ -8,6 +9,7 @@ import {
   createEmptyPose,
 } from '../animation/AnimationController';
 import { getTerrainHeight, getTerrainSlope, ROAD_CONFIG } from './Terrain';
+const groundAt = (x, z, refY = 0) => (window.__SURFACE_HEIGHT__ ? window.__SURFACE_HEIGHT__(x, z, refY) : getTerrainHeight(x, z)); // the road, kerb or floor, not the bare soil
 import { probeVault, startVault, stepVault } from './Vault';
 
 const COP_MELEE_MOVES = ['punch_cross', 'kick_front', 'punch_hook'];
@@ -73,8 +75,6 @@ export class PoliceManager {
     this.redSirenMat = new THREE.MeshBasicMaterial({ color: 0x330000, toneMapped: false });
     this.blueSirenMat = new THREE.MeshBasicMaterial({ color: 0x001133, toneMapped: false });
 
-    const flashGeo = new THREE.OctahedronGeometry(0.11, 0);
-    const flashMat = new THREE.MeshBasicMaterial({ color: 0xff9933, toneMapped: false });
 
     this.maxBullets = 24;
     this.bulletMesh = new THREE.InstancedMesh(
@@ -125,7 +125,7 @@ export class PoliceManager {
       const weaponSocket = new THREE.Group();
       weaponSocket.rotation.x = -Math.PI / 2;
       const { group: gunMesh, muzzleZ } = buildWeaponMesh(weaponId);
-      const flash = new THREE.Mesh(flashGeo, flashMat);
+      const flash = worldFlash();
       flash.position.set(0, 0.05, muzzleZ);
       flash.visible = false;
       weaponSocket.add(gunMesh, flash);
@@ -408,7 +408,7 @@ export class PoliceManager {
       yaw = unit.patrolDir === 1 ? -Math.PI / 2 : Math.PI / 2;
     }
 
-    const y = getTerrainHeight(x, z);
+    const y = groundAt(x, z);
     const sl = getTerrainSlope(x, z, yaw);
     unit.car.position.set(x, y, z);
     unit.car.rotation.set(sl.pitch, yaw, sl.roll);
@@ -430,8 +430,28 @@ export class PoliceManager {
     }
   }
 
+  // two patrol cars never stand inside each other: they slide apart along the line between them
+  keepCarsApart(delta, cm) {
+    const U = this.units;
+    for (let i = 0; i < U.length; i++) {
+      if (!U[i].active || !U[i].car.visible) continue;
+      for (let j = i + 1; j < U.length; j++) {
+        if (!U[j].active || !U[j].car.visible) continue;
+        const a = U[i].car, b = U[j].car, dx = b.position.x - a.position.x, dz = b.position.z - a.position.z, d = Math.hypot(dx, dz);
+        if (d > 5 || Math.abs(a.position.y - b.position.y) > 2.5) continue;
+        // seen along a: clear when 2.3 m beside it or 4.9 m in front / behind
+        const s = Math.sin(a.rotation.y), k = Math.cos(a.rotation.y), lx = dx * k - dz * s, lz = dx * s + dz * k;
+        const px = 2.3 - Math.abs(lx), pz = 4.9 - Math.abs(lz);
+        if (px <= 0 || pz <= 0) continue;
+        const m = Math.min(Math.min(px, pz), Math.max(5 * delta, px * 0.2)), sx = px < pz ? (lx < 0 ? -m : m) : 0, sz = px < pz ? 0 : lz < 0 ? -m : m;
+        b.position.x += sx * k + sz * s; b.position.z += -sx * s + sz * k;
+        if (cm) this.carWorldCollide(b, cm);
+      }
+    }
+  }
+
   snapCarToTerrain(car, delta, moveDist = 0) {
-    const gy = getTerrainHeight(car.position.x, car.position.z);
+    const gy = groundAt(car.position.x, car.position.z, car.position.y);
     car.position.y = THREE.MathUtils.lerp(car.position.y, gy, 1 - Math.exp(-16 * delta));
     const slope = getTerrainSlope(car.position.x, car.position.z, car.rotation.y);
     car.rotation.x = THREE.MathUtils.lerp(car.rotation.x, slope.pitch, 1 - Math.exp(-10 * delta));
@@ -526,7 +546,7 @@ export class PoliceManager {
     } else {
       const rx = info.pos.x + 110;
       const rz = info.pos.z + 110;
-      unit.car.position.set(rx, getTerrainHeight(rx, rz), rz);
+      unit.car.position.set(rx, groundAt(rx, rz), rz);
       unit.car.rotation.set(0, 0, 0);
     }
     return info;
@@ -702,7 +722,7 @@ export class PoliceManager {
           const angle = (i / 5) * Math.PI * 2 + Math.random();
           const sx = playerPos.x + Math.cos(angle) * 42;
           const sz = playerPos.z + Math.sin(angle) * 42;
-          u.car.position.set(sx, getTerrainHeight(sx, sz), sz);
+          u.car.position.set(sx, groundAt(sx, sz), sz);
           u.car.rotation.set(0, Math.atan2(-(playerPos.x - sx), -(playerPos.z - sz)), 0);
         }
       }
@@ -1082,6 +1102,7 @@ export class PoliceManager {
 
     const anyChasingNPC = this.units.some((u) => u.active && u.npcTarget);
     const parkedCount = this.updateParkedFX(playerPos);
+    this.keepCarsApart(delta, chunkManager);
 
     if (this.wantedLevel > 0 || anyChasingNPC || parkedCount > 0) {
       this.sirenTime += delta * 10;
@@ -1215,7 +1236,7 @@ export class PoliceManager {
           const info = this.ragdollSystem.getRagdollPoseInfo(u.liveRagdoll);
 
           if (info) {
-            const gy = getTerrainHeight(info.x, info.z);
+            const gy = groundAt(info.x, info.z, info.y || 0);
             u.officer.position.set(info.x, gy, info.z);
             u.officer.rotation.set(0, u.ragdollRootYaw, 0);
             u.officer.visible = true;
@@ -1245,7 +1266,7 @@ export class PoliceManager {
           }
 
           if (settled && info) {
-            const gy = getTerrainHeight(info.x, info.z);
+            const gy = groundAt(info.x, info.z, info.y || 0);
             const finalYaw = info.yaw;
             const isFaceDown = info.isFaceDown;
 
@@ -1316,7 +1337,7 @@ export class PoliceManager {
           u.vx *= drag;
           u.vz *= drag;
         }
-        u.officer.position.y = getTerrainHeight(u.officer.position.x, u.officer.position.z);
+        u.officer.position.y = groundAt(u.officer.position.x, u.officer.position.z, u.officer.position.y);
 
         if (u.rig.shadowMeshes) {
           const odxP = u.officer.position.x - playerPos.x;
@@ -1399,7 +1420,7 @@ export class PoliceManager {
             const angle = Math.random() * Math.PI * 2;
             const rx = playerPos.x + Math.cos(angle) * 72;
             const rz = playerPos.z + Math.sin(angle) * 72;
-            u.car.position.set(rx, getTerrainHeight(rx, rz), rz);
+            u.car.position.set(rx, groundAt(rx, rz), rz);
           }
         }
         continue;
@@ -1462,7 +1483,7 @@ export class PoliceManager {
         const angle = Math.random() * Math.PI * 2;
         const rx = playerPos.x + Math.cos(angle) * 68;
         const rz = playerPos.z + Math.sin(angle) * 68;
-        u.car.position.set(rx, getTerrainHeight(rx, rz), rz);
+        u.car.position.set(rx, groundAt(rx, rz), rz);
         continue;
       }
 
@@ -1489,7 +1510,7 @@ export class PoliceManager {
           u.officer.rotation.set(0, 0, 0);
           const ox = u.car.position.x - Math.cos(u.car.rotation.y) * 2.3;
           const oz = u.car.position.z + Math.sin(u.car.rotation.y) * 2.3;
-          u.officer.position.set(ox, getTerrainHeight(ox, oz), oz);
+          u.officer.position.set(ox, groundAt(ox, oz, u.car.position.y), oz);
           u.shootCooldown = 0.55;
 
           if (i % 3 === 0 && carDist > 11) {
@@ -1763,7 +1784,7 @@ export class PoliceManager {
               if (!u.vault && !u.legInjured && oDist > 3.2 && (u.vaultCd || 0) <= performance.now() / 1000) {
                 u.vaultCd = performance.now() / 1000 + 1.2;
                 const pr = probeVault(chunkManager, u.officer.position.x, u.officer.position.y, u.officer.position.z, odx / oDist, odz / oDist);
-                if (pr) { startVault(u, u.officer.position, pr, getTerrainHeight(pr.ex, pr.ez), u.anim); vaulted = true; }
+                if (pr) { startVault(u, u.officer.position, pr, groundAt(pr.ex, pr.ez, u.officer.position.y), u.anim); vaulted = true; }
               }
               if (!vaulted) {
                 u.officer.position.x = col.x;
@@ -1772,7 +1793,7 @@ export class PoliceManager {
               }
             }
           }
-          u.officer.position.y = getTerrainHeight(u.officer.position.x, u.officer.position.z);
+          u.officer.position.y = groundAt(u.officer.position.x, u.officer.position.z, u.officer.position.y);
 
           u.anim.setBase(moveBaseClip, moveSpeedAnim);
           u.anim.update(delta);

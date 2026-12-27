@@ -148,3 +148,13 @@ export function getPuffTexture() {
   _puffTex.colorSpace = THREE.SRGBColorSpace;
   return _puffTex;
 }
+
+let _worldMat = null;
+/** Flash for the gun of an NPC or officer: shared geometry and material, turned and sized a little differently every shot. */
+export function worldFlash() {
+  const m = new THREE.Mesh(getFlashGeometry(), _worldMat || (_worldMat = makeFlashMaterial(0xffdd88)));
+  m.renderOrder = 6;
+  m.scale.setScalar(0.8);
+  m.onBeforeRender = () => { m.rotation.z = Math.random() * Math.PI; };
+  return m;
+}

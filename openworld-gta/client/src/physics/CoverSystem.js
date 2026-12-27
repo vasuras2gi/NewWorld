@@ -166,7 +166,15 @@ export class CoverSystem {
     }
 
     let normal = null;
-    if (hitType === 'ground') normal = { x: 0, y: 1, z: 0 };
+    if (hitType === 'ground') {
+      normal = { x: 0, y: 1, z: 0 };
+      const sf = typeof window !== 'undefined' ? window.__SURFACE_HEIGHT__ : null;
+      if (sf) { // lie on the slope
+        const x = origin.x + dir.x * bestDist, y = origin.y + dir.y * bestDist + 0.5, z = origin.z + dir.z * bestDist, r = 0.2;
+        const gx = (sf(x + r, z, y) - sf(x - r, z, y)) / (2 * r), gz = (sf(x, z + r, y) - sf(x, z - r, y)) / (2 * r);
+        if (Math.abs(gx) < 1.2 && Math.abs(gz) < 1.2) { const l = 1 / Math.hypot(gx, 1, gz); normal = { x: -gx * l, y: l, z: -gz * l }; }
+      }
+    }
     else if (hitType === 'building' && hitBox) {
       const px = origin.x + dir.x * bestDist, py = origin.y + dir.y * bestDist, pz = origin.z + dir.z * bestDist;
       const top = hitBox.maxY !== undefined ? hitBox.maxY : (hitBox.top !== undefined ? hitBox.top : 52);

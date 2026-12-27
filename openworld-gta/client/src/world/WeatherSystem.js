@@ -90,6 +90,11 @@ export class WeatherSystem {
       opacity: 0,
       depthWrite: false,
     });
+    // a drop right in front of the lens would be a thick white bar: leave those out
+    this.rainMat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace("#include <project_vertex>", `#include <project_vertex>
+        if ( length( ( modelViewMatrix * instanceMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ) ).xyz ) < 3.4 ) gl_Position = vec4( 0.0, 0.0, 2.0, 1.0 );`);
+    };
     this.rainMesh = new THREE.InstancedMesh(rainGeo, this.rainMat, this.rainCount);
     this.rainMesh.frustumCulled = false;
     this.rainMesh.visible = false;

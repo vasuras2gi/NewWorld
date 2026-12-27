@@ -103,6 +103,7 @@ export class DayNightCycle {
 
     let sunMult = 1.0;
     let lightning = 0.0;
+    const haze = weatherState ? 1 - THREE.MathUtils.smoothstep(weatherState.fogFar, 75, 170) : 0; // how far up the fog swallows the sky
     if (weatherState) {
       sunMult = weatherState.sunMult;
       lightning = weatherState.lightningFlash || 0;
@@ -110,6 +111,12 @@ export class DayNightCycle {
       if (weatherState.skyDarken > 0.01) {
         this.currentSky.lerp(weatherState.skyTint, weatherState.skyDarken * (0.4 + dayFactor * 0.6));
         this.curZenith.lerp(weatherState.skyTint, weatherState.skyDarken * 0.75);
+      }
+      // under rain clouds and in fog the air is grey, not blue
+      const grey = Math.max(weatherState.rain * 0.8, haze * 0.8);
+      if (grey > 0.01) {
+        const S = this.currentSky, l = S.r * 0.3 + S.g * 0.59 + S.b * 0.11;
+        S.setRGB(S.r + (l * 0.96 - S.r) * grey, S.g + (l - S.g) * grey, S.b + (l * 1.07 - S.b) * grey);
       }
       if (lightning > 0.01) {
         this.currentSky.lerp(this.lightningColor, lightning * 0.72);
@@ -132,6 +139,7 @@ export class DayNightCycle {
     this.sunDir.set(Math.cos(angle), Math.max(-0.2, sunHeight), 0.42);
     this.sunStrength = dayFactor * sunMult * (sunHeight > 0 ? 1 : 0);
     this.skyDome.setCloudCover(Math.min(1, 0.12 + (weatherState?.cloudOpacity ?? 0.28) * 0.9));
+    this.skyDome.setDeck(Math.max(haze, THREE.MathUtils.smoothstep(weatherState?.cloudOpacity ?? 0, 0.6, 0.9)), THREE.MathUtils.smoothstep(weatherState?.skyDarken ?? 0, 0.2, 0.64), haze * (1 - (weatherState?.rain || 0) * 0.75), lightning);
     this.skyDome.update(
       { x: playerX, y: 0, z: playerZ },
       {

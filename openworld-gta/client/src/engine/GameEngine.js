@@ -35,7 +35,7 @@ import { animLibrary } from "../animation/AnimationClips";
 import { WeatherSystem } from "../world/WeatherSystem";
 import { CheatManager } from "./CheatManager";
 import { VehicleFX, VehicleFactory } from "../entities/VehicleFactory";
-import { registerSeats, dentFrom } from "../entities/RealVehicle";
+import { registerSeats, dentFrom, vehicleOf } from "../entities/RealVehicle";
 import { VehicleBatch } from "./VehicleBatch";
 import { ReflectionCube } from "./ReflectionCube";
 import { ColorGrade } from "./ColorGrade";
@@ -60,6 +60,13 @@ const getSurfaceY = (x, z, refY = 0) =>
 
 // each world keeps its own save (a position from one map is meaningless on the other)
 const SAVE_KEY = "openworld_save_bay_v1";
+
+/** Half width and half length of the car that is really drawn. */
+function carHalf(car, bike) {
+  const b = vehicleOf(car)?.type.box;
+  if (b) return [Math.max(b[3], -b[0]) * 0.97, Math.max(b[5], -b[2]) * 0.98];
+  return bike ? [0.55, 1.25] : [1.12, 2.25];
+}
 
 export class GameEngine {
   constructor(container) {
@@ -345,7 +352,8 @@ export class GameEngine {
       this.police.onGunshot = shot;
       w.onSurfaceHit = (pt, big) => this.audio?.impact(big ? 1.3 : 0.8, { x: pt.x, y: pt.y, z: pt.z });
       this.holes = new BulletHoles(this.scene);
-      w.onBulletHole = (pt, n, kind, car) => this.holes.add(pt, n, kind, car);
+    this.holes.world = this.chunkManager;
+      w.onBulletHole = (pt, n, kind, car, dir) => (car || kind === "ground" ? this.holes.add(pt, n, kind, car) : this.holes.addWall(pt, dir, n, kind));
     }
     this.roadblocks = new RoadblockManager(this.scene, this.chunkManager);
     this.player.onFlightEvent = (type, pos, power) => {
@@ -1369,7 +1377,7 @@ export class GameEngine {
     actors.length = 0;
     let count = 0;
 
-    const pushActor = (pos, height, fixed) => {
+    const pushActor = (pos, height, fixed, busy = false) => {
       let slot = pool[count];
       if (!slot) {
         slot = { pos: null, radius: 0.42, height: 1.75, fixed: false };
@@ -1379,6 +1387,8 @@ export class GameEngine {
       slot.radius = 0.42;
       slot.height = height;
       slot.fixed = fixed;
+      slot.busy = busy; // vaulting, getting in or out of a car
+      slot.x0 = pos.x; slot.z0 = pos.z;
       actors.push(slot);
       count++;
     };
@@ -1394,7 +1404,7 @@ export class GameEngine {
       )
         continue;
       const isLow = n.state === "downed" || n.state === "knockdown";
-      pushActor(n.mesh.position, isLow ? 0.85 : 1.75, isLow);
+      pushActor(n.mesh.position, isLow ? 0.85 : 1.75, isLow, !!(n.vault || n.perch));
     }
 
     const units = this.police.units;
@@ -1413,7 +1423,7 @@ export class GameEngine {
       }
       const isLow =
         u.officerState === "downed" || u.officerState === "knockdown";
-      pushActor(u.officer.position, isLow ? 0.85 : 1.75, isLow);
+      pushActor(u.officer.position, isLow ? 0.85 : 1.75, isLow, !!u.vault);
     }
 
     if (
@@ -1464,7 +1474,7 @@ export class GameEngine {
 
           const dx = pPos.x - car.position.x;
           const dz = pPos.z - car.position.z;
-          if (dx * dx + dz * dz > 16) continue;
+          if (dx * dx + dz * dz > 49) continue;
 
           const rot = car.rotation.y;
           const cos = Math.cos(rot);
@@ -1474,8 +1484,7 @@ export class GameEngine {
           const lz = dx * sin + dz * cos;
 
           const isBikeMesh = car === this.car.mesh && this.car.isBike();
-          const halfW = isBikeMesh ? 0.55 : 1.12;
-          const halfL = isBikeMesh ? 1.25 : 2.25;
+          const [halfW, halfL] = carHalf(car, isBikeMesh);
 
           const cx = Math.max(-halfW, Math.min(lx, halfW));
           const cz = Math.max(-halfL, Math.min(lz, halfL));
@@ -1517,6 +1526,26 @@ export class GameEngine {
       }
     }
 
+    // nobody stands inside a car
+    for (let c = 0; c < allCarMeshes.length; c++) {
+      const car = allCarMeshes[c];
+      if (!car || !car.visible) continue;
+      let hw = 0, hl = 0, cos = 0, sin = 0;
+      for (let i = 0; i < actors.length; i++) {
+        const a = actors[i];
+        if (a.fixed || a.busy) continue;
+        const dx = a.pos.x - car.position.x, dz = a.pos.z - car.position.z;
+        if (dx * dx + dz * dz > 49 || Math.abs(a.pos.y - car.position.y) >= 2.1) continue;
+        if (!hw) { [hw, hl] = carHalf(car, false); cos = Math.cos(car.rotation.y); sin = Math.sin(car.rotation.y); }
+        const lx = dx * cos - dz * sin, lz = dx * sin + dz * cos, r = 0.34;
+        const px = hw + r - Math.abs(lx), pz = hl + r - Math.abs(lz);
+        if (px <= 0 || pz <= 0) continue;
+        const mx = px < pz ? (lx >= 0 ? px : -px) : 0, mz = px < pz ? 0 : lz >= 0 ? pz : -pz;
+        a.pos.x += mx * cos + mz * sin;
+        a.pos.z += -mx * sin + mz * cos;
+      }
+    }
+
     for (let i = 0; i < actors.length; i++) {
       const a = actors[i];
       for (let j = i + 1; j < actors.length; j++) {
@@ -1543,6 +1572,16 @@ export class GameEngine {
           }
         }
       }
+    }
+    // whoever was pushed aside must not end up in a wall; the others are looked at now and then (people who stand still)
+    const turn = (this._wallTurn = ((this._wallTurn | 0) + 1) & 15);
+    for (let i = 0; i < actors.length; i++) {
+      const a = actors[i];
+      if (a.busy || (a.pos.x === a.x0 && a.pos.z === a.z0 && (i & 15) !== turn)) continue;
+      const w = this.chunkManager.resolveCollision(a.pos.x, a.pos.z, 0.4, a.pos.y);
+      if (!w.hit) continue;
+      const f = this.chunkManager.resolveCollision(w.x, w.z, 0.2, a.pos.y).hit ? this.chunkManager.freeNear(a.pos.x, a.pos.z, 0.45, a.pos.y) : w; // caught in a gap
+      if (f) { a.pos.x = f.x; a.pos.z = f.z; }
     }
   }
 
@@ -4188,6 +4227,7 @@ export class GameEngine {
         : null;
 
     this.parked.update(delta, activePos);
+    this.traffic.obstacles = allCarMeshes;
     this.traffic.update(
       delta,
       activePos,

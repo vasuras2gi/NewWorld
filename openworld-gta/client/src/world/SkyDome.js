@@ -12,6 +12,8 @@ export class SkyDome {
       uStarFactor: { value: 0.0 },
       uTime: { value: 0.0 },
       uCloud: { value: 0.35 }, // 0 clear .. 1 overcast
+      uDeck: { value: new THREE.Vector3(0, 0, 0) }, // closed grey cloud deck: how closed, how dark (rain, storm), how far up the fog reaches
+      uFlash: { value: 0 },
     };
 
     const mat = new THREE.ShaderMaterial({
@@ -35,6 +37,8 @@ export class SkyDome {
         uniform float uStarFactor;
         uniform float uTime;
         uniform float uCloud;
+        uniform vec3 uDeck;
+        uniform float uFlash;
         varying vec3 vDir;
 
         float hash(vec3 p) {
@@ -105,7 +109,16 @@ export class SkyDome {
             cloudCol = mix(cloudCol, vec3(0.06, 0.07, 0.1), night * 0.85);
             sky = mix(sky, cloudCol, cov * 0.85);
           }
-          sky += vec3(0.88, 0.93, 1.0) * stars * (1.0 - cov);
+          // rain and storm: the sky closes into a heavy grey deck with darker bellies, no blue and no sun left
+          if (uDeck.x > 0.01 && d.y > 0.0) {
+            vec2 q = d.xz / (d.y + 0.2) * 1.1 + vec2(uTime * 0.011, uTime * 0.004);
+            float b = fbm(q + fbm(q * 0.7) * 0.9), belly = smoothstep(0.25, 0.72, b);
+            vec3 deck = mix(vec3(0.46, 0.49, 0.53), vec3(0.13, 0.15, 0.175), uDeck.y) * mix(0.62, 1.3, belly) * mix(0.07, 1.0, day);
+            deck = mix(deck, vec3(0.34, 0.24, 0.19) * (1.0 - uDeck.y * 0.6), golden * 0.35);
+            deck += uFlash * vec3(0.5, 0.56, 0.7) * (0.35 + belly * 0.65);
+            sky = mix(sky, mix(uHorizonColor, deck, smoothstep(uDeck.z * 0.35, 0.22 + uDeck.z * 1.6, d.y)), uDeck.x);
+          }
+          sky += vec3(0.88, 0.93, 1.0) * stars * (1.0 - cov) * (1.0 - uDeck.x);
 
           gl_FragColor = vec4(sky, 1.0);
         }
@@ -130,6 +143,7 @@ export class SkyDome {
   }
 
   setCloudCover(v) { this.uniforms.uCloud.value = v; }
+  setDeck(closed, dark, fog, flash) { this.uniforms.uDeck.value.set(closed, dark, fog); this.uniforms.uFlash.value = flash; }
 
   destroy() {
     this.scene.remove(this.mesh);

@@ -61,6 +61,7 @@ export class TrafficManager {
     if (type === 'bike') VehicleFactory.addBikeRider(mesh);
     this.scene.add(mesh);
     mesh.rotation.order = 'YXZ';
+    mesh.userData.traffic = true;
 
     const car = {
       mesh,
@@ -159,6 +160,19 @@ export class TrafficManager {
     car.mesh.rotation.z = (Math.random() - 0.5) * 0.25;
   }
 
+  // nobody else stands within r metres of this spot
+  spotFree(x, y, z, self, r = 11) {
+    for (const o of this.cars) {
+      const p = o.mesh.position;
+      if (o !== self && o.mesh.visible && Math.abs(p.x - x) < r && Math.abs(p.z - z) < r && Math.abs(p.y - y) < 4) return false;
+    }
+    if (this.obstacles) for (const m of this.obstacles) {
+      const p = m.position;
+      if (m !== self.mesh && m.visible && Math.abs(p.x - x) < r && Math.abs(p.z - z) < r && Math.abs(p.y - y) < 4) return false;
+    }
+    return true;
+  }
+
   pickNearestRouteSpawn(car, px, pz, initial = false) {
     const net = window.__ROAD_NETWORK__;
     if (!net || !net.routes || net.routes.length === 0) return false;
@@ -181,6 +195,8 @@ export class TrafficManager {
         if (d < minD || d > maxD) continue;
         const jitter = Math.random() * 34;
         if (d + jitter < bestScore) {
+          const lo = this.getRouteLaneOffset(route, car.laneSlot);
+          if (!this.spotFree(s.x + s.nx * lo, s.yC ?? 0, s.z + s.nz * lo, car)) continue;
           bestScore = d + jitter;
           bestRoute = route;
           bestIdx = i;
@@ -211,6 +227,17 @@ export class TrafficManager {
   }
 
   placeNearPlayer(car, px, pz, initial = false, slotIdx = 0) {
+    car.mesh.position.y = -500; // not in the way of its own new place
+    for (let k = 0; k < 4; k++) {
+      this._place(car, px, pz, initial, slotIdx);
+      const p = car.mesh.position;
+      if (this.spotFree(p.x, p.y, p.z, car, 7)) { car.waitT = 0; return; }
+    }
+    car.mesh.visible = false; // everything is full: try again in a moment
+    car.waitT = 1 + Math.random();
+  }
+
+  _place(car, px, pz, initial, slotIdx) {
     car.hp = car.maxHp;
     VehicleFactory.resetGlass(car.mesh);
     car.destroyed = false;
@@ -334,8 +361,9 @@ export class TrafficManager {
       const dx = other.mesh.position.x - pos.x;
       const dz = other.mesh.position.z - pos.z;
       const dSq = dx * dx + dz * dz;
-      if (dSq < 14.0 * 14.0 && dSq > 0.01) {
-        const dist = Math.sqrt(dSq);
+      if (dSq < 14.0 * 14.0) {
+        const dist = Math.sqrt(dSq) || 0.01;
+        if (dist < 4.6 && j < idx && Math.abs(dx * fwdZ - dz * fwdX) < 1.8) return { other, dist }; // one inside the other: this one lets it go
         const dot = (dx / dist) * fwdX + (dz / dist) * fwdZ;
         const lat = Math.abs(dx * fwdZ - dz * fwdX);
         if (dot > 0.80 && lat < 2.25) {
@@ -343,7 +371,24 @@ export class TrafficManager {
         }
       }
     }
+    // police cars, parked cars, the car the player left on the road
+    if (this.obstacles) for (const m of this.obstacles) {
+      if (!m.visible || m.userData.traffic || Math.abs(m.position.y - pos.y) > 2.4) continue;
+      const dx = m.position.x - pos.x, dz = m.position.z - pos.z, dist = Math.hypot(dx, dz);
+      if (dist > 14 || dist < 0.01) continue;
+      if ((dx * fwdX + dz * fwdZ) / dist > 0.8 && Math.abs(dx * fwdZ - dz * fwdX) < 2.1) return { other: null, dist };
+    }
     return null;
+  }
+
+  // may this car move over to the lane `slot` of its route?
+  laneFree(car, slot) {
+    const w = this.getRouteLaneOffset(car.route, slot);
+    for (const o of this.cars) {
+      if (o === car || !o.mesh.visible || o.route !== car.route || Math.abs(o.currentLaneOff - w) > 1.7) continue;
+      if (o.mesh.position.distanceToSquared(car.mesh.position) < 110) return false;
+    }
+    return true;
   }
 
   applyRoundaboutDeflection(car, delta) {
@@ -610,6 +655,7 @@ export class TrafficManager {
 
     for (let i = 0; i < this.cars.length; i++) {
       const c = this.cars[i];
+      if (c.waitT > 0 && (c.waitT -= delta) <= 0) this.placeNearPlayer(c, playerPos.x, playerPos.z, false, i);
       if (!c.mesh.visible) continue;
 
       if (c.bumpCooldown > 0) c.bumpCooldown -= delta;
@@ -716,7 +762,8 @@ export class TrafficManager {
           !c.route.isServiceRoad &&
           !c.route.isRamp &&
           c.laneChangeCooldown <= 0 &&
-          aheadInfo.dist > 5.5
+          aheadInfo.dist > 5.5 &&
+          this.laneFree(c, (c.laneSlot + 1) % 3)
         ) {
           c.laneSlot = (c.laneSlot + 1) % 3;
           c.laneChangeCooldown = 3.5;
@@ -732,7 +779,7 @@ export class TrafficManager {
       // and one that stays stuck for long is simply re-spawned somewhere free
       if (c.currentSpeed < 0.5 && !c.isHijackFrozen && !blockedByPlayer && !signalStop) {
         c.stuckT = (c.stuckT || 0) + delta;
-        if (c.stuckT > 3.2 && !(c.ghostT > 0)) c.ghostT = 4.5;
+        if (c.stuckT > 3.2 && !(c.ghostT > 0) && distP > 70) c.ghostT = 4.5;
         if (c.stuckT > 11 && distP > 45) {
           c.stuckT = 0;
           this.placeNearPlayer(c, playerPos.x, playerPos.z, false, i);
@@ -806,14 +853,9 @@ export class TrafficManager {
               c.mesh.position.x += mx * c.currentSpeed * delta;
               c.mesh.position.z += mz * c.currentSpeed * delta;
 
-              const targetY =
-                c.route.elevPeak > 0 && s.elev > 0.12
-                  ? s.yC
-                  : getDriveY(
-                      c.mesh.position.x,
-                      c.mesh.position.z,
-                      c.mesh.position.y
-                    );
+              // the road under the wheels; the station ahead (s.yC) only if the deck is lost: on a ramp it is higher already
+              let targetY = getDriveY(c.mesh.position.x, c.mesh.position.z, c.mesh.position.y + 0.4);
+              if (c.route.elevPeak > 0 && s.elev > 0.12 && Math.abs(targetY - s.yC) > 1.6) targetY = s.yC;
               c.mesh.position.y = THREE.MathUtils.lerp(
                 c.mesh.position.y,
                 targetY,

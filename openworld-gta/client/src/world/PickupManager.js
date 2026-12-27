@@ -28,7 +28,7 @@ export class PickupManager {
     while (this.pickups.length >= 16) this.collect(this.pickups[0]);
 
     const group = new THREE.Group();
-    const gy = getTerrainHeight(pos.x, pos.z);
+    const gy = window.__SURFACE_HEIGHT__ ? window.__SURFACE_HEIGHT__(pos.x, pos.z, pos.y ?? 0) : getTerrainHeight(pos.x, pos.z);
     group.position.set(pos.x, gy, pos.z);
 
     const { group: model } = buildWeaponMesh(weaponId);

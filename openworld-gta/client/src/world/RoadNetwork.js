@@ -1746,7 +1746,7 @@ export class RoadNetwork {
   }
 
   getSurfaceHeight(x, z, refY = 0) {
-    const groundY = getTerrainHeight(x, z);
+    const groundY = this.ground?.at(x, z, refY) ?? getTerrainHeight(x, z);
     const deckY = this.getDeckHeight(x, z, refY);
     return deckY > groundY ? deckY : groundY;
   }

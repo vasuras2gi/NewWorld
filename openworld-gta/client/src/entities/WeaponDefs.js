@@ -1,3 +1,4 @@
+import { leftKind } from "./GunHands";
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { chainCompile } from '../engine/GfxShared';
@@ -562,7 +563,7 @@ const BUILDERS = {
       r.box(M.darkSteel, 0.006, 0.026, 0.008, -0.01, 0.1, 0.035);
       r.box(M.darkSteel, 0.006, 0.026, 0.008, 0.01, 0.1, 0.035);
     });
-    const info = { muzzle: [0.06, -0.215], boreR: 0.006, iron: { y: 0.101, rear: 0.035 }, rail: { y: 0.088, z: -0.05 }, R: [0, -0.025, 0.004], L: [0, -0.045, -0.13], hip: [0.15, -0.16, -0.32], eye: 0.2 };
+    const info = { muzzle: [0.06, -0.215], boreR: 0.006, iron: { y: 0.101, rear: 0.035 }, rail: { y: 0.088, z: -0.05 }, R: [0, -0.025, 0.004], L: [-0.016, -0.05, 0.018], gripL: 'P', hip: [0.15, -0.16, -0.32], eye: 0.2 };
     finish(k, g, info);
     movingPart(g, 'bolt', (b) => b.box(M.gunMetal, 0.008, 0.016, 0.03, -0.024, 0.07, -0.02));
     addMag(g, info, { type: 'mag', dir: [0, -0.995, -0.1], travel: 0.14, base: [0, -0.1, 0.007], pouch: [-0.34, -0.24, 0.32], rack: { part: 'bolt', grip: [-0.024, 0.078, -0.02], dir: [0, 0, 1], travel: 0.045 } }, (m) => {
@@ -591,7 +592,7 @@ const BUILDERS = {
     k.side(M.darkSteel, [[0.352, 0.060], [0.361, 0.058], [0.367, -0.041], [0.357, -0.043]], 0.034);
     k.box(M.blued, 0.004, 0.014, 0.006, 0, 0.1, -0.395); // front blade
     ironRear(g, (r) => { r.box(M.blued, 0.024, 0.006, 0.03, 0, 0.096, 0.055); r.box(M.blued, 0.0028, 0.022, 0.0035, -0.009, 0.107, 0.06); r.box(M.blued, 0.0028, 0.022, 0.0035, 0.009, 0.107, 0.06); r.box(M.blued, 0.024, 0.0028, 0.0035, 0, 0.116, 0.06); });
-    const info = { muzzle: [0.07, -0.44], boreR: 0.0075, iron: { y: 0.107, rear: 0.06 }, R: [0, -0.03, 0.06], L: [0, -0.02, -0.2], hip: [0.16, -0.18, -0.26], eye: 0.17 };
+    const info = { muzzle: [0.07, -0.44], boreR: 0.0075, iron: { y: 0.107, rear: 0.06 }, R: [0, -0.03, 0.06], L: [0, 0.005, -0.2], gripL: 'V', hip: [0.16, -0.18, -0.26], eye: 0.17 };
     finish(k, g, info);
     return info;
   },
@@ -716,7 +717,7 @@ const BUILDERS = {
     k.side(M.rubber, [[0.357, 0.057], [0.371, 0.054, 0.006], [0.379, -0.062, 0.006], [0.365, -0.066]], 0.037, { bevel: 0.005, soft: true });
     k.box(M.bead, 0.006, 0.006, 0.006, 0, 0.094, -0.588);
     ironRear(g, (r) => { r.box(M.blued, 0.009, 0.01, 0.03, -0.01, 0.09, 0.0); r.box(M.blued, 0.009, 0.01, 0.03, 0.01, 0.09, 0.0); });
-    const info = { muzzle: [0.074, -0.6], boreR: 0.01, iron: { y: 0.094, rear: 0.0 }, rail: { y: 0.086, z: -0.03 }, R: [0, -0.02, 0.09], L: [0, -0.01, -0.27], hip: [0.15, -0.16, -0.26], eye: 0.16 };
+    const info = { muzzle: [0.074, -0.6], boreR: 0.01, iron: { y: 0.094, rear: 0.0 }, rail: { y: 0.086, z: -0.03 }, R: [0, -0.02, 0.09], L: [0, 0.02, -0.27], hip: [0.15, -0.16, -0.26], eye: 0.16 };
     finish(k, g, info);
     addOptics(g, info, {});
     movingPart(g, 'pump', (b) => {
@@ -775,7 +776,7 @@ const BUILDERS = {
     triggerGroup(k, M.darkSteel, 0.06, 0.05, 0.05);
     k.box(M.darkSteel, 0.012, 0.03, 0.06, -0.035, 0.12, -0.02); // optic mount on the left
     k.box(M.darkSteel, 0.004, 0.022, 0.006, 0, 0.127, -0.33);
-    const info = { muzzle: [0.09, -0.6], boreR: 0.02, iron: { y: 0.137, rear: 0.0 }, R: [0, 0.01, 0.06], L: [0, -0.04, -0.16], hip: [0.17, -0.17, -0.2], eye: 0.3, noSights: true };
+    const info = { muzzle: [0.09, -0.6], boreR: 0.02, iron: { y: 0.137, rear: 0.0 }, R: [0, 0.01, 0.06], L: [0, 0.012, -0.16], gripL: 'V', hip: [0.17, -0.17, -0.2], eye: 0.3, noSights: true };
     finish(k, g, info);
     movingPart(g, 'mag', (b) => {
       b.tube(M.darkSteel, 0.026, 0.026, 0.06, 0, 0.09, -0.6);
@@ -803,7 +804,7 @@ const BUILDERS = {
     const pf = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.06, 8), M.pilotFlame);
     pf.position.set(0, 0.03, -0.69);
     g.add(pf);
-    return { muzzle: [0.07, -0.74], iron: { y: 0.14, rear: 0.0 }, R: [0, -0.04, 0.03], L: [0, -0.04, -0.3], hip: [0.16, -0.18, -0.24], eye: 0.3, noSights: true };
+    return { muzzle: [0.07, -0.74], iron: { y: 0.14, rear: 0.0 }, R: [0, -0.04, 0.03], L: [0, 0.004, -0.3], gripL: 'V', hip: [0.16, -0.18, -0.24], eye: 0.3, noSights: true };
   },
 
   minigun(g) {
@@ -823,7 +824,7 @@ const BUILDERS = {
     for (let i = 0; i < 6; i++) k.box(M.brass, 0.01, 0.01, 0.02, 0.05 - i * 0.008, 0.0 + i * 0.008, 0.0); // ammo belt
     pistolGrip(k, M.polymer, -0.005, 0.102, 0.1, 0.26, 0.031, 0.04);
     pistolGrip(k, M.polymer, -0.005, -0.142, 0.1, 0.1, 0.031, 0.04);
-    const info = { muzzle: [0.05, -0.74], boreR: 0.04, iron: { y: 0.16, rear: 0.0 }, R: [0, -0.05, 0.13], L: [0, -0.05, -0.12], hip: [0.16, -0.2, -0.3], eye: 0.42, noSights: true };
+    const info = { muzzle: [0.05, -0.74], boreR: 0.04, iron: { y: 0.16, rear: 0.0 }, R: [0, -0.05, 0.13], L: [0, -0.05, -0.12], gripL: 'V', hip: [0.16, -0.2, -0.3], eye: 0.42, noSights: true };
     finish(k, g, info);
     return info;
   },
@@ -841,7 +842,7 @@ const BUILDERS = {
     k.side(M.rubber, [[0.338, 0.054], [0.351, 0.05, 0.006], [0.358, -0.05, 0.006], [0.345, -0.054]], 0.04, { bevel: 0.005, soft: true });
     triggerGroup(k, M.olive, 0.0, 0.03, 0.05);
     k.box(M.darkSteel, 0.03, 0.04, 0.02, 0, 0.115, -0.05); // ladder sight
-    const info = { muzzle: [0.065, -0.73], boreR: 0.025, iron: { y: 0.14, rear: 0.0 }, R: [0, -0.07, 0.0], L: [0, -0.03, -0.18], hip: [0.15, -0.17, -0.26], eye: 0.3, noSights: true };
+    const info = { muzzle: [0.065, -0.73], boreR: 0.025, iron: { y: 0.14, rear: 0.0 }, R: [0, -0.07, 0.0], L: [0, -0.03, -0.18], gripL: 'V', hip: [0.15, -0.17, -0.26], eye: 0.3, noSights: true };
     finish(k, g, info);
     return info;
   },
@@ -858,7 +859,7 @@ const BUILDERS = {
     triggerGroup(k, M.chrome, 0.0, 0.02, 0.05);
     k.box(M.darkSteel, 0.004, 0.02, 0.006, 0, 0.114, -0.24);
     ironRear(g, (r) => { r.box(M.darkSteel, 0.0028, 0.02, 0.0035, -0.008, 0.12, 0.04); r.box(M.darkSteel, 0.0028, 0.02, 0.0035, 0.008, 0.12, 0.04); });
-    const info = { muzzle: [0.06, -0.62], boreR: 0.012, iron: { y: 0.124, rear: 0.04 }, rail: { y: 0.11, z: -0.06 }, R: [0, -0.025, 0.06], L: [0, 0.0, -0.3], hip: [0.15, -0.16, -0.28], eye: 0.2 };
+    const info = { muzzle: [0.06, -0.62], boreR: 0.012, iron: { y: 0.124, rear: 0.04 }, rail: { y: 0.11, z: -0.06 }, R: [0, -0.025, 0.06], L: [0, -0.01, -0.2], hip: [0.15, -0.16, -0.28], eye: 0.2 };
     finish(k, g, info);
     addOptics(g, info, {});
     addMag(g, info, { type: 'mag', dir: [0, -0.99, 0.12], travel: 0.18, base: [0, -0.13, -0.109], pouch: [-0.34, -0.24, 0.34] }, (m) => {
@@ -883,7 +884,7 @@ const BUILDERS = {
     k.tube(M.darkSteel, 0.024, 0.034, 0.05, 0, 0.15, -0.22);
     k.box(M.darkSteel, 0.02, 0.05, 0.03, 0, 0.12, -0.05);
     k.tube(M.railGlow, 0.026, 0.026, 0.015, 0, 0.15, -0.0);
-    const info = { muzzle: [0.09, -0.88], boreR: 0.02, iron: { y: 0.15, rear: 0.05 }, builtinScope: { y: 0.15, rear: 0.05 }, R: [0, -0.04, 0.06], L: [0, -0.02, -0.32], hip: [0.15, -0.17, -0.24], eye: 0.09 };
+    const info = { muzzle: [0.09, -0.88], boreR: 0.02, iron: { y: 0.15, rear: 0.05 }, builtinScope: { y: 0.15, rear: 0.05 }, R: [0, -0.04, 0.06], L: [0, -0.02, -0.24], hip: [0.15, -0.17, -0.24], eye: 0.09 };
     finish(k, g, info);
     info.scope = info.builtinScope;
     movingPart(g, 'bolt', (b) => { b.box(M.darkSteel, 0.012, 0.012, 0.03, 0, 0.096, -0.06); b.ball(M.darkSteel, 0.007, 0, 0.104, -0.06); });
@@ -921,6 +922,7 @@ export function buildWeaponMesh(weaponId) {
   let t = _weaponTemplates.get(weaponId);
   if (!t) {
     t = buildWeaponMeshRaw(weaponId);
+    if (t.info) t.group.userData.grips = { R: t.info.R, L: t.info.L, k: leftKind(t.info) }; // HumanBatch closes the hands there
     _weaponTemplates.set(weaponId, t);
   }
   return { group: t.group.clone(), muzzleZ: t.muzzleZ, muzzleY: t.muzzleY, info: t.info };

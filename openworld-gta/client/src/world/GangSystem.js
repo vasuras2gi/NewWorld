@@ -1,3 +1,4 @@
+import { worldFlash } from "../entities/MuzzleFX";
 import * as THREE from "three";
 import { CharacterFactory } from "../entities/CharacterFactory";
 import { AnimationController } from "../animation/AnimationController";
@@ -172,7 +173,7 @@ export class GangSystem {
     const built = buildWeaponMesh(id);
     const gun = built.group;
     gun.rotation.x = -Math.PI / 2;
-    const flash = new THREE.Mesh(new THREE.OctahedronGeometry(0.1, 0), new THREE.MeshBasicMaterial({ color: 0xff9933, toneMapped: false }));
+    const flash = worldFlash();
     flash.position.set(0, 0.05, built.muzzleZ);
     flash.visible = false;
     gun.add(flash);

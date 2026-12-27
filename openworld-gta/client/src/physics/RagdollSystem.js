@@ -1189,7 +1189,7 @@ export class RagdollSystem {
           if (n.y < n.fy) n.y = n.fy;
           // walls: twice per substep (mid + final) instead of all 8 iterations
           if (checkWall && chunkManager && (lastIter || iter === 3)) {
-            const col = chunkManager.resolveCollision(n.x, n.z, n.radius + 0.05);
+            const col = chunkManager.resolveCollision(n.x, n.z, n.radius + 0.05, n.y);
             if (col.hit) { n.x = col.x; n.z = col.z; }
           }
         }

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeColoredParts } from '../utils/GeometryMerger';
 import { CoverSystem } from '../physics/CoverSystem';
 import { getTerrainHeight } from '../world/Terrain';
+const groundAt = (q) => (window.__SURFACE_HEIGHT__ ? window.__SURFACE_HEIGHT__(q.x, q.z, q.y) : getTerrainHeight(q.x, q.z));
 import { getPuffTexture } from './MuzzleFX';
 
 export class WeaponSystem {
@@ -83,11 +84,42 @@ export class WeaponSystem {
     // 4. Multi-Effect Muzzle Particles (Flames, Gun Smoke, Brass Shells, Flamethrower Stream & RPG Trails!)
     this.maxMuzzleParts = 220;
     this.muzzleIdx = 0;
-    this.muzzlePartMesh = new THREE.InstancedMesh(
-      new THREE.DodecahedronGeometry(0.14, 0),
-      new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
-      this.maxMuzzleParts
-    );
+    // camera-facing sprites: licking flame (adds light), soft smoke (covers) or a small brass case, told apart by aP.z
+    const mg = new THREE.PlaneGeometry(1, 1);
+    this.partP = new THREE.InstancedBufferAttribute(new Float32Array(this.maxMuzzleParts * 3), 3); // age 0..1, rotation, kind
+    this.partP.setUsage(THREE.DynamicDrawUsage);
+    mg.setAttribute('aP', this.partP);
+    this.muzzlePartMesh = new THREE.InstancedMesh(mg, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, fog: false,
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      uniforms: { map: { value: getPuffTexture() } },
+      vertexShader: `
+        attribute vec3 aP; varying vec2 vUv; varying vec3 vP, vC; varying float vN;
+        void main(){
+          vUv = uv; vP = aP; vC = instanceColor;
+          vec4 c = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+          float sc = length(instanceMatrix[0].xyz) * (aP.z > 1.5 ? 0.24 : 0.62), cs = cos(aP.y), sn = sin(aP.y);
+          vec2 q = position.xy * (aP.z > 1.5 ? vec2(1.0, 0.42) : vec2(1.0));
+          c.xy += vec2(q.x * cs - q.y * sn, q.x * sn + q.y * cs) * sc;
+          vN = aP.z > 1.5 ? 1.0 : smoothstep(0.25, 1.3, length(c.xyz)); // never blankets the first-person view
+          gl_Position = projectionMatrix * c;
+        }`,
+      fragmentShader: `
+        uniform sampler2D map; varying vec2 vUv; varying vec3 vP, vC; varying float vN;
+        void main(){
+          if (vP.z > 1.5) { float y = vUv.y; gl_FragColor = vec4(vC * (0.25 + 1.3 * exp(-pow((y - 0.68) * 5.0, 2.0))) * (vUv.x > 0.9 ? 0.5 : 1.0), 1.0); return; }
+          vec2 q = vUv - 0.5; float r = length(q) * 2.0, soft = smoothstep(1.0, 0.1, r);
+          float n = texture2D(map, fract(vUv * 0.7 + vP.yx * vec2(0.37, 0.25))).a * 0.6 + texture2D(map, vUv).a * 0.7;
+          float a = soft * smoothstep(vP.x * 0.75, vP.x * 0.75 + 0.55, n * (0.35 + soft)) * vN;
+          if (a < 0.004) discard;
+          if (vP.z > 0.5) { a *= 0.5 * (1.0 - vP.x); gl_FragColor = vec4(vC * (0.55 + 0.6 * vUv.y) * a, a); return; }
+          float heat = a * (1.15 - vP.x * 0.8);
+          vec3 f = mix(vec3(0.5, 0.05, 0.01), vC * 1.6, smoothstep(0.05, 0.45, heat)); f = mix(f, vec3(3.2, 2.3, 1.2), smoothstep(0.5, 1.0, heat));
+          gl_FragColor = vec4(f * a, a * 0.35);
+        }`,
+    }), this.maxMuzzleParts);
+    this.muzzlePartMesh.renderOrder = 5;
+    this.muzzlePartMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.maxMuzzleParts * 3), 3);
     this.muzzlePartMesh.frustumCulled = false;
     this.muzzleParts = Array.from({ length: this.maxMuzzleParts }, () => ({
       active: false, pos: new THREE.Vector3(), vel: new THREE.Vector3(),
@@ -196,6 +228,8 @@ export class WeaponSystem {
     p.damage = damage;
 
     this.color.setHex(colorHex);
+    p.spin = gravity > 10 ? 26 : (Math.random() - 0.5) * 2;
+    this.partP.setXYZ(idx, 0, Math.random() * 6.283, gravity > 10 ? 2 : this.color.r > this.color.b * 1.5 || this.color.r + this.color.g + this.color.b > 2 ? 0 : 1);
     this.muzzlePartMesh.setColorAt(idx, this.color);
     if (this.muzzlePartMesh.instanceColor) this.muzzlePartMesh.instanceColor.needsUpdate = true;
   }
@@ -674,7 +708,7 @@ export class WeaponSystem {
         }
         this.onSurfaceHit?.(this.hitPoint, isSniper);
         this.spawnBurst(this.hitPoint.x, this.hitPoint.y, this.hitPoint.z, isSniper ? 14 : (p === 0 ? 8 : 3));
-        if (holeNormal && this.onBulletHole) this.onBulletHole(this.hitPoint, holeNormal, holeKind, coverHit.type === 'car' ? coverHit.hitCar : null);
+        if (holeNormal && this.onBulletHole) this.onBulletHole(this.hitPoint, holeNormal, holeKind, coverHit.type === 'car' ? coverHit.hitCar : null, this.rayDir);
         if (coverHit.type === 'car' && coverHit.hitCar && onCarHit) {
           onCarHit(coverHit.hitCar, def.damage * (isSniper ? 0.75 : 0.45), this.hitPoint, glassHit);
         }
@@ -732,7 +766,7 @@ export class WeaponSystem {
 
       s.vel.y -= gravity * delta;
       s.pos.addScaledVector(s.vel, delta);
-      const floorY = getTerrainHeight(s.pos.x, s.pos.z) + 0.04;
+      const floorY = groundAt(s.pos) + 0.04;
       if (s.pos.y < floorY) {
         s.pos.y = floorY;
         s.vel.y *= -0.25;
@@ -810,7 +844,7 @@ export class WeaponSystem {
         });
       }
 
-      let hit = r.life <= 0 || r.pos.y <= getTerrainHeight(r.pos.x, r.pos.z) + 0.15;
+      let hit = r.life <= 0 || r.pos.y <= groundAt(r.pos) + 0.15;
       if (!hit && chunkManager && carMeshes) {
         const blk = CoverSystem.segmentBlocked(this.prevPos, r.pos, chunkManager, carMeshes);
         if (blk) {
@@ -857,7 +891,7 @@ export class WeaponSystem {
       p.vel.z *= damp;
       p.pos.addScaledVector(p.vel, delta);
 
-      const floorY = getTerrainHeight(p.pos.x, p.pos.z) + 0.05;
+      const floorY = groundAt(p.pos) + 0.05;
       if (p.pos.y < floorY) {
         p.pos.y = floorY;
         p.vel.y *= -0.3;
@@ -929,14 +963,16 @@ export class WeaponSystem {
       }
 
       const prog = 1 - p.life / p.maxLife;
-      const sc = THREE.MathUtils.lerp(p.startScale, p.endScale, prog) * (prog > 0.72 ? (1 - prog) / 0.28 : 1);
+      const sc = THREE.MathUtils.lerp(p.startScale, p.endScale, prog) * (p.gravity > 10 || prog < 0.85 ? 1 : (1 - prog) / 0.15);
+      this.partP.setX(i, prog);
+      this.partP.setY(i, this.partP.getY(i) + p.spin * delta);
       this.dummy.position.copy(p.pos);
-      this.dummy.rotation.set(prog * 5, prog * 4, 0);
+      this.dummy.rotation.set(0, 0, 0);
       this.dummy.scale.setScalar(Math.max(0.01, sc));
       this.dummy.updateMatrix();
       this.muzzlePartMesh.setMatrixAt(i, this.dummy.matrix);
     }
-    if (mDirty) this.muzzlePartMesh.instanceMatrix.needsUpdate = true;
+    if (mDirty) { this.muzzlePartMesh.instanceMatrix.needsUpdate = true; this.partP.needsUpdate = true; }
 
     // 3b. Smoke wisps
     let sDirty = false;
@@ -1030,7 +1066,7 @@ export class WeaponSystem {
 
       b.vel.y -= 17 * delta;
       b.pos.addScaledVector(b.vel, delta);
-      const floorY = getTerrainHeight(b.pos.x, b.pos.z) + 0.03;
+      const floorY = groundAt(b.pos) + 0.03;
       if (b.pos.y < floorY) {
         b.pos.y = floorY;
         b.vel.multiplyScalar(0.2);

@@ -57,6 +57,7 @@ export class ParkedCars {
         if (s.stolen || this.active.has(s.id)) continue;
         if (Math.hypot(s.x - playerPos.x, s.z - playerPos.z) > SHOW) continue;
         if (made >= 2) return;
+        if (s.ok === undefined && !(s.ok = this._roomy(s))) { this._drop(s); continue; }
         const type = TYPES[s.h % TYPES.length];
         const c = this._acquire(type, carColor(s.h >> 3, type));
         if (!c) continue;
@@ -69,6 +70,21 @@ export class ParkedCars {
         this.active.set(s.id, c);
       }
     }
+  }
+
+  // nothing else (wall, stall, another parked car) stands where this car would
+  _roomy(s) {
+    const c = s.collider, m = 0.12, x0 = c.minX + m, x1 = c.maxX - m, z0 = c.minZ + m, z1 = c.maxZ - m;
+    for (const list of this.cm._neighborBoxes(Math.floor(s.x / this.cm.chunkSize), Math.floor(s.z / this.cm.chunkSize)))
+      for (const b of list)
+        if (b !== c && b.minX < x1 && b.maxX > x0 && b.minZ < z1 && b.maxZ > z0 && (b.top ?? b.maxY ?? 9e9) > s.y + 0.3 && (b.minY ?? -9e9) < s.y + 1.4) return false;
+    return true;
+  }
+
+  _drop(s) {
+    s.stolen = true;
+    const cols = this.cm.chunkColliders.get(s.chunk), i = cols ? cols.indexOf(s.collider) : -1;
+    if (i >= 0) { cols.splice(i, 1); this.cm._cbCache?.clear(); }
   }
 
   meshes(out) {
@@ -93,7 +109,7 @@ export class ParkedCars {
       s.stolen = true;
       this.cm.stolenSpots.add(s.id);
       const cols = this.cm.chunkColliders.get(s.chunk);
-      if (cols && s.collider) { const i = cols.indexOf(s.collider); if (i >= 0) cols.splice(i, 1); }
+      if (cols && s.collider) { const i = cols.indexOf(s.collider); if (i >= 0) { cols.splice(i, 1); this.cm._cbCache?.clear(); } }
       this.active.delete(s.id);
     }
     c.mesh.visible = false; c.spot = null; c.doorTarget = 0;

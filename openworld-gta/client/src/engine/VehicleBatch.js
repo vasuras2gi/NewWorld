@@ -54,7 +54,7 @@ export async function loadVehicles({ base = "/vehicles/", decalSize = 2048, onPr
 
 // Closed low-detail shell of a type on the CPU: what bullets hit.
 function hull(t, V, I, mats) {
-  const L = t.lods[2].o.filter((r) => r[2] === 0), n = L.reduce((a, r) => a + r[1], 0), P = new Float32Array(n * 3), glass = new Uint8Array(n / 3);
+  const L = t.lods[Math.min(1, t.lods.length - 1)].o.filter((r) => r[2] === 0), n = L.reduce((a, r) => a + r[1], 0), P = new Float32Array(n * 3), glass = new Uint8Array(n / 3);
   let o = 0;
   for (const [s, c] of L) for (let i = s; i < s + c; i++) {
     const v = I[i] * 8;
@@ -424,7 +424,7 @@ export class Vehicle {
     c[k] = p.x; c[k + 1] = p.y; c[k + 2] = p.z; c[k + 3] = Math.min(1.1, r);
     c[23] = 1;
   }
-  repair() { this.car.fill(0, 23, 48); this.car[14] = 0; this.glassGone = false; }
+  repair() { this.car.fill(0, 23, 48); this.car[14] = 0; this.glassGone = false; this.repairs = (this.repairs || 0) + 1; }
 
   write(S, o) {
     const P = this.type.parts, k = this.type.k, body = this.body.matrixWorld.elements, far = this.far, root = this.root.matrixWorld.elements;
@@ -474,7 +474,13 @@ export class Vehicle {
     if (hit < 0) return null;
     const a = new THREE.Vector3(P[hit + 3] - P[hit], P[hit + 4] - P[hit + 1], P[hit + 5] - P[hit + 2]), b = new THREE.Vector3(P[hit + 6] - P[hit], P[hit + 7] - P[hit + 1], P[hit + 8] - P[hit + 2]);
     const local = new THREE.Vector3(ox + dx * best, oy + dy * best, oz + dz * best);
-    return { local, point: local.clone().applyMatrix4(this.body.matrixWorld), normal: a.cross(b).normalize().transformDirection(this.body.matrixWorld), glass: !!glass[hit / 9] };
+    const n = a.cross(b).normalize(), D = this.car;
+    if (D[23] > 0.5) for (let i = 0; i < DENTS; i++) { // the skin is pushed in here (same formula as the shader)
+      const o = 24 + i * 4, r = D[o + 3]; if (r <= 0) continue;
+      const k = Math.max(0, 1 - ((local.x - D[o]) ** 2 + (local.y - D[o + 1]) ** 2 + (local.z - D[o + 2]) ** 2) / (r * r)) ** 2, l = Math.hypot(D[o], 0.12, D[o + 2] * 0.45) || 1;
+      if (k > 0) { local.x -= (D[o] / l) * k * r * 0.34; local.y -= (0.12 / l) * k * r * 0.34; local.z -= ((D[o + 2] * 0.45) / l) * k * r * 0.34; }
+    }
+    return { local, point: local.clone().applyMatrix4(this.body.matrixWorld), normal: n.transformDirection(this.body.matrixWorld), glass: !!glass[hit / 9] };
   }
 }
 const _c = new THREE.Color();

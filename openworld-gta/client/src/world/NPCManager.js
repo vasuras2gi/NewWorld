@@ -1,3 +1,4 @@
+import { worldFlash } from "../entities/MuzzleFX";
 import * as THREE from "three";
 import { CharacterFactory } from "../entities/CharacterFactory";
 import { buildWeaponMesh } from "../entities/WeaponDefs";
@@ -285,7 +286,7 @@ export class NPCManager {
       gunMesh.rotation.x = -Math.PI / 2;
       gunMesh.visible = false;
 
-      muzzleFlash = new THREE.Mesh((NPCManager._mfGeo || (NPCManager._mfGeo = new THREE.OctahedronGeometry(0.1, 0))), (NPCManager._mfMat || (NPCManager._mfMat = new THREE.MeshBasicMaterial({ color: 0xff9933, toneMapped: false }))));
+      muzzleFlash = worldFlash();
       muzzleFlash.position.set(0, 0.05, built.muzzleZ);
       muzzleFlash.visible = false;
       gunMesh.add(muzzleFlash);
@@ -1810,7 +1811,7 @@ export class NPCManager {
     const g = built.group;
     g.rotation.x = -Math.PI / 2;
     g.visible = false;
-    const mf = new THREE.Mesh((NPCManager._mfGeo || (NPCManager._mfGeo = new THREE.OctahedronGeometry(0.1, 0))), (NPCManager._mfMat || (NPCManager._mfMat = new THREE.MeshBasicMaterial({ color: 0xff9933, toneMapped: false }))));
+    const mf = worldFlash();
     mf.position.set(0, 0.05, built.muzzleZ);
     mf.visible = false;
     g.add(mf);

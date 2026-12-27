@@ -1,6 +1,7 @@
 // Bullet-hole / crack decals. Pooled quads laid flat on the surface that was actually hit (wall, ground, car body, car glass).
 // World decals fade after a while and hide when far away (their chunk may be unloaded); car decals ride along on the car.
 import * as THREE from 'three';
+import { vehicleOf } from './RealVehicle';
 
 const POOL = 220;
 const Z = new THREE.Vector3(0, 0, 1);
@@ -52,7 +53,7 @@ export class BulletHoles {
     for (const k of ['glass', 'concrete', 'metal', 'ground']) {
       this.mats[k] = new THREE.MeshBasicMaterial({ map: mkTex(k), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: true });
     }
-    this.sizes = { glass: 0.34, concrete: 0.3, metal: 0.18, ground: 0.26 };
+    this.sizes = { glass: 0.2, concrete: 0.3, metal: 0.1, ground: 0.26 }; // flat marks: on curved bodywork a big one would stand off the surface
     this.pool = [];
     for (let i = 0; i < POOL; i++) {
       const m = new THREE.Mesh(this.geo, this.mats.concrete);
@@ -65,11 +66,14 @@ export class BulletHoles {
     this._q = new THREE.Quaternion();
     this._v = new THREE.Vector3();
     this._acc = 0;
+    this.wait = [];
   }
 
   // point/normal in world space; parent = a car mesh to ride along with (or null)
   add(point, normal, kind, parent = null) {
     if (!point || !normal) return;
+    const veh = parent ? vehicleOf(parent) : null, carMesh = parent;
+    if (veh) parent = veh.body; // rides on the sprung body, not on the player's car group (which outlives the car)
     const m = this.pool[this.next];
     this.next = (this.next + 1) % POOL;
     if (m.parent !== this.scene) { m.parent?.remove(m); this.scene.add(m); }
@@ -80,7 +84,7 @@ export class BulletHoles {
     this._q.multiply(roll);
     const s = (this.sizes[kind] || 0.25) * (0.8 + Math.random() * 0.5);
     m.scale.set(s, s, 1);
-    const wp = new THREE.Vector3().copy(point).addScaledVector(n, 0.015);
+    const wp = new THREE.Vector3().copy(point).addScaledVector(n, parent ? 0.006 : 0.012);
     if (parent) {
       parent.updateWorldMatrix(true, false);
       parent.add(m);
@@ -92,8 +96,20 @@ export class BulletHoles {
       m.position.copy(wp);
       m.quaternion.copy(this._q);
     }
-    m.userData.age = 0; m.userData.car = parent;
+    m.userData.age = 0; m.userData.car = carMesh; m.userData.veh = veh; m.userData.hp = veh ? veh.repairs : undefined; m.userData.glass = kind === 'glass';
     m.visible = true;
+  }
+
+  /** A shot at a wall or an object: its collision box is only roughly its shape, so the mark waits for the real surface. */
+  addWall(point, dir, normal, kind) {
+    if (this.wait.length < 24 && (dir || normal)) this.wait.push({ p: point.clone(), d: new THREE.Vector3().copy(dir || normal).multiplyScalar(dir ? 1 : -1), kind });
+  }
+
+  _flush() {
+    for (let k = 0; k < 2 && this.wait.length; k++) {
+      const w = this.wait.shift(), hit = this.world?.traceVisible(w.p, w.d, 0.7, 1.6);
+      if (hit) this.add(hit.point, hit.normal, w.kind);
+    }
   }
 
   hideGlassOn(car) {
@@ -101,6 +117,11 @@ export class BulletHoles {
   }
 
   update(dt, playerPos) {
+    if (this.wait.length) this._flush();
+    for (const m of this.pool) { // another car took the place of this one, it was repaired, burnt out, or its windows fell out
+      const u = m.userData, v = u.veh; if (!m.visible || !v) continue;
+      if (vehicleOf(u.car) !== v || (u.glass && v.glassGone) || (u.hp !== undefined && v.repairs !== u.hp)) m.visible = false;
+    }
     this._acc += dt;
     if (this._acc < 0.5) return;
     const step = this._acc; this._acc = 0;

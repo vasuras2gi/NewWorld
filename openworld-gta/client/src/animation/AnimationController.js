@@ -23,13 +23,25 @@ function hermite(v0, v1, v2, v3, t0, t1, t2, t3, u) {
 }
 
 // ankle: keep the planted foot flat, toes up at heel strike, heel lifting at push-off
-function ankleTarget(pelvisPitch, upright, hip, knee) {
+function ankleTarget(pelvisPitch, upright, hip, knee, still) {
   if (!upright) return -0.28; // airborne / lying: relaxed, slightly pointed
   const h = pelvisPitch + hip;
   const shin = h + knee; // world pitch of the shin (+ = foot ahead of knee)
   const flat = -shin;
-  const t = shin > 0 ? flat * 0.72 : h < -0.05 ? flat * 0.64 : flat;
-  return clamp(t, -0.75, 0.42);
+  const t = still ? flat : shin > 0 ? flat * 0.72 : h < -0.05 ? flat * 0.64 : flat;
+  return clamp(t, -0.75, still ? 0.7 : 0.42);
+}
+const _fa = new THREE.Quaternion(), _fb = new THREE.Quaternion(), _fe = new THREE.Euler(0, 0, 0, "YXZ");
+/** Turns the ankle by `a`, and takes out the sideways tilt a splayed leg would give the sole. */
+function setAnkle(r, leg, knee, ankle, a, upright) {
+  ankle.rotation.set(a, 0, 0);
+  if (!upright) return;
+  _fa.copy(r.pelvis.quaternion).multiply(leg.quaternion).multiply(knee.quaternion);
+  _fb.copy(_fa).multiply(ankle.quaternion);
+  _fe.setFromQuaternion(_fb, "YXZ");
+  if (Math.abs(_fe.z) > 0.6) return;
+  _fe.z = 0;
+  ankle.quaternion.copy(_fa.invert()).multiply(_fb.setFromEuler(_fe));
 }
 
 const GAIT = { walk: 1, jog: 1, run: 1 };
@@ -374,10 +386,13 @@ export class AnimationController {
       const pp = r.pelvis.rotation.x;
       const upright = Math.abs(pp) < 0.9 && r.pelvis.position.y > 0.42;
       const ka = instant ? 1 : 1 - Math.exp(-30 * delta);
-      const tl = ankleTarget(pp, upright, r.leftLeg.rotation.x, r.lKnee.rotation.x);
-      const tr = ankleTarget(pp, upright, r.rightLeg.rotation.x, r.rKnee.rotation.x);
-      r.lAnkle.rotation.x += (tl - r.lAnkle.rotation.x) * ka;
-      r.rAnkle.rotation.x += (tr - r.rAnkle.rotation.x) * ka;
+      const still = this.groundSpeed < 0.35;
+      const tl = ankleTarget(pp, upright, r.leftLeg.rotation.x, r.lKnee.rotation.x, still);
+      const tr = ankleTarget(pp, upright, r.rightLeg.rotation.x, r.rKnee.rotation.x, still);
+      this._al = (this._al ?? tl) + (tl - (this._al ?? tl)) * ka;
+      this._ar = (this._ar ?? tr) + (tr - (this._ar ?? tr)) * ka;
+      setAnkle(r, r.leftLeg, r.lKnee, r.lAnkle, this._al, upright);
+      setAnkle(r, r.rightLeg, r.rKnee, r.rAnkle, this._ar, upright);
     }
   }
 

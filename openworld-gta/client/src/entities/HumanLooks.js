@@ -85,7 +85,7 @@ export function pickLook(o, info) {
         if (R() < 0.55) { mods.push("x_cap"); tints.acc = shirt; hat = true; } beard = 0.6;
         break;
       case "player": case "adventurer":
-        wear("top", "top_puffer_m0", clothColor(o.jacket ?? 0x3d4438, 0.8)); wear("bottom", "bot_jeans_m0", BLUES[1]); shoe("shoe_boot", "toigo_ankle_boots_male", [0.060, 0.038, 0.024]);
+        wear("top", "top_puffer_m0", clothColor(o.jacket ?? 0x3d4438, 0.8)); wear("bottom", "bot_jeans_m0", BLUES[1]); shoe("shoe_sneaker", "shoes05");
         break;
       case "kurta":
         wear("top", "top_kurta_m0", pick([shirt, clothColor(WHITE), [0.55, 0.47, 0.34], [0.30, 0.36, 0.42]])); cloth.top = "shirt_plain"; wear("bottom", "bot_suitpants_m0", R() < 0.7 ? clothColor(WHITE) : pants); shoe("shoe_brogue", "shoes01");

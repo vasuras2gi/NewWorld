@@ -1,3 +1,4 @@
+import { GroundMap } from './GroundMap';
 import { DestructionSystem } from "./DestructionSystem";
 import { SmashProps } from "./SmashProps";
 import * as THREE from "three";
@@ -67,6 +68,7 @@ export class ChunkManager {
     this.props = new PropBatch(scene);
     this.smash = new SmashProps(this.props);
     this.roadNetwork = new RoadNetwork(scene, this.smash);
+    this.ground = this.roadNetwork.ground = new GroundMap(this.chunkSize);
     this.destruction = new DestructionSystem(scene, this);
     this.smash.destruction = this.destruction;
     this.parkingSpots = new Map(); // chunk key -> [{id,x,y,z,yaw,h,collider}]
@@ -470,6 +472,7 @@ export class ChunkManager {
           this.trees.remove(chunkKey); this.props.remove(chunkKey);
           this.parkingSpots.delete(chunkKey);
           this.activeChunks.delete(chunkKey);
+          this.ground.remove(...chunkKey.split(',').map(Number));
           this.chunkColliders.delete(chunkKey);
           this.chunkLamps.delete(chunkKey);
           this.chunkMeta.delete(chunkKey);
@@ -496,6 +499,7 @@ export class ChunkManager {
       this.queuedKeys.delete(next.key);
       if (!this.activeChunks.has(next.key)) {
         this.loadChunk(next.cx, next.cz, next.key, cx, cz);
+        this.ground.add(next.cx, next.cz, this.activeChunks.get(next.key));
         this._freezeStatic(this.activeChunks.get(next.key));
         built++;
         if (performance.now() - t0 > maxMs) break;
@@ -2278,6 +2282,72 @@ export class ChunkManager {
     return rt > top ? rt : top;
   }
 
+  /** Nearest free place around a point that is wedged between boxes (null if there is none within 7 m). */
+  freeNear(x, z, r, refY) {
+    for (let d = 0.8; d <= 7; d += 0.8) for (let k = 0; k < 12; k++) {
+      const a = k * 0.5236 + d, q = x + Math.cos(a) * d, w = z + Math.sin(a) * d;
+      if (!this.resolveCollision(q, w, r, refY).hit) return { x: q, z: w };
+    }
+    return null;
+  }
+
+  /** First visible triangle of the static world on the piece of a ray from `back` metres before p to `ahead` metres behind it. */
+  traceVisible(p, d, back, ahead) {
+    const A = this._trA || (this._trA = new THREE.Vector3()), B = this._trB || (this._trB = new THREE.Vector3()), inv = this._trM || (this._trM = new THREE.Matrix4());
+    const cs = this.chunkSize, seen = new Set(), len = back + ahead;
+    const bm = this._trN || (this._trN = new THREE.Matrix4()), im = this._trI || (this._trI = new THREE.Matrix4());
+    let best = 1, n = null;
+    const scan = (o, M) => {
+      const g = o.geometry, P = g.attributes.position.array, I = g.index ? g.index.array : null, st = g.attributes.position.itemSize;
+      inv.copy(M).invert();
+      A.copy(p).addScaledVector(d, -back).applyMatrix4(inv); B.copy(p).addScaledVector(d, ahead).applyMatrix4(inv);
+      const x0 = Math.min(A.x, B.x), x1 = Math.max(A.x, B.x), y0 = Math.min(A.y, B.y), y1 = Math.max(A.y, B.y), z0 = Math.min(A.z, B.z), z1 = Math.max(A.z, B.z);
+      const bs = g.boundingSphere;
+      if (!bs || (A.distanceTo(bs.center) < bs.radius + len)) {
+        const dx = B.x - A.x, dy = B.y - A.y, dz = B.z - A.z, cnt = I ? I.length : P.length / st, dr = g.drawRange, i0 = dr.start, i1 = Math.min(cnt, dr.start + dr.count);
+        for (let i = i0; i + 2 < i1; i += 3) {
+          const a = (I ? I[i] : i) * st, b = (I ? I[i + 1] : i + 1) * st, c = (I ? I[i + 2] : i + 2) * st;
+          const ax = P[a], bx = P[b], cx = P[c];
+          if ((ax < x0 && bx < x0 && cx < x0) || (ax > x1 && bx > x1 && cx > x1)) continue;
+          const az = P[a + 2], bz = P[b + 2], cz = P[c + 2];
+          if ((az < z0 && bz < z0 && cz < z0) || (az > z1 && bz > z1 && cz > z1)) continue;
+          const ay = P[a + 1], by = P[b + 1], cy = P[c + 1];
+          if ((ay < y0 && by < y0 && cy < y0) || (ay > y1 && by > y1 && cy > y1)) continue;
+          const e1x = bx - ax, e1y = by - ay, e1z = bz - az, e2x = cx - ax, e2y = cy - ay, e2z = cz - az;
+          const hx = dy * e2z - dz * e2y, hy = dz * e2x - dx * e2z, hz = dx * e2y - dy * e2x, det = e1x * hx + e1y * hy + e1z * hz;
+          if (Math.abs(det) < 1e-9) continue;
+          const f = 1 / det, sx = A.x - ax, sy = A.y - ay, sz = A.z - az, u = f * (sx * hx + sy * hy + sz * hz);
+          if (u < 0 || u > 1) continue;
+          const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x, v = f * (dx * qx + dy * qy + dz * qz);
+          if (v < 0 || u + v > 1) continue;
+          const t = f * (e2x * qx + e2y * qy + e2z * qz);
+          if (t < 0 || t >= best) continue;
+          best = t; bm.copy(M); (n || (n = new THREE.Vector3())).set(e1y * e2z - e1z * e2y, e1z * e2x - e1x * e2z, e1x * e2y - e1y * e2x);
+        }
+      }
+    };
+    const visit = (o) => {
+      if (!o.visible) return;
+      if (o.isMesh && !o.isBatchedMesh && !o.userData.isGround && o.geometry.attributes.position && !o.geometry.attributes.position.isInterleavedBufferAttribute) {
+        if (!o.isInstancedMesh) scan(o, o.matrixWorld);
+        else if (o.count <= 80 && o.geometry.attributes.position.count < 400) // plain house blocks
+          for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, im); scan(o, im.premultiply(o.matrixWorld)); }
+      }
+      for (let i = 0; i < o.children.length; i++) visit(o.children[i]);
+    };
+    for (const s of [-1, 1]) for (const r of [-1, 1]) { // the chunk it is in, and a neighbour whose house reaches over the border
+      const k = `${Math.floor((p.x + s * 5) / cs)},${Math.floor((p.z + r * 5) / cs)}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const g = this.activeChunks.get(k);
+      if (g) visit(g.group || g);
+    }
+    if (!n) return null;
+    n.applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(bm)).normalize();
+    if (n.dot(d) > 0) n.negate();
+    return { point: new THREE.Vector3().copy(p).addScaledVector(d, best * len - back), normal: n };
+  }
+
   resolveCollision(x, z, radius = 1.55, refY = 0) {
     let newX = x;
     let newZ = z;
@@ -2304,6 +2374,11 @@ export class ChunkManager {
 
           if (distSq < r2) {
             hit = true;
+            if (distSq < 1e-9) { // already inside the box: out through the nearest side
+              const l = newX - b.minX, r = b.maxX - newX, n = newZ - b.minZ, f = b.maxZ - newZ, m = Math.min(l, r, n, f);
+              if (m === l) newX = b.minX - radius; else if (m === r) newX = b.maxX + radius; else if (m === n) newZ = b.minZ - radius; else newZ = b.maxZ + radius;
+              continue;
+            }
             const dist = Math.sqrt(distSq) || 0.001;
             const overlap = radius - dist;
             newX += (distX / dist) * overlap;
@@ -2322,6 +2397,11 @@ export class ChunkManager {
         const dsq = ddx * ddx + ddz * ddz;
         if (dsq < r2) {
           hit = true;
+          if (dsq < 1e-9) {
+            const l = newX - b.minX, r = b.maxX - newX, n = newZ - b.minZ, f = b.maxZ - newZ, m = Math.min(l, r, n, f);
+            if (m === l) newX = b.minX - radius; else if (m === r) newX = b.maxX + radius; else if (m === n) newZ = b.minZ - radius; else newZ = b.maxZ + radius;
+            continue;
+          }
           const dd = Math.sqrt(dsq) || 0.001;
           newX += (ddx / dd) * (radius - dd);
           newZ += (ddz / dd) * (radius - dd);
