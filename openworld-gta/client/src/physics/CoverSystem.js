@@ -209,77 +209,56 @@ export class CoverSystem {
     return null;
   }
 
-  // Finds nearest wall or car within 2.3m so Player can snap to Cover (Q key)
-  static findNearestCover(playerPos, chunkManager, carMeshes = []) {
-    let best = null;
-    let bestDist = 2.3;
-
-    // 1. Check nearby Buildings (High Cover)
+  // Nearest side of a wall, low wall, pillar or car within `reach`, as a cover point 0.52 m off the face:
+  // { x, z, nx, nz (wall -> open side), type 'high' | 'low', h (top above the feet), eL, eR (wall left towards -t / +t, t = (-nz, nx)) }
+  static findNearestCover(pos, chunkManager, carMeshes = [], reach = 2.6) {
+    const y = pos.y;
+    let best = null, bestDist = reach;
+    // one box in its own frame: half sizes hx, hz, the asker at (lx, lz)
+    const face = (lx, lz, hx, hz) => {
+      const ox = Math.abs(lx) - hx, oz = Math.abs(lz) - hz;
+      if (ox <= 0 && oz <= 0) return null;
+      const d = Math.hypot(Math.max(0, ox), Math.max(0, oz));
+      if (d >= bestDist) return null;
+      // past a corner the side he is further out from counts, so the normal never points diagonally
+      const onX = ox > oz, half = onX ? hz : hx;
+      if (half < 0.17) return null;
+      const s = Math.sign(onX ? lx : lz) || 1, room = Math.max(0, half - 0.2), a = Math.max(-room, Math.min(room, onX ? lz : lx));
+      return { d, nx: onX ? s : 0, nz: onX ? 0 : s, x: onX ? s * (hx + 0.52) : a, z: onX ? a : s * (hz + 0.52), a, half, onX, s };
+    };
+    const ends = (f) => { // t = (-nz, nx): along +z for a +x face, along -x for a +z face
+      const k = f.onX ? f.s : -f.s, plus = f.half - f.a * k;
+      return { eR: plus, eL: 2 * f.half - plus };
+    };
     if (chunkManager) {
       const colliders = chunkManager.getActiveColliders();
       for (const boxes of colliders.values()) {
         for (let i = 0; i < boxes.length; i++) {
           const b = boxes[i];
-          const cx = Math.max(b.minX, Math.min(playerPos.x, b.maxX));
-          const cz = Math.max(b.minZ, Math.min(playerPos.z, b.maxZ));
-          const dx = playerPos.x - cx;
-          const dz = playerPos.z - cz;
-          const dist = Math.hypot(dx, dz);
-
-          if (dist > 0.01 && dist < bestDist) {
-            bestDist = dist;
-            const nx = dx / dist;
-            const nz = dz / dist;
-            best = {
-              x: cx + nx * 0.52,
-              z: cz + nz * 0.52,
-              nx,
-              nz,
-              type: 'high',
-            };
-          }
+          const mx = (b.minX + b.maxX) / 2, mz = (b.minZ + b.maxZ) / 2, hx = (b.maxX - b.minX) / 2, hz = (b.maxZ - b.minZ) / 2;
+          if (Math.abs(pos.x - mx) > hx + bestDist || Math.abs(pos.z - mz) > hz + bestDist) continue;
+          const top = b.maxY !== undefined ? b.maxY : b.top !== undefined ? b.top : 52, h = y === undefined ? 9 : top - y;
+          if (h < 0.78 || (y !== undefined && b.minY !== undefined && b.minY - y > 0.6)) continue;
+          const f = face(pos.x - mx, pos.z - mz, hx, hz);
+          if (!f) continue;
+          bestDist = f.d;
+          best = { x: mx + f.x, z: mz + f.z, nx: f.nx, nz: f.nz, type: h < 1.56 ? 'low' : 'high', h, ...ends(f) };
         }
       }
     }
-
-    // 2. Check nearby Cars (Low Cover - auto crouch behind car!)
     for (let i = 0; i < carMeshes.length; i++) {
       const car = carMeshes[i];
-      if (!car || !car.visible) continue;
-
-      const rot = car.rotation.y;
-      const cos = Math.cos(rot);
-      const sin = Math.sin(rot);
-      const dx = playerPos.x - car.position.x;
-      const dz = playerPos.z - car.position.z;
-
-      // Local space relative to car
-      const lx = dx * cos - dz * sin;
-      const lz = dx * sin + dz * cos;
-
-      const cx = Math.max(-1.15, Math.min(lx, 1.15));
-      const cz = Math.max(-2.3, Math.min(lz, 2.3));
-      const dlx = lx - cx;
-      const dlz = lz - cz;
-      const dist = Math.hypot(dlx, dlz);
-
-      if (dist > 0.01 && dist < bestDist) {
-        bestDist = dist;
-        const lnx = dlx / dist;
-        const lnz = dlz / dist;
-        const snapLx = cx + lnx * 0.55;
-        const snapLz = cz + lnz * 0.55;
-
-        // Rotate snap point & normal back to world space (+rot)
-        const wx = car.position.x + snapLx * cos + snapLz * sin;
-        const wz = car.position.z - snapLx * sin + snapLz * cos;
-        const wnx = lnx * cos + lnz * sin;
-        const wnz = -lnx * sin + lnz * cos;
-
-        best = { x: wx, z: wz, nx: wnx, nz: wnz, type: 'low' };
-      }
+      if (!car || !car.visible || (y !== undefined && Math.abs(car.position.y - y) > 1.6)) continue;
+      const cos = Math.cos(car.rotation.y), sin = Math.sin(car.rotation.y);
+      const dx = pos.x - car.position.x, dz = pos.z - car.position.z;
+      const f = face(dx * cos - dz * sin, dx * sin + dz * cos, 1.08, 2.3);
+      if (!f) continue;
+      bestDist = f.d;
+      best = {
+        x: car.position.x + f.x * cos + f.z * sin, z: car.position.z - f.x * sin + f.z * cos,
+        nx: f.nx * cos + f.nz * sin, nz: -f.nx * sin + f.nz * cos, type: 'low', h: 1.36, ...ends(f),
+      };
     }
-
     return best;
   }
 }

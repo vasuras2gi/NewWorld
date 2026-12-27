@@ -28,7 +28,33 @@ export const STYLE_GUARDS = {
     leftLeg: [0.52, 0, -0.06], lKnee: [-0.5, 0, 0], rightLeg: [-0.42, 0, 0.1], rKnee: [-0.18, 0, 0],
     leftArm: [1.05, 0.15, -0.1], lElbow: [1.05, 0, 0], rightArm: [0.55, -0.2, 0.2], rElbow: [2.0, 0, 0],
   },
+  taekwondo: {
+    pelvisX: 0, pelvisY: 0.78, pelvisZ: 0, pelvis: [0, -0.85, 0], spine: [-0.02, -0.1, 0], head: [0.02, 0.88, 0],
+    leftLeg: [0.3, 0, -0.06], lKnee: [-0.4, 0, 0], rightLeg: [-0.3, 0, 0.1], rKnee: [-0.3, 0, 0],
+    leftArm: [0.55, 0.2, -0.22], lElbow: [0.85, 0, 0], rightArm: [0.95, -0.36, 0.1], rElbow: [1.75, 0, 0],
+  },
+  capoeira: {
+    pelvisX: 0, pelvisY: 0.7, pelvisZ: 0, pelvis: [0, 0, 0], spine: [-0.2, 0, 0], head: [0.2, 0, 0],
+    leftLeg: [0.45, 0, -0.2], lKnee: [-0.8, 0, 0], rightLeg: [0.45, 0, 0.2], rKnee: [-0.8, 0, 0],
+    leftArm: [0.35, 0.15, -0.12], lElbow: [0.9, 0, 0], rightArm: [0.35, -0.15, 0.12], rElbow: [0.9, 0, 0],
+  },
+  kravmaga: {
+    pelvisX: 0, pelvisY: 0.785, pelvisZ: 0, pelvis: [0, -0.3, 0], spine: [-0.12, -0.06, 0], head: [0.06, 0.32, 0],
+    leftLeg: [0.35, 0, -0.08], lKnee: [-0.4, 0, 0], rightLeg: [-0.15, 0, 0.1], rKnee: [-0.4, 0, 0],
+    leftArm: [1.1, 0.2, -0.08], lElbow: [1.4, 0, 0], rightArm: [1.02, -0.2, 0.08], rElbow: [1.6, 0, 0],
+  },
 };
+
+// hip and knee angles that set a foot down at (x, z) under a pelvis at height y, turned by yaw (side -1 left, 1 right)
+export function plant(side, y, yaw, x, z, px, pz, lift) {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const wx = x - px - side * 0.082 * c, wz = z - pz + side * 0.082 * s, dy = 0.075 + lift - (y - 0.04);
+  const dx = wx * c - wz * s, dz = wx * s + wz * c;
+  const len = Math.min(0.72, Math.hypot(dx, dy, dz)), a1 = 0.39, a2 = 0.335;
+  const al = Math.acos(Math.min(1, (a1 * a1 + len * len - a2 * a2) / (2 * a1 * len))), be = Math.acos(Math.max(-1, (a1 * a1 + a2 * a2 - len * len) / (2 * a1 * a2)));
+  const hip = [Math.atan2(-dz, -dy) + al, 0, Math.asin(Math.max(-1, Math.min(1, dx / len)))], knee = [be - Math.PI, 0, 0];
+  return side < 0 ? { leftLeg: hip, lKnee: knee } : { rightLeg: hip, rKnee: knee };
+}
 
 export function buildStyleClips(C) {
   const SNAP = C.fastOut.pts, WIND = C.fastIn.pts, OVER = C.overshoot.pts, SMOOTH = C.smooth.pts;
@@ -78,6 +104,44 @@ export function buildStyleClips(C) {
       [0.5, { pelvisY: 0.738 }],
       [0.75, { pelvisY: 0.775, leftLeg: [0.46, 0, -0.06], lKnee: [-0.4, 0, 0], rKnee: [-0.12, 0, 0], leftArm: [1.1, 0.15, -0.1] }],
     ]);
+  }
+
+  // ---------------------------------------------------------------- stances built from the feet up
+  {
+    const G = STYLE_GUARDS.taekwondo, yaw = G.pelvis[1];
+    const f = (y, lift, o) => ({ pelvisY: y, ...plant(-1, y, yaw, -0.03, -0.25, 0, 0, lift), ...plant(1, y, yaw, 0.05, 0.25, 0, 0, lift), ...o });
+    loop("idle_taekwondo", "Taekwondo Stance (bounce)", G, 0.86, [
+      [0, f(0.775, 0)],
+      [0.25, f(0.812, 0.012, { leftArm: [0.62, 0.2, -0.2], lElbow: [0.95, 0, 0] })],
+      [0.5, f(0.83, 0.03)],
+      [0.75, f(0.805, 0.008, { rightArm: [1.0, -0.36, 0.1], rElbow: [1.66, 0, 0] })],
+    ]);
+  }
+  {
+    const G = STYLE_GUARDS.kravmaga, yaw = G.pelvis[1];
+    const f = (y, px, o) => ({ pelvisY: y, pelvisX: px, ...plant(-1, y, yaw, -0.13, -0.2, px, 0, 0), ...plant(1, y, yaw, 0.14, 0.2, px, 0, 0), ...o });
+    loop("idle_krav", "Krav Maga Ready (open hands)", G, 2.4, [
+      [0, f(0.785, 0)],
+      [0.25, f(0.776, -0.015, { leftArm: [1.14, 0.2, -0.08], lElbow: [1.3, 0, 0], head: [0.05, 0.36, 0] })],
+      [0.5, f(0.782, 0)],
+      [0.75, f(0.775, 0.015, { rightArm: [1.06, -0.2, 0.08], rElbow: [1.5, 0, 0], head: [0.05, 0.24, 0] })],
+    ]);
+  }
+  {
+    // ginga: one foot stays planted while the other swings back behind the body, the arm on that side guards the face
+    const G = STYLE_GUARDS.capoeira, W = 0.24;
+    const back = (s) => (u) => {
+      // s = side of the leg that goes back, u = 0 parallel .. 1 fully back
+      const px = -s * 0.13 * u, y = 0.7 - 0.075 * u, yaw = s * 0.42 * u, lift = 0.05 * Math.sin(Math.PI * Math.min(1, u * 1.02));
+      const arm = [0.35 + 1.15 * u, -s * (0.15 + 0.5 * u), s * 0.12], off = [0.35 - 0.75 * u, 0, -s * (0.2 + 0.35 * u)];
+      const A = s > 0 ? { rightArm: arm, rElbow: [0.9 + 0.75 * u, 0, 0], leftArm: off, lElbow: [0.9 - 0.35 * u, 0, 0] } : { leftArm: arm, lElbow: [0.9 + 0.75 * u, 0, 0], rightArm: off, rElbow: [0.9 - 0.35 * u, 0, 0] };
+      return {
+        pelvisX: px, pelvisY: y, pelvis: [-0.1 * u, yaw, 0], spine: [-0.2 - 0.12 * u, yaw * 0.35, s * 0.1 * u], head: [0.2 + 0.1 * u, -yaw * 1.2, -s * 0.06 * u],
+        ...plant(-s, y, yaw, -s * W, 0, px, 0, 0), ...plant(s, y, yaw, s * (W - 0.2 * u), 0.44 * u, px, 0, lift), ...A,
+      };
+    };
+    const R = back(1), Lf = back(-1);
+    loop("ginga", "Capoeira Ginga", G, 1.75, [[0, R(0)], [0.09, R(0.4)], [0.18, R(0.88)], [0.26, R(1)], [0.36, R(0.6)], [0.44, R(0.15)], [0.5, Lf(0)], [0.59, Lf(0.4)], [0.68, Lf(0.88)], [0.76, Lf(1)], [0.86, Lf(0.6)], [0.94, Lf(0.15)]]);
   }
 
   // ================================================================= KUNG FU

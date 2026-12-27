@@ -1,3 +1,4 @@
+import { plant } from "./StyleClips";
 // =====================================================================================
 //  LocomotionClips — 8-direction locomotion set + crouch / cover clips.
 //  Diagonals are built by sampling two authored clips at the same phase and blending the
@@ -89,20 +90,25 @@ export function buildLocomotionClips(C, GUARD, base) {
   };
 
   // ---- cover clips (character stands with the BACK to the wall; Player rotates the body) ----
-  // low cover: squat tight behind the wall, weapon held to the chest, head slightly down
-  const LOW = { pelvisY: 0.5, leftLeg: [0.95, 0, -0.1], lKnee: [-1.5, 0, 0], rightLeg: [0.62, 0, 0.1], rKnee: [-1.38, 0, 0] };
-  const lk = (t, y, sp, hd, shoulder) => ({ t, pose: { ...LOW, pelvisY: LOW.pelvisY + y, spine: [-0.4 + sp, 0.18, 0], head: [0.1, hd, 0], leftArm: [0.62, 0.1, -0.1 + shoulder], lElbow: [1.45, 0, 0], rightArm: [0.7, -0.2, 0.1], rElbow: [1.5, 0, 0] } });
-  clips.cover_low = {
-    id: "cover_low", name: "Cover Low (back to wall)", category: "locomotion", mask: "full", duration: 3.0, loop: true,
-    keys: [lk(0, 0, 0, 0.1, 0), lk(0.3, 0.02, 0.02, -0.25, 0.02), lk(0.6, 0, 0, 0.3, 0), lk(0.85, 0.02, 0.02, -0.1, 0.02), lk(1, 0, 0, 0.1, 0)],
-  };
-  // high cover: flat against the wall, gun up by the chin, head turned along the wall
-  const HI = { pelvisY: 0.8, leftLeg: [0.14, 0, -0.1], lKnee: [-0.22, 0, 0], rightLeg: [-0.05, 0, 0.1], rKnee: [-0.2, 0, 0] };
-  const hk = (t, y, sp, hd) => ({ t, pose: { ...HI, pelvisY: HI.pelvisY + y, spine: [-0.06 + sp, 0.2, 0], head: [-0.04, hd, 0], leftArm: [0.95, 0.15, -0.2], lElbow: [1.75, 0, 0], rightArm: [1.0, -0.3, 0.1], rElbow: [1.8, 0, 0] } });
-  clips.cover_high = {
-    id: "cover_high", name: "Cover High (flat on wall)", category: "locomotion", mask: "full", duration: 3.2, loop: true,
-    keys: [hk(0, 0, 0, 0.4), hk(0.3, 0.015, 0.01, 0.1), hk(0.6, 0, 0, 0.5), hk(0.85, 0.015, 0.01, 0.2), hk(1, 0, 0, 0.4)],
-  };
+  // legs are set from where the feet stand, so the soles stay flat on the floor through the breathing
+  const set = (y, l, r) => ({ pelvisY: y, ...plant(-1, y, 0, l[0], l[1], 0, 0, 0), ...plant(1, y, 0, r[0], r[1], 0, 0, r[2] || 0) });
+  const loopOf = (id, name, duration, keys) => { clips[id] = { id, name, category: "locomotion", mask: "full", duration, loop: true, keys: [...keys, { ...keys[0], t: 1 }] }; };
+  const GUNL = { leftArm: [0.62, 0.1, -0.1], lElbow: [1.45, 0, 0], rightArm: [0.7, -0.2, 0.1], rElbow: [1.5, 0, 0] };
+  const FREEL = { leftArm: [0.42, 0.05, -0.16], lElbow: [0.95, 0, 0], rightArm: [0.42, -0.05, 0.16], rElbow: [0.95, 0, 0] };
+  const GUNH = { leftArm: [0.95, 0.15, -0.2], lElbow: [1.75, 0, 0], rightArm: [1.0, -0.3, 0.1], rElbow: [1.8, 0, 0] };
+  const FREEH = { leftArm: [-0.06, 0, -0.2], lElbow: [0.3, 0, 0], rightArm: [-0.06, 0, 0.2], rElbow: [0.3, 0, 0] };
+  // low: deep squat, lead foot flat, rear heel up, chest over the thigh
+  const lk = (A) => (t, y, sp, hd) => ({ t, pose: { ...set(0.45 + y, [-0.13, -0.2], [0.14, 0.12, 0.07]), pelvis: [-0.12, 0, 0], spine: [-0.34 + sp, 0.06, 0], head: [0.34, hd, 0], ...A } });
+  // high: shoulders on the wall, feet a step in front of it, knees soft
+  const hk = (A) => (t, y, sp, hd) => ({ t, pose: { ...set(0.785 + y, [-0.13, -0.15], [0.12, -0.1]), pelvis: [0.05, 0, 0], spine: [0.03 + sp, 0.03, 0], head: [-0.05, hd, 0], ...A } });
+  for (const [id, name, A] of [["cover_low", "Cover Low (gun)", GUNL], ["cover_low_free", "Cover Low", FREEL]]) {
+    const K = lk(A);
+    loopOf(id, name, 3.4, [K(0, 0, 0, 0.05), K(0.3, 0.012, 0.02, -0.18), K(0.6, 0.002, 0, 0.16), K(0.85, 0.012, 0.02, -0.06)]);
+  }
+  for (const [id, name, A] of [["cover_high", "Cover High (gun)", GUNH], ["cover_high_free", "Cover High", FREEH]]) {
+    const K = hk(A);
+    loopOf(id, name, 3.6, [K(0, 0, 0, 0.1), K(0.3, 0.008, 0.012, -0.1), K(0.6, 0, 0, 0.14), K(0.85, 0.008, 0.012, 0)]);
+  }
   // cover shuffles: side steps with the gun kept tight, torso square to the wall
   const shuffle = (id, name, tmpl, dir) => {
     const keys = [];

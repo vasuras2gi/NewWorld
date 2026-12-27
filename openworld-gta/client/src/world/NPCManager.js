@@ -1355,6 +1355,16 @@ export class NPCManager {
       zoneTrauma: zTrauma,
     };
 
+    // bare-handed string: he staggers and keeps his feet until the guard breaks (or a finisher lands)
+    const hold = isMelee && !!goreOpts?.hold;
+    let drop = false;
+    if (hold) {
+      const now = this.clock || 0;
+      npc.poise = (now - (npc.poiseAt ?? -9) > 2.6 ? 0 : npc.poise || 0) + amount;
+      npc.poiseAt = now;
+      drop = !!goreOpts.launch || npc.poise > 92;
+      if (drop) npc.poise = 0;
+    }
     npc.hp -= amount;
     npc.rollTimer = 0;
     this.voice?.hurt(npc, amount, hitZone, isMelee);
@@ -1407,19 +1417,23 @@ export class NPCManager {
 
     const wasDowned = npc.state === "downed";
     if (!wasDowned) {
+      const y0 = npc.mesh.rotation.y;
       npc.mesh.rotation.y =
         Math.atan2(hitDir.x, hitDir.z) + (Math.random() - 0.5) * 0.38;
+      npc.anim.yawFrom(y0 - npc.mesh.rotation.y); // the blow turns him, he does not snap round
     }
 
     const slideSpeed = wasDowned
       ? Math.min(4.5, knockback * 0.3)
-      : Math.min(11, Math.max(4.5, knockback * 0.65));
+      : hold && !drop
+        ? Math.min(3.6, 1.2 + knockback * 0.13)
+        : Math.min(11, Math.max(4.5, knockback * 0.65));
     npc.vx = hitDir.x * slideSpeed;
     npc.vz = hitDir.z * slideSpeed;
 
     const bothLegsBroken = npc.lLegDisabled && npc.rLegDisabled;
     const isKnockoutHit =
-      hitZone === "head" && (amount >= 36 || knockback >= 13.5 || zTrauma >= 58);
+      hitZone === "head" && (hold ? drop && (zTrauma >= 70 || knockback >= 22) : amount >= 36 || knockback >= 13.5 || zTrauma >= 58);
 
     if (npc.hp <= 0) {
       npc.hpBar.group.visible = false;
@@ -1476,7 +1490,7 @@ export class NPCManager {
     } else if (
       npc.hp > 32 &&
       !wasDowned &&
-      (knockback >= 11.5 ||
+      (hold ? drop : knockback >= 11.5 ||
         limbSwept ||
         hitZone === "car" ||
         (isMelee && amount >= 34))
@@ -1496,7 +1510,7 @@ export class NPCManager {
             : "impact_stagger_left");
       npc.anim.playImpact(reactClip);
       npc.state = "stagger";
-      npc.staggerTimer = 0.34;
+      npc.staggerTimer = hold ? 0.52 : 0.34;
       npc.anim.setBase("idle", 1.0);
       if (
         !npc.legInjured &&
@@ -2849,56 +2863,49 @@ export class NPCManager {
             !n.anim.isActionPlaying()
           ) {
             const isFollowUp = n.comboQueue > 0;
-            n.comboQueue = isFollowUp
-              ? n.comboQueue - 1
-              : n.fightStyle
-                ? Math.random() < 0.75 ? 1 + (Math.random() < 0.5 ? 1 : 0) : 0 // 2-3 hit strings
-                : Math.random() < n.skill * 0.65
-                  ? 1
-                  : 0;
-            n.attackCooldown =
-              n.comboQueue > 0 ? 0.38 : 0.95 + Math.random() * 0.55;
-
+            const sty = n.fightStyle && !n.rArmDisabled && !n.lArmDisabled ? FIGHT_STYLES[n.fightStyle] : n.fightStyle ? null : !n.rArmDisabled && !n.lArmDisabled && n.isFighter ? FIGHT_STYLES.freestyle : null;
             let moveId;
-            const sty = n.fightStyle ? FIGHT_STYLES[n.fightStyle] : null;
-            if (sty && !n.rArmDisabled && !n.lArmDisabled) {
-              moveId = isFollowUp ? sty.light[Math.floor(Math.random() * sty.light.length)] : sty.npc[Math.floor(Math.random() * sty.npc.length)];
-              if (isFollowUp && n.comboQueue === 0 && Math.random() < 0.35) moveId = sty.heavy[Math.floor(Math.random() * sty.heavy.length)];
-            } else if (n.rArmDisabled) {
-              moveId = Math.random() > 0.5 ? "punch_jab" : "kick_front";
-            } else if (n.lArmDisabled) {
-              moveId = Math.random() > 0.5 ? "punch_cross" : "kick_front";
+            if (sty) {
+              // a trained fighter plays one of his strings through
+              if (!isFollowUp || !n.str || n.strI >= n.str.length) {
+                n.str = sty.npc[Math.floor(Math.random() * sty.npc.length)];
+                n.strI = 0;
+              }
+              moveId = n.str[n.strI++];
+              n.comboQueue = Math.random() < 0.55 + n.skill * 0.4 ? n.str.length - n.strI : 0;
             } else {
-              moveId = isFollowUp
-                ? Math.random() > 0.5
-                  ? "punch_cross"
-                  : "kick_front"
-                : ENEMY_MELEE_MOVES[
-                    Math.floor(Math.random() * ENEMY_MELEE_MOVES.length)
-                  ];
+              n.comboQueue = isFollowUp ? n.comboQueue - 1 : Math.random() < n.skill * 0.65 ? 1 : 0;
+              if (n.rArmDisabled) moveId = Math.random() > 0.5 ? "punch_jab" : "kick_front";
+              else if (n.lArmDisabled) moveId = Math.random() > 0.5 ? "punch_cross" : "kick_front";
+              else if (isFollowUp) moveId = Math.random() > 0.5 ? "punch_cross" : "kick_front";
+              else moveId = ENEMY_MELEE_MOVES[Math.floor(Math.random() * ENEMY_MELEE_MOVES.length)];
             }
+            n.attackCooldown =
+              n.comboQueue > 0 ? 0.16 : (sty ? 1.25 : 0.95) + Math.random() * 0.6;
+            n.anim.foe = this.playerRig || null;
 
             n.vx = (toPx / distToPlayer) * 3.2;
             n.vz = (toPz / distToPlayer) * 3.2;
 
             n.anim.playAction(moveId, {
-              onHit: () => {
+              onHit: (_c, blowN = 0) => {
                 const dNow = Math.hypot(
                   playerPos.x - n.mesh.position.x,
                   playerPos.z - n.mesh.position.z
                 );
                 const clip = animLibrary.getClip(moveId);
+                const many = (clip.hits?.length || 1) > 1, lastBlow = blowN >= (clip.hits?.length || 1) - 1;
                 const reach = Math.min(3.2, (clip.reach || 2.4) + 0.25);
                 if (dNow < reach && onPlayerHit) {
                   const dmg = sty
                     ? Math.max(6, Math.min(13, Math.round((clip.damage || 30) * 0.2)))
                     : moveId === "kick_front" || moveId === "kick_roundhouse" ? 13 : moveId === "punch_uppercut" || moveId === "knee_strike" || moveId === "knee_flying" || moveId === "palm_strike" ? 11 : moveId === "punch_overhand" || moveId === "kick_axe" ? 12 : 9;
                   const dl = dNow || 1;
-                  onPlayerHit(dmg, {
+                  onPlayerHit(many ? Math.max(2, Math.round(dmg * 0.4)) : dmg, {
                     dirX: (playerPos.x - n.mesh.position.x) / dl,
                     dirZ: (playerPos.z - n.mesh.position.z) / dl,
-                    knockdown: !!clip.knockdown,
-                    body: clip.hitZone === "torso",
+                    knockdown: !!clip.knockdown && lastBlow,
+                    body: (clip.hits?.[blowN] || clip).hitZone === "torso",
                   });
                 }
               },

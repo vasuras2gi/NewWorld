@@ -7,37 +7,38 @@
 //  A recorded clip takes the place of the hand-keyed one with the same id and keeps its damage,
 //  reach and hit data; until the file has arrived the keyed clips play.
 // =====================================================================================
+import { blowsOf } from "./MocapMoves";
+
 const CH = 34, K = 1 / 3400;
 export const mocap = { ready: false, clips: {} };
 
-const set3 = (d, a, i, j, u) => {
-  d[0] = (a[i] + (a[j] - a[i]) * u) * K;
-  d[1] = (a[i + 1] + (a[j + 1] - a[i + 1]) * u) * K;
-  d[2] = (a[i + 2] + (a[j + 2] - a[i + 2]) * u) * K;
-};
+// four-frame Catmull-Rom weights: speed carries through every recorded frame, no corner at 30-40 Hz
+let w0 = 0, w1 = 0, w2 = 0, w3 = 0, h = 0, i = 0, j = 0, l = 0;
+const ch = (a, n) => (a[h + n] * w0 + a[i + n] * w1 + a[j + n] * w2 + a[l + n] * w3) * K;
+const set3 = (d, a, n) => { d[0] = ch(a, n); d[1] = ch(a, n + 1); d[2] = ch(a, n + 2); };
+const set1 = (d, a, n) => { d[0] = ch(a, n); d[1] = 0; d[2] = 0; };
 
 /** Pose of a recorded clip at normalised time p. */
 export function sampleDense(m, p, o) {
-  const a = m.data;
-  let f, i, j;
+  const a = m.data, n = m.n;
+  let f, q, u;
   if (m.loop) {
-    f = (((p % 1) + 1) % 1) * m.n;
-    i = Math.floor(f) % m.n; j = (i + 1) % m.n;
+    f = (((p % 1) + 1) % 1) * n;
+    q = Math.floor(f); u = f - q; q %= n;
+    h = (q + n - 1) % n; i = q; j = (q + 1) % n; l = (q + 2) % n;
   } else {
-    f = Math.min(1, Math.max(0, p)) * (m.n - 1);
-    i = Math.min(m.n - 2, Math.floor(f)); j = i + 1;
+    f = Math.min(1, Math.max(0, p)) * (n - 1);
+    q = Math.min(n - 2, Math.floor(f)); u = f - q;
+    h = Math.max(0, q - 1); i = q; j = q + 1; l = Math.min(n - 1, q + 2);
   }
-  const u = m.loop ? f - Math.floor(f) : f - i;
-  i = m.off + i * CH; j = m.off + j * CH;
-  o.pelvisX = (a[i] + (a[j] - a[i]) * u) * K;
-  o.pelvisY = (a[i + 1] + (a[j + 1] - a[i + 1]) * u) * K;
-  o.pelvisZ = (a[i + 2] + (a[j + 2] - a[i + 2]) * u) * K;
-  set3(o.pelvis, a, i + 3, j + 3, u); set3(o.spine, a, i + 6, j + 6, u); set3(o.head, a, i + 9, j + 9, u);
-  set3(o.leftArm, a, i + 12, j + 12, u); set3(o.rightArm, a, i + 16, j + 16, u);
-  set3(o.leftLeg, a, i + 20, j + 20, u); set3(o.rightLeg, a, i + 24, j + 24, u);
-  set3(o.lAnkle, a, i + 28, j + 28, u); set3(o.rAnkle, a, i + 31, j + 31, u);
-  const h = (d, c) => { d[0] = (a[i + c] + (a[j + c] - a[i + c]) * u) * K; d[1] = 0; d[2] = 0; };
-  h(o.lElbow, 15); h(o.rElbow, 19); h(o.lKnee, 23); h(o.rKnee, 27);
+  const u2 = u * u, u3 = u2 * u;
+  w0 = -0.5 * u3 + u2 - 0.5 * u; w1 = 1.5 * u3 - 2.5 * u2 + 1; w2 = -1.5 * u3 + 2 * u2 + 0.5 * u; w3 = 0.5 * u3 - 0.5 * u2;
+  h = m.off + h * CH; i = m.off + i * CH; j = m.off + j * CH; l = m.off + l * CH;
+  o.pelvisX = ch(a, 0); o.pelvisY = ch(a, 1); o.pelvisZ = ch(a, 2);
+  set3(o.pelvis, a, 3); set3(o.spine, a, 6); set3(o.head, a, 9);
+  set3(o.leftArm, a, 12); set1(o.lElbow, a, 15); set3(o.rightArm, a, 16); set1(o.rElbow, a, 19);
+  set3(o.leftLeg, a, 20); set1(o.lKnee, a, 23); set3(o.rightLeg, a, 24); set1(o.rKnee, a, 27);
+  set3(o.lAnkle, a, 28); set3(o.rAnkle, a, 31);
   o.footW = 1;
   return o;
 }
@@ -55,7 +56,7 @@ export async function loadMocap(lib, edited = {}) {
       if (edited[id]) continue; // the player's own edit from the animation studio wins
       const old = lib.clips[id];
       const c = { category: "action", mask: "full", name: id, keys: lib.clips.idle.keys, ...old, id, duration: m.d, loop: !!m.l };
-      if (m.h) c.hitTime = m.h;
+      if (m.h) { c.hitTime = m.h; c.hits = blowsOf(c, m.hs || [m.h], m.lb); }
       if (m.s) c.stride = m.s; else delete c.stride;
       delete c.gait;
       c._spin = !!m.spin;

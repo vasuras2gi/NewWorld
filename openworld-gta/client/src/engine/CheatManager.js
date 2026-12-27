@@ -22,10 +22,13 @@ export const CHEAT_LIST = [
   { code: 'SUPERJUMP',  label: 'Super Jump',     desc: 'Toggle High Parkour Jump',               category: 'Combat' },
   { code: 'SUPERSPEED', label: 'Super Speed',    desc: 'Toggle Super Sprint',                    category: 'Combat' },
   { code: 'SUPERPUNCH', label: 'Super Punch',    desc: 'Toggle Mega Knockback Melee',            category: 'Combat' },
-  { code: 'KUNGFU',     label: 'Style: Kung Fu',  desc: 'Chain punches, tiger claw, crane kick, tornado kick', category: 'Fight Styles' },
-  { code: 'MUAYTHAI',   label: 'Style: Muay Thai',desc: 'Elbows, teep, shin round kick, clinch knee, spinning elbow', category: 'Fight Styles' },
-  { code: 'BOXING',     label: 'Style: Boxing',   desc: 'Jab, one-two, hooks, liver shot, uppercut, overhand', category: 'Fight Styles' },
-  { code: 'KARATE',     label: 'Style: Karate',   desc: 'Reverse punch, knife hand, head kick, spinning back kick', category: 'Fight Styles' },
+  { code: 'KUNGFU',     label: 'Style: Kung Fu',  desc: 'Chain punches, tiger claw, traps, crescent, crane and tornado kicks', category: 'Fight Styles' },
+  { code: 'MUAYTHAI',   label: 'Style: Muay Thai',desc: 'Elbows, teep, low and body kicks, clinch knees, spinning elbow', category: 'Fight Styles' },
+  { code: 'BOXING',     label: 'Style: Boxing',   desc: 'One-two, jab-cross-hook, body flurry, four-punch flurry, uppercut', category: 'Fight Styles' },
+  { code: 'KARATE',     label: 'Style: Karate',   desc: 'Kata strikes, reverse punch, knife hand, high kicks, spinning back kick', category: 'Fight Styles' },
+  { code: 'TAEKWONDO',  label: 'Style: Taekwondo', desc: 'Left-right kicks, axe kick, crescent, spinning and jumping kicks', category: 'Fight Styles' },
+  { code: 'CAPOEIRA',   label: 'Style: Capoeira',  desc: 'Ginga, cartwheel kicks, aerials, sweeps', category: 'Fight Styles' },
+  { code: 'KRAVMAGA',   label: 'Style: Krav Maga', desc: 'Palm strikes, elbows, knees, hammer fists, low kicks', category: 'Fight Styles' },
   { code: 'FREESTYLE',  label: 'Style: Freestyle',desc: 'Mixed street fighting (default)',          category: 'Fight Styles' },
   { code: 'STYLE',      label: 'Next Style',      desc: 'Cycle through the fighting styles',        category: 'Fight Styles' },
 
@@ -234,6 +237,9 @@ export class CheatManager {
       case 'MUAYTHAI':
       case 'BOXING':
       case 'KARATE':
+      case 'TAEKWONDO':
+      case 'CAPOEIRA':
+      case 'KRAVMAGA':
       case 'FREESTYLE':
       case 'STYLE': {
         let id = code.toLowerCase();
@@ -241,6 +247,7 @@ export class CheatManager {
         e.player.fightStyle = id;
         e.player.chainStep = 0;
         e.player.lastMove = '';
+        e.player.combo = null;
         try { localStorage.setItem('ow_fight_style', id); } catch { /* ignore */ }
         this.onToast(`FIGHT STYLE: ${FIGHT_STYLES[id].name.toUpperCase()} (bare hands)  ,  . '  = gestures`);
         e.player.cancelGesture?.(true);

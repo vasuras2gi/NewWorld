@@ -67,7 +67,7 @@ export class Parkour {
 
   // on a scripted path over an obstacle: wall push-out must leave him alone
   get crossing() {
-    return this.state === "vault" || this.state === "mantle";
+    return this.state === "vault" || this.state === "mantle" || this.p.cover?.outT > 0;
   }
 
   reset() {

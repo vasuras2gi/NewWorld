@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { BONE_LIST, BONE_MASKS, animLibrary, evalCubicBezier } from './AnimationClips';
 import { mocap, sampleDense } from './Mocap';
-import { LocoState, groundFeet } from './Locomotion';
+import { LocoState, setFeet } from './Locomotion';
+import { strikeContact } from './Reach';
 
 const TWO_PI = Math.PI * 2;
 const wrapAngle = (a) => {
@@ -11,6 +12,7 @@ const wrapAngle = (a) => {
 };
 
 const lerpAngle = (a, b, t) => a + wrapAngle(b - a) * t;
+const near = (a, b) => (Math.abs(b - a) > Math.PI ? a + TWO_PI * Math.round((b - a) / TWO_PI) : a);
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const ZERO3 = [0, 0, 0];
 
@@ -46,6 +48,7 @@ function setAnkle(r, leg, knee, ankle, a, upright) {
   ankle.quaternion.copy(_fa.invert()).multiply(_fb.setFromEuler(_fe));
 }
 
+const STAND = /^(idle|crouch$|cover_)/;
 const GAIT = { walk: 1, jog: 1, run: 1 };
 
 // everything that is walking, running, strafing or backing off goes through the recorded gait blend
@@ -60,6 +63,18 @@ export function createEmptyPose() {
   return p;
 }
 
+// a pose as one flat row of numbers: 3 for the hips' place, 3 per joint
+const NV = 3 + BONE_LIST.length * 3;
+function vecOf(p, v) {
+  v[0] = p.pelvisX; v[1] = p.pelvisY; v[2] = p.pelvisZ;
+  for (let b = 0, i = 3; b < BONE_LIST.length; b++, i += 3) { const r = p[BONE_LIST[b]]; v[i] = r[0]; v[i + 1] = r[1]; v[i + 2] = r[2]; }
+}
+function toPose(v, p) {
+  p.pelvisX = v[0]; p.pelvisY = v[1]; p.pelvisZ = v[2];
+  for (let b = 0, i = 3; b < BONE_LIST.length; b++, i += 3) { const r = p[BONE_LIST[b]]; r[0] = v[i]; r[1] = v[i + 1]; r[2] = v[i + 2]; }
+}
+const diffV = (i, a, b) => (i < 3 ? a - b : wrapAngle(a - b));
+
 export class AnimationController {
   constructor(rig) {
     this.rig = rig;
@@ -67,8 +82,7 @@ export class AnimationController {
 
     this.layers = {
       base: { clipId: 'idle', time: 0, speed: 1, weight: 1, playing: true },
-      prevBase: { clipId: null, time: 0, speed: 1, fade: 0, fadeDur: 0.15 },
-      action: { clipId: null, time: 0, speed: 1, weight: 0, fadeOut: 0.12, playing: false, hitFired: false, onHit: null },
+      action: { clipId: null, time: 0, speed: 1, weight: 0, fadeOut: 0.12, playing: false, hitN: 0, onHit: null },
       impact: { clipId: null, time: 0, speed: 1, weight: 0, fadeOut: 0.12, playing: false },
     };
 
@@ -93,34 +107,45 @@ export class AnimationController {
     this.lean = [0, 0];
     this.dip = 0; this.dipV = 0;
     this.feet = null;      // set to {} to put the feet on the real ground (near characters)
-    this.outPose = createEmptyPose();
-    this.offPose = createEmptyPose();
-    this.inertT = 1; this.inertDur = 0.16; this.inertAsk = 0;
+    this.iv = { cur: new Float32Array(NV), out: new Float32Array(NV), vel: new Float32Array(NV), x0: new Float32Array(NV), v0: new Float32Array(NV), first: new Float32Array(NV), t: 0, T: 0.2, on: false, pend: false };
+    this.inertAsk = 0;
     this.fresh = false;
+    this.foe = null;       // rig of the enemy the current strike is aimed at
   }
 
   /** next frame starts from the pose on screen and lets the difference die out (no crossfade, no pop) */
   blendFrom(dur = 0.16) { this.inertAsk = Math.max(this.inertAsk, dur); }
 
   _inertia(dt) {
-    const f = this.finalPose, o = this.outPose, d = this.offPose;
-    if (this.inertAsk && this.fresh) {
-      d.pelvisX = o.pelvisX - f.pelvisX; d.pelvisY = o.pelvisY - f.pelvisY; d.pelvisZ = o.pelvisZ - f.pelvisZ;
-      for (let i = 0; i < BONE_LIST.length; i++) {
-        const a = o[BONE_LIST[i]], b = f[BONE_LIST[i]], e = d[BONE_LIST[i]];
-        e[0] = wrapAngle(a[0] - b[0]); e[1] = wrapAngle(a[1] - b[1]); e[2] = wrapAngle(a[2] - b[2]);
+    const f = this.finalPose, n = this.iv, cur = n.cur, out = n.out, vel = n.vel;
+    vecOf(f, cur);
+    const fresh = this.fresh && dt > 1e-4;
+    if (this.inertAsk && fresh) {
+      // carry on exactly as the last frame was moving; the difference to the new motion is let go from there
+      for (let i = 0; i < NV; i++) n.x0[i] = diffV(i, out[i] + vel[i] * dt, cur[i]);
+      n.v0.set(vel); n.first.set(cur);
+      n.pend = true; n.t = 0; n.T = this.inertAsk; n.on = true;
+    } else if (n.on) {
+      if (n.pend) { // second frame: now the speed of the new motion is known too
+        n.pend = false;
+        const cap = Math.min(14, 1.75 / n.T);
+        for (let i = 0; i < NV; i++) {
+          const lim = i < 3 ? 1.6 : cap;
+          n.v0[i] = clamp(n.v0[i] - diffV(i, cur[i], n.first[i]) / Math.max(1e-3, dt), -lim, lim);
+        }
       }
-      this.inertT = 0; this.inertDur = this.inertAsk;
+      n.t += dt;
     }
     this.inertAsk = 0;
-    if (this.inertT < 1) {
-      this.inertT = Math.min(1, this.inertT + dt / this.inertDur);
-      const u = this.inertT, w = (1 - u) ** 3 * (1 + 3 * u + 6 * u * u);
-      f.pelvisX += d.pelvisX * w; f.pelvisY += d.pelvisY * w; f.pelvisZ += d.pelvisZ * w;
-      for (let i = 0; i < BONE_LIST.length; i++) { const a = f[BONE_LIST[i]], e = d[BONE_LIST[i]]; a[0] += e[0] * w; a[1] += e[1] * w; a[2] += e[2] * w; }
+    if (n.on) {
+      // minimum-jerk curves: gap and speed both leave and arrive without a corner
+      const u = Math.min(1, n.t / n.T), u3 = u * u * u, X = 1 - u3 * (10 - 15 * u + 6 * u * u), V = n.T * (u - u3 * (6 - 8 * u + 3 * u * u));
+      if (u >= 1) n.on = false;
+      else for (let i = 0; i < NV; i++) cur[i] += n.x0[i] * X + (n.pend ? 0 : n.v0[i] * V);
+      toPose(cur, f);
     }
-    o.pelvisX = f.pelvisX; o.pelvisY = f.pelvisY; o.pelvisZ = f.pelvisZ;
-    for (let i = 0; i < BONE_LIST.length; i++) { const a = o[BONE_LIST[i]], b = f[BONE_LIST[i]]; a[0] = b[0]; a[1] = b[1]; a[2] = b[2]; }
+    if (fresh) for (let i = 0; i < NV; i++) vel[i] = clamp(diffV(i, cur[i], out[i]) / dt, -25, 25); else vel.fill(0);
+    out.set(cur);
     this.fresh = true;
   }
 
@@ -218,7 +243,7 @@ export class AnimationController {
     }
     this.ragdollBlend = 1.0;
     this.ragdollBlendDur = Math.max(0.12, duration);
-    this.fresh = false; this.inertT = 1;
+    this.fresh = false; this.iv.on = false;
     // Snap rig immediately on transition frame so rootYaw change is 100% invisible!
     this.applyToRig(this.ragdollSnapPose, 0.016, true);
   }
@@ -227,18 +252,13 @@ export class AnimationController {
     clipId = this._gait(clipId);
     const base = this.layers.base;
     if (base.clipId !== clipId) {
-      const prev = this.layers.prevBase;
       const oldClip = base.clipId ? animLibrary.getClip(base.clipId) : null;
       const newClip = animLibrary.getClip(clipId);
-      prev.clipId = base.clipId;
-      prev.time = base.time;
-      prev.speed = this._rate || base.speed;
-      prev.fade = 1.0;
-      if (oldClip && (oldClip.dense || newClip.dense) && !oldClip.loco && !newClip.loco && !newClip.loop) { prev.clipId = null; this.blendFrom(0.16); }
-
       const gaitToGait = !!(oldClip && oldClip.loop && newClip.loop && oldClip.stride && newClip.stride);
-      const loco = oldClip && oldClip.category === "locomotion" && newClip.category === "locomotion";
-      prev.fadeDur = gaitToGait ? 0.3 : loco ? 0.26 : 0.16;
+      // one motion flows into the next: no crossfade, the old movement keeps its speed and dies out
+      const walks = !!oldClip && (!!oldClip.loco || !!newClip.loco);
+      this.blendFrom(!newClip.loop ? 0.2 : oldClip && oldClip.loco && !newClip.loco ? 0.5 : walks || gaitToGait ? 0.4 : 0.42);
+      if (newClip.loco && oldClip && !oldClip.loco && this.groundSpeed < 2.5) this._setOff = true;
 
       base.clipId = clipId;
       // keep the feet in step across walk/run/strafe (every gait starts on left heel strike);
@@ -262,7 +282,7 @@ export class AnimationController {
     a.speed = speed;
     a.weight = 1;
     a.playing = true;
-    a.hitFired = false;
+    a.hitN = 0;
     a.onHit = onHit;
     a.cancel = 0;
   }
@@ -443,7 +463,7 @@ export class AnimationController {
 
   // turning on the spot: small real steps instead of a statue on a turntable
   _turnSteps(baseClip, dt) {
-    const want = mocap.ready && !baseClip.loco && baseClip.loop && baseClip.dense && this.groundSpeed < 0.5 ? clamp((Math.abs(this.turnRate || 0) - 0.7) / 2.2, 0, 0.85) : 0;
+    const want = mocap.ready && !(this.feet && this.feet.W) && !baseClip.loco && baseClip.loop && baseClip.dense && this.groundSpeed < 0.5 ? clamp((Math.abs(this.turnRate || 0) - 0.7) / 2.2, 0, 0.85) : 0;
     this._ts = (this._ts || 0) + (want - (this._ts || 0)) * (1 - Math.exp(-(want > (this._ts || 0) ? 14 : 6) * dt));
     if (this._ts < 0.02) return;
     this._copyPose(this.loco.update(baseClip.id === 'crouch' ? 'crouch' : 'stand', 0.55 + this._ts * 0.5, this.turnRate > 0 ? -1.57 : 1.57, dt), this.prevPose);
@@ -465,10 +485,10 @@ export class AnimationController {
       const b = BONE_LIST[i];
       const joint = r[b];
       if (!joint) continue;
-      const rot = pose[b] || [0, 0, 0];
-      joint.rotation.x = THREE.MathUtils.lerp(joint.rotation.x, rot[0], k);
-      joint.rotation.y = THREE.MathUtils.lerp(joint.rotation.y, rot[1], k);
-      joint.rotation.z = THREE.MathUtils.lerp(joint.rotation.z, rot[2], k);
+      const rot = pose[b] || ZERO3, jr = joint.rotation;
+      // the short way round: a cartwheel or spin may be written a full turn away
+      const x0 = near(jr.x, rot[0]), y0 = near(jr.y, rot[1]), z0 = near(jr.z, rot[2]);
+      jr.set(x0 + (rot[0] - x0) * k, y0 + (rot[1] - y0) * k, z0 + (rot[2] - z0) * k);
     }
 
     // anatomical limits: knees and elbows are hinges and never bend backwards
@@ -531,26 +551,11 @@ export class AnimationController {
     if (baseClip.loop) base.time %= baseClip.duration;
     else base.time = Math.min(base.time, baseClip.duration);
 
+    if (this._setOff) { this._setOff = false; if (baseClip.loco) this.loco.stepOff(baseClip.loco, Math.max(0.8, this.groundSpeed), this.moveDir, this.iv.out); }
     if (baseClip.loco) this._copyPose(this.loco.update(baseClip.loco, this.groundSpeed, this.moveDir, dt), this.finalPose);
     else this.sampleClip(baseClip, base.time / Math.max(0.01, baseClip.duration), this.finalPose);
     this._turnSteps(baseClip, dt);
     if (baseClip.gait) this.scaleGait(this.finalPose, this._amp, baseClip);
-
-    const prev = this.layers.prevBase;
-    if (prev.clipId && prev.fade > 0.001) {
-      const prevClip = animLibrary.getClip(prev.clipId);
-      prev.time += dt * prev.speed;
-      if (prevClip.loop) prev.time %= prevClip.duration;
-      else prev.time = Math.min(prev.time, prevClip.duration);
-
-      if (prevClip.loco) this._copyPose(this.loco.update(prevClip.loco, Math.max(0.5, this.groundSpeed), this.moveDir, dt, !baseClip.loco), this.prevPose);
-      else this.sampleClip(prevClip, prev.time / Math.max(0.01, prevClip.duration), this.prevPose);
-      if (prevClip.gait) this.scaleGait(this.prevPose, this._amp, prevClip);
-      this.blendPose(this.finalPose, this.prevPose, 'full', prev.fade);
-
-      prev.fade = Math.max(0, prev.fade - dt / prev.fadeDur);
-      if (prev.fade <= 0) prev.clipId = null;
-    }
 
     const act = this.layers.action;
     if (act.playing && act.clipId) {
@@ -558,11 +563,8 @@ export class AnimationController {
       act.time += dt * act.speed;
       const norm = Math.min(1, act.time / Math.max(0.01, clip.duration));
 
-      const hitT = clip.hitTime ?? 0.42;
-      if (!act.hitFired && act.onHit && norm >= hitT) {
-        act.hitFired = true;
-        act.onHit(clip);
-      }
+      const hits = clip.hits, hitT = hits ? hits[act.hitN]?.t ?? 2 : act.hitN ? 2 : clip.hitTime ?? 0.42;
+      if (act.onHit && norm >= hitT) act.onHit(clip, act.hitN++); // a string reports every blow
 
       const remaining = clip.duration - act.time;
       // flips (pitch) and spinning strikes (yaw) end a full turn round: no fade, the root is unwound at the end
@@ -631,10 +633,12 @@ export class AnimationController {
       if (Math.abs(this.yawOff) < 0.01) this.yawOff = 0;
       fp.pelvis[1] += this.yawOff;
     }
-    if (this.feet && up && fp.footW > 0.4 && (this.feet.at || Math.abs(this.dip) > 0.004)) {
+    if (this.feet && this.feet.W && up) {
       if (Math.abs(this.dip) > 0.004) { fp.spine[0] -= this.dip * 0.9; fp.head[0] += this.dip * 0.7; }
-      groundFeet(fp, this.feet, this.feet.at || (() => 0), delta, Math.max(0, this.dip));
-    }
+      // standing: both soles stay where they are on the ground and follow with real steps
+      const stand = !act.playing && !imp.playing && this.groundSpeed < 0.7 && baseClip.loop && STAND.test(baseClip.id) && this.ragdollBlend <= 0.001;
+      setFeet(fp, this.feet, delta, Math.max(0, this.dip), stand);
+    } else if (this.feet) this.feet.idle = true;
 
     // Smooth Ease-Out Blend from Resting Physics Ragdoll Pose into Get-Up / Downed!
     if (this.ragdollBlend > 0.001) {
@@ -644,5 +648,7 @@ export class AnimationController {
     }
 
     this.applyToRig(this.finalPose, delta, false);
+    // the blow lands on the enemy, not beside him
+    if (act.playing && this.foe) strikeContact(this.rig, this.foe, animLibrary.getClip(act.clipId), act.time);
   }
 }

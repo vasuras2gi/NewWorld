@@ -323,6 +323,7 @@ export class GameEngine {
       this.ragdolls
     );
     this.npcs.voice = this.voice;
+    this.npcs.playerRig = this.player.rig; // their blows are aimed at him
     this.npcs.onEvent = (kind, payload) => {
       if (kind === "gang_war") this.showToast(`GANG WAR! ${String(payload).toUpperCase()} GANG IS COMING FOR YOU`);
       else if (kind === "family_revenge") this.showToast(payload > 0 ? "FAMILY SEEKS REVENGE!" : "THEY'LL REMEMBER THIS...");
@@ -392,6 +393,7 @@ export class GameEngine {
         this.camShake = Math.max(this.camShake, v);
       },
     });
+    this.life.playerRig = this.player.rig;
     this.weapons.lifeTargets = () => this.getLifeTargets();
     this.network = new NetworkManager(this.scene);
     this.weapons.remoteTargets = () => this.network.getShootables();
@@ -1719,7 +1721,9 @@ export class GameEngine {
     isHeavy,
     ragdollDelay = 0.24
   ) {
-    const meleeGore = { sourceType: "melee" };
+    const bi = this.player.blowInfo;
+    const meleeGore = { sourceType: "melee", hold: bi.hold, launch: bi.launch };
+    if (bi.hold && target.type !== "remote") dmg *= 0.55; // fists wear a man down, they do not drop him in two
     if (target?.pos) this.audio?.punch(!!isHeavy, target.pos);
     if (target.type === "remote") {
       // another real player: effects now, the server decides the damage
@@ -3648,8 +3652,8 @@ export class GameEngine {
           this.currentPrompt = `[F] Enter ${this.car.specs.name} | [Tab] ${isFootFirstPerson ? "3rd" : "1st"} Person`;
         } else if (this.player.inCover) {
           this.currentPrompt = isGun
-            ? "IN COVER (Hold RMB to Peek & Shoot | Q to Exit)"
-            : "IN COVER (Q to Exit)";
+            ? "IN COVER (A/D Move | Hold RMB: Peek & Shoot | LMB: Blind Fire | Q Exit)"
+            : this.player.coverData?.type === "low" ? "IN COVER (A/D Move | Space: Vault | Q Exit)" : "IN COVER (A/D Move, hold at a corner to go round | Q Exit)";
         } else if (this.player.isCrouching) {
           this.currentPrompt = "CROUCHING (C to Stand | X/Alt: Dodge Roll)";
         } else if (this.currentInterior) {

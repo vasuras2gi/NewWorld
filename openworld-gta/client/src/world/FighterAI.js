@@ -101,6 +101,9 @@ export const FIGHT_STYLES = {
       ["punch_jab", "kr_gyaku", "kr_ushiro"],
     ],
   },
+  taekwondo: { label: "TAEKWONDO FIGHTER", ma: "taekwondo", skill: 0.9, dodge: 0.55, block: 0.26, reach: 2.55, speed: 6.0, dmg: 10, combos: [] },
+  capoeira: { label: "CAPOEIRISTA", ma: "capoeira", skill: 0.88, dodge: 0.66, block: 0.12, reach: 2.55, speed: 6.0, dmg: 10, combos: [] },
+  kravmaga: { label: "KRAV MAGA FIGHTER", ma: "kravmaga", skill: 0.86, dodge: 0.36, block: 0.46, reach: 2.2, speed: 5.6, dmg: 11, combos: [] },
   ronin: {
     label: "RONIN",
     skill: 0.9,
@@ -119,6 +122,9 @@ export const FIGHT_STYLES = {
     ],
   },
 };
+
+// every string the style knows, on top of the ones written above
+for (const st of Object.values(FIGHT_STYLES)) if (st.ma) st.combos = [...st.combos, ...MA_STYLES[st.ma].npc, ...MA_STYLES[st.ma].light.map((x) => x.slice(0, 3))];
 
 const MOVE_DMG = {
   sword_slash_r: 1.0,
@@ -152,8 +158,9 @@ const idleOf = (fs) => (fs.st.ma && MA_STYLES[fs.st.ma] ? MA_STYLES[fs.st.ma].id
 // what a street fighter / sparring partner might train in
 export function pickFighterStyle(gang = false) {
   const r = Math.random();
-  if (gang) return r < 0.38 ? "brawler" : r < 0.58 ? "boxer" : r < 0.74 ? "muaythai" : r < 0.88 ? "kungfu" : "karate";
-  return r < 0.2 ? "brawler" : r < 0.4 ? "boxer" : r < 0.6 ? "muaythai" : r < 0.8 ? "kungfu" : "karate";
+  if (gang && r < 0.3) return "brawler";
+  const all = ["boxer", "muaythai", "kungfu", "karate", "taekwondo", "capoeira", "kravmaga", "brawler"];
+  return all[Math.floor(Math.random() * all.length)];
 }
 
 // the style's own rituals: respect (salute) before a bout, taunts between exchanges
@@ -394,8 +401,9 @@ export function fightStep(mgr, h, tgt, dt, chunkManager) {
           h.knockX = nx * 3.4;
           h.knockZ = nz * 3.4;
         }
+        h.anim.foe = tgt.human ? tgt.human.rig : tgt.isPlayer ? mgr.playerRig || null : null;
         h.anim.playAction(move, {
-          onHit: () => landStrike(mgr, h, tgt, move, chunkManager),
+          onHit: (clip) => landStrike(mgr, h, tgt, move, chunkManager, (clip.hits?.length || 1) > 1 ? 0.6 : 1),
         });
       }
       break;
@@ -460,7 +468,7 @@ export function fightStep(mgr, h, tgt, dt, chunkManager) {
   void now;
 }
 
-function landStrike(mgr, h, tgt, move, chunkManager) {
+function landStrike(mgr, h, tgt, move, chunkManager, share = 1) {
   void chunkManager;
   const fs = h.fs;
   const p = h.mesh.position;
@@ -471,7 +479,7 @@ function landStrike(mgr, h, tgt, move, chunkManager) {
   if (Math.abs(wrap(want - h.heading)) > 1.0) return;
   // fighters trade lighter blows with each other so a brawl lasts long enough to watch
   const scale = tgt.isPlayer ? 1 : 0.4;
-  const dmg = Math.round(fs.st.dmg * (MOVE_DMG[move] || 1) * scale * (fs.spar ? 0 : 1));
+  const dmg = Math.round(fs.st.dmg * (MOVE_DMG[move] || 1.15) * share * scale * (fs.spar ? 0 : 1));
   const dir = { x: (tgt.x - p.x) / (dist || 1), z: (tgt.z - p.z) / (dist || 1) };
   if (fs.st.sword) mgr.hooks.burst?.(tgt.x, p.y + 1.2, tgt.z, 7);
   if (tgt.isPlayer) {

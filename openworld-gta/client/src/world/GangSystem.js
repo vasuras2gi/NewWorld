@@ -2,6 +2,8 @@ import { worldFlash } from "../entities/MuzzleFX";
 import * as THREE from "three";
 import { CharacterFactory } from "../entities/CharacterFactory";
 import { AnimationController } from "../animation/AnimationController";
+import { animLibrary } from "../animation/AnimationClips";
+import { FIGHT_STYLES } from "../animation/FightStyles";
 import { buildWeaponMesh } from "../entities/WeaponDefs";
 import { VehicleFactory } from "../entities/VehicleFactory";
 import { applySeatPose, applyPassengerPose, passengerSeat } from "../entities/SeatPose";
@@ -42,11 +44,10 @@ export const GUNS = {
 const RIVAL_TURFS = BAY_TURFS;
 
 const IMMUNITY = { MORTAL: 1, AVERAGE: 0.55, GOOD: 0.25, IMMORTAL: 0 };
+const ma = (id, dmg) => ({ strings: FIGHT_STYLES[id].npc, finishers: FIGHT_STYLES[id].finishers, dmg });
 const STYLES = {
-  BOXING: { clips: ["punch_jab", "punch_cross", "punch_hook", "punch_uppercut"], dmg: 14, finisher: "punch_overhand" },
-  KARATE: { clips: ["kick_front", "palm_strike", "kick_roundhouse", "elbow_smash"], dmg: 16, finisher: "kick_spin" },
-  "MUAY THAI": { clips: ["knee_strike", "elbow_smash", "kick_roundhouse", "punch_cross"], dmg: 17, finisher: "kick_axe" },
-  "KUNG FU": { clips: ["palm_strike", "kick_front", "punch_jab", "kick_roundhouse"], dmg: 15, finisher: "kick_spin" },
+  BOXING: ma("boxing", 14), KARATE: ma("karate", 16), "MUAY THAI": ma("muaythai", 17), "KUNG FU": ma("kungfu", 15),
+  TAEKWONDO: ma("taekwondo", 16), CAPOEIRA: ma("capoeira", 15), "KRAV MAGA": ma("kravmaga", 17),
 };
 const STYLE_NAMES = Object.keys(STYLES);
 const ORDERS = ["FOLLOW", "HOLD", "GUARD", "STEAL", "KILL", "RAID"];
@@ -158,7 +159,7 @@ export class GangSystem {
       hp: side === "crew" ? 130 : 100, maxHp: side === "crew" ? 130 : 100, weapon: "fists", gun: null, flash: null, flashT: 0,
       heading: 0, speedNow: 0, cd: rr(0.2, 1), deadT: 0, aiming: false, target: null, scanT: rr(0, 0.4),
       state: "follow", slot: 0, wander: 0, home: { x, z }, taskT: 0, alert: 0, kills: 0, hurt: 0,
-      inCar: null, patrolT: 0, wx: x, wz: z, taskCd: 0, task: null, kx: 0, kz: 0, stagger: 0, ragdoll: null, lastDir: { x: 0, z: 1 }, lastZone: "torso", lastDmg: 20, lastMelee: false, style: STYLE_NAMES[Math.floor(Math.random() * 4)], combo: 0, cs: "none", csT: 0, cover: null, burst: 0, jumpT: 0, rollT: 0, rollDX: 0, rollDZ: 0, blockedT: 0, retreat: false, flank: 0, hitT: 0, coverScan: 0,
+      inCar: null, patrolT: 0, wx: x, wz: z, taskCd: 0, task: null, kx: 0, kz: 0, stagger: 0, ragdoll: null, lastDir: { x: 0, z: 1 }, lastZone: "torso", lastDmg: 20, lastMelee: false, style: STYLE_NAMES[Math.floor(Math.random() * STYLE_NAMES.length)], combo: 0, cs: "none", csT: 0, cover: null, burst: 0, jumpT: 0, rollT: 0, rollDX: 0, rollDZ: 0, blockedT: 0, retreat: false, flank: 0, hitT: 0, coverScan: 0,
     };
     p.look = { shirt: look.shirt, pants: look.pants, skin: look.skin, hair: look.hair, gender: look.gender, hasGlasses: false, isPolice: false };
     p.onHit = (dmg, dir, zone, melee, opts) => this.hitPerson(p, dmg, dir, zone, melee, opts);
@@ -624,15 +625,17 @@ export class GangSystem {
     p.group.rotation.y = p.heading;
   }
 
-  // martial-arts strike: each member has a fighting style, every 4th hit is a finisher
+  // martial-arts strike: each member has a style and plays its strings through, then a finisher
   martial(p, applyHit) {
-    const st = STYLES[p.style] || STYLES.BOXING;
+    if (p.anim.isActionPlaying() && p.anim.getActionProgress() < 0.72) return;
+    const st = STYLES[p.style] || STYLES.BOXING, any = (a) => a[Math.floor(Math.random() * a.length)];
+    if (!p.str || p.strI >= p.str.length) { p.str = Math.random() < 0.3 ? [any(st.finishers)] : any(st.strings); p.strI = 0; }
+    const id = p.str[p.strI++], fin = p.str.length === 1, clip = animLibrary.getClip(id), n = clip.hits?.length || 1;
     p.combo++;
-    const fin = p.combo % 4 === 0;
-    const clip = fin ? st.finisher : st.clips[(p.combo - 1) % st.clips.length];
-    p.cd = fin ? 0.95 : rr(0.42, 0.7);
-    try { p.anim.playAction(clip); } catch { /* unknown clip */ }
-    applyHit(st.dmg * (fin ? 1.9 : 1) * rr(0.85, 1.2), fin || Math.random() < 0.2 ? "head" : "torso", true);
+    p.cd = clip.duration * 0.74 + (p.strI >= p.str.length ? rr(0.3, 0.6) : 0.02);
+    p.anim.playAction(id, {
+      onHit: (_c, i = 0) => applyHit(st.dmg * (fin ? 1.7 : 1) * (n > 1 ? 0.6 : 1) * rr(0.85, 1.2), (clip.hits?.[i] || clip).hitZone || (Math.random() < 0.2 ? "head" : "torso"), true),
+    });
   }
 
   revive(p) {
@@ -685,7 +688,7 @@ export class GangSystem {
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
       for (const r of [3, 7]) {
-        const probe = { x: g.x + Math.cos(a) * r, z: g.z + Math.sin(a) * r };
+        const probe = { x: g.x + Math.cos(a) * r, y: g.y, z: g.z + Math.sin(a) * r };
         const c = CoverSystem.findNearestCover(probe, cm, cars);
         if (!c) continue;
         // cover normal points wall -> open side; enemy must be on the far side of the wall (opposite the normal)
@@ -721,12 +724,13 @@ export class GangSystem {
   hitTarget(p, tgt, dmg, zone, melee) {
     const tp = this.targetPos(tgt);
     const g = p.group.position;
+    if (melee && Math.hypot(tp.x - g.x, tp.z - g.z) > 3.1) return; // he stepped out of it
     const dir = new THREE.Vector3(tp.x - g.x, 0.1, tp.z - g.z).normalize();
     if (tgt.kind === "npc") {
       const n = tgt.ref;
       const was = n.hp > 0;
       this.hooks.npcs.markPlayerHit(n);
-      this.hooks.npcs.damageNPC(n, dmg, dir, melee ? 8 : 9, this.hooks.pickups, zone, null, 0.24, melee, { sourceType: melee ? "melee" : "bullet" });
+      this.hooks.npcs.damageNPC(n, dmg, dir, melee ? 8 : 9, this.hooks.pickups, zone, null, 0.24, melee, { sourceType: melee ? "melee" : "bullet", hold: melee });
       if (was && n.hp <= 0) {
         p.kills++;
         const G = useGang.getState();
@@ -842,6 +846,7 @@ export class GangSystem {
           } else if (gunner && !melee && d < 4 && ord !== "HOLD") { this.move(p, g.x - (tp.x - g.x), g.z - (tp.z - g.z), 2.4, dt); moving = true; }
           aiming = gunner && !melee && d < w.range;
           if (p.cd <= 0 && d <= (melee ? (gunner ? 2.4 : w.range) : w.range * 0.95)) {
+            if (melee) p.anim.foe = t.ref?.rig || null;
             if (melee) this.martial(p, (dmg, zone, m) => this.hitTarget(p, t, dmg, zone, m));
             else {
               this.fire(p, tp, (dmg, zone, m) => this.hitTarget(p, t, dmg, zone, m));
