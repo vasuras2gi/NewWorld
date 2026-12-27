@@ -1751,6 +1751,35 @@ export class RoadNetwork {
     return deckY > groundY ? deckY : groundY;
   }
 
+  // Top of the DRAWN road / pavement at (x,z) if it lies up to 35 cm above y, else y. Roads on the ground are drawn 6-12 cm over
+  // the height things stand on, so anything painted on them (blood) has to be lifted by that much or it is hidden underneath.
+  drawnTop(x, z, y) {
+    if (!this._flat) {
+      const mats = new Set([this.highwayMat, this.avenueMat, this.gullyMat, this.dirtMat, this.neonMat, this.sidewalkMat, this.plazaMat]);
+      this._flat = this.group.children.filter((o) => o.isMesh && !o.isInstancedMesh && mats.has(o.material)).map((o) => {
+        o.updateMatrixWorld();
+        return { o, box: new THREE.Box3().setFromBufferAttribute(o.geometry.attributes.position).applyMatrix4(o.matrixWorld), inv: o.matrixWorld.clone().invert() };
+      });
+    }
+    let top = y;
+    const p = new THREE.Vector3(), d = new THREE.Vector3();
+    for (const { o, box, inv } of this._flat) {
+      if (x < box.min.x || x > box.max.x || z < box.min.z || z > box.max.z || box.max.y < y || box.min.y > y + 0.35) continue;
+      p.set(x, y, z).applyMatrix4(inv); // these meshes only ever turn about y
+      const P = o.geometry.attributes.position.array, I = o.geometry.index?.array, n = I ? I.length : P.length / 3;
+      for (let i = 0; i + 2 < n; i += 3) {
+        const a = (I ? I[i] : i) * 3, b = (I ? I[i + 1] : i + 1) * 3, e = (I ? I[i + 2] : i + 2) * 3;
+        const ax = P[a] - p.x, az = P[a + 2] - p.z, bx = P[b] - p.x, bz = P[b + 2] - p.z, ex = P[e] - p.x, ez = P[e + 2] - p.z;
+        const u = bx * ez - ex * bz, v = ex * az - ax * ez, w = ax * bz - bx * az;
+        if ((u < 0 || v < 0 || w < 0) && (u > 0 || v > 0 || w > 0)) continue;
+        const det = u + v + w; if (Math.abs(det) < 1e-9) continue;
+        d.set(p.x, (P[a + 1] * u + P[b + 1] * v + P[e + 1] * w) / det, p.z).applyMatrix4(o.matrixWorld);
+        if (d.y > top && d.y <= y + 0.35) top = d.y;
+      }
+    }
+    return top;
+  }
+
   // the 3x3 cells of wall lists around a cell, cached (string keys + Map lookups every call were a hot spot with many NPCs)
   _wallNeighbors(gx, gz) {
     const key = gx * 100003 + gz;

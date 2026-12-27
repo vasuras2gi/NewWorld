@@ -55,6 +55,7 @@ function makeTex() {
   return t;
 }
 
+const _Y = new THREE.Vector3(0, 1, 0), _up = new THREE.Vector3(), _qy = new THREE.Quaternion();
 export const BloodFX = {
   init(sc) {
     if (scene === sc) return;
@@ -98,19 +99,32 @@ export const BloodFX = {
     splatIdx = 0;
   },
 
+  // Lays a flat stain on what is really drawn at (x,z): height into out.y, tilt of the ground there into quat. r = its half size.
+  layFlat(x, y, z, r, yaw, out, quat) {
+    const sf = window.__SURFACE_HEIGHT__, rn = window.__DRAWN_TOP__;
+    const at = (px, pz) => { const s = sf ? sf(px, pz, y + 0.4) : y; const h = Math.abs(s - y) > 0.8 ? y : s; return rn ? rn(px, pz, h) : h; };
+    const c = rn ? rn(x, z, y) : y;
+    // a kerb is a step, not a slope: only sides that agree with each other tilt the stain
+    const slope = (a, b) => (Math.abs(a + b - 2 * c) > 0.06 ? 0 : (a - b) / (2 * r));
+    const sx = slope(at(x + r, z), at(x - r, z)), sz = slope(at(x, z + r), at(x, z - r));
+    _up.set(-sx, 1, -sz).normalize();
+    quat.setFromUnitVectors(_Y, _up).multiply(_qy.setFromAxisAngle(_Y, yaw));
+    out.set(x, c, z);
+  },
+
   // wet blood decal on the floor / pavement
   splat(x, y, z, size = 1.0) {
     if (!scene) return;
     let m = splats[splatIdx];
     if (!m) {
-      m = new THREE.Mesh(splatGeo, new THREE.MeshBasicMaterial({ map: splatTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, opacity: 1 }));
+      m = new THREE.Mesh(splatGeo, new THREE.MeshBasicMaterial({ map: splatTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5, opacity: 1 }));
       m.renderOrder = 2;
       scene.add(m);
       splats[splatIdx] = m;
     }
     splatIdx = (splatIdx + 1) % MAX_SPLATS;
-    m.position.set(x, y + 0.035, z);
-    m.rotation.y = Math.random() * 6.28;
+    this.layFlat(x, y, z, 0.4 * size, Math.random() * 6.28, m.position, m.quaternion);
+    m.position.y += 0.02;
     m.scale.set(size, 1, size * (0.7 + Math.random() * 0.5));
     m.material.opacity = 0.95;
     m.userData.age = 0;

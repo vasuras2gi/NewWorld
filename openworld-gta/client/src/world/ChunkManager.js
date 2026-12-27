@@ -74,6 +74,7 @@ export class ChunkManager {
     this.parkingSpots = new Map(); // chunk key -> [{id,x,y,z,yaw,h,collider}]
     this.stolenSpots = new Set();
     if (import.meta.env?.DEV) window.__mkStall = (kind, x, y, z, r = 0) => bazaarStall({ smash: (o) => this.smash.add('dev', o), activity: () => {} }, makeRng((x * 31 + z) | 0), x, y, z, r, kind, false);
+    window.__DRAWN_TOP__ = (x, z, y) => this.roadNetwork.drawnTop(x, z, y);
     window.__SURFACE_HEIGHT__ = (x, z, refY = 0) =>
       this.roadNetwork.getSurfaceHeight(x, z, refY);
     window.__ROAD_NETWORK__ = this.roadNetwork;
@@ -2455,6 +2456,7 @@ export class ChunkManager {
     this.destruction?.destroy();
     this.roadNetwork?.destroy();
     delete window.__SURFACE_HEIGHT__;
+    delete window.__DRAWN_TOP__;
     delete window.__ROAD_NETWORK__;
     this.scene.remove(this.interiorLight, this.oceanMesh);
     this.oceanGeo.dispose();

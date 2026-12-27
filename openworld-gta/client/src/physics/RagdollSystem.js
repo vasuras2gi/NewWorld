@@ -229,12 +229,16 @@ export class RagdollSystem {
         alphaTest: 0.04,
         opacity: 0.96,
         depthWrite: false,
+        polygonOffset: true, // over the road, which pulls itself forward too
+        polygonOffsetFactor: -5,
+        polygonOffsetUnits: -5,
       }),
       this.maxPools
     );
     this.poolMesh.frustumCulled = false;
+    this.poolMesh.renderOrder = 2;
     this.pools = Array.from({ length: this.maxPools }, () => ({
-      active: false, x: 0, y: 0, z: 0, scale: 0.2, targetScale: 1.4, life: 0, rot: 0,
+      active: false, x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; }, scale: 0.2, targetScale: 1.4, life: 0, q: new THREE.Quaternion(),
     }));
     for (let i = 0; i < this.maxPools; i++) this.hideInst(this.poolMesh, i);
     this.poolMesh.instanceMatrix.needsUpdate = true;
@@ -273,10 +277,11 @@ export class RagdollSystem {
     p.active = true;
     p.x = x + (Math.random() - 0.5) * 0.4;
     p.z = z + (Math.random() - 0.5) * 0.4;
-    p.y = (refY === null ? getTerrainHeight(p.x, p.z) : groundY(p.x, p.z, refY + 0.6)) + 0.045;
     p.scale = 0.22;
     p.targetScale = size + Math.random() * 0.7;
-    p.rot = Math.random() * Math.PI * 2;
+    const floor = refY === null ? getTerrainHeight(p.x, p.z) : groundY(p.x, p.z, refY + 0.6);
+    BloodFX.layFlat(p.x, floor, p.z, p.targetScale * 0.6, Math.random() * Math.PI * 2, p, p.q);
+    p.y += 0.025;
     p.life = 22;
   }
 
@@ -702,7 +707,7 @@ export class RagdollSystem {
     };
     this.applyImpulse(r, hitDir, knockback, hitZone);
     this.applyCalibratedGore(r, hitZone, impulseVec, goreOpts);
-    this.spawnBloodPool(r.nodes[0].x, r.nodes[0].z, r.gutRuptured || r.headCrushed ? 2.0 : 1.15);
+    this.spawnBloodPool(r.nodes[0].x, r.nodes[0].z, r.gutRuptured || r.headCrushed ? 2.0 : 1.15, r.nodes[0].y);
     this.syncMeshes(r);
   }
 
@@ -1602,7 +1607,7 @@ export class RagdollSystem {
       const fade = p.life < 3 ? p.life / 3 : 1;
       const ps = Math.max(0.01, p.scale * fade);
       this.dummy.position.set(p.x, p.y, p.z);
-      this.dummy.rotation.set(0, p.rot, 0);
+      this.dummy.quaternion.copy(p.q);
       this.dummy.scale.set(ps, 1, ps);
       this.dummy.updateMatrix();
       this.poolMesh.setMatrixAt(i, this.dummy.matrix);
