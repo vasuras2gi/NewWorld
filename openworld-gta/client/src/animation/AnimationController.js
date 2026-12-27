@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { BONE_LIST, BONE_MASKS, animLibrary, evalCubicBezier } from './AnimationClips';
+import { mocap, sampleDense } from './Mocap';
+import { LocoState, groundFeet } from './Locomotion';
 
 const TWO_PI = Math.PI * 2;
 const wrapAngle = (a) => {
@@ -46,8 +48,14 @@ function setAnkle(r, leg, knee, ankle, a, upright) {
 
 const GAIT = { walk: 1, jog: 1, run: 1 };
 
+// everything that is walking, running, strafing or backing off goes through the recorded gait blend
+const LOCO = { loco: 'loco', loco_crouch: 'loco_crouch' };
+for (const id of ['walk', 'jog', 'run', 'strafe_left', 'strafe_right', 'walk_back', 'walk_fl', 'walk_fr', 'walk_bl', 'walk_br']) LOCO[id] = 'loco';
+for (const id of ['crouch_walk', 'crouch_walk_f', 'crouch_walk_b', 'crouch_walk_l', 'crouch_walk_r', 'crouch_walk_fl', 'crouch_walk_fr', 'crouch_walk_bl', 'crouch_walk_br']) LOCO[id] = 'loco_crouch';
+const _qa = new THREE.Quaternion(), _ea = new THREE.Euler();
+
 export function createEmptyPose() {
-  const p = { pelvisX: 0, pelvisY: 0.84, pelvisZ: 0 };
+  const p = { pelvisX: 0, pelvisY: 0.84, pelvisZ: 0, footW: 0, lAnkle: [0, 0, 0], rAnkle: [0, 0, 0] };
   for (let i = 0; i < BONE_LIST.length; i++) p[BONE_LIST[i]] = [0, 0, 0];
   return p;
 }
@@ -78,7 +86,49 @@ export class AnimationController {
     this.groundSpeed = 0;
     this._amp = 1;
     this._rate = 1;
+
+    // recorded-motion state: gait blend, momentum lean, landing dip, inertial blend offsets
+    this.loco = new LocoState();
+    this.moveDir = 0;
+    this.lean = [0, 0];
+    this.dip = 0; this.dipV = 0;
+    this.feet = null;      // set to {} to put the feet on the real ground (near characters)
+    this.outPose = createEmptyPose();
+    this.offPose = createEmptyPose();
+    this.inertT = 1; this.inertDur = 0.16; this.inertAsk = 0;
+    this.fresh = false;
   }
+
+  /** next frame starts from the pose on screen and lets the difference die out (no crossfade, no pop) */
+  blendFrom(dur = 0.16) { this.inertAsk = Math.max(this.inertAsk, dur); }
+
+  _inertia(dt) {
+    const f = this.finalPose, o = this.outPose, d = this.offPose;
+    if (this.inertAsk && this.fresh) {
+      d.pelvisX = o.pelvisX - f.pelvisX; d.pelvisY = o.pelvisY - f.pelvisY; d.pelvisZ = o.pelvisZ - f.pelvisZ;
+      for (let i = 0; i < BONE_LIST.length; i++) {
+        const a = o[BONE_LIST[i]], b = f[BONE_LIST[i]], e = d[BONE_LIST[i]];
+        e[0] = wrapAngle(a[0] - b[0]); e[1] = wrapAngle(a[1] - b[1]); e[2] = wrapAngle(a[2] - b[2]);
+      }
+      this.inertT = 0; this.inertDur = this.inertAsk;
+    }
+    this.inertAsk = 0;
+    if (this.inertT < 1) {
+      this.inertT = Math.min(1, this.inertT + dt / this.inertDur);
+      const u = this.inertT, w = (1 - u) ** 3 * (1 + 3 * u + 6 * u * u);
+      f.pelvisX += d.pelvisX * w; f.pelvisY += d.pelvisY * w; f.pelvisZ += d.pelvisZ * w;
+      for (let i = 0; i < BONE_LIST.length; i++) { const a = f[BONE_LIST[i]], e = d[BONE_LIST[i]]; a[0] += e[0] * w; a[1] += e[1] * w; a[2] += e[2] * w; }
+    }
+    o.pelvisX = f.pelvisX; o.pelvisY = f.pelvisY; o.pelvisZ = f.pelvisZ;
+    for (let i = 0; i < BONE_LIST.length; i++) { const a = o[BONE_LIST[i]], b = f[BONE_LIST[i]]; a[0] = b[0]; a[1] = b[1]; a[2] = b[2]; }
+    this.fresh = true;
+  }
+
+  /** the root just turned by -d in one frame: show the old facing and swing round from there */
+  yawFrom(d) { d = wrapAngle(d); if (Math.abs(d) > 0.05) this.yawOff = clamp((this.yawOff || 0) + d, -2.8, 2.8); }
+
+  /** knees give under a landing; v = downward speed m/s */
+  land(v) { this.dipV += Math.min(2.6, v * 0.19); }
 
   _measureSpeed(delta) {
     const e = this.rig.group && this.rig.group.matrixWorld && this.rig.group.matrixWorld.elements;
@@ -86,7 +136,22 @@ export class AnimationController {
     const x = e[12], z = e[14];
     if (this._px !== undefined && delta > 1e-4) {
       const raw = Math.hypot(x - this._px, z - this._pz) / delta;
-      if (raw < 30) this.groundSpeed += (raw - this.groundSpeed) * (1 - Math.exp(-9 * delta));
+      if (raw < 30) {
+        const k = 1 - Math.exp(-13 * delta), ovx = this._vx || 0, ovz = this._vz || 0;
+        this._vx = ovx + ((x - this._px) / delta - ovx) * k;
+        this._vz = ovz + ((z - this._pz) / delta - ovz) * k;
+        this.groundSpeed = Math.hypot(this._vx, this._vz);
+        // body axes on the ground: forward = -Z
+        const n = Math.hypot(e[8], e[10]) || 1, fx = -e[8] / n, fz = -e[10] / n;
+        if (this.groundSpeed > 0.25) this.moveDir = Math.atan2(-this._vx * fz + this._vz * fx, this._vx * fx + this._vz * fz);
+        const yaw = Math.atan2(fx, fz), dy = this._yaw === undefined ? 0 : wrapAngle(yaw - this._yaw) / delta;
+        this._yaw = yaw;
+        this.turnRate = (this.turnRate || 0) + (clamp(dy, -9, 9) - (this.turnRate || 0)) * (1 - Math.exp(-10 * delta));
+        // momentum: lean into a start or a turn, sit back into a stop
+        const ax = (this._vx - ovx) / delta, az = (this._vz - ovz) / delta, kl = 1 - Math.exp(-7 * delta);
+        this.lean[0] += (clamp((ax * fx + az * fz) * 0.011, -0.2, 0.24) - this.lean[0]) * kl;
+        this.lean[1] += (clamp((-ax * fz + az * fx) * 0.009, -0.17, 0.17) - this.lean[1]) * kl;
+      }
       this._still = this.groundSpeed < 0.2 ? (this._still || 0) + delta : 0;
     }
     this._px = x;
@@ -95,6 +160,7 @@ export class AnimationController {
 
   // walk / jog / sprint chosen from how fast the body really moves (with hysteresis)
   _gait(id) {
+    if (mocap.ready && LOCO[id]) return this._still > 0.5 ? (LOCO[id] === 'loco' ? 'idle' : 'crouch') : LOCO[id];
     if (!GAIT[id]) return id;
     // asked to walk but the body hasn't moved for half a second: stand, don't moonwalk in place
     if (this._still > 0.5) return "idle";
@@ -153,6 +219,7 @@ export class AnimationController {
     }
     this.ragdollBlend = 1.0;
     this.ragdollBlendDur = Math.max(0.12, duration);
+    this.fresh = false; this.inertT = 1;
     // Snap rig immediately on transition frame so rootYaw change is 100% invisible!
     this.applyToRig(this.ragdollSnapPose, 0.016, true);
   }
@@ -168,6 +235,7 @@ export class AnimationController {
       prev.time = base.time;
       prev.speed = this._rate || base.speed;
       prev.fade = 1.0;
+      if (oldClip && (oldClip.dense || newClip.dense) && !oldClip.loco && !newClip.loco && !newClip.loop) { prev.clipId = null; this.blendFrom(0.16); }
 
       const gaitToGait = !!(oldClip && oldClip.loop && newClip.loop && oldClip.stride && newClip.stride);
       const loco = oldClip && oldClip.category === "locomotion" && newClip.category === "locomotion";
@@ -189,6 +257,7 @@ export class AnimationController {
 
   playAction(clipId, { speed = 1, onHit = null } = {}) {
     const a = this.layers.action;
+    this.blendFrom(animLibrary.getClip(clipId).category === 'combat' ? 0.11 : 0.18);
     a.clipId = clipId;
     a.time = 0;
     a.speed = speed;
@@ -208,6 +277,7 @@ export class AnimationController {
 
   playImpact(clipId, speed = 1) {
     const imp = this.layers.impact;
+    this.blendFrom(0.07);
     imp.clipId = clipId;
     imp.time = 0;
     imp.speed = speed;
@@ -216,6 +286,7 @@ export class AnimationController {
   }
 
   stopOverlays() {
+    if (this.layers.action.playing || this.layers.impact.playing) this.blendFrom(0.2);
     this.layers.action.playing = false;
     this.layers.action.clipId = null;
     this.layers.impact.playing = false;
@@ -238,6 +309,8 @@ export class AnimationController {
   }
 
   sampleClip(clip, normT, outPose) {
+    if (clip.dense) { sampleDense(clip.dense, normT, outPose); return; }
+    outPose.footW = 0;
     const keys = clip.keys;
     if (!keys || keys.length === 0) return;
     if (clip.loop && keys.length >= 3 && !keys[0].curve) {
@@ -331,6 +404,12 @@ export class AnimationController {
         targetPose.pelvisX = THREE.MathUtils.lerp(targetPose.pelvisX, srcPose.pelvisX, weight);
         targetPose.pelvisY = THREE.MathUtils.lerp(targetPose.pelvisY, srcPose.pelvisY, weight);
         targetPose.pelvisZ = THREE.MathUtils.lerp(targetPose.pelvisZ, srcPose.pelvisZ, weight);
+        const fa = targetPose.footW * (1 - weight), fb = srcPose.footW * weight, fs = fa + fb;
+        if (fs > 0.001) for (let n = 0; n < 3; n++) {
+          targetPose.lAnkle[n] = (targetPose.lAnkle[n] * fa + srcPose.lAnkle[n] * fb) / fs;
+          targetPose.rAnkle[n] = (targetPose.rAnkle[n] * fa + srcPose.rAnkle[n] * fb) / fs;
+        }
+        targetPose.footW = fs;
       } else {
         const dst = targetPose[key];
         const src = srcPose[key];
@@ -357,10 +436,27 @@ export class AnimationController {
     });
   }
 
+  _copyPose(a, b) {
+    b.pelvisX = a.pelvisX; b.pelvisY = a.pelvisY; b.pelvisZ = a.pelvisZ; b.footW = a.footW;
+    for (let i = 0; i < BONE_LIST.length; i++) { const p = a[BONE_LIST[i]], q = b[BONE_LIST[i]]; q[0] = p[0]; q[1] = p[1]; q[2] = p[2]; }
+    for (let n = 0; n < 3; n++) { b.lAnkle[n] = a.lAnkle[n]; b.rAnkle[n] = a.rAnkle[n]; }
+  }
+
+  // turning on the spot: small real steps instead of a statue on a turntable
+  _turnSteps(baseClip, dt) {
+    const want = mocap.ready && !baseClip.loco && baseClip.loop && baseClip.dense && this.groundSpeed < 0.5 ? clamp((Math.abs(this.turnRate || 0) - 0.7) / 2.2, 0, 0.85) : 0;
+    this._ts = (this._ts || 0) + (want - (this._ts || 0)) * (1 - Math.exp(-(want > (this._ts || 0) ? 14 : 6) * dt));
+    if (this._ts < 0.02) return;
+    this._copyPose(this.loco.update(baseClip.id === 'crouch' ? 'crouch' : 'stand', 0.55 + this._ts * 0.5, this.turnRate > 0 ? -1.57 : 1.57, dt), this.prevPose);
+    this.blendPose(this.finalPose, this.prevPose, 'lower', this._ts);
+  }
+
   applyToRig(pose, delta, instant = false) {
     const r = this.rig;
     const stiffness = this.layers.impact.playing || this.layers.action.playing ? 34 : 28;
-    const k = instant ? 1 : 1 - Math.exp(-stiffness * delta);
+    const fw = pose.footW || 0; // recorded motion is smooth already: follow it closely
+    const k = instant ? 1 : 1 - Math.exp(-(stiffness + (110 - stiffness) * fw) * delta);
+    if (r.leftArm.rotation.order !== 'XYZ') { r.leftArm.rotation.order = 'XYZ'; r.rightArm.rotation.order = 'XYZ'; }
 
     r.pelvis.position.x = THREE.MathUtils.lerp(r.pelvis.position.x, pose.pelvisX ?? 0, k);
     r.pelvis.position.y = THREE.MathUtils.lerp(r.pelvis.position.y, pose.pelvisY ?? 0.84, k);
@@ -393,6 +489,10 @@ export class AnimationController {
       this._ar = (this._ar ?? tr) + (tr - (this._ar ?? tr)) * ka;
       setAnkle(r, r.leftLeg, r.lKnee, r.lAnkle, this._al, upright);
       setAnkle(r, r.rightLeg, r.rKnee, r.rAnkle, this._ar, upright);
+      if (fw > 0.001) {
+        r.lAnkle.quaternion.slerp(_qa.setFromEuler(_ea.set(pose.lAnkle[0], pose.lAnkle[1], pose.lAnkle[2])), fw);
+        r.rAnkle.quaternion.slerp(_qa.setFromEuler(_ea.set(pose.rAnkle[0], pose.rAnkle[1], pose.rAnkle[2])), fw);
+      }
     }
   }
 
@@ -432,7 +532,9 @@ export class AnimationController {
     if (baseClip.loop) base.time %= baseClip.duration;
     else base.time = Math.min(base.time, baseClip.duration);
 
-    this.sampleClip(baseClip, base.time / Math.max(0.01, baseClip.duration), this.finalPose);
+    if (baseClip.loco) this._copyPose(this.loco.update(baseClip.loco, this.groundSpeed, this.moveDir, dt), this.finalPose);
+    else this.sampleClip(baseClip, base.time / Math.max(0.01, baseClip.duration), this.finalPose);
+    this._turnSteps(baseClip, dt);
     if (baseClip.gait) this.scaleGait(this.finalPose, this._amp, baseClip);
 
     const prev = this.layers.prevBase;
@@ -442,7 +544,8 @@ export class AnimationController {
       if (prevClip.loop) prev.time %= prevClip.duration;
       else prev.time = Math.min(prev.time, prevClip.duration);
 
-      this.sampleClip(prevClip, prev.time / Math.max(0.01, prevClip.duration), this.prevPose);
+      if (prevClip.loco) this._copyPose(this.loco.update(prevClip.loco, Math.max(0.5, this.groundSpeed), this.moveDir, dt, !baseClip.loco), this.prevPose);
+      else this.sampleClip(prevClip, prev.time / Math.max(0.01, prevClip.duration), this.prevPose);
       if (prevClip.gait) this.scaleGait(this.prevPose, this._amp, prevClip);
       this.blendPose(this.finalPose, this.prevPose, 'full', prev.fade);
 
@@ -465,7 +568,7 @@ export class AnimationController {
       const remaining = clip.duration - act.time;
       // flips (pitch) and spinning strikes (yaw) end a full turn round: no fade, the root is unwound at the end
       const hasFullSpin = clip._spin ?? (clip._spin = clip.keys.some((k) => Math.abs(k.pose.pelvis?.[0] || 0) > 3.1 || Math.abs(k.pose.pelvis?.[1] || 0) > 3.1));
-      const outDur = clip.fadeOutDur ?? act.fadeOut;
+      const outDur = clip.fadeOutDur ?? (clip.dense ? Math.min(0.22, clip.duration * 0.34) : act.fadeOut);
       let fadeWeight = !hasFullSpin && remaining < outDur ? Math.max(0, remaining / outDur) : 1;
       if (clip.fadeIn && act.time < clip.fadeIn) {
         const u = act.time / clip.fadeIn;
@@ -486,6 +589,7 @@ export class AnimationController {
         act.clipId = null;
         act.onHit = null;
         this.wrapRootRotations();
+        this.blendFrom(0.18);
       }
     }
 
@@ -504,6 +608,27 @@ export class AnimationController {
         imp.playing = false;
         imp.clipId = null;
       }
+    }
+
+    // momentum lean, landing dip, then blend out whatever the last frame showed
+    const fp = this.finalPose, up = fp.pelvisY > 0.45 && Math.abs(fp.pelvis[0]) < 0.8 ? 1 : 0;
+    if (up && mocap.ready) {
+      const q = baseClip.loco ? 1 : 0.5;
+      fp.pelvis[0] -= this.lean[0] * q * 0.55; fp.spine[0] -= this.lean[0] * q * 0.45;
+      fp.pelvis[2] -= this.lean[1] * q * 0.7; fp.spine[2] -= this.lean[1] * q * 0.2;
+      fp.leftLeg[0] += this.lean[0] * q * 0.55; fp.rightLeg[0] += this.lean[0] * q * 0.55;
+    }
+    const hd = Math.min(delta, 0.033);
+    this.dipV += (-210 * this.dip - 21 * this.dipV) * hd; this.dip += this.dipV * hd;
+    this._inertia(delta);
+    if (this.yawOff) {
+      this.yawOff *= Math.exp(-15 * delta);
+      if (Math.abs(this.yawOff) < 0.01) this.yawOff = 0;
+      fp.pelvis[1] += this.yawOff;
+    }
+    if (this.feet && up && fp.footW > 0.4 && (this.feet.at || Math.abs(this.dip) > 0.004)) {
+      if (Math.abs(this.dip) > 0.004) { fp.spine[0] -= this.dip * 0.9; fp.head[0] += this.dip * 0.7; }
+      groundFeet(fp, this.feet, this.feet.at || (() => 0), delta, Math.max(0, this.dip));
     }
 
     // Smooth Ease-Out Blend from Resting Physics Ragdoll Pose into Get-Up / Downed!

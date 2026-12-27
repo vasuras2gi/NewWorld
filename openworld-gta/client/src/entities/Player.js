@@ -1,3 +1,4 @@
+import { feetOn } from "../animation/Locomotion";
 import { makeFlashMaterial, getFlashGeometry } from "./MuzzleFX";
 import { seatSpec, applySeatPose, applyBikePose, REAL_RIDE } from './SeatPose';
 import * as THREE from "three";
@@ -32,6 +33,8 @@ const MAG_SPECS = {
   rpg: [1, 3.3], flamethrower: [120, 2.6], minigun: [150, 3.6], grenade: [1, 1.3], plasma: [25, 2.7], railgun: [4, 3.0],
   mauser: [10, 2.5], revolver: [6, 3.6], ak47: [30, 3.1], scar: [30, 2.9], tommy: [50, 3.5],
 };
+
+const ROLL_T = 0.8; // seconds a dive roll carries the body
 
 export class Player {
   constructor(scene) {
@@ -382,8 +385,8 @@ export class Player {
     this.isCrouching = false;
     this.activeStrike = null;
     this.queuedAttack = null;
-    this.rollTimer = 0.54;
-    this.rollCooldown = 0.82;
+    this.rollTimer = ROLL_T;
+    this.rollCooldown = 1.0;
 
     let mf =
       (input.isPressed("KeyW") || input.isPressed("ArrowUp") ? 1 : 0) -
@@ -851,6 +854,7 @@ export class Player {
     const hitRatio = clipObj.hitTime ?? 0.42;
     this.attackTrackTimer = Math.max(0.18, duration * hitRatio + 0.05);
 
+    const yaw0 = this.mesh.rotation.y;
     if (bestTarget) {
       const dx = bestTarget.pos.x - this.mesh.position.x;
       const dz = bestTarget.pos.z - this.mesh.position.z;
@@ -862,6 +866,7 @@ export class Player {
     }
 
     this.anim.playAction(clipId);
+    this.anim.yawFrom(yaw0 - this.heading); // the body whips round into the blow instead of snapping
 
     this.lastMove = clipObj.id;
     this.chainStep++;
@@ -870,7 +875,7 @@ export class Player {
       clip: clipObj,
       elapsed: 0,
       duration,
-      hitStart: duration * Math.max(0.18, hitRatio - 0.14),
+      hitStart: clipObj.dense ? Math.max(0.05, duration * hitRatio - 0.035) : duration * Math.max(0.18, hitRatio - 0.14),
       hitEnd: duration * Math.min(0.92, hitRatio + 0.32),
       hitRefs: new Set(),
       isHeavy: isHeavy || !this.isGrounded,
@@ -1274,6 +1279,11 @@ export class Player {
     }
 
     const pitch = THREE.MathUtils.clamp(camPitch, -0.55, 0.65);
+    // the arms hang on the chest: a deep crouch or a running lean must not tip the gun into the ground
+    const lean = r.pelvis.rotation.x + r.spine.rotation.x, keep = THREE.MathUtils.clamp(lean, this.isCrouching ? -0.3 : -0.14, 0.06) - lean;
+    r.spine.rotation.x += keep;
+    r.spine.rotation.z = -r.pelvis.rotation.z * 0.85;
+    if (weapon !== "pistol" && weapon !== "smg") r.head.rotation.x -= keep * 0.5;
 
     if (weapon === "pistol" || weapon === "smg") {
       const worldSpineY = -0.14 - this.aimBlend * 0.06;
@@ -1845,12 +1855,13 @@ export class Player {
           this.rollDirZ = this.vz / sp;
           this.heading = Math.atan2(-this.rollDirX, -this.rollDirZ);
           this.mesh.rotation.y = this.heading;
-          this.rollTimer = 0.54;
+          this.rollTimer = ROLL_T;
           this.rollCooldown = 0.3;
           this.anim.playAction("combat_roll");
           this.lastLandImpact = 0;
         }
-        if (this.airTime > 0.25 && !this.anim.isActionPlaying()) {
+        this.anim.land(this.lastLandImpact);
+        if (this.airTime > 0.25 && !this.anim.isActionPlaying() && Math.hypot(this.vx, this.vz) < 2.2) {
           const landClip = animLibrary.bindings?.events?.onLand || "jump_land";
           this.anim.playAction(landClip);
         }
@@ -1981,7 +1992,7 @@ export class Player {
     let turnRate = 0;
     if (this.rollTimer > 0) {
       this.rollTimer = Math.max(0, this.rollTimer - delta);
-      const rollSpd = 10.6 * (0.45 + 0.55 * (this.rollTimer / 0.54));
+      const rollSpd = 7.4 * (0.5 + 0.5 * (this.rollTimer / ROLL_T));
       this.mesh.position.x += this.rollDirX * rollSpd * delta;
       this.mesh.position.z += this.rollDirZ * rollSpd * delta;
       this.vx = this.rollDirX * 3.0;
@@ -2165,6 +2176,7 @@ export class Player {
       this.anim.setBase(isGun ? "idle" : isSword ? "idle_sword" : (FIGHT_STYLES[this.fightStyle] || FIGHT_STYLES.freestyle).idle, 1.0);
     }
 
+    feetOn(this.anim, this.mesh, chunkManager, this.isGrounded && this.rollTimer <= 0 && !this.inCover);
     this.anim.update(delta);
     this.parkour.applyAirPose(delta);
     if (this.flyBlend > 0.01) this.applyFlightPose(delta, 0);

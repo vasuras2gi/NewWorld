@@ -1308,7 +1308,7 @@ export class PoliceManager {
               const getupClip = isFaceDown ? 'getup_front' : 'getup_back';
               const getupSpd = wasKO ? 0.85 : 1.0;
               u.officerState = 'getup';
-              u.getupTimer = (isFaceDown ? 1.12 : 1.04) / getupSpd;
+              u.getupTimer = (animLibrary.getClip(getupClip).duration + 0.03) / getupSpd;
               u.anim.stopOverlays();
               u.anim.setBase('idle', 1.0);
               u.anim.playAction(getupClip, { speed: getupSpd });
@@ -1321,7 +1321,7 @@ export class PoliceManager {
         u.anim.update(delta);
         if (u.knockdownTimer <= 0) {
           u.officerState = 'getup';
-          u.getupTimer = 1.04;
+          u.getupTimer = animLibrary.getClip('getup_back').duration;
           u.anim.stopOverlays();
           u.anim.setBase('idle', 1.0);
           u.anim.playAction('getup_back');
@@ -1632,7 +1632,7 @@ export class PoliceManager {
 
           if (u.tactic === 'evade_roll' && !u.legInjured) {
             if (u.rollTimer <= 0) {
-              u.rollTimer = 0.52;
+              u.rollTimer = 0.8;
               const sideX = -odz / oDist;
               const sideZ = odx / oDist;
               u.rollDirX = sideX * u.flankSide;
@@ -1641,8 +1641,8 @@ export class PoliceManager {
               u.anim.playAction('combat_roll');
             }
             u.rollTimer -= delta;
-            u.officer.position.x += u.rollDirX * 7.8 * delta;
-            u.officer.position.z += u.rollDirZ * 7.8 * delta;
+            u.officer.position.x += u.rollDirX * 4.6 * delta;
+            u.officer.position.z += u.rollDirZ * 4.6 * delta;
             allowStandingShoot = false;
             if (u.rollTimer <= 0) {
               u.tactic = 'flank';

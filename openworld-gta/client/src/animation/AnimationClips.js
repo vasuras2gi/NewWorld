@@ -8,6 +8,7 @@ import { buildAirMoveClips } from "./AirMoveClips";
 import { buildStyleClips } from "./StyleClips";
 import { groundClip } from "./PoseGround";
 import { buildGestureClips } from "./GestureClips";
+import { loadMocap } from "./Mocap";
 export const CURVE_PRESETS = {
   linear: { label: "Linear", pts: [0.25, 0.25, 0.75, 0.75] },
   smooth: { label: "Smooth", pts: [0.42, 0.0, 0.58, 1.0] },
@@ -2367,3 +2368,7 @@ class AnimationLibrary {
 }
 
 export const animLibrary = new AnimationLibrary();
+
+let _edited = {};
+try { _edited = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"); } catch { /* storage blocked */ }
+if (typeof fetch === "function" && typeof window !== "undefined") loadMocap(animLibrary, _edited);

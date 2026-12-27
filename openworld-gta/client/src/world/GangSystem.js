@@ -660,7 +660,7 @@ export class GangSystem {
     p.lastRoll = this.clock;
     const side = Math.random() < 0.5 ? 1 : -1;
     const fx = -Math.sin(p.heading), fz = -Math.cos(p.heading);
-    p.rollT = 0.5; p.rollDX = -fz * side; p.rollDZ = fx * side;
+    p.rollT = 0.78; p.rollDX = -fz * side; p.rollDZ = fx * side;
     try { p.anim.playAction("combat_roll"); } catch { /* ignore */ }
   }
 
@@ -788,7 +788,7 @@ export class GangSystem {
 
     if (p.rollT > 0) {
       p.rollT -= dt;
-      this.move(p, g.x + p.rollDX * 3, g.z + p.rollDZ * 3, 7.5, dt);
+      this.move(p, g.x + p.rollDX * 3, g.z + p.rollDZ * 3, 4.9, dt);
       moving = true; running = true;
     } else if (p.target) {
       const t = p.target;

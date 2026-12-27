@@ -1,3 +1,4 @@
+import { feetOn } from "../animation/Locomotion";
 import { worldFlash } from "../entities/MuzzleFX";
 import * as THREE from "three";
 import { CharacterFactory } from "../entities/CharacterFactory";
@@ -416,6 +417,10 @@ export class NPCManager {
       peekSide: 1,
     };
 
+    // everybody walks in their own way
+    const wr = Math.random();
+    npc.anim.loco.style = age === "elder" ? "wk_old" : prof.gang ? (wr < 0.6 ? "wk_strutting" : "wk_proud")
+      : wr < 0.16 ? "wk_handsinpockets" : wr < 0.26 ? "wk_proud" : wr < 0.34 && gender === "male" ? "wk_heavyset" : wr < 0.4 ? "wk_depressed" : null;
     this.placeNearPlayer(npc, 0, 35, true);
     this.npcs.push(npc);
   }
@@ -908,7 +913,7 @@ export class NPCManager {
     npc.strafeDir = Math.random() > 0.5 ? 1 : -1;
     npc.rollDirX = sideX * npc.strafeDir;
     npc.rollDirZ = sideZ * npc.strafeDir;
-    npc.rollTimer = 0.52;
+    npc.rollTimer = 0.8;
     npc.rollCooldown = 3.6 + Math.random() * 2.0;
     npc.pendingRoll = false;
     npc.state = "evade_roll";
@@ -1281,7 +1286,7 @@ export class NPCManager {
         npc.strafeDir = Math.random() > 0.5 ? 1 : -1;
         npc.rollDirX = sideX * npc.strafeDir;
         npc.rollDirZ = sideZ * npc.strafeDir;
-        npc.rollTimer = 0.52;
+        npc.rollTimer = 0.8;
         npc.rollCooldown = 3.8;
         npc.state = "evade_roll";
         npc.mesh.rotation.y = Math.atan2(-npc.rollDirX, -npc.rollDirZ);
@@ -2180,6 +2185,7 @@ export class NPCManager {
       if (n.anim && n.mesh) {
         const ax = n.mesh.position.x - playerPos.x, az = n.mesh.position.z - playerPos.z;
         const ad = ax * ax + az * az;
+        feetOn(n.anim, n.mesh, chunkManager, ad < 16 * 16 && n.state !== "knockdown" && n.state !== "downed" && !n.perch);
         n.anim.stride = n.state === "walk" ? 1 : ad > 55 * 55 ? 3 : ad > 30 * 30 ? 2 : 1;
         // mesh LOD: a pedestrian is ~19 meshes (hands, boots, belt, hair bits...). Beyond 42 m the tiny ones are dropped,
         // beyond 80 m the thin limb parts too (layer 1 is never rendered, also not by the shadow camera).
@@ -2330,7 +2336,7 @@ export class NPCManager {
               const getupClip = isFaceDown ? "getup_front" : "getup_back";
               const getupSpd = wasKO ? 0.85 : 1.0;
               n.state = "getup";
-              n.getupTimer = (isFaceDown ? 1.12 : 1.04) / getupSpd;
+              n.getupTimer = (animLibrary.getClip(getupClip).duration + 0.03) / getupSpd;
               n.anim.stopOverlays();
               n.anim.setBase("idle_guard", 1.0);
               n.anim.playAction(getupClip, { speed: getupSpd });
@@ -2344,7 +2350,7 @@ export class NPCManager {
         n.anim.update(delta);
         if (n.knockdownTimer <= 0) {
           n.state = "getup";
-          n.getupTimer = 1.04;
+          n.getupTimer = animLibrary.getClip("getup_back").duration;
           n.anim.stopOverlays();
           n.anim.setBase("idle_guard", 1.0);
           n.anim.playAction("getup_back");
@@ -2421,7 +2427,7 @@ export class NPCManager {
 
       if (n.state === "evade_roll") {
         n.rollTimer -= delta;
-        const spd = 7.8 * (0.45 + 0.55 * Math.max(0, n.rollTimer / 0.52));
+        const spd = 5.4 * (0.5 + 0.5 * Math.max(0, n.rollTimer / 0.8));
         n.mesh.position.x += n.rollDirX * spd * delta;
         n.mesh.position.z += n.rollDirZ * spd * delta;
         this.snapToGround(n, chunkManager);

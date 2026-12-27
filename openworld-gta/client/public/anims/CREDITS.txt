@@ -1,0 +1,5 @@
+Motion data used in mocap.bin (retargeted, trimmed and looped for this game's skeleton)
+
+- 100STYLE dataset by Ian Mason, Sebastian Starke and Taku Komura, CC BY 4.0, https://doi.org/10.5281/zenodo.8127870
+- CMU Graphics Lab Motion Capture Database, http://mocap.cs.cmu.edu (free for all uses), created with funding from NSF EIA-0196217;
+  BVH conversion by Bruce Hahne (cgspeed)
