@@ -38,6 +38,12 @@ const getWalkY = (x, z, refY = 0) =>
     ? window.__SURFACE_HEIGHT__(x, z, refY)
     : getTerrainHeight(x, z);
 
+// an activity spot's height is the bare ground's: a road, footpath or plinth drawn a little over it must lift the person too
+const onPaving = (p) => {
+  const y = getWalkY(p.x, p.z, p.y + 0.6);
+  return y > p.y && y - p.y <= 0.45 ? y : p.y;
+};
+
 const JOB_PROFILES = [
   {
     job: "gang_red",
@@ -477,7 +483,7 @@ export class NPCManager {
       n.activitySpot = spot;
       n.state = "do_activity";
       n.activityTimer = 18 + Math.random() * 24;
-      n.mesh.position.set(spot.x, spot.y, spot.z);
+      n.mesh.position.set(spot.x, onPaving(spot), spot.z);
       n.mesh.rotation.set(0, spot.yaw, 0);
       n.mesh.visible = true;
       n.anim.setBase("idle", 1.0);
@@ -1140,7 +1146,7 @@ export class NPCManager {
         npc.activitySpot = spot;
         npc.state = "do_activity";
         npc.activityTimer = 18 + Math.random() * 24;
-        npc.mesh.position.set(spot.x, spot.y, spot.z);
+        npc.mesh.position.set(spot.x, onPaving(spot), spot.z);
         npc.mesh.rotation.set(0, spot.yaw, 0);
         npc.anim.setBase("idle", 1.0);
         return;
@@ -2958,7 +2964,7 @@ export class NPCManager {
         const dSpot = Math.hypot(dx, dz);
 
         if (dSpot < 0.75) {
-          n.mesh.position.set(spot.x, spot.y, spot.z);
+          n.mesh.position.set(spot.x, onPaving(spot), spot.z);
           n.mesh.rotation.y = spot.yaw;
           n.state = "do_activity";
           n.anim.setBase(
@@ -2999,7 +3005,7 @@ export class NPCManager {
           continue;
         }
 
-        n.mesh.position.set(spot.x, spot.y, spot.z);
+        n.mesh.position.set(spot.x, onPaving(spot), spot.z);
         const yawDiff = Math.atan2(
           Math.sin(spot.yaw - n.mesh.rotation.y),
           Math.cos(spot.yaw - n.mesh.rotation.y)

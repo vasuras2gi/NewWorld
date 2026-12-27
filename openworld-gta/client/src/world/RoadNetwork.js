@@ -479,6 +479,7 @@ export class RoadNetwork {
     this.glowParts.length = 0;
     this.puddleParts.length = 0;
     this._mergeStaticMeshes();
+    this._buildFlatGrid();
     this.scene.add(this.group);
   }
 
@@ -1748,34 +1749,54 @@ export class RoadNetwork {
   getSurfaceHeight(x, z, refY = 0) {
     const groundY = this.ground?.at(x, z, refY) ?? getTerrainHeight(x, z);
     const deckY = this.getDeckHeight(x, z, refY);
-    return deckY > groundY ? deckY : groundY;
+    return this.drawnTop(x, z, deckY > groundY ? deckY : groundY);
   }
 
-  // Top of the DRAWN road / pavement at (x,z) if it lies up to 35 cm above y, else y. Roads on the ground are drawn 6-12 cm over
-  // the height things stand on, so anything painted on them (blood) has to be lifted by that much or it is hidden underneath.
-  drawnTop(x, z, y) {
-    if (!this._flat) {
-      const mats = new Set([this.highwayMat, this.avenueMat, this.gullyMat, this.dirtMat, this.neonMat, this.sidewalkMat, this.plazaMat]);
-      this._flat = this.group.children.filter((o) => o.isMesh && !o.isInstancedMesh && mats.has(o.material)).map((o) => {
-        o.updateMatrixWorld();
-        return { o, box: new THREE.Box3().setFromBufferAttribute(o.geometry.attributes.position).applyMatrix4(o.matrixWorld), inv: o.matrixWorld.clone().invert() };
-      });
-    }
-    let top = y;
-    const p = new THREE.Vector3(), d = new THREE.Vector3();
-    for (const { o, box, inv } of this._flat) {
-      if (x < box.min.x || x > box.max.x || z < box.min.z || z > box.max.z || box.max.y < y || box.min.y > y + 0.35) continue;
-      p.set(x, y, z).applyMatrix4(inv); // these meshes only ever turn about y
-      const P = o.geometry.attributes.position.array, I = o.geometry.index?.array, n = I ? I.length : P.length / 3;
+  // Every upward triangle of the drawn road and pavement, sorted into 4 m cells: ground roads are drawn 6-17 cm over the
+  // terrain, and whatever stands, drives or bleeds there has to use that height or it sinks into what you see.
+  _buildFlatGrid() {
+    const mats = new Set([this.highwayMat, this.avenueMat, this.gullyMat, this.dirtMat, this.neonMat, this.sidewalkMat, this.plazaMat]);
+    const grid = new Map(), tris = [], v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    this.group.updateMatrixWorld(true);
+    for (const o of this.group.children) {
+      if (!o.isMesh || o.isInstancedMesh || !mats.has(o.material)) continue;
+      const P = o.geometry.attributes.position, I = o.geometry.index?.array, n = I ? I.length : P.count;
       for (let i = 0; i + 2 < n; i += 3) {
-        const a = (I ? I[i] : i) * 3, b = (I ? I[i + 1] : i + 1) * 3, e = (I ? I[i + 2] : i + 2) * 3;
-        const ax = P[a] - p.x, az = P[a + 2] - p.z, bx = P[b] - p.x, bz = P[b + 2] - p.z, ex = P[e] - p.x, ez = P[e + 2] - p.z;
-        const u = bx * ez - ex * bz, v = ex * az - ax * ez, w = ax * bz - bx * az;
-        if ((u < 0 || v < 0 || w < 0) && (u > 0 || v > 0 || w > 0)) continue;
-        const det = u + v + w; if (Math.abs(det) < 1e-9) continue;
-        d.set(p.x, (P[a + 1] * u + P[b + 1] * v + P[e + 1] * w) / det, p.z).applyMatrix4(o.matrixWorld);
-        if (d.y > top && d.y <= y + 0.35) top = d.y;
+        for (let q = 0; q < 3; q++) v[q].fromBufferAttribute(P, I ? I[i + q] : i + q).applyMatrix4(o.matrixWorld);
+        const [a, b, d] = v, ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, wx = d.x - a.x, wy = d.y - a.y, wz = d.z - a.z;
+        const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+        if (Math.abs(ny) <= 0.7 * Math.hypot(nx, ny, nz)) continue; // kerb sides and walls are not floors
+        const at = tris.length;
+        tris.push(a.x, a.y, a.z, b.x, b.y, b.z, d.x, d.y, d.z);
+        for (let gx = Math.floor(Math.min(a.x, b.x, d.x) / 4); gx <= Math.floor(Math.max(a.x, b.x, d.x) / 4); gx++) {
+          for (let gz = Math.floor(Math.min(a.z, b.z, d.z) / 4); gz <= Math.floor(Math.max(a.z, b.z, d.z) / 4); gz++) {
+            const k = gx * 100003 + gz;
+            let l = grid.get(k);
+            if (!l) grid.set(k, (l = []));
+            l.push(at);
+          }
+        }
       }
+    }
+    this._flatGrid = grid;
+    this._flatTris = Float64Array.from(tris);
+  }
+
+  // Top of the drawn road / pavement at (x,z) if it lies up to 45 cm above y, else y.
+  drawnTop(x, z, y) {
+    const l = this._flatGrid?.get(Math.floor(x / 4) * 100003 + Math.floor(z / 4));
+    if (!l) return y;
+    const T = this._flatTris;
+    let top = y;
+    for (let i = 0; i < l.length; i++) {
+      const k = l[i];
+      const ax = T[k] - x, az = T[k + 2] - z, bx = T[k + 3] - x, bz = T[k + 5] - z, cx = T[k + 6] - x, cz = T[k + 8] - z;
+      const u = bx * cz - cx * bz, v = cx * az - ax * cz, w = ax * bz - bx * az;
+      if ((u < 0 || v < 0 || w < 0) && (u > 0 || v > 0 || w > 0)) continue;
+      const det = u + v + w;
+      if (Math.abs(det) < 1e-9) continue;
+      const h = (T[k + 1] * u + T[k + 4] * v + T[k + 7] * w) / det;
+      if (h > top && h <= y + 0.45) top = h;
     }
     return top;
   }
