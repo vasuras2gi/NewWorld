@@ -95,6 +95,13 @@ export const RIVERS = [
   { id: "silver", axis: "z", center: silverCenter, slope: silverSlope, half: (z) => 18 + 4 * Math.sin(z * 0.008), t0: -1250, t1: 860, springFade: 90 },
   { id: "canal", axis: "x", center: canalCenter, slope: canalSlope, half: () => 12, t0: -560, t1: 1395, springFade: 0 },
 ];
+// RANGPUR: the old Indian city around Sadar Bazaar. ew: [z, half width with pavement, x from, x to], ns: [x, half, z from, z to]
+export const RANGPUR = {
+  x0: -1150, x1: -434, z0: 434, z1: 790,
+  ew: [...[520, 640, 760].map((z) => [z, 7.5, -1060, -480]), ...[470, 580].map((z) => [z, 3.7, -1060, -480]), [700, 3.7, -1060, -628], [700, 3.7, -572, -480], ...[560, 725].map((z) => [z, 3.7, -985, -715])],
+  ns: [...[-700, -850, -1000].map((x) => [x, 7.5, 430, 820]), ...[-930, -770].map((x) => [x, 3.7, 500, 790]), [-530, 3.7, 470, 760], [-665, 3.7, 470, 760]],
+};
+export const inRangpur = (x, z) => x > RANGPUR.x0 && x < RANGPUR.x1 && z > RANGPUR.z0 && z < RANGPUR.z1;
 export const LAKES = [{ x: 650, z: -700, r: 105, level: -0.1 }];
 
 // ------------------------------------------------------------------ settlements
@@ -133,7 +140,7 @@ export const DISTRICT_NAMES = {
   airport: "BAYVIEW INTERNATIONAL AIRPORT",
   coast: "CORAL BAY SHORE",
   ocean: "CORAL BAY",
-  meerut: "RANGPUR - SADAR BAZAAR",
+  meerut: "RANGPUR CITY",
   desert: "SUNSTRIP CASINO CITY",
   jungle: "EMERALD JUNGLE & RUINS",
 };
@@ -152,6 +159,7 @@ export function areaName(x, z) {
     if (mz < -80) return "SADAR BAZAAR";
     return "MANDI BAZAAR";
   }
+  if (inRangpur(x, z)) return z < 500 ? "RANGPUR - CIVIL LINES" : x > -690 ? "RANGPUR - NADI PAAR" : x < -985 ? "RANGPUR - STATION MOHALLA" : "RANGPUR - PURANA SHEHAR";
   return null;
 }
 
@@ -290,6 +298,7 @@ export const TELEPORTS = {
   TPLAKE: [500, -700, "CREST LAKE"],
   TPRIVER: [-520, 64, "SILVER RIVER BRIDGE"],
   TPBAZAAR: [-822, 594, "SADAR BAZAAR"],
+  TPRANGPUR: [-700, 612, "RANGPUR CITY"],
   TPPROMENADE: [250, 470, "BAY PROMENADE"],
   TPAIRPORT: [-1110, 850, "BAYVIEW AIRPORT"],
   TPMETRO: [0, -200, "BAYVIEW CENTRAL METRO"],
@@ -322,6 +331,16 @@ export function buildBayRoads(rn, junctions, H) {
   const tr = (w = 7.5, variant = "dirt") => ({ width: w, sidewalkW: 0.4, hasDivider: false, hasSideWalls: false, variant, junctions });
   const g = (name) => ({ width: 6.0, sidewalkW: 0.7, hasDivider: false, hasSideWalls: false, variant: "gully", junctions, name });
 
+  // a street of Rangpur, with a station on every edge of the streets it crosses: pavement, kerb and lamps stop there
+  const street = (ax, c, a, b, opts) => {
+    const kerb = (half) => (half > 5 ? 6 : 3);
+    const cuts = (ax === "x" ? RANGPUR.ns : RANGPUR.ew).filter(([p, , u, v]) => p > a && p < b && c > u - 1 && c < v + 1).map(([p, half]) => [p - kerb(half), p + kerb(half)]);
+    const edges = cuts.flat().filter((t) => t > a + 0.5 && t < b - 0.5), at = [a, b, ...edges];
+    for (let t = a + 6; t < b - 1; t += 6) if (!edges.some((q) => Math.abs(q - t) < 1.5)) at.push(t);
+    at.sort((p, q) => p - q);
+    rn.buildRoadFromStations(at.map((t) => (ax === "x" ? { x: t, z: c, tx: 1, tz: 0 } : { x: c, z: t, tx: 0, tz: 1 })), { ...opts, cuts: cuts.map(([p, q]) => (ax === "x" ? [p, q, c - 9, c + 9] : [c - 9, c + 9, p, q])) });
+  };
+
   // mountains first: their graded corridors reshape the terrain the other roads sample
   bayMountainNetwork(rn, junctions);
 
@@ -344,14 +363,19 @@ export function buildBayRoads(rn, junctions, H) {
   rn.splineRoad([[-240, 340], [-260, 420], [-150, 470], [0, 478], [150, 470], [300, 462], [450, 455], [600, 440], [760, 400], [880, 350]], { ...av(14), name: "bay_promenade" });
 
   // ---------------- NEON QUARTER + SOUTHSHORE: long north-south avenues tie both together ----------------
-  [-700, -850, -1000].forEach((x) => rn.lineRoad(x, -380, x, 820, { ...av(12), variant: "neon", name: `neon_ns_${x}` }));
+  [-700, -850, -1000].forEach((x) => street("z", x, -380, 820, { ...av(12), variant: "neon", desiFrom: 425, name: `neon_ns_${x}` }));
   [-300, -150, 200, 330].forEach((z) => rn.lineRoad(-640, z, -1120, z, { ...av(12), variant: "neon", name: `neon_ew_${z}` }));
   rn.buildRoadFromStations(H.buildStraightStations(-380, -70, -1120, -70, 6.0), {
     name: "neon_elevated_express", width: 18, sidewalkW: 1.4, closed: false, elevPeak: 10.0,
     rampStart: 0.03, rampTop: 0.14, rampDownStart: 0.86, rampEnd: 0.97,
     hasDivider: true, hasSideWalls: true, isFlyover: true, variant: "neon", junctions,
   });
-  [520, 640, 760].forEach((z) => rn.lineRoad(-1060, z, -480, z, { ...av(12), name: `southshore_ew_${z}` }));
+  [520, 640, 760].forEach((z) => street("x", z, -1060, -480, { ...av(12), desiFrom: -1e9, name: `southshore_ew_${z}` }));
+  // the flyover over Rangpur: from the neon quarter over the roofs down to Station Road
+  rn.splineRoad([[-640, 330], [-637, 430], [-618, 540], [-602, 640], [-600, 754]], {
+    name: "rangpur_flyover", width: 13, sidewalkW: 0.8, elevPeak: 8.6, rampStart: 0.015, rampTop: 0.2, rampDownStart: 0.84, rampEnd: 0.985,
+    hasDivider: true, hasSideWalls: true, isFlyover: true, variant: "avenue", desiFrom: -1e9, crossZ: [470, 520, 580, 640, 700], junctions,
+  });
 
   // ---------------- PORT OF BAYVIEW ----------------
   [-200, -60, 200, 330].forEach((z) => rn.lineRoad(420, z, 1300, z, { ...av(15), name: `port_ew_${z}` }));
@@ -403,14 +427,17 @@ export function buildBayRoads(rn, junctions, H) {
   [-225, 265].forEach((z) => rn.lineRoad(-640, z, -1120, z, g(`neon_alley_${z}`)));
   [660, 860, 1060].forEach((x) => rn.lineRoad(x, -200, x, 330, g(`port_lane_${x}`)));
   [-130, 265].forEach((z) => rn.lineRoad(420, z, 1300, z, g(`port_alley_${z}`)));
-  [580, 700].forEach((z) => rn.lineRoad(-1060, z, -480, z, g(`southshore_lane_${z}`)));
+  [470, 580].forEach((z) => street("x", z, -1060, -480, { ...g(`southshore_lane_${z}`), desiFrom: -1e9 }));
+  street("x", 700, -1060, -628, { ...g("southshore_lane_700"), desiFrom: -1e9 }); // the ramp of the flyover stands between the two
+  street("x", 700, -572, -480, { ...g("southshore_lane_700b"), desiFrom: -1e9 });
+  [-530, -665].forEach((x) => street("z", x, 470, 760, { ...g(`rangpur_gali_ns_${x}`), desiFrom: -1e9 }));
 
   // ---------------- BAYVIEW INTERNATIONAL: terminal forecourt road off the south-west motorway ----------------
   rn.splineRoad([[-1010, 806], [-1050, 836], [-1120, 838], [-1250, 838]], { ...av(14), name: "airport_access" });
 
   // ---------------- SADAR BAZAAR (old market): Station Road + Mandi Road run on the Southshore avenues, tight galis between them ----------------
-  [560, 725].forEach((z) => rn.lineRoad(-985, z, -715, z, g(`meerut_gali_ew_${z}`)));
-  [-930, -770].forEach((x) => rn.lineRoad(x, 500, x, 790, g(`meerut_gali_ns_${x}`)));
+  [560, 725].forEach((z) => street("x", z, -985, -715, { ...g(`meerut_gali_ew_${z}`), desiFrom: -1e9 }));
+  [-930, -770].forEach((x) => street("z", x, 500, 790, { ...g(`meerut_gali_ns_${x}`), desiFrom: -1e9 }));
 
   // ---------------- SUNSTRIP CASINO CITY ----------------
   rn.lineRoad(-580, 800, -580, 1290, { ...av(16), name: "sunstrip_boulevard" });

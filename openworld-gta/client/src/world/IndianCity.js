@@ -1,0 +1,216 @@
+// ------------------------------------------------------------------------------------
+//  RANGPUR - a dense old Indian city on the Southshore: wall-to-wall houses along every road and gali, shops with
+//  shutters, torn posters, wire bundles, tin awnings with tube lights, tanks, dishes and rebar on the roofs, stalls,
+//  parked autos and rubbish in front, a few tall blocks behind.
+//  The plan of the whole city is worked out once (cityPlan); every chunk then builds the houses whose centre it holds.
+// ------------------------------------------------------------------------------------
+import { RANGPUR, BUSINESS_SPOTS, GANG_TURFS, TELEPORTS, MEERUT_BOX } from "./maps/BayMap";
+import { getTerrainHeight, getDistrict, riverInfluence } from "./Terrain";
+import { helpers, makeRng, bazaarStall, meerutBlock, laundryLine, MEERUT_SITES } from "./DistrictBuilders";
+
+const pick = (r, a) => a[Math.floor(r() * a.length) % a.length];
+const CS = 72;
+// sun-bleached lime wash, damp cement and raw brick
+const WALL = [0xb9a88c, 0xa8957a, 0xc2ad8b, 0x9d9384, 0xb39a86, 0x8f897d, 0xc7b79a, 0xa99f95, 0x9aa39a, 0xb08d78, 0x8c94a0, 0xcbb489, 0xa3aa92, 0xb58f86];
+const RAW = [0x9c5a44, 0x8f5240, 0xa3624a], CEMENT = [0x8a8782, 0x979390, 0x7d7b77];
+const SHUT = [0x6d7378, 0x35506f, 0x3f5f49, 0x6e3a33, 0x4a525a, 0x7c5230, 0x3d625e];
+const SIGN = [0xa8281f, 0xb8891c, 0x2b5288, 0x2f6b3f, 0xb05a1f, 0x5a4684, 0x963460, 0x2b7590];
+const TIN = [0x7d8388, 0x6b5a4a, 0x4f6a80, 0x7a4a34, 0x5f6f64];
+const hit = (a, b, m = 0) => a.x0 < b.x1 + m && a.x1 > b.x0 - m && a.z0 < b.z1 + m && a.z1 > b.z0 - m;
+
+export function cityPlan(rn) {
+  if (rn._rangpur) return rn._rangpur;
+  const rnd = makeRng(0x52414e47), R = RANGPUR;
+  const roads = [
+    ...R.ew.map(([z, half, a, b]) => ({ ax: "x", c: z, half, a, b, r: { x0: a, x1: b, z0: z - half, z1: z + half } })),
+    ...R.ns.map(([x, half, a, b]) => ({ ax: "z", c: x, half, a, b, r: { x0: x - half, x1: x + half, z0: a, z1: b } })),
+  ];
+  // everything else that must stay free: motorway, flyover, metro, stairs, landmarks, monuments, shop markers
+  const discs = [];
+  for (const q of rn.collisionSamples) {
+    if (q.x < R.x0 - 40 || q.x > R.x1 + 40 || q.z < R.z0 - 40 || q.z > R.z1 + 40) continue;
+    if (!q.metro && !q.landmark && roads.some((o) => Math.abs((o.ax === "x" ? q.z : q.x) - o.c) < 0.6 && q.r < o.half + 2.2)) continue;
+    discs.push([q.x, q.z, q.metro ? q.r - 1.6 : q.r - 0.4]);
+  }
+  for (const [a, b, r] of MEERUT_SITES) discs.push([MEERUT_BOX.x + a, MEERUT_BOX.z + b, r]);
+  for (const s of BUSINESS_SPOTS) discs.push([s[2], s[3], 4.6]);
+  for (const t of GANG_TURFS) discs.push([t.x, t.z, 5.5]);
+  for (const k in TELEPORTS) discs.push([TELEPORTS[k][0], TELEPORTS[k][1], 4]);
+  const near = discs.filter(([x, z, r]) => x > R.x0 - r && x < R.x1 + r && z > R.z0 - r && z < R.z1 + r);
+  const lots = [], grid = new Map();
+  const cells = (q, f) => { for (let i = Math.floor(q.x0 / 24); i <= Math.floor(q.x1 / 24); i++) for (let j = Math.floor(q.z0 / 24); j <= Math.floor(q.z1 / 24); j++) f(i * 4099 + j); };
+  const taken = (q, m) => { let t = false; cells(q, (k) => { if (!t) for (const o of grid.get(k) || []) if (hit(q, o, m)) { t = true; break; } }); return t; };
+  const free = (q, m = -0.02) => {
+    if (q.x0 < R.x0 || q.x1 > R.x1 || q.z0 < R.z0 || q.z1 > R.z1) return false;
+    for (const o of roads) if (hit(q, o.r, 0.3)) return false;
+    for (const [x, z, r] of near) { const dx = Math.max(q.x0 - x, 0, x - q.x1), dz = Math.max(q.z0 - z, 0, z - q.z1); if (dx * dx + dz * dz < r * r) return false; }
+    if (taken(q, m)) return false;
+    const mx = (q.x0 + q.x1) / 2, mz = (q.z0 + q.z1) / 2;
+    if (getDistrict(Math.floor(mx / CS), Math.floor(mz / CS)) !== "meerut") return false;
+    let lo = 1e9, hi = -1e9;
+    for (const x of [q.x0, q.x1]) for (const z of [q.z0, q.z1]) { if (riverInfluence(x, z) > 0.004) return false; const h = getTerrainHeight(x, z); lo = Math.min(lo, h); hi = Math.max(hi, h); }
+    q.y = hi; q.lo = lo; return hi - lo < 1.6;
+  };
+  const add = (q) => { q.x = (q.x0 + q.x1) / 2; q.z = (q.z0 + q.z1) / 2; q.seed = (Math.round(q.x * 10) * 73856093) ^ (Math.round(q.z * 10) * 19349663); lots.push(q); cells(q, (k) => { let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push(q); }); return q; };
+  const spots = (n, size, apart, make) => { // big plots first, spread over the city
+    const got = [];
+    for (let t = 0; t < 900 && got.length < n; t++) {
+      const x = R.x0 + rnd() * (R.x1 - R.x0), z = R.z0 + rnd() * (R.z1 - R.z0);
+      if (got.some((g) => Math.hypot(g.x - x, g.z - z) < apart)) continue;
+      const q = { x0: x - size / 2, x1: x + size / 2, z0: z - size / 2, z1: z + size / 2 };
+      if (free(q, 1)) got.push(add(Object.assign(q, make(got.length))));
+    }
+  };
+  spots(9, 16, 95, (i) => ({ kind: "tower", h: 30 + (i * 7.7) % 26 }));
+  spots(4, 17, 130, (i) => ({ kind: "enter", floors: 3 + (i % 3) }));
+  spots(5, 13, 90, (i) => ({ kind: "shrine", r: [0.02, 0.07, 0.12, 0.03, 0.12][i] }));
+  // rows of houses, wall to wall, facing the road. ry: 0 looks to -z, PI to +z, -PI/2 to +x, PI/2 to -x
+  for (const o of roads) for (const side of [-1, 1]) {
+    const main = o.half > 5; let set = main ? 1.9 : 0.35, run = 0;
+    for (let t = o.a + 1; t < o.b - 4;) {
+      if (--run < 0) { run = 3 + rnd() * 5; set = main ? 1.6 + rnd() * 1.1 : 0.32 + rnd() * 0.35; }
+      const w = main ? 6 + rnd() * 4.4 : 4.6 + rnd() * 3.6; let ok = false;
+      for (const d of main ? [10.5, 8.5, 6] : [8.4, 6.6, 5]) {
+        const f = o.c + side * (o.half + set), g = f + side * d, lo = Math.min(f, g), hi = Math.max(f, g);
+        const q = o.ax === "x" ? { x0: t, x1: t + w, z0: lo, z1: hi } : { x0: lo, x1: hi, z0: t, z1: t + w };
+        if (t + w < o.b && free(q)) { add(Object.assign(q, { kind: "row", main, w, d, set, ry: o.ax === "x" ? (side > 0 ? 0 : Math.PI) : side > 0 ? Math.PI / 2 : -Math.PI / 2 })); ok = true; break; }
+      }
+      t += ok ? w + (rnd() < 0.88 ? 0.03 : 1.15) : 1.7;
+    }
+  }
+  // what is left inside the blocks fills up with plain houses and hand-wide passages
+  for (let x = R.x0 + 1; x < R.x1 - 7; x += 3.4) for (let z = R.z0 + 1; z < R.z1 - 7; z += 3.4) {
+    const w = 6 + rnd() * 2.6, d = 6 + rnd() * 2.6, jx = x + rnd(), jz = z + rnd(), q = { x0: jx, x1: jx + w, z0: jz, z1: jz + d };
+    if (free(q, 1.0)) { const s = Math.floor(rnd() * 4); add(Object.assign(q, { kind: "fill", ry: [0, Math.PI, -Math.PI / 2, Math.PI / 2][s], w: s < 2 ? w : d, d: s < 2 ? d : w })); }
+  }
+  // which side walls can be seen (nothing built against them)
+  for (const q of lots) if (q.w) q.open = [-1, 1].map((s) => {
+    const c = Math.round(Math.cos(q.ry)), n = -Math.round(Math.sin(q.ry)), px = q.x + s * c * (q.w / 2 + 0.7), pz = q.z + s * n * (q.w / 2 + 0.7);
+    return !taken({ x0: px - 0.4, x1: px + 0.4, z0: pz - 0.4, z1: pz + 0.4 }, 0);
+  });
+  const byChunk = new Map();
+  for (const q of lots) { const k = Math.floor(q.x / CS) + "," + Math.floor(q.z / CS); let l = byChunk.get(k); if (!l) byChunk.set(k, (l = [])); l.push(q); }
+  return (rn._rangpur = { lots, byChunk });
+}
+
+export function rangpurChunk(ctx, cx, cz, rn, enter) {
+  for (const q of cityPlan(rn).byChunk.get(cx + "," + cz) || []) {
+    const lx = q.x - ctx.worldX, lz = q.z - ctx.worldZ, rnd = makeRng(q.seed);
+    if (q.kind === "tower") tower(ctx, q, lx, lz, rnd);
+    else if (q.kind === "enter") enter({ type: "tower", lx, lz, baseY: q.y, w: 14.5, h: 0, d: 14, doorSide: "S", tower: { floors: q.floors, seed: Math.abs(q.seed) % 9973 } });
+    else if (q.kind === "shrine") meerutBlock(ctx, lx, lz, q.seed, q.r);
+    else house(ctx, q, lx, lz, rnd);
+  }
+}
+
+function tower(ctx, q, lx, lz, rnd) {
+  const { B, solid } = helpers(ctx), w = 13, d = 12.5, h = q.h, c = pick(rnd, [[0.72, 0.62, 0.5], [0.62, 0.6, 0.56], [0.7, 0.55, 0.45], [0.55, 0.58, 0.6]]), top = q.y + h;
+  ctx.slot({ lx, lz, baseY: q.y, w, h, d, r: c[0], g: c[1], b: c[2] });
+  solid(lx, lz, w / 2, d / 2, top);
+  B(0x8a8782, lx, top + 1.5, lz + 2, 4.4, 3, 4); B(0x77746f, lx, top + 3.1, lz + 2, 4.9, 0.2, 4.5);
+  for (const sx of [-1, 1]) ctx.prop("sintex", lx + sx * 4.4, top, lz - 3, { tint: 0x15181c, soft: true });
+  ctx.prop("dish", lx - 3, top, lz + 4, { soft: true });
+}
+
+function house(ctx, q, lx, lz, rnd) {
+  const { D, G, arch, solid } = { ...helpers(ctx), arch: ctx.arch }, P = ctx.prop, box = ctx.p.box;
+  const ry = q.ry, c = Math.round(Math.cos(ry)), s = Math.round(Math.sin(ry)), { w, d, y } = q, row = q.kind === "row", along = c !== 0;
+  // local frame: u along the front (from the middle), o out of the front wall towards the street
+  const X = (u, o) => lx + u * c - (o + d / 2) * s, Z = (u, o) => lz - u * s - (o + d / 2) * c;
+  const b = (col, u, yy, o, su, sy, so) => arch.push({ geo: box, color: col, pos: [X(u, o), yy, Z(u, o)], scale: along ? [su, sy, so] : [so, sy, su] });
+  const dt = (col, u, yy, o, su, sy, so, tilt = 0) => D(col, X(u, o), yy, Z(u, o), along ? su : so, sy, along ? so : su, tilt ? (along ? [0, 0, tilt * c] : [tilt * -s, 0, 0]) : undefined);
+  const gl = (col, u, yy, o, su, sy, so) => G(col, X(u, o), yy, Z(u, o), along ? su : so, sy, along ? so : su);
+  const p = (kind, u, yy, o, opt = {}) => P(kind, X(u, o), yy, Z(u, o), { ...opt, ry: ry + (opt.ry || 0) });
+  const fh = 3.05, floors = row ? (q.main ? 2 + Math.floor(rnd() * 3.4) : 1 + Math.floor(rnd() * 3.6)) : 1 + Math.floor(rnd() * 2.8), h = floors * fh + rnd() * 0.3, top = y + h;
+  const t = rnd(), raw = t < 0.13, wall = raw ? pick(rnd, RAW) : t < 0.3 ? pick(rnd, CEMENT) : pick(rnd, WALL), trim = pick(rnd, [0x8d877c, 0xa39a8a, 0x77736b, 0xb0a48e]);
+  const ov = row && floors > 1 && rnd() < 0.36 ? (q.main ? 0.95 : 0.5) : 0, foot = q.y - q.lo + 0.8;
+  const late = floors > 1 && !raw && rnd() < 0.16; // the top floor was added later and never plastered
+  const lower = late ? h - fh : h;
+  if (ov) { b(wall, 0, y + (fh - foot) / 2, -d / 2, w, fh + foot, d); if (lower > fh) b(wall, 0, y + (fh + lower) / 2, (ov - d) / 2, w, lower - fh, d + ov); }
+  else b(wall, 0, y + (lower - foot) / 2, -d / 2, w, lower + foot, d);
+  if (late) b(pick(rnd, RAW), 0, y + lower + (h - lower) / 2, (ov - d) / 2, w - 0.02, h - lower, d + ov);
+  solid(lx, lz, along ? w / 2 : d / 2, along ? d / 2 : w / 2, top);
+
+  // ---- roof
+  const bare = raw || late || rnd() < 0.12;
+  if (bare) { for (const su of [-1, 1]) { p("rebar", su * (w / 2 - 0.3), top, ov - 0.3, { soft: true }); if (rnd() < 0.6) p("rebar", su * (w / 2 - 0.3), top, 0.3 - d, { soft: true }); } if (rnd() < 0.4) b(RAW[0], w * 0.2, top + 0.35, ov - 0.12, w * 0.5, 0.7, 0.2); }
+  else { b(trim, 0, top + 0.42, ov - 0.07, w, 0.84, 0.14); b(wall, 0, top + 0.4, 0.07 - d, w, 0.8, 0.14); b(wall, (rnd() < 0.5 ? -1 : 1) * (w / 2 - 0.07), top + 0.4, (ov - d) / 2, 0.14, 0.78, d + ov - 0.3); }
+  const mu = (rnd() < 0.5 ? -1 : 1) * (w / 2 - 1.3);
+  if (floors > 1 && rnd() < 0.45) { b(wall, mu, top + 1.15, -d * 0.68, 2.3, 2.3, 2.4); dt(0x3b2f26, mu, top + 0.95, -d * 0.68 + 1.23, 0.8, 1.9, 0.05); }
+  if (rnd() < 0.62) { b(0x6f6b64, -mu, top + 0.35, -d * 0.6, 1.5, 0.7, 1.5); p("sintex", -mu, top + 0.7, -d * 0.6, { tint: rnd() < 0.8 ? 0x15181c : 0x2b5288, soft: true }); }
+  if (rnd() < 0.3) p("dish", (rnd() - 0.5) * (w - 2), top, -1.4, { ry: rnd() - 0.5, soft: true });
+  if (rnd() < 0.13) laundryLine(ctx, rnd, along ? "x" : "z", X(0, -d * 0.35), top + 1.9, Z(0, -d * 0.35), w - 1.6, 4, top);
+  if (rnd() < 0.16) p("tinroof", 0, top + 2.1, -d * 0.3, { rx: 0.08, tint: pick(rnd, TIN), fit: [w * 0.8, 0, d * 0.4] });
+
+  // ---- windows. dark panes and slabs belong to the far picture, frames and grilles only to the near one
+  const nw = w > 7.4 ? 3 : 2, step = w / nw;
+  for (let f = row ? 1 : 0; f < floors; f++) {
+    const wy = y + f * fh + 1.65, shade = f > 0;
+    if (shade) b(trim, 0, y + f * fh, ov + 0.12, w, 0.13, 0.3);
+    for (let i = 0; i < nw; i++) {
+      const u = -w / 2 + step * (i + 0.5), lit = rnd() < 0.24;
+      (lit ? gl : b)(lit ? pick(rnd, [0xffd58a, 0xffc56a, 0xdff0ff]) : 0x23282d, u, wy, ov + 0.02, 1.0, 1.15, 0.05);
+      if (row && f < 3) p(lit ? "hwinlit" : rnd() < 0.3 ? "hwinopen" : "hwin", u, wy - 0.62, ov + 0.05, { tint: pick(rnd, SHUT), fit: [0, 1.22, 0] });
+      if (row) dt(trim, u, wy + 0.8, ov + 0.28, 1.45, 0.08, 0.5);
+      if (row && rnd() < 0.13) { p("acunit", u + 0.1, wy - 1.3, ov, { soft: true }); dt(0x3a3d40, u - 0.25, wy - 1.9, ov + 0.05, 0.04, 1.2, 0.04); }
+    }
+    if (row && f > 0 && rnd() < 0.4) { // balcony with a rail, washing over it
+      const bw = Math.min(w - 0.6, 2.6 + rnd() * 2.4), bu = (rnd() - 0.5) * (w - bw - 0.4), bo = q.main ? 1.05 : 0.7;
+      b(trim, bu, y + f * fh + 0.08, ov + bo / 2, bw, 0.16, bo); p("railing", bu, y + f * fh + 0.16, ov, { tint: pick(rnd, [0x2f3338, 0x35506f, 0x5a3a2c]), fit: [bw - 0.05, 0.95, bo] });
+      if (rnd() < 0.6) p("sari", bu + (rnd() - 0.5) * (bw - 1), y + f * fh + 0.28, ov + bo + 0.02, { tint: pick(rnd, [0xa8325f, 0xc9a030, 0x4a88a8, 0xe8e4da, 0xc06a2a, 0x2f8078]), fit: [0.8, 0.85, 0] });
+    }
+  }
+  q.open.forEach((op, i) => { // side walls that face a street or a passage
+    if (!op) return; const sg = i ? 1 : -1;
+    for (let f = 0; f < floors; f++) for (const k of d > 7 ? [0.28, 0.72] : [0.5]) if (rnd() < 0.7) { const lit = rnd() < 0.2; (lit ? gl : b)(lit ? 0xffd08a : 0x23282d, sg * (w / 2 + 0.02), y + f * fh + 1.7, -d * k, 0.05, 1.05, 0.95); dt(trim, sg * (w / 2 + 0.2), y + f * fh + 2.36, -d * k, 0.4, 0.07, 1.3); }
+    if (rnd() < 0.5) P("posters" + (rnd() < 0.5 ? "" : 2), X(sg * (w / 2 + 0.02), -d * 0.5), y + 0.7, Z(sg * (w / 2 + 0.02), -d * 0.5), { ry: ry - sg * Math.PI / 2, fit: [2.2, 1.6, 0] });
+    dt(0x5e6162, sg * (w / 2 + 0.07), y + h / 2, -d * 0.12, 0.1, h, 0.1);
+  });
+  if (!row) { dt(pick(rnd, SHUT), 0, y + 1, 0.03, 0.95, 2, 0.06); return; }
+
+  // ---- ground floor
+  const shop = q.main ? rnd() < 0.86 : rnd() < 0.45, bays = Math.max(1, Math.round(w / 3.1)), bw = w / bays;
+  b(0x5d5850, 0, y + 0.16, 0.05, w, 0.32, 0.12);
+  if (shop) for (let i = 0; i < bays; i++) {
+    const u = -w / 2 + bw * (i + 0.5), k = rnd(), shut = pick(rnd, SHUT), sign = pick(rnd, SIGN), sw = bw - 0.35;
+    b(k < 0.34 ? 0x1c1917 : k < 0.44 ? 0x2a2622 : shut, u, y + 1.22, 0.03, sw, 2.2, 0.08);
+    if (k < 0.34) { p("shopfront", u, y + 0.12, 0.08, { tint: shut, fit: [sw + 0.1, 2.2, 0] }); solid(X(u, 0.4), Z(u, 0.4), along ? sw / 2 : 0.4, along ? 0.4 : sw / 2, y + 1); gl(0xffe2ad, u, y + 2.12, 0.16, sw - 0.8, 0.07, 0.06); }
+    else if (k < 0.44) p("channel", u, y + 0.12, 0.08, { fit: [sw, 2.2, 0] });
+    else { p("shutter", u, y + 0.12, 0.08, { tint: shut, fit: [sw + 0.1, 2.2, 0] }); if (rnd() < 0.22) p("posters", u + (rnd() - 0.5) * 0.6, y + 0.6, 0.17, { fit: [1.5, 1.2, 0] }); }
+    if (rnd() < 0.86) { b(sign, u, y + 2.67, ov + 0.07, bw - 0.12, 0.62, 0.12); p((rnd() < 0.62 ? "signboard" : "signplain") + ["", 2, 3, 4][Math.floor(rnd() * 4)], u, y + 2.35, ov + 0.12, { tint: sign, fit: [bw - 0.1, 0.64, 0] }); }
+    if (!ov && rnd() < 0.42) { p("tinroof", u, y + 2.24, 0.62, { rx: 0.24, tint: pick(rnd, TIN), fit: [bw - 0.1, 0, 1.25] }); if (rnd() < 0.6) gl(0xdaf0ff, u, y + 2.06, 0.3, 1.15, 0.05, 0.05); }
+  } else {
+    const du = (rnd() - 0.5) * (w - 2.4), wu = du > 0 ? du - 1.9 : du + 1.9;
+    b(0x35291f, du, y + 1.15, 0.02, 1.0, 2.1, 0.06); if (rnd() < 0.25) p("channel", du, y + 0.12, 0.05, { fit: [1.4, 2.25, 0] }); else p("hdoor", du, y + 0.12, 0.05, { tint: pick(rnd, SHUT) });
+    b(0x77736b, du, y + 0.1, 0.32, 1.5, 0.2, 0.6);
+    if (Math.abs(wu) < w / 2 - 0.6) { b(0x23282d, wu, y + 1.75, 0.02, 0.95, 1.05, 0.05); p("hwin", wu, y + 1.18, 0.05, { fit: [0, 1.15, 0] }); }
+    if (rnd() < 0.5) { p("tinroof", du, y + 2.62, 0.5, { rx: 0.26, tint: pick(rnd, TIN), fit: [1.9, 0, 1.0] }); gl(0xdaf0ff, du, y + 2.4, 0.1, 1.0, 0.05, 0.05); }
+    if (rnd() < 0.55) p("posters" + (rnd() < 0.5 ? "" : 2), du > 0 ? -w / 2 + 1.1 : w / 2 - 1.1, y + 0.65, 0.02, { fit: [1.9, 1.5, 0] });
+  }
+  if (rnd() < 0.085) { const nu = (rnd() < 0.5 ? -1 : 1) * (w / 2 - 0.3), nc = pick(rnd, [0xff2a20, 0xff2a20, 0xff8a1e, 0x2ad0ff]); p("neon", nu, y + 3.3, ov, { tint: nc }); gl(nc, nu, y + 4.2, ov + 0.55, 0.05, 1.5, 0.08); }
+  // drain pipe, meter box, the bundles of wire that run from house to house
+  const pu = (rnd() < 0.5 ? -1 : 1) * (w / 2 - 0.12); b(0x5e6162, pu, y + h / 2, ov + 0.07, 0.1, h, 0.1);
+  if (ov) b(0x5e6162, pu, y + fh / 2, 0.07, 0.1, fh, 0.1);
+  if (floors > 1) for (let k = 0; k < 4; k++) { const a = (rnd() - 0.5) * 0.09; dt(0x0c0d0f, 0, y + 3.35 + k * 0.09 + rnd() * 0.12, ov + 0.2 + k * 0.03, w + 0.3, 0.028, 0.028, a); }
+  if (rnd() < 0.3) p("coil", (rnd() - 0.5) * (w - 1.4), y + 3.2, ov + 0.05, {});
+  dt(0x77797a, pu * 0.86, y + 1.55, 0.09, 0.34, 0.46, 0.16);
+
+  // ---- across the gali: wires (and washing) to the other side
+  const gap = q.main ? 0 : 6.8 + q.set * 2;
+  if (gap && floors > 1 && rnd() < 0.55) for (let k = 0; k < 2 + rnd() * 3; k++) {
+    const u = (rnd() - 0.5) * w, yy = y + 4 + rnd() * 2.2, a = (rnd() - 0.5) * 0.16, l = gap / 2;
+    for (const e of [0, 1]) D(0x0c0d0f, X(u, l * (e + 0.5)), yy - 0.12, Z(u, l * (e + 0.5)), along ? 0.026 : l, 0.026, along ? l : 0.026, along ? [(e ? 1 : -1) * 0.06 * c, 0, 0] : [0, 0, (e ? -1 : 1) * 0.06 * s]);
+  }
+
+  // ---- in front of the house
+  const o = q.main ? q.set * 0.62 : 0.55, z0 = rnd(), su = (rnd() - 0.5) * (w - 2.4), ang = ry + Math.PI;
+  if (q.main && q.set > 1.7 && z0 < 0.2) bazaarStall(ctx, rnd, X(su, o + 0.2), y, Z(su, o + 0.2), ang, pick(rnd, ["thela", "thela", "veg", "fruit", "food", "chai", "juice"]));
+  else if (q.main && z0 < 0.31) p("auto", su, y, o + 0.1, { ry: Math.PI / 2 * (rnd() < 0.5 ? 1 : -1) });
+  else if (z0 < 0.46) p("scooter", su, y, o, { ry: Math.PI / 2 + rnd() * 0.3, tint: pick(rnd, [0x1c1f24, 0x8c2f24, 0x2b5288]) });
+  else if (z0 < 0.485 && q.main) p("cow", su, y, o + 0.2, { ry: Math.PI / 2, tint: pick(rnd, [0xd9d2c4, 0xb89a78, 0x8a6246]) });
+  else if (z0 < 0.62) p("drum", su, y, 0.42, { tint: 0x1f4f8c });
+  if (rnd() < 0.3 && ctx.smash) { // rubbish
+    const gu = (rnd() < 0.5 ? -1 : 1) * (w / 2 - 0.7);
+    for (let k = 0; k < 1 + rnd() * 3; k++) { const z = 0.34 + rnd() * 0.24, kind = pick(rnd, ["bag", "bag", "carton", "crate"]); ctx.smash({ x: X(gu + (rnd() - 0.5) * 0.9, 0.4 + rnd() * 0.3), y, z: Z(gu + (rnd() - 0.5) * 0.9, 0.4 + rnd() * 0.3), sx: z * 1.2, sy: z, sz: z, ry: rnd() * 3, color: kind === "bag" ? pick(rnd, [0x15181c, 0xcfcdc4, 0x1f3a5c]) : kind === "crate" ? pick(rnd, [0x2f6b3f, 0xa8431f]) : 0xa3825a, kind, hp: 1 }); }
+  }
+}

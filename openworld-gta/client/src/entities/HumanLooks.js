@@ -85,7 +85,7 @@ export function pickLook(o, info) {
         if (R() < 0.55) { mods.push("x_cap"); tints.acc = shirt; hat = true; } beard = 0.6;
         break;
       case "player": case "adventurer":
-        wear("top", "top_puffer_m0", clothColor(o.jacket ?? 0x3d4438, 0.8)); wear("bottom", "bot_jeans_m0", BLUES[1]); shoe("shoe_sneaker", "shoes05");
+        wear("top", "top_puffer_m0", clothColor(o.jacket ?? 0x4a5236, 0.8)); wear("bottom", "bot_jeans_m0", BLUES[1]); shoe("shoe_boot", "toigo_ankle_boots_male", [0.085, 0.052, 0.030]);
         break;
       case "kurta":
         wear("top", "top_kurta_m0", pick([shirt, clothColor(WHITE), [0.55, 0.47, 0.34], [0.30, 0.36, 0.42]])); cloth.top = "shirt_plain"; wear("bottom", "bot_suitpants_m0", R() < 0.7 ? clothColor(WHITE) : pants); shoe("shoe_brogue", "shoes01");
@@ -100,7 +100,7 @@ export function pickLook(o, info) {
       case "logo": wear("top", "top_teelogo_m0", shirt); jeans(); shoe("shoe_runner", "shoes06"); break;
       default: wear("top", "top_tee_m0", shirt); jeans(); shoe("shoe_sneaker", "shoes05");
     }
-    if (!hat) hair = elder ? pick(["hair_short04", "hair_short01", "hair_short03", null]) : player ? "hair_short02" : pick(M_HAIR);
+    if (!hat) hair = elder ? pick(["hair_short04", "hair_short01", "hair_short03", null]) : player ? "hair_hero" : pick(M_HAIR);
     else if (R() < 0.6) hair = null;
     if (!police && !player && !hat && !beard && R() < (elder ? 0.4 : 0.22)) beard = R();
     if (beard > 0.35 && R() < 0.75) mods.push("hair_beard"); 
@@ -128,16 +128,17 @@ export function pickLook(o, info) {
   const albedo = skinAlbedo(skinColor), dark = albedo[0] < 0.13, light = albedo[0] > 0.42;
   let head, skin;
   if (f) { head = elder ? "hf6" : dark ? "hf3" : light && R() < 0.4 ? "hf4" : pick(["hf0", "hf1", "hf2", "hf5", "hf7"]); skin = elder ? "sf5" : dark ? "sf3" : head === "hf4" ? "sf1" : head === "hf5" ? "sf4" : light ? pick(["sf0", "sf2"]) : pick(["sf0", "sf1", "sf4"]); }
-  else if (player) { head = "hm9"; skin = "sm3"; }
+  else if (player) { head = "hm10"; skin = "sm8"; }
   else { head = elder ? "hm6" : dark ? "hm4" : light && R() < 0.35 ? "hm7" : pick(["hm0", "hm1", "hm2", "hm3", "hm5", "hm8", "hm9"]); skin = elder ? "sm6" : dark ? (beard > 0.3 ? "sm5" : "sm4") : beard > 0.35 ? "sm3" : head === "hm7" ? "sm1" : police ? pick(["sm7", "sm0", "sm7", "sm2"]) : pick(["sm0", "sm1", "sm2", "sm7", "sm7", "sm3"]); }
   mods.unshift(head);
   if (hair) mods.push(hair);
   if (hasGlasses && !player && !(mods.includes("x_helmet"))) { mods.push(R() < 0.6 ? "x_glasses" : R() < 0.5 && !elder ? "x_shades" : "x_round"); if (!tints.acc) tints.acc = [0.02, 0.02, 0.022]; }
   _c.set(hairColor);
   const hl = elder ? 0.30 + R() * 0.25 : 0;
-  tints.skin = albedo;
+  tints.skin = player ? [0.335, 0.196, 0.128] : albedo; // the hero of the posters: warm brown
   // hair is dark in this city; keep a hint of the requested colour
   tints.hair = elder ? [hl, hl * 0.97, hl * 0.92] : [Math.min(0.16, _c.r * 0.55 + 0.006), Math.min(0.10, _c.g * 0.50 + 0.005), Math.min(0.07, _c.b * 0.45 + 0.004)];
+  if (player) tints.hair = [0.024, 0.020, 0.018];
   // build: slim .. heavy
   const fat = player ? 1.0 : police ? 1.02 + R() * 0.05 : head === "hm8" || head === "hf7" ? 1.14 + R() * 0.08 : 0.95 + R() * R() * 0.17;
   return { sex: f ? "f" : "m", mods, tints, cloth, skin, fat };

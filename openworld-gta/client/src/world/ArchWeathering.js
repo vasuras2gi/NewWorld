@@ -112,6 +112,17 @@ export function applyArchWeathering(mat) {
               vec4 n3 = nz(vec2(q.x * 3.2, q.y * 0.16));
               float streak = n3.r * 0.55 + n3.b * 0.45;
               tone *= 1.0 - 0.26 * smoothstep(0.52, 0.80, streak);
+              // Rangpur (IndianCity.js): decades of monsoon, black runs from every ledge, mould and damp rising from the street
+              float old = code < 0.5 ? step(abs(vWP.x + 792.0), 360.0) * step(abs(vWP.z - 612.0), 180.0) : 0.0;
+              if (old > 0.5) {
+                vec4 n4 = nz(vec2(q.x * 1.25 + id * 13.0, q.y * 0.075 + id * 5.0));
+                float run = smoothstep(0.44, 0.74, n4.r * 0.55 + n4.b * 0.45), blot = smoothstep(0.46, 0.70, n0.b * 0.7 + n1.b * 0.3);
+                c = mix(c, vec3(dot(c, vec3(0.34))) * vec3(0.98, 0.93, 0.84), 0.24);
+                c = mix(c, c * vec3(0.40, 0.37, 0.33), run * 0.62);
+                c = mix(c, c * vec3(0.58, 0.54, 0.45), blot * 0.55);
+                float damp = 1.0 - smoothstep(0.35, 2.3, vWP.y - 0.55 + (n0.r - 0.5) * 2.4);
+                c = mix(c, c * vec3(0.40, 0.39, 0.31), damp * 0.8);
+              }
             }
             aH = h;
             aHk = k;
@@ -122,7 +133,7 @@ export function applyArchWeathering(mat) {
         }`
       );
   };
-  mat.customProgramCacheKey = () => 'archWeather5';
+  mat.customProgramCacheKey = () => 'archWeather6';
   // real relief from the same masks: mortar reads as grooves under the sun (normal mapping from a height function)
   chainCompile(mat, 'archNormals2', (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(

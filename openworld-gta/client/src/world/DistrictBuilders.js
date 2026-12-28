@@ -33,7 +33,7 @@ export function helpers(ctx) {
 
 // clothes line: a thin wire (optionally between two poles) with shirts, saris and towels pegged along it
 const LAUNDRY = [0xa8325f, 0xc9a030, 0x4a88a8, 0xe8e4da, 0xc06a2a, 0x7f9440, 0xd8d3c6, 0x5a4684, 0x9c2c26, 0x2f8078];
-function laundryLine(ctx, rnd, ax, x, y, z, len, n, gy = null) {
+export function laundryLine(ctx, rnd, ax, x, y, z, len, n, gy = null) {
   const { D } = helpers(ctx);
   const X = ax === 'x';
   D(0x1c1917, x, y, z, X ? len : 0.03, 0.03, X ? 0.03 : len);
@@ -729,7 +729,7 @@ const M_SHUT = [0x7d8388, 0x35598c, 0x3a6b48, 0x7a332c, 0x4a525a, 0x9a5a24, 0x2f
 const M_SIGN = [0xa8281f, 0xb8891c, 0x2b5288, 0x2f6b3f, 0xb05a1f, 0x5a4684, 0x963460, 0x2b7590];
 
 // the old market's monuments stand on their own ground: [x, z, clear radius] from the middle of the quarter
-const MEERUT_SITES = [[35, -40, 17], [120, 35, 13], [-110, -40, 13], [135, -5, 15]];
+export const MEERUT_SITES = [[35, -40, 17], [120, 35, 13], [-110, -40, 13], [135, -5, 15]];
 export const meerutSite = (x, z) => MEERUT_SITES.some(([a, b, r]) => Math.hypot(x - MEERUT_BOX.x - a, z - MEERUT_BOX.z - b) < r);
 
 export function meerutBlock(ctx, lx, lz, seed, r) {
@@ -758,10 +758,10 @@ export function meerutBlock(ctx, lx, lz, seed, r) {
     // MASJID: cream block, green dome, two minarets
     B(0xf1ead8, lx, y + 3.0, lz, 10.5, 6.0, 9);
     B(0x15803d, lx, y + 6.2, lz, 10.8, 0.4, 9.3);
-    C(p.dome, 0xf8fafc, lx, y + 6.2, lz, 6.0, 4.2, 6.0);
+    C(p.dome, 0xf8fafc, lx, y + 6.2, lz, 3.6, 3.9, 3.6);
     for (const sx of [-1, 1]) {
       B(0xf1ead8, lx + sx * 5.4, y + 5.0, lz - 4.2, 1.1, 10, 1.1);
-      C(p.dome, 0x15803d, lx + sx * 5.4, y + 10.2, lz - 4.2, 1.3, 1.2, 1.3);
+      C(p.dome, 0x15803d, lx + sx * 5.4, y + 10.2, lz - 4.2, 0.72, 1.1, 0.72);
       B(0x15803d, lx + sx * 5.4, y + 8.0, lz - 4.2, 1.35, 0.2, 1.35);
     }
     for (let k = -1; k <= 1; k++) B(0x0f3d2e, lx + k * 2.6, y + 1.9, lz - 4.52, 1.8, 3.4, 0.1); // arched niches
@@ -917,7 +917,7 @@ export function meerutLandmarks(ctx) {
     }
     B(0xe8dcc0, lx, y + 23.6, lz, 7.0, 0.5, 7.0);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) B(0xc2603f, lx + sx * 2.4, y + 25.3, lz + sz * 2.4, 0.7, 3.0, 0.7);
-    C(p.dome, 0xd97706, lx, y + 26.8, lz, 6.0, 3.2, 6.0);
+    C(p.dome, 0xd97706, lx, y + 26.8, lz, 3.3, 2.9, 3.3);
     B(0x7c2d12, lx, y + 30.2, lz, 0.18, 3.6, 0.18);
     B(0xea580c, lx + 0.6, y + 31.4, lz, 1.2, 0.7, 0.05);
     for (let k = 0; k < 6; k++) { const a = (k / 6) * 6.283; G(0xffe8b0, lx + Math.cos(a) * 12, y + 0.4, lz + Math.sin(a) * 12, 0.5, 0.5, 0.5); }
@@ -941,11 +941,11 @@ export function meerutLandmarks(ctx) {
     const { lx, lz, y } = at(-1260 + OX, 1040 + OZ);
     B(0xf1ead8, lx, y + 3.4, lz, 17, 6.8, 13);
     B(0x15803d, lx, y + 7.0, lz, 17.4, 0.4, 13.4);
-    C(p.dome, 0xf8fafc, lx, y + 7.0, lz, 9.5, 6.5, 9.5);
+    C(p.dome, 0xf8fafc, lx, y + 7.0, lz, 5.8, 6.0, 5.8);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
       B(0xf1ead8, lx + sx * 8.2, y + 5.5, lz + sz * 6.2, 1.3, 11, 1.3);
       B(0x15803d, lx + sx * 8.2, y + 9.0, lz + sz * 6.2, 1.6, 0.25, 1.6);
-      C(p.dome, 0x15803d, lx + sx * 8.2, y + 11.2, lz + sz * 6.2, 1.6, 1.5, 1.6);
+      C(p.dome, 0x15803d, lx + sx * 8.2, y + 11.2, lz + sz * 6.2, 0.85, 1.3, 0.85);
     }
     for (let k = -2; k <= 2; k++) B(0x0f3d2e, lx + k * 2.9, y + 2.0, lz - 6.55, 1.9, 3.6, 0.1);
     G(0x86efac, lx, y + 6.4, lz - 6.7, 15, 0.16, 0.06);
@@ -957,7 +957,7 @@ export function meerutLandmarks(ctx) {
     for (const s of [-1, 1]) {
       B(0xf1ead8, lx, y + 5.5, lz + s * 11.5, 3.2, 11, 3.2);
       B(0xea580c, lx, y + 11.3, lz + s * 11.5, 3.6, 0.6, 3.6);
-      C(p.dome, 0xea580c, lx, y + 11.6, lz + s * 11.5, 2.6, 2.2, 2.6);
+      C(p.dome, 0xea580c, lx, y + 11.55, lz + s * 11.5, 1.72, 1.9, 1.72);
       solid(lx, lz + s * 11.5, 1.6, 1.6, y + 12);
     }
     B(0xf1ead8, lx, y + 9.6, lz, 2.4, 1.8, 26);

@@ -56,7 +56,7 @@ export class RainFX {
   _collectMats() {
     const rn = this.cm?.roadNetwork;
     if (!rn) return null;
-    const list = [rn.highwayMat, rn.avenueMat, rn.gullyMat, rn.neonMat, rn.plazaMat, rn.sidewalkMat].filter(Boolean);
+    const list = [rn.highwayMat, rn.avenueMat, rn.gullyMat, rn.neonMat, rn.desiMat, rn.desiGaliMat, rn.plazaMat, rn.sidewalkMat].filter(Boolean);
     return list.map((m) => ({ m, rough: m.roughness, metal: m.metalness, color: m.color.clone() }));
   }
 

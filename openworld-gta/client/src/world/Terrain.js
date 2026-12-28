@@ -78,6 +78,7 @@ export function getDistrict(cx, cz) {
   const wz = (cz + 0.5) * ROAD_CONFIG.chunkSize;
   if (getMountainTown(wx, wz, 22)) return "alptown";
   if (inMeerut(wx, wz, -20)) return "meerut";
+  if (BAYMAP.inRangpur(wx, wz) && BAYMAP.district(cx, cz, wx, wz, ROAD_CONFIG.chunkSize) === "grove") return "meerut";
   if (getTown(wx, wz, 1)) return "town";
   return BAYMAP.district(cx, cz, wx, wz, ROAD_CONFIG.chunkSize);
 }

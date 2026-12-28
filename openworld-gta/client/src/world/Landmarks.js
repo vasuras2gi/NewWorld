@@ -31,7 +31,7 @@ const SITES = [
   ["lighthouse", 700, 700, 380, true],
 ];
 const RADIUS = { mandir: 36, mandirSmall: 14, church: 22, mosque: 24, hospital: 32, stadium: 64, cricket: 42, school: 30, police: 20, fire: 19, petrol: 17, cemetery: 28, lighthouse: 12 };
-const OK_DISTRICTS = new Set(["grove", "cyberpunk", "industrial", "slums", "downtown", "hills"]);
+const OK_DISTRICTS = new Set(["grove", "cyberpunk", "industrial", "slums", "downtown", "hills", "meerut"]);
 
 // ------------------------------------------------------------------ site search (call once roads are built, before buildSampleGrid)
 const PAD_LIFT = { petrol: 0.2, cemetery: 0.24, cricket: 0.4, lighthouse: 1.0 };

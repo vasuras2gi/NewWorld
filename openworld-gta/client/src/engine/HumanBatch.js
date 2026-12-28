@@ -316,6 +316,7 @@ const LIGHT_FRAG = /* glsl */ `
 		}
 		if ( hHair > 0.5 ) { // the sun's shine on dark hair stays dark: a bright patch on the crown reads as a bald spot
 			float hl = dot( outgoingLight, vec3( 0.3, 0.6, 0.1 ) ), lim = dot( diffuseColor.rgb, vec3( 0.3, 0.6, 0.1 ) ) * 1.3 + 0.008;
+			lim *= mix( 0.75, 3.2, smoothstep( 0.30, 0.85, hTex.r ) ) ; // single strands may catch the light
 			outgoingLight *= lim / ( lim + max( 0.0, hl - lim ) * 0.8 );
 		}
 		float rimF = pow( 1.0 - ndv, 3.5 ), backlit = clamp( dot( Vv, -Lv ) * 0.6 + 0.4, 0.0, 1.0 );

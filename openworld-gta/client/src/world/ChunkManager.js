@@ -16,7 +16,8 @@ import { chainCompile, addWorldPos } from "../engine/GfxShared";
 import { autoSolidify, clearRoadProps } from "./AutoCollide";
 import { airportChunk } from "./AirportBuilder";
 import { landmarkChunk } from "./Landmarks";
-import { meerutSite, bazaarStall, makeRng, lotFiller, miniLot, slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutBlock, meerutLandmarks, cityClutter, realismDetails, boundaryWalls, parkourExtras } from "./DistrictBuilders";
+import { rangpurChunk, cityPlan } from "./IndianCity";
+import { bazaarStall, makeRng, lotFiller, miniLot, slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutLandmarks, cityClutter, realismDetails, boundaryWalls, parkourExtras } from "./DistrictBuilders";
 import { RoadNetwork } from "./RoadNetwork";
 import { compoundKind, buildCompound } from "./Compounds";
 import { themedTownChunk } from "./Towns";
@@ -300,6 +301,7 @@ export class ChunkManager {
     this.dummy = new THREE.Object3D();
     this.color = new THREE.Color();
     this.buildRoadLampGlow();
+    cityPlan(this.roadNetwork); // a quarter of a second: spent while loading, not on the first drive into the city
   }
 
   seededRandom(seed) {
@@ -639,7 +641,7 @@ export class ChunkManager {
       ocean: [0.16, 0.44, 0.62],
       slums: [0.46, 0.42, 0.36],
       desert: [0.88, 0.74, 0.48],
-      meerut: [0.66, 0.58, 0.46],
+      meerut: [0.40, 0.35, 0.29],
       frost: [0.92, 0.95, 0.99],
       monument: [0.36, 0.34, 0.30],
       airport: [0.33, 0.34, 0.35],
@@ -1353,7 +1355,7 @@ export class ChunkManager {
       }
     }
     if (district === "alptown") alpineTownChunk(lifeCtx, MOUNTAIN_TOWNS);
-    if (district === "meerut") meerutLandmarks(lifeCtx);
+    if (district === "meerut") { meerutLandmarks(lifeCtx); rangpurChunk(lifeCtx, cx, cz, this.roadNetwork, spawnEnterable); compoundBuilt = true; }
 
     // ==================== AAA DENSE 4x4 MULTI-ARCHETYPE CITY BLOCKS ====================
     const offsets = [-25.5, -8.5, 8.5, 25.5];
@@ -1394,18 +1396,12 @@ export class ChunkManager {
         const baseY = getTerrainHeight(wx, wz);
         const streetSide = bz === 0 ? "N" : bz === 3 ? "S" : bx === 0 ? "W" : "E";
 
-        if (district === "meerut" && meerutSite(wx, wz)) continue;
         if (district !== "jungle") realismDetails(lifeCtx, lx, lz, seed, district);
         boundaryWalls(lifeCtx, lx, lz, seed, district);
         if (furnitureDistricts.has(district)) {
           addStreetFurniture(lx, lz, r1, r2, r3, district === "cyberpunk");
         }
-        if (furnitureDistricts.has(district) || district === "meerut" || district === "slums") cityClutter(lifeCtx, lx, lz, seed);
-
-        if (district === "meerut") {
-          meerutBlock(lifeCtx, lx, lz, seed, r1);
-          continue;
-        }
+        if (furnitureDistricts.has(district) || district === "slums") cityClutter(lifeCtx, lx, lz, seed);
 
         if (district === "slums") {
           slumBlock(lifeCtx, lx, lz, seed);
@@ -1972,7 +1968,7 @@ export class ChunkManager {
 
     // roads carry their own lamp posts now (RoadNetwork.addRoadsideUtilities); the old chunk-grid lamps only remain
     // in towns, whose streets are not part of the road network
-    const lampConfigs = ["town", "alptown", "meerut"].includes(district) ? lampConfigsAll : [];
+    const lampConfigs = ["town", "alptown"].includes(district) ? lampConfigsAll : [];
     const lightPools = new THREE.InstancedMesh(this.lightPoolGeo, this.lightPoolMat, Math.max(1, lampConfigs.length));
     const lightCones = new THREE.InstancedMesh(this.lightConeGeo, this.lightConeMat, Math.max(1, lampConfigs.length));
     lightPools.count = lampConfigs.length;

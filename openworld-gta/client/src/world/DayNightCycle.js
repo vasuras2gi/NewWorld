@@ -1,3 +1,4 @@
+import { inRangpur } from './maps/BayMap';
 import * as THREE from 'three';
 import { GFX } from '../engine/GfxShared';
 import { SkyDome } from './SkyDome';
@@ -188,7 +189,7 @@ export class DayNightCycle {
         const lamp = nearest[i];
         if (lamp && i < cap) {
           this.streetLights[i].position.set(lamp.x, (lamp.y || 0) + 5.8, lamp.z);
-          this.streetLights[i].intensity = intensity;
+          this.streetLights[i].intensity = intensity * (inRangpur(lamp.x, lamp.z) ? 0.4 : 1); // walls and paving stand close to the lamps there
         } else {
           this.streetLights[i].intensity = 0;
         }

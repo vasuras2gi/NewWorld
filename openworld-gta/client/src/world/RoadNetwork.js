@@ -190,6 +190,43 @@ function createAsphaltTexture(variant = 'avenue') {
   return tex;
 }
 
+/** Indian city street: tarmac mended a hundred times, potholes with gravel, dust blown in from both edges, a worn centre line.
+ *  gali: cement and brick paving with a drain along both walls. */
+function desiTexture(gali) {
+  const W = 512, H = 1024, mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
+  const cs = [mk(), mk(), mk()], [ctx, rx, bx] = cs.map((c) => c.getContext('2d')); let sd = gali ? 99 : 1234;
+  const rn = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+  const fill = (g, c) => { g.fillStyle = c; g.fillRect(0, 0, W, H); };
+  fill(ctx, gali ? '#5b554c' : '#3a3a3b'); fill(rx, '#dcdcdc'); fill(bx, '#808080');
+  const wrapY = (y, h, f) => { f(y); if (y + h > H) f(y - H); if (y - h < 0) f(y + H); }; // the texture repeats along the road
+  const blob = (g, x, y, r, col) => wrapY(y, r * 1.4, (yy) => { g.fillStyle = col; g.beginPath(); for (let i = 0; i <= 14; i++) { const a = (i / 14) * 6.2832, q = r * (0.72 + 0.3 * Math.abs(Math.sin(a * 2.3 + x)) + 0.12 * Math.sin(a * 5 + y)); g.lineTo(x + Math.cos(a) * q, yy + Math.sin(a) * q * 1.3); } g.fill(); });
+  for (let i = 0; i < (gali ? 9000 : 22000); i++) { const x = rn() * W, y = rn() * H, l = rn(); ctx.fillStyle = l < 0.5 ? 'rgba(0,0,0,0.16)' : 'rgba(205,195,175,0.12)'; ctx.fillRect(x, y, 1.6, 1.6); const g = 96 + (rn() * 70 | 0); bx.fillStyle = `rgb(${g},${g},${g})`; bx.fillRect(x, y, 1.6, 1.6); }
+  if (gali) { // brick-on-edge paving showing through worn cement
+    for (let y = 0; y < H; y += 8) for (let x = (y / 8 % 2) * 11 - 11; x < W; x += 22) { if (Math.sin(x * 0.0105 + 1) + Math.sin(y * 6.2832 / H * 3 + x * 0.005) + rn() * 0.9 < 0.45) continue; const t = 64 + rn() * 30; ctx.fillStyle = `rgba(${t + 17},${t},${t - 11},0.8)`; ctx.fillRect(x + 1, y + 1, 20, 6.5); bx.fillStyle = '#9a9a9a'; bx.fillRect(x + 1, y + 1, 20, 6.5); }
+  } else {
+    ctx.fillStyle = 'rgba(214,206,186,0.5)'; for (let y = 10; y < H; y += 128) for (let k = 0; k < 14; k++) if (rn() > 0.3) ctx.fillRect(W / 2 - 4 + rn() * 1.5, y + k * 4, 7, 4); // what is left of the centre line
+    for (const c of [W * 0.27, W * 0.73]) for (const s of [-26, 26]) for (let y = 0; y < H; y += 8) { ctx.fillStyle = `rgba(14,14,15,${0.12 + rn() * 0.14})`; ctx.fillRect(c + s - 13, y, 26, 8); rx.fillStyle = 'rgb(168,168,168)'; rx.fillRect(c + s - 12, y, 24, 8); }
+  }
+  for (let i = 0; i < (gali ? 7 : 16); i++) { // patches, each from another year
+    const w = 30 + rn() * (gali ? 60 : 110), h = 30 + rn() * 130, x = rn() * (W - w), y = rn() * H, c = ['rgba(18,18,19,0.55)', 'rgba(30,30,32,0.5)', 'rgba(128,120,106,0.3)'][Math.floor(rn() * 3)];
+    wrapY(y, h, (yy) => { ctx.fillStyle = c; ctx.fillRect(x, yy, w, h); bx.fillStyle = '#9c9c9c'; bx.fillRect(x, yy, w, h); bx.fillStyle = '#4a4a4a'; for (const q of [[x, yy, w, 2], [x, yy + h, w, 2], [x, yy, 2, h], [x + w, yy, 2, h]]) bx.fillRect(...q); });
+  }
+  for (let i = 0; i < (gali ? 5 : 9); i++) { // potholes: broken rim, gravel and dust inside
+    const x = W * (0.12 + rn() * 0.76), y = rn() * H, r = 10 + rn() * (gali ? 18 : 22);
+    blob(ctx, x, y, r * 1.18, 'rgba(14,13,12,0.6)'); blob(ctx, x, y, r, 'rgba(66,58,48,0.94)'); blob(bx, x, y, r * 1.12, '#5a5a5a'); blob(bx, x, y, r * 0.9, '#2e2e2e'); blob(rx, x, y, r, '#f4f4f4');
+    for (let k = 0; k < r * 5; k++) { const a = rn() * 6.28, q = Math.sqrt(rn()) * r * 0.95, g = 44 + rn() * 58; ctx.fillStyle = `rgb(${g + 12},${g + 4},${g - 8})`; ctx.fillRect(x + Math.cos(a) * q, y + Math.sin(a) * q * 1.2, 2 + rn() * 2, 2 + rn() * 2); }
+  }
+  for (let i = 0; i < (gali ? 14 : 34); i++) { // cracks
+    let x = rn() * W, y = rn() * H; for (const [g, c, l] of [[ctx, 'rgba(8,8,8,0.7)', 1.6], [bx, 'rgb(34,34,34)', 2]]) { const k0 = sd; g.strokeStyle = c; g.lineWidth = l; g.beginPath(); let a = x, b = y; g.moveTo(a, b); for (let k = 0; k < 9; k++) { a += (rn() - 0.5) * 26; b += 5 + rn() * 17; g.lineTo(a, b); } g.stroke(); if (g === ctx) sd = k0; }
+  }
+  for (let i = 0; i < (gali ? 10 : 26); i++) { const x = rn() * W, y = rn() * H, r = 4 + rn() * 13; blob(ctx, x, y, r, i % 5 ? 'rgba(6,6,8,0.32)' : 'rgba(110,26,18,0.4)'); blob(rx, x, y, r, '#8c8c8c'); } // oil, and paan
+  for (let i = 0; i < (gali ? 40 : 110); i++) { const x = rn() * W, y = rn() * H; ctx.save(); ctx.translate(x, y); ctx.rotate(rn() * 3); ctx.fillStyle = ['#a59c86', '#8d3a2c', '#c4bfae', '#4f6a7c'][Math.floor(rn() * 4)]; ctx.globalAlpha = 0.6; ctx.fillRect(0, 0, 2 + rn() * 5, 2 + rn() * 3); ctx.restore(); } // wrappers and leaves pressed into the road
+  const e = ctx.createLinearGradient(0, 0, W, 0), dust = gali ? '70,60,46' : '132,112,84', w = gali ? 0.16 : 0.13; e.addColorStop(0, `rgba(${dust},0.92)`); e.addColorStop(w * 0.5, `rgba(${dust},0.5)`); e.addColorStop(w, `rgba(${dust},0)`); e.addColorStop(1 - w, `rgba(${dust},0)`); e.addColorStop(1 - w * 0.5, `rgba(${dust},0.5)`); e.addColorStop(1, `rgba(${dust},0.92)`); fill(ctx, e);
+  if (gali) for (const x of [8, W - 32]) { ctx.fillStyle = '#17181a'; ctx.fillRect(x, 0, 24, H); ctx.fillStyle = 'rgba(70,82,72,0.6)'; ctx.fillRect(x + 7, 0, 10, H); bx.fillStyle = '#1c1c1c'; bx.fillRect(x, 0, 24, H); rx.fillStyle = '#5c5c5c'; rx.fillRect(x + 5, 0, 14, H); }
+  const tex = cs.map((c) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; });
+  tex[0].colorSpace = THREE.SRGBColorSpace; tex[0].userData.maps = { rough: tex[1], bump: tex[2] }; return tex[0];
+}
+
 const _m4 = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
@@ -399,6 +436,11 @@ export class RoadNetwork {
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     });
+    this.desiTex = desiTexture(false);
+    this.desiGaliTex = desiTexture(true);
+    const desi = (t) => new THREE.MeshStandardMaterial({ map: t, roughnessMap: t.userData.maps.rough, bumpMap: t.userData.maps.bump, bumpScale: 1.6, roughness: 1.0, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    this.desiMat = desi(this.desiTex);
+    this.desiGaliMat = desi(this.desiGaliTex);
     this.dirtTex = createAsphaltTexture('dirt');
     this.neonTex = createAsphaltTexture('neon');
     this.dirtMat = new THREE.MeshStandardMaterial({ map: this.dirtTex, roughness: 1.0, metalness: 0.0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
@@ -439,7 +481,7 @@ export class RoadNetwork {
       toneMapped: false,
     });
 
-    for (const m of [this.highwayMat, this.avenueMat]) applySurface(m, 'road');
+    for (const m of [this.highwayMat, this.avenueMat, this.desiMat]) applySurface(m, 'road');
     applySurface(this.sidewalkMat, 'pave');
     applySurface(this.plazaMat, 'pave');
     this.plazaMat.color.setHex(0x4a4a48);
@@ -766,11 +808,15 @@ export class RoadNetwork {
       name = 'road',
       grade = false,
       noEnds = false,
+      desiFrom = null, // south of this z the road is a worn Indian city street
+      cuts = null, // [x0, x1, z0, z1] of crossing carriageways: no pavement, kerb or lamp there
+      crossZ = null, // flyover: streets passing below, no pillar on them
     }
   ) {
     const count = rawPts.length;
     const halfW = width * 0.5;
     const totalHalfW = halfW + sidewalkW;
+    const inCut = cuts ? (x, z, m = 0) => cuts.some((q) => x > q[0] - m && x < q[1] + m && z > q[2] - m && z < q[3] + m) : () => false;
 
     // ---- Rivers: any station inside a river's influence becomes a causeway/bridge (terrain not carved there)
     const bridgeFlags = new Array(count).fill(false);
@@ -978,7 +1024,7 @@ export class RoadNetwork {
         );
 
         const skipWalk =
-          !isFlyover && this.isNearJunction(junctions, curr.x, curr.z, 2.0);
+          !isFlyover && (this.isNearJunction(junctions, curr.x, curr.z, 2.0) || inCut((curr.x + rawPts[i + 1].x) / 2, (curr.z + rawPts[i + 1].z) / 2));
         if (!skipWalk) {
           const wb = i * 4;
           walkIdx.push(wb, wb + 4, wb + 1, wb + 1, wb + 4, wb + 5);
@@ -1077,7 +1123,7 @@ export class RoadNetwork {
             }
           );
 
-          const nearCrossRoad =
+          const nearCrossRoad = crossZ ? crossZ.some((z) => Math.abs(mz - z) < 10) :
             Math.abs(((mx % 60) + 60) % 60) < 12 ||
             Math.abs(((mx % 60) + 60) % 60 - 60) < 12 ||
             Math.abs(((mz % 60) + 60) % 60) < 12 ||
@@ -1179,15 +1225,19 @@ export class RoadNetwork {
     }
 
     if (!isFlyover && (variant === 'avenue' || variant === 'highway' || variant === 'neon' || variant === 'gully')) {
-      this.addRoadGrime(stations, { variant, name, halfW, totalHalfW, bridgeFlags });
-      this.addRoadsideUtilities(stations, { halfW, totalHalfW, junctions, bridgeFlags, closed, count, spacing: variant === 'gully' ? 22 : 36 });
+      this.addRoadGrime(stations, { variant, name, halfW, totalHalfW, bridgeFlags, desi: desiFrom !== null });
+      this.addRoadsideUtilities(stations, { halfW, totalHalfW, junctions, bridgeFlags, closed, count, inCut, spacing: variant === 'gully' ? 22 : 36 });
     }
 
+    const allIdx = roadIdx.slice(), desiIdx = []; // normals need every triangle, also the ones drawn by the second mesh
+    if (desiFrom !== null) for (let i = roadIdx.length / 12 - 1; i >= 0; i--) if (roadPos[roadIdx[i * 12] * 3 + 2] >= desiFrom) desiIdx.push(...roadIdx.splice(i * 12, 12));
+    if (desiFrom !== null && !isFlyover && variant !== 'gully') this.paintKerbs(stations, halfW, desiFrom, junctions, bridgeFlags, inCut);
     const roadGeo = new THREE.BufferGeometry();
     roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(roadPos, 3));
     roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(roadUv, 2));
-    roadGeo.setIndex(roadIdx);
+    roadGeo.setIndex(allIdx);
     roadGeo.computeVertexNormals();
+    roadGeo.setIndex(roadIdx);
     const mat =
       variant === 'highway'
         ? this.highwayMat
@@ -1200,7 +1250,14 @@ export class RoadNetwork {
               : this.avenueMat;
     const roadMesh = new THREE.Mesh(roadGeo, mat);
     roadMesh.receiveShadow = true;
-    this.group.add(roadMesh);
+    if (roadIdx.length) this.group.add(roadMesh);
+    if (desiIdx.length) {
+      const g2 = roadGeo.clone();
+      g2.setIndex(desiIdx);
+      const m2 = new THREE.Mesh(g2, variant === 'gully' ? this.desiGaliMat : this.desiMat);
+      m2.receiveShadow = true;
+      this.group.add(m2);
+    }
 
     if (walkIdx.length > 0) {
       const walkGeo = new THREE.BufferGeometry();
@@ -1275,7 +1332,20 @@ export class RoadNetwork {
   // wire segments are kept as per-tile instance data so a car can knock a single post (and its wires) down.
   // Wear and tear on the tarmac: puddles that mirror the lamps at night, manholes, oil patches; in slum alleys also an open
   // drain, rubbish piles along the walls and laundry / cable lines strung across. Deterministic per road name.
-  addRoadGrime(stations, { variant, name, halfW, totalHalfW, bridgeFlags }) {
+  /** Kerb stones painted black and yellow, two metres each. */
+  paintKerbs(stations, halfW, from, junctions, bridgeFlags, inCut) {
+    for (let i = 0; i < stations.length - 1; i++) {
+      const a = stations[i], b = stations[i + 1];
+      if (a.z < from || bridgeFlags[i] || this.isNearJunction(junctions, (a.x + b.x) / 2, (a.z + b.z) / 2, 6) || inCut((a.x + b.x) / 2, (a.z + b.z) / 2)) continue;
+      const L = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(1, Math.round(L / 2)), yaw = Math.atan2(b.x - a.x, b.z - a.z);
+      for (let k = 0; k < n; k++) for (const s of [-1, 1]) {
+        const t = (k + 0.5) / n, y = (s < 0 ? a.yL + (b.yL - a.yL) * t : a.yR + (b.yR - a.yR) * t);
+        this.structParts.push({ geo: this.prims.box, color: (i * n + k) % 2 ? 0x23211e : 0xb8922e, pos: [a.x + (b.x - a.x) * t + a.nx * s * (halfW + 0.02), y + 0.05, a.z + (b.z - a.z) * t + a.nz * s * (halfW + 0.02)], rot: [0, yaw, 0], scale: [0.2, 0.15, L / n - 0.05] });
+      }
+    }
+  }
+
+  addRoadGrime(stations, { variant, name, halfW, totalHalfW, bridgeFlags, desi }) {
     let h = 2166136261;
     for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619) >>> 0;
     const rnd = () => { h = (h * 1664525 + 1013904223) >>> 0; return h / 4294967296; };
@@ -1295,7 +1365,7 @@ export class RoadNetwork {
       const y0 = (s.yC ?? getTerrainHeight(s.x, s.z)) + 0.02;
       if (gully) {
         // open drain channel down the middle
-        this.structParts.push({ geo: gB, color: 0x14181d, pos: [s.x, y0 + 0.004, s.z], rot: [0, yawT, 0], scale: [0.42, 0.012, 6.2] });
+        if (!desi) this.structParts.push({ geo: gB, color: 0x14181d, pos: [s.x, y0 + 0.004, s.z], rot: [0, yawT, 0], scale: [0.42, 0.012, 6.2] });
         if (s.dist >= nextWire) {
           nextWire = s.dist + 9 + rnd() * 9;
           const wy = y0 + 5.0 + rnd() * 1.6;
@@ -1346,7 +1416,7 @@ export class RoadNetwork {
     }
   }
 
-  addRoadsideUtilities(stations, { halfW, totalHalfW, junctions, bridgeFlags, closed, count, spacing = 36 }) {
+  addRoadsideUtilities(stations, { halfW, totalHalfW, junctions, bridgeFlags, closed, count, inCut = () => false, spacing = 36 }) {
     const tileOf = (x, z) => {
       const k = `${Math.floor(x / 360)},${Math.floor(z / 360)}`;
       let t = this._utilTiles.get(k);
@@ -1377,7 +1447,7 @@ export class RoadNetwork {
       side = -side;
       if (s.elev > 0.4 || bridgeFlags[i]) continue;
       if (!closed && (i < 4 || i > count - 6)) continue;
-      if (this.isNearJunction(junctions, s.x, s.z, 14)) continue;
+      if (this.isNearJunction(junctions, s.x, s.z, 14) || inCut(s.x, s.z, 3)) continue;
       const off = totalHalfW + 0.5;
       const px = s.x + s.nx * side * off, pz = s.z + s.nz * side * off;
       const gy = getTerrainHeight(px, pz) + 0.12;
@@ -1790,7 +1860,7 @@ export class RoadNetwork {
   // Every upward triangle of the drawn road and pavement, sorted into 4 m cells: ground roads are drawn 6-17 cm over the
   // terrain, and whatever stands, drives or bleeds there has to use that height or it sinks into what you see.
   _buildFlatGrid() {
-    const mats = new Set([this.highwayMat, this.avenueMat, this.gullyMat, this.dirtMat, this.neonMat, this.sidewalkMat, this.plazaMat]);
+    const mats = new Set([this.highwayMat, this.avenueMat, this.gullyMat, this.dirtMat, this.neonMat, this.sidewalkMat, this.plazaMat, this.desiMat, this.desiGaliMat]);
     const grid = new Map(), tris = [], v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
     this.group.updateMatrixWorld(true);
     for (const o of this.group.children) {
@@ -1964,6 +2034,9 @@ export class RoadNetwork {
     this.prims.cyl.dispose();
     this.highwayTex.dispose();
     this.avenueTex.dispose();
+    for (const t of [this.desiTex, this.desiGaliTex]) { t.userData.maps.rough.dispose(); t.userData.maps.bump.dispose(); t.dispose(); }
+    this.desiMat.dispose();
+    this.desiGaliMat.dispose();
     this.gullyTex.dispose();
     this.highwayMat.dispose();
     this.avenueMat.dispose();

@@ -52,6 +52,7 @@ export const CHEAT_LIST = [
   { code: 'DOJO',       label: 'Martial Arts',   desc: 'Sparring partners + a shadow boxer nearby', category: 'World' },
   { code: 'CRIME',      label: 'Crime Scene',    desc: 'Spawn a random gang crime nearby',         category: 'World' },
   { code: 'TPDESERT',   label: 'Teleport: Sunstrip', desc: 'Desert casino city',            category: 'Teleport' },
+  { code: 'TPRANGPUR',  label: 'Teleport: Rangpur',  desc: 'Old Indian city, galis & flyover', category: 'Teleport' },
   { code: 'TPSLUMS',    label: 'Teleport: Slums',    desc: 'Favela hillside',               category: 'Teleport' },
   { code: 'TPJUNGLE',   label: 'Teleport: Jungle',   desc: 'Emerald jungle trails',         category: 'Teleport' },
   { code: 'TPNEON',     label: 'Teleport: Neo-Vice', desc: 'Cyberpunk district',            category: 'Teleport' },
@@ -391,7 +392,7 @@ export class CheatManager {
       }
 
       case 'TPDESERT': case 'TPSLUMS': case 'TPJUNGLE': case 'TPNEON': case 'TPHARBOR':
-      case 'TPFROST': case 'TPTOWN': case 'TPBAZAAR': case 'TPMOUNTAIN': case 'TPLAKE': case 'TPRIVER': case 'TPDOWNTOWN': case 'TPAIRPORT': case 'TPMETRO': {
+      case 'TPFROST': case 'TPTOWN': case 'TPBAZAAR': case 'TPRANGPUR': case 'TPMOUNTAIN': case 'TPLAKE': case 'TPRIVER': case 'TPDOWNTOWN': case 'TPAIRPORT': case 'TPMETRO': {
         const pick = BAY_TELEPORTS[code];
         if (!pick) { this.onToast('No such place on this map'); return true; }
         const [tx, tz, name] = pick;
