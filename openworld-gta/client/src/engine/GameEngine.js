@@ -2806,7 +2806,7 @@ export class GameEngine {
     window.addEventListener("keydown", this.onKeyDown);
     this.onWheelZoom = (e) => {
       if (this.studioOpen || this.mapOpen || document.pointerLockElement !== this.renderer.domElement) return;
-      this.adjustCamZoom(Math.sign(e.deltaY) * 0.1);
+      this.adjustCamZoom(THREE.MathUtils.clamp(e.deltaY / 100, -2, 2) * 0.13); // a notch is ~13 %, a touchpad moves it in small steps
     };
     window.addEventListener("wheel", this.onWheelZoom, { passive: true });
     window.__CAM__ = {
@@ -3097,8 +3097,14 @@ export class GameEngine {
   }
 
   // keep the 3rd-person camera from poking through walls: march pivot -> camera and stop at the first solid
+  /** The distance factor of this frame: glides to what the wheel asked for. min keeps the camera out of the bodywork. */
+  easeCamZoom(dt, min) {
+    const want = Math.max(min, this.camZoom || 1);
+    return (this._zoomNow = THREE.MathUtils.lerp(this._zoomNow ?? want, want, 1 - Math.exp(-11 * dt)));
+  }
+
   adjustCamZoom(d) {
-    this.camZoom = THREE.MathUtils.clamp((this.camZoom || 1) + d, 0.55, 1.9);
+    this.camZoom = THREE.MathUtils.clamp((this.camZoom || 1) * Math.exp(d), this.mode === "car" ? 0.45 : 0.32, 3.2);
     this.showToast?.(`Camera distance ${Math.round(this.camZoom * 100)}%`);
   }
 
@@ -3522,7 +3528,7 @@ export class GameEngine {
                 : this.car.isBike()
                   ? 7.8
                   : 11.5;
-        const dist = baseDist * this.camZoom * (this.camCine ? 0.92 : 1) + spdR * (this.camCine ? 3.2 : 1.6);
+        const dist = baseDist * this.easeCamZoom(rawDelta, 0.45) * (this.camCine ? 0.92 : 1) + spdR * (this.camCine ? 3.2 : 1.6);
         const lookYOff = this.car.isAirVehicle()
           ? 2.1
           : this.car.isBike()
@@ -3729,7 +3735,7 @@ export class GameEngine {
             : isGun
               ? 4.1
               : 4.8;
-          if (!isAiming) dist *= this.camZoom;
+          if (!isAiming) dist *= this.easeCamZoom(rawDelta, 0.32);
           // GTA-style follow: while running forward and not touching the camera, drift behind the character
           const fdx = activePos.x - this._lastFootPos.x, fdz = activePos.z - this._lastFootPos.z;
           this._lastFootPos.copy(activePos);
