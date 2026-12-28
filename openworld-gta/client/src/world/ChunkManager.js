@@ -58,6 +58,7 @@ export class ChunkManager {
     this.chunkLamps = new Map();
     this.chunkMeta = new Map();
     this.chunkInteriors = new Map();
+    this.chunkVendors = new Map(); // market stalls and open shopfronts, for the sellers standing at them
     this.chunkActivities = new Map();
     this.chunkBuildings = new Map();
     this.destroyed = new Set();
@@ -522,6 +523,7 @@ export class ChunkManager {
       this.chunkLamps.delete(chunkKey);
       this.chunkMeta.delete(chunkKey);
       this.chunkInteriors.delete(chunkKey);
+      this.chunkVendors.delete(chunkKey);
       this.chunkActivities.delete(chunkKey);
       this.chunkBuildings.delete(chunkKey);
       return;
@@ -1372,6 +1374,8 @@ export class ChunkManager {
       addOutdoorActivity("crowd_gather",  8.2,  1.5, -Math.PI * 0.6, "social_talk");
     }
 
+    const vendors = [];
+    this.chunkVendors.set(key, vendors);
     const lifeCtx = {
       p,
       poster: (x, y, z, ry, w, h, i) => posters.push({ x, y, z, ry, w, h, i }),
@@ -1384,6 +1388,7 @@ export class ChunkManager {
       clear: (wx, wz, w, d, pad) => isFootprintClearOfRoads(wx, wz, w, d, pad),
       height: getTerrainHeight,
       activity: addOutdoorActivity,
+      vendor: (o) => vendors.push({ ...o, x: worldX + o.x, z: worldZ + o.z }),
       park: (lx, lz, yaw) => {
         const wx = worldX + lx, wz = worldZ + lz, id = Math.round(wx * 2) + "_" + Math.round(wz * 2);
         if (this.stolenSpots.has(id)) return true;
@@ -2590,6 +2595,7 @@ export class ChunkManager {
     this.chunkLamps.clear();
     this.chunkMeta.clear();
     this.chunkInteriors.clear();
+    this.chunkVendors.clear();
     this.chunkActivities.clear();
     this.nightGlowMeshes.length = 0;
 

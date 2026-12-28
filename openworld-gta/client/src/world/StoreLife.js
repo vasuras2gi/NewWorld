@@ -14,6 +14,7 @@ import { buildWeaponMesh } from "../entities/WeaponDefs";
 import { worldFlash } from "../entities/MuzzleFX";
 import { getTerrainHeight } from "./Terrain";
 import { useBiz } from "../entities/store/useBiz";
+import { hashOf } from "./Ventures";
 
 const rr = (a, b) => a + Math.random() * (b - a);
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -22,7 +23,7 @@ const COUNTER_Y = 1.08;
 
 const UNIFORM = {
   shop: [0x16a34a, 0x1f2937], bank: [0x1e3a8a, 0x111827], gunshop: [0x78350f, 0x1f2937], hotel: [0x7c3aed, 0x111827],
-  club: [0xdb2777, 0x0f172a], buyer: [0x57534e, 0x1c1917], dealer: [0x991b1b, 0x111827], fence: [0x44403c, 0x1c1917], chop: [0x0369a1, 0x1f2937],
+  club: [0xdb2777, 0x0f172a], office: [0xe5e7eb, 0x1f2937], house: [0x7c6a5a, 0x3b3128], stall: [0xd9d2c4, 0x4a4a4a], front: [0xc9a030, 0x3b3128], buyer: [0x57534e, 0x1c1917], dealer: [0x991b1b, 0x111827], fence: [0x44403c, 0x1c1917], chop: [0x0369a1, 0x1f2937],
 };
 // chance of a guard, and of what the cashier does under a gun: [hands it over, pulls a gun, hits the alarm, breaks down]
 const RISK = {
@@ -32,6 +33,10 @@ const RISK = {
   hotel: { guard: 0.5, plan: [0.5, 0.2, 0.2, 0.1], cash: [2000, 6000], bundles: 5 },
   shop: { guard: 0.35, plan: [0.55, 0.2, 0.15, 0.1], cash: [900, 2800], bundles: 4 },
   dealer: { guard: 0.5, plan: [0.3, 0.45, 0.1, 0.15], cash: [1500, 3500], bundles: 4 },
+  office: { guard: 0.3, plan: [0.6, 0.12, 0.18, 0.1], cash: [800, 4000], bundles: 4 },
+  house: { guard: 0, plan: [0.5, 0.2, 0.1, 0.2], cash: [200, 1800], bundles: 3 },
+  stall: { guard: 0, plan: [0.6, 0.2, 0, 0.2], cash: [150, 900], bundles: 2 },
+  front: { guard: 0, plan: [0.55, 0.2, 0.1, 0.15], cash: [300, 1500], bundles: 3 },
   other: { guard: 0.25, plan: [0.35, 0.4, 0.1, 0.15], cash: [1000, 3000], bundles: 3 },
 };
 const PLANS = ["comply", "fighter", "alarm", "panic"];
@@ -58,7 +63,7 @@ export function makeItem(kind) {
   return g;
 }
 
-function textSprite(text, { color = "#fff", bg = "rgba(10,12,18,0.82)", w = 2.1, size = 34 } = {}) {
+export function textSprite(text, { color = "#fff", bg = "rgba(10,12,18,0.82)", w = 2.1, size = 34 } = {}) {
   const c = document.createElement("canvas");
   c.width = 512; c.height = 96;
   const g = c.getContext("2d");
@@ -75,7 +80,7 @@ function textSprite(text, { color = "#fff", bg = "rgba(10,12,18,0.82)", w = 2.1,
   s.userData.own = true;
   return s;
 }
-const dropSprite = (s) => { if (!s) return; s.parent?.remove(s); s.material.map.dispose(); s.material.dispose(); };
+export const dropSprite = (s) => { if (!s) return; s.parent?.remove(s); s.material.map.dispose(); s.material.dispose(); };
 
 // the left hand of a rig (only the right one comes with a socket)
 function leftHand(rig) {
@@ -146,7 +151,7 @@ export class StoreLife {
     const a = {
       role, rig, group: g, anim: new AnimationController(rig), pos: g.position, mesh: g, height: 1.8, radius: 0.5, kind: "human",
       active: true, dead: false, hp: role === "guard" ? 140 : 80, heading, path: [], speed: 1.35, mode: "stand", hands: 0, duck: 0,
-      aim: false, gun: null, flash: null, flashT: 0, cd: rr(0.6, 1.4), reach: null, reachW: 0, bubble: null, bubbleT: 0, store: S,
+      aim: false, plead: 0, gun: null, flash: null, flashT: 0, cd: rr(0.6, 1.4), reach: null, reachW: 0, bubble: null, bubbleT: 0, store: S,
       look: { shirt: 0x444444, pants: 0x222222, skin: 0xc6865c, hair: 0x222222, gender: "male", hasGlasses: false, isPolice: false },
     };
     a.anim.setBase("idle", 1);
@@ -224,8 +229,8 @@ export class StoreLife {
   open(m) {
     const f = m.frame, k = m.keeper;
     const kind = this.biz.effKind(m), risk = RISK[kind] || RISK.other;
-    const S = { m, f, kind, risk, cast: [], mode: "calm", bundles: [], till: "shut", next: rr(1, 4), queue: [], aimT: 0, lowT: 0 };
-    const look = UNIFORM[kind] || UNIFORM.shop, i = parseInt(m.id.slice(1), 10) || 0;
+    const S = { m, f, kind, risk, cy: f.cy ?? COUNTER_Y, cast: [], mode: "calm", bundles: [], till: "shut", next: rr(1, 4), queue: [], aimT: 0, lowT: 0 };
+    const look = UNIFORM[kind] || UNIFORM.shop, i = m.site ? hashOf(m.id) % 1000 : parseInt(m.id.slice(1), 10) || 0;
     S.cashier = this.actor(S, "cashier", this.world(S, f.keeper[0], f.keeper[1]), f.r + Math.PI, { shirt: look[0], pants: look[1], gender: i % 4 === 0 ? "female" : "male", skin: [0xf1c29b, 0xe0ac82, 0xc6865c, 0x8d5524][i % 4] });
     if (f.interior) {
       for (let n = 0; n < (risk.guards || 1); n++) {
@@ -309,6 +314,7 @@ export class StoreLife {
   serving(id) { const S = this.stores.get(id); return !!S && S.mode === "calm" && this.isOpen(S); }
 
   updateSign(S) {
+    if (S.m.site) return; // those carry their own boards
     if (S.sign) S.sign.visible = S.sign.position.distanceTo(this.hooks.player.mesh.position) > 7; // read from the street, not from inside
     const s = this.owned(S);
     const text = S.mode !== "calm" ? "CLOSED - POLICE" : s ? (s.use === "IDLE" ? "CLOSED" : "OPEN - AAPKI DUKAAN") : "OPEN";
@@ -330,12 +336,12 @@ export class StoreLife {
     const way = (x, z, extra) => ({ p: this.world(S, x, z), ...extra });
     a.path = f.interior
       ? [way(0, f.hd + 0.8), way(0, f.hd - 1.0), way(-f.hw * 0.3 + rr(-1, 1), f.hd * 0.42, { browse: rr(1.6, 3.5), look: this.world(S, -f.hw * 0.3, -f.hd) }), way(c[0] + rr(-0.5, 0.3), c[1] + 1.15, { pay: true }), way(0, f.hd - 1.0), way(0, f.hd + 1.0), way(side * rr(4, 8), f.hd + rr(4, 8), { gone: true })]
-      : [way(c[0] + rr(-1, 1), f.hd + 0.8, { pay: true }), way(side * rr(4, 8), f.hd + rr(4, 8), { gone: true })];
+      : [way(c[0] + rr(-0.6, 0.6), c[1] + 1.1, { pay: true }), way(side * rr(4, 8), f.hd + rr(4, 8), { gone: true })];
     a.mode = "walk";
   }
 
   pay(S, a) {
-    const c = S.f.counter, counter = () => this.world(S, c[0] + rr(-0.15, 0.15), c[1] + 0.12, COUNTER_Y, new THREE.Vector3());
+    const c = S.f.counter, counter = () => this.world(S, c[0] + rr(-0.15, 0.15), c[1] + 0.12, S.cy, new THREE.Vector3());
     const spot = counter();
     a.payT = 0;
     a.heading = this.headingTo(a.pos, S.cashier.pos);
@@ -392,6 +398,7 @@ export class StoreLife {
         else { a.mode = "cower"; a.hands = 1; a.duck = 1; this.say(a, "Mujhe kuch mat karna!"); }
       }
     }
+    if (S.f.interior) this.biz.stick.scare((p) => this.inside(S, p, -0.2));
     this.hooks.toast?.("HOLD UP!");
   }
 
@@ -413,8 +420,8 @@ export class StoreLife {
   // the cashier puts one bundle on the counter
   serveBundle(S) {
     const c = S.cashier, n = S.bundles.length, ct = S.f.counter;
-    const till = this.world(S, ct[0] - 0.55, ct[1] - 0.35, COUNTER_Y - 0.35);
-    const spot = this.world(S, ct[0] - 0.55 + (n % 4) * 0.27, ct[1] + 0.05 + Math.floor(n / 4) * 0.16, COUNTER_Y);
+    const till = this.world(S, ct[0] - 0.55, ct[1] - 0.35, S.cy - 0.35);
+    const spot = this.world(S, ct[0] - 0.55 + (n % 4) * 0.27, ct[1] + 0.05 + Math.floor(n / 4) * 0.16, S.cy);
     S.left--;
     c.hands = 0; c.duck = 0.5; c.reach = till;
     this.later(0.42, () => {
@@ -433,7 +440,7 @@ export class StoreLife {
       const ct = S.f.counter;
       for (let i = 0; i < S.left; i++) {
         const m = makeItem("cash");
-        this.world(S, ct[0] - 0.55 + (i % 4) * 0.27, ct[1] + 0.05 + Math.floor(i / 4) * 0.16, COUNTER_Y, m.position);
+        this.world(S, ct[0] - 0.55 + (i % 4) * 0.27, ct[1] + 0.05 + Math.floor(i / 4) * 0.16, S.cy, m.position);
         this.scene.add(m);
         S.bundles.push({ m, value: S.each });
       }
@@ -491,8 +498,8 @@ export class StoreLife {
     const S = D.S, P = this.hooks.player, c = S.cashier, ct = S.f.counter;
     D.t += dt;
     const t = D.t, give = D.spec[0], get = D.spec[1];
-    const mine = this.world(S, ct[0] + 0.05, ct[1] + 0.25, COUNTER_Y, this._m || (this._m = new THREE.Vector3()));
-    const theirs = this.world(S, ct[0] - 0.1, ct[1] - 0.12, COUNTER_Y, this._n || (this._n = new THREE.Vector3()));
+    const mine = this.world(S, ct[0] + 0.05, ct[1] + 0.25, S.cy, this._m || (this._m = new THREE.Vector3()));
+    const theirs = this.world(S, ct[0] - 0.1, ct[1] - 0.12, S.cy, this._n || (this._n = new THREE.Vector3()));
     if (c.dead || S.mode !== "calm") { this.endDeal(false); return; }
     // the player is walked up to the counter and held there
     const k = clamp01(t / 0.6);
@@ -536,11 +543,14 @@ export class StoreLife {
     this.prompt = "";
     this.lootStore = null;
     const H = this.hooks, P = H.player, foot = H.getMode() === "foot";
-    for (const m of this.biz.markers) {
-      if (!m.keeper || !m.frame) continue;
-      const d = Math.hypot(m.frame.cx - pos.x, m.frame.cz - pos.z), S = this.stores.get(m.id);
-      if (!S && d < 45) { this.open(m); break; } // one a frame: people take a moment to build
-      if (S && (d > 75 || (S.mode !== "calm" && d > 46))) this.close(S); // a robbed room is put right behind your back
+    const sites = this.biz.allSites();
+    for (const S of this.stores.values()) { // closed, sold, rebuilt or left far behind
+      const d = Math.hypot(S.f.cx - pos.x, S.f.cz - pos.z), R = S.m.range || 45;
+      if (!sites.includes(S.m) || d > R + 30 || (S.mode !== "calm" && d > R + 1)) this.close(S); // a robbed room is put right behind your back
+    }
+    for (const m of sites) {
+      if (!m.keeper || !m.frame || this.stores.has(m.id)) continue;
+      if (Math.hypot(m.frame.cx - pos.x, m.frame.cz - pos.z) < (m.range || 45)) { this.open(m); break; } // one a frame: people take a moment to build
     }
     // is the player pointing a gun?
     const gun = foot && P.getActiveWeaponDef().isGun, aiming = gun && H.input.isMouseDown(2);
@@ -558,17 +568,23 @@ export class StoreLife {
       this.updateSign(S);
       const near = this.inside(S, P.mesh.position, 3.5);
       // hold-up starts when a gun stays on someone for a moment
-      if (S.mode === "calm" && near && S.cast.some(aimedAt)) { S.aimT += dt; if (S.aimT > 0.3) this.startHoldup(S); } else S.aimT = 0;
+      if (S.mode === "calm" && near && S.cast.some(aimedAt)) {
+        S.aimT += dt;
+        if (S.aimT > 0.3) {
+          if (!this.owned(S)) this.startHoldup(S);
+          else if (!S.cashier.bubble) this.say(S.cashier, "Maalik, ye aapki hi dukaan hai!");
+        }
+      } else S.aimT = 0;
       if (S.mode === "holdup") this.updateHoldup(S, dt, aimedAt(S.cashier));
       else if (S.mode === "calm") {
-        if (this.isOpen(S)) {
+        if (this.isOpen(S) && !S.m.noCustomers) {
           S.next -= dt;
           const busy = S.cast.filter((a) => a.role === "customer").length, mine = !!this.owned(S);
-          if (S.next <= 0 && busy < (mine ? 3 : 2)) { S.next = mine ? rr(3.5, 7) : rr(9, 17); this.spawnCustomer(S); }
+          if (S.next <= 0 && busy < (mine ? 3 : 2) - (S.m.site ? 1 : 0)) { S.next = mine ? rr(3.5, 7) : rr(9, 17); this.spawnCustomer(S); }
           else if (S.next <= 0) S.next = 2;
         }
         if (near && !this.deal) {
-          if (gun) this.prompt = "Right mouse se cashier par nishana lagao - HOLD UP";
+          if (gun && !this.owned(S) && !this.prompt) this.prompt = "Right mouse se nishana lagao - HOLD UP";
         }
       }
       for (let i = S.cast.length - 1; i >= 0; i--) {
@@ -638,7 +654,7 @@ export class StoreLife {
       this.alarm(S);
       S.plan = "comply"; S.planT = 1.2; S.second = true;
     } else if (!S.told) { // broke down
-      S.told = true; c.hands = 1; c.duck = 1; this.say(c, "Till khud le lo! Mujhe chhod do!", 3);
+      S.told = true; c.hands = 0; c.plead = 1; c.duck = 1; this.say(c, "Till khud le lo! Mujhe chhod do!", 3);
     }
   }
 
@@ -646,7 +662,7 @@ export class StoreLife {
     const c = S.cashier;
     if (c.dead) return;
     S.plan = "fighter";
-    c.hands = 0; c.duck = 0; c.reach = null; c.role = "cashier";
+    c.plead = 0; c.hands = 0; c.duck = 0; c.reach = null; c.role = "cashier";
     this.arm(c);
     c.mode = "fight"; c.cd = 0.7;
     this.say(c, pick(["Aa ja phir!", "Meri dukaan lootega?!", "Ruk, abhi batata hoon!"]));
@@ -726,6 +742,11 @@ export class StoreLife {
     } else if (a.handsW > 0.02) {
       reachTo(r.rightArm, r.rElbow, at(0.36, 1.93, -0.08), ARM[0], ARM[1], 1, a.handsW);
       reachTo(r.leftArm, r.lElbow, at(-0.36, 1.93, -0.08), ARM[0], ARM[1], 1, a.handsW);
+    }
+    a.pleadW = (a.pleadW || 0) + ((a.plead && !a.aim ? 1 : 0) - (a.pleadW || 0)) * (1 - Math.exp(-9 * dt));
+    if (a.pleadW > 0.02) { // palms together
+      reachTo(r.rightArm, r.rElbow, at(0.025, 1.3, -0.36), ARM[0], ARM[1], 1, a.pleadW);
+      reachTo(r.leftArm, r.lElbow, at(-0.025, 1.3, -0.36), ARM[0], ARM[1], 1, a.pleadW);
     }
     a.reachW += ((a.reach ? 1 : 0) - a.reachW) * (1 - Math.exp(-10 * dt));
     if (a.reach) (a.lastReach || (a.lastReach = new THREE.Vector3())).copy(a.reach);

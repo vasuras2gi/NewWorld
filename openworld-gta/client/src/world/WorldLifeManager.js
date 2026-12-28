@@ -284,6 +284,7 @@ export class WorldLifeManager {
     h.ragdoll = null;
     h.fs = null;
     h.fighter = false;
+    h.held = false;
     h.shadow = false;
     h.duelTarget = null;
     h.knockX = h.knockZ = 0;
@@ -327,6 +328,7 @@ export class WorldLifeManager {
   }
 
   moveTo(h, tx, tz, speed, dt, chunkManager) {
+    if (h.held) return false; // held up at gunpoint
     const p = h.mesh.position;
     const dx = tx - p.x;
     const dz = tz - p.z;
@@ -428,6 +430,7 @@ export class WorldLifeManager {
   }
 
   updateHuman(h, dt, playerPos, chunkManager) {
+    if (h.held && !h.dead) { h.anim.update(dt); return; }
     this._updateHumanCore(h, dt, playerPos, chunkManager);
     if (h.fs && !h.dead) {
       const p = h.mesh.position;

@@ -1637,7 +1637,9 @@ export function bazaarStall(ctx, rnd, x, y, z, r, kind, people = true) {
     vend = [0, 0.95]; cust = [[0, -1.2]];
   }
   if (people) {
-    ctx.activity?.('market_sell', ...W(...vend).map((v, i) => v), r, 'vend_sell');
+    // where there is a seller who can be dealt with, no passer-by is put in the same spot
+    if (ctx.vendor) ctx.vendor({ x, y, z, r, kind });
+    else ctx.activity?.('market_sell', ...W(...vend), r, 'vend_sell');
     if (rnd() < 0.85) { const [a, b] = W(...cust[0]); ctx.activity?.('market_buy', a, b, r + Math.PI, 'vend_buy'); }
     if (cust[1] && rnd() < 0.55) { const [a, b] = W(...cust[1]); ctx.activity?.('market_buy', a, b, r + Math.PI, 'vend_buy'); }
   }

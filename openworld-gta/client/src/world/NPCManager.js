@@ -1689,7 +1689,7 @@ export class NPCManager {
     n.isCriminal = true;
     n.crimeTimer = 30;
     if (n.isArmed && !n.rArmDisabled && n.gunMesh) n.gunMesh.visible = true;
-    const busy = ["aggro", "stagger", "getup", "evade_roll", "blocking"];
+    const busy = ["aggro", "stagger", "getup", "evade_roll", "blocking", "held"];
     if (!busy.includes(n.state)) {
       n.state = "aggro";
       n.mesh.visible = true;
@@ -2092,6 +2092,7 @@ export class NPCManager {
           b.state === "dying" ||
           b.state === "downed" ||
           b.state === "knockdown" ||
+          b.state === "held" ||
           b.state === "finisher_locked"
         )
           continue;
@@ -2178,7 +2179,7 @@ export class NPCManager {
       if (n.anim && n.mesh) {
         const ax = n.mesh.position.x - playerPos.x, az = n.mesh.position.z - playerPos.z;
         const ad = ax * ax + az * az;
-        feetOn(n.anim, n.mesh, chunkManager, ad < 16 * 16 && n.state !== "knockdown" && n.state !== "downed" && !n.perch);
+        feetOn(n.anim, n.mesh, chunkManager, ad < 16 * 16 && n.state !== "knockdown" && n.state !== "downed" && n.state !== "held" && !n.perch);
         n.anim.stride = n.state === "walk" ? 1 : ad > 55 * 55 ? 3 : ad > 30 * 30 ? 2 : 1;
         // mesh LOD: a pedestrian is ~19 meshes (hands, boots, belt, hair bits...). Beyond 42 m the tiny ones are dropped,
         // beyond 80 m the thin limb parts too (layer 1 is never rendered, also not by the shadow camera).
@@ -2382,6 +2383,16 @@ export class NPCManager {
       }
 
       this.updateHealthBar(n, playerPos);
+
+      // held up at gunpoint: StickUp poses them
+      if (n.state === "held") {
+        this.snapToGround(n, chunkManager);
+        n.mesh.visible = distToPlayer < 105;
+        this.setShadow(n, distToPlayer < 34);
+        n.anim.setBase("idle", 1);
+        n.anim.update(delta);
+        continue;
+      }
 
       if (n.state === "getup") {
         n.getupTimer -= delta;

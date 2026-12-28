@@ -46,7 +46,8 @@ export default function BusinessPanel() {
 
   const biz = window.__BIZ__;
   const marker = biz && nearId ? biz.marker(nearId) : null;
-  const owned = biz ? biz.markers.filter((m) => props[m.id]?.owner === "player") : [];
+  const owned = biz ? [...biz.markers, ...biz.ventures.ownedList()].filter((m) => props[m.id]?.owner === "player") : [];
+  const land = open && biz && !marker ? biz.ventures.landQuote() : null;
   const close = () => { useBiz.getState().setOpen(false); window.__MAP__?.setOpen(false); };
 
   return (
@@ -82,17 +83,24 @@ export default function BusinessPanel() {
                   </button>
                 ))}
               </div>
-            ) : <div style={{ color: "#94a3b8" }}>Walk up to a glowing marker (houses, shops, banks, dealers, gun shops, auto dealers) and press J.</div>)}
+            ) : (
+              <div>
+                <button disabled={!land?.ok || cash < land.price} onClick={() => { if (biz.ventures.buyLand()) close(); else force((x) => x + 1); }} style={btn(!land?.ok || cash < land.price)}>
+                  <span>YE ZAMEEN KHAREEDO</span><span style={{ color: "#4ade80" }}>{land?.ok ? money(land.price) : land?.why}</span>
+                </button>
+                <div style={{ color: "#94a3b8", marginTop: 8 }}>Walk up to a glowing marker, a market stall or your own plot and press J.</div>
+              </div>
+            ))}
             {tab === "props" && (
               <div>
-                {owned.length === 0 && <div style={{ color: "#94a3b8" }}>You own nothing yet. Buy a house, shop, hotel, club or warehouse at a FOR SALE marker, then rent it, open a hotel/shop, or sell it on.</div>}
+                {owned.length === 0 && <div style={{ color: "#94a3b8" }}>You own nothing yet. Buy a house, shop, hotel, club or warehouse at a FOR SALE marker, a market stall or any open ground, then run a business there.</div>}
                 {owned.map((m) => {
                   const s = props[m.id];
                   return (
                     <div key={m.id} style={{ border: "1px solid #334155", borderRadius: 8, padding: 8, margin: "6px 0" }}>
                       <div style={{ display: "flex", justifyContent: "space-between" }}>
                         <b>{m.name}</b>
-                        <span style={{ color: "#4ade80" }}>{s.use} | {money(biz.income(m))}/min | waiting {money(s.earned || 0)}</span>
+                        <span style={{ color: "#4ade80" }}>{m.kind === "plot" ? "KHAALI PLOT" : s.use} | {money(biz.income(m))}/min | waiting {money(s.earned || 0)}</span>
                       </div>
                       {biz.getActions(m.id).map((a, i) => (
                         <button key={i} disabled={a.disabled} onClick={() => { biz.act(m.id, i); force((x) => x + 1); }} style={{ ...btn(a.disabled), display: "inline-flex", width: "auto", marginRight: 6 }}>

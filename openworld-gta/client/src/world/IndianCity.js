@@ -182,7 +182,7 @@ function house(ctx, q, lx, lz, rnd) {
   if (shop) for (let i = 0; i < bays; i++) {
     const u = -w / 2 + bw * (i + 0.5), k = rnd(), shut = pick(rnd, SHUT), sign = pick(rnd, SIGN), sw = bw - 0.35;
     b(k < 0.34 ? 0x1c1917 : k < 0.44 ? 0x2a2622 : shut, u, y + 1.22, 0.03, sw, 2.2, 0.08);
-    if (k < 0.34) { p("shopfront", u, y + 0.12, 0.08, { tint: shut, fit: [sw + 0.1, 2.2, 0] }); solid(X(u, 0.4), Z(u, 0.4), along ? sw / 2 : 0.4, along ? 0.4 : sw / 2, y + 1); gl(0xffe2ad, u, y + 2.12, 0.16, sw - 0.8, 0.07, 0.06); }
+    if (k < 0.34) { p("shopfront", u, y + 0.12, 0.08, { tint: shut, fit: [sw + 0.1, 2.2, 0] }); solid(X(u, 0.4), Z(u, 0.4), along ? sw / 2 : 0.4, along ? 0.4 : sw / 2, y + 1); gl(0xffe2ad, u, y + 2.12, 0.16, sw - 0.8, 0.07, 0.06); if (!q.main || q.set > 1.7) ctx.vendor?.({ x: X(u, 0), y, z: Z(u, 0), r: Math.atan2(-s, -c), kind: "front" }); }
     else if (k < 0.44) p("channel", u, y + 0.12, 0.08, { fit: [sw, 2.2, 0] });
     else { p("shutter", u, y + 0.12, 0.08, { tint: shut, fit: [sw + 0.1, 2.2, 0] }); if (rnd() < 0.22) p("posters", u + (rnd() - 0.5) * 0.6, y + 0.6, 0.17, { fit: [1.5, 1.2, 0] }); else if (art() < 0.02) ctx.poster?.(X(u, 0.21), y + 1.4, Z(u, 0.21), ry + Math.PI, 1.7, 0.96, pic()); }
     if (rnd() < 0.86) { b(sign, u, y + 2.67, ov + 0.07, bw - 0.12, 0.62, 0.12); p((rnd() < 0.62 ? "signboard" : "signplain") + ["", 2, 3, 4][Math.floor(rnd() * 4)], u, y + 2.35, ov + 0.12, { tint: sign, fit: [bw - 0.1, 0.64, 0] }); }

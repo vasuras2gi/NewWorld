@@ -16,6 +16,7 @@ export const useBiz = create((set, get) => ({
   cash: saved?.cash ?? 2500,
   goods: saved?.goods ?? { drugs: 0, stolen: 0 },
   props: saved?.props ?? {}, // id -> { owner:'player'|'npc', use, npcUse, earned }
+  sites: saved?.sites ?? {}, // shops and plots bought away from the markers
   open: false,
   tab: 'nearby',
   nearId: null,
@@ -28,8 +29,10 @@ export const useBiz = create((set, get) => ({
   addGoods: (k, n) => set((s) => ({ goods: { ...s.goods, [k]: Math.max(0, (s.goods[k] || 0) + n) } })),
   setProp: (id, patch) => set((s) => ({ props: { ...s.props, [id]: { ...(s.props[id] || {}), ...patch } } })),
   clearProp: (id) => set((s) => { const p = { ...s.props }; delete p[id]; return { props: p }; }),
+  setSite: (id, d) => set((s) => ({ sites: { ...s.sites, [id]: d } })),
+  delSite: (id) => set((s) => { const p = { ...s.sites }; delete p[id]; return { sites: p }; }),
   persist: () => {
     const s = get();
-    try { localStorage.setItem(KEY, JSON.stringify({ cash: s.cash, goods: s.goods, props: s.props })); } catch { /* ignore */ }
+    try { localStorage.setItem(KEY, JSON.stringify({ cash: s.cash, goods: s.goods, props: s.props, sites: s.sites })); } catch { /* ignore */ }
   },
 }));

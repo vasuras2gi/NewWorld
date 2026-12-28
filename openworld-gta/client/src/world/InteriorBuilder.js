@@ -221,6 +221,7 @@ export class InteriorBuilder {
     const ez = (swap ? tpl.hw * sx : tpl.hd * sz);
     const meta = {
       type,
+      doorSide,
       keeper,
       wx,
       wz,

@@ -294,6 +294,8 @@ export class GameEngine {
       get input() { return eng.input; },
       get ragdolls() { return eng.ragdolls; },
       get pickups() { return eng.pickups; },
+      get npcs() { return eng.npcs; },
+      get life() { return eng.life; },
       getCamera: () => this.camera,
       damagePlayer: (d) => this.damagePlayer(d),
       blood: (x, y, z, dir, n) => this.weapons?.spawnBlood(x, y, z, dir, n),
@@ -4445,7 +4447,7 @@ export class GameEngine {
   }
 
   destroy() {
-    this.biz?.life.destroy();
+    this.biz?.destroy();
     this._hitchEl?.remove();
     this._hitchEl = null;
     this.fpView?.dispose();

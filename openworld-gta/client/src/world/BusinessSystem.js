@@ -5,6 +5,8 @@ import { BUSINESS_SPOTS as BAY_SPOTS } from './maps/BayMap';
 import { WEAPON_DEFS } from '../entities/WeaponDefs';
 import { VEHICLE_SPECS } from '../entities/VehicleFactory';
 import { StoreLife } from './StoreLife';
+import { Ventures } from './Ventures';
+import { StickUp } from './StickUp';
 import { InteriorBuilder } from './InteriorBuilder';
 
 const KEEPER_KINDS = new Set(['shop', 'bank', 'gunshop', 'hotel', 'club', 'buyer', 'dealer', 'fence', 'chop']);
@@ -67,6 +69,8 @@ export class BusinessSystem {
     this.near = null;
     this.cool = {}; // robbery cooldowns
     this.life = new StoreLife(scene, hooks, this); // the people inside and everything they do
+    this.ventures = new Ventures(scene, hooks, this); // stalls, offices, houses and bought land
+    this.stick = new StickUp(hooks, this); // anyone, anywhere, at gunpoint (after StoreLife: the till comes first)
     this.mats = {};
     const beamGeo = new THREE.CylinderGeometry(0.10, 0.10, 16, 8, 1, true);
     const ringGeo = new THREE.RingGeometry(1.4, 1.9, 28);
@@ -278,9 +282,12 @@ export class BusinessSystem {
   }
 
   state(id) { return useBiz.getState().props[id]; }
-  marker(id) { return this.markers.find((m) => m.id === id); }
+  marker(id) { return this.markers.find((m) => m.id === id) || this.ventures.get(id); }
+  allSites() { return this.ventures.list.length ? this.markers.concat(this.ventures.list) : this.markers; }
+  destroy() { this.life.destroy(); this.stick.destroy(); }
 
   effKind(m) {
+    if (m.site) return m.kind;
     const s = this.state(m.id);
     if (s && s.owner === 'npc' && s.npcUse === 'shop') return 'shop';
     return m.kind;
@@ -288,6 +295,7 @@ export class BusinessSystem {
 
   displayName(m) {
     const s = this.state(m.id);
+    if (m.site) return s?.owner === 'player' ? `${m.name} (YOURS)` : m.name;
     if (s?.owner === 'player') return `${m.name} (YOURS)`;
     if (s?.owner === 'npc') return `${s.npcUse === 'hotel' ? 'HOTEL' : 'SHOP'} - NPC OWNED`;
     return m.name;
@@ -314,6 +322,7 @@ export class BusinessSystem {
 
   income(m) {
     if (!m) return 0; // a saved property that does not exist on this map
+    if (m.site) return this.ventures.income(m);
     const s = this.state(m.id);
     return s?.owner === 'player' ? m.price * (RATE[s.use] || 0) : 0;
   }
@@ -326,6 +335,7 @@ export class BusinessSystem {
   getActions(id) {
     const m = this.marker(id);
     if (!m) return [];
+    if (m.site) return this.ventures.actions(m);
     const B = useBiz.getState();
     const s = B.props[id];
     const out = [];
@@ -485,6 +495,11 @@ export class BusinessSystem {
         m.group.visible = d2 < 260 * 260 && !(m.frame && Math.abs(pos.x - m.frame.cx) < 7 && Math.abs(pos.z - m.frame.cz) < 7); // not in your face once you are there
         if (d2 < bd) { bd = d2; best = m; }
       }
+      for (const v of this.ventures.list) {
+        const d2 = (v.spot[0] - pos.x) ** 2 + (v.spot[1] - pos.z) ** 2;
+        if (d2 < Math.min(bd, 9)) { bd = d2; best = v; }
+      }
+      for (const v of this.ventures.active.values()) if (v.kind === 'plot' && (v.x - pos.x) ** 2 + (v.z - pos.z) ** 2 < Math.min(bd, 20)) { bd = (v.x - pos.x) ** 2 + (v.z - pos.z) ** 2; best = v; }
       this.near = best;
       B.setNear(best ? best.id : null);
       this.refreshLabels();
@@ -493,11 +508,11 @@ export class BusinessSystem {
     // spin rings
     for (const m of this.markers) if (m.group.visible) m.ring.rotation.y += dt * 0.8;
     this.updateKeepers(dt, pos);
+    this.ventures.update(dt, pos);
     this.life.update(dt, pos);
-    this.prompt = this.life.prompt
-      ? this.life.prompt
-      : this.near
-        ? `[J] ${this.displayName(this.near)}${KIND[this.near.kind].buyable && !this.state(this.near.id) ? ` - $${this.near.price.toLocaleString()}` : ''} | [P] Empire`
-        : '';
+    this.stick.update(dt);
+    const n = this.near, forSale = n && !this.state(n.id) && (n.site ? n.price > 0 : KIND[n.kind].buyable);
+    this.prompt = this.life.prompt || this.stick.prompt
+      || (n ? `[J] ${this.displayName(n)}${forSale ? ` - $${n.price.toLocaleString()}` : ''} | [P] Empire` : '');
   }
 }
