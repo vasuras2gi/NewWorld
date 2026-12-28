@@ -1461,6 +1461,11 @@ export class RoadNetwork {
     const gBox = this.prims.box, gCyl = this.prims.cyl;
     [this._postGeo, this._headGeo] = roadLampGeometry(4.6); // +z = towards the road
     this._postMat = propMaterial();
+    this._postFar = roadLampGeometry(4.6, true);
+    // the lamps around the camera are drawn in full from this one pool, every other one uses the light model
+    const pn = this._postNear = new THREE.InstancedMesh(this._postGeo, this._postMat, 40);
+    pn.count = 0; pn.frustumCulled = false; pn.castShadow = pn.receiveShadow = false; pn.matrixAutoUpdate = false;
+    this.group.add(pn);
     const wireGeo = new THREE.BoxGeometry(1, 1, 1);
     const wc = new Float32Array(wireGeo.attributes.position.count * 3);
     const wcol = new THREE.Color(0x14171c);
@@ -1470,7 +1475,7 @@ export class RoadNetwork {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1);
     for (const t of this._utilTiles.values()) {
       if (t.post.length) {
-        const pm = new THREE.InstancedMesh(this._postGeo, this._postMat, t.post.length);
+        const pm = new THREE.InstancedMesh(this._postFar, this._postMat, t.post.length);
         const hm = new THREE.InstancedMesh(this._headGeo, this.glowMat, t.head.length);
         for (let i = 0; i < t.post.length; i++) {
           const d = t.post[i];
@@ -1500,6 +1505,34 @@ export class RoadNetwork {
     }
   }
 
+  /** Lamp posts near the camera get the full model. */
+  updateLamps(cam) {
+    const at = this._lampAt || (this._lampAt = new THREE.Vector3(1e9, 0, 0)), N = this._postNear;
+    if (!N || at.distanceToSquared(cam) < 36) return;
+    at.copy(cam);
+    const m = this._lm || (this._lm = new THREE.Matrix4()), q = this._lq || (this._lq = new THREE.Quaternion()), v = this._lv || (this._lv = new THREE.Vector3());
+    const one = this._l1 || (this._l1 = new THREE.Vector3(1, 1, 1)), up = this._lu || (this._lu = new THREE.Vector3(0, 1, 0));
+    let n = 0;
+    for (const t of this._utilTiles.values()) {
+      const pm = t.postMesh;
+      if (!pm) continue;
+      let dirty = false;
+      for (let i = 0; i < t.post.length; i++) {
+        const d = t.post[i];
+        if (d.dead) continue;
+        const dx = d.pos[0] - cam.x, dy = d.pos[1] + 4 - cam.y, dz = d.pos[2] - cam.z, near = dx * dx + dy * dy + dz * dz < 2500 && n < 40;
+        if (!near && !d.near) continue;
+        m.compose(v.set(d.pos[0], d.pos[1], d.pos[2]), q.setFromAxisAngle(up, d.yaw), one);
+        if (near) N.setMatrixAt(n++, m);
+        if (near !== !!d.near) { d.near = near; if (near) m.makeScale(0, 0, 0); pm.setMatrixAt(i, m); dirty = true; }
+      }
+      if (dirty) pm.instanceMatrix.needsUpdate = true;
+    }
+    N.count = n;
+    N.visible = n > 0;
+    N.instanceMatrix.needsUpdate = true;
+  }
+
   _zeroInstance(mesh, i) {
     if (!mesh) return;
     mesh.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0));
@@ -1519,6 +1552,8 @@ export class RoadNetwork {
     b.broken = true;
     if (b.kind === 'lamp') {
       this._zeroInstance(b.tile.postMesh, b.postIdx);
+      b.tile.post[b.postIdx].dead = true;
+      this._lampAt?.set(1e9, 0, 0); // rebuild the near ones without it
       this._zeroInstance(b.tile.headMesh, b.headIdx);
       this._killSpan(b, b.spanPrev, b.spanTile);
       this._killSpan(b, b.spanNext, b.spanNextTile || b.spanTile);

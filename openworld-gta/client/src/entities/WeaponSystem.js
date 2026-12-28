@@ -6,6 +6,7 @@ import { CoverSystem } from '../physics/CoverSystem';
 import { getTerrainHeight } from '../world/Terrain';
 const groundAt = (q) => (window.__SURFACE_HEIGHT__ ? window.__SURFACE_HEIGHT__(q.x, q.z, q.y) : getTerrainHeight(q.x, q.z));
 import { getPuffTexture } from './MuzzleFX';
+import { drawLive } from '../engine/DrawCull';
 
 export class WeaponSystem {
   constructor(scene, camera) {
@@ -785,6 +786,7 @@ export class WeaponSystem {
       mesh.setMatrixAt(i, this.dummy.matrix);
     }
     if (dirty) mesh.instanceMatrix.needsUpdate = true;
+    drawLive(mesh, list);
   }
 
   update(
@@ -822,6 +824,7 @@ export class WeaponSystem {
       this.bulletMesh.setMatrixAt(i, this.dummy.matrix);
     }
     if (bulletsDirty) this.bulletMesh.instanceMatrix.needsUpdate = true;
+    drawLive(this.bulletMesh, this.bullets);
 
     // 2. Update Live RPG-7 Rockets
     for (let i = 0; i < this.rockets.length; i++) {
@@ -975,6 +978,7 @@ export class WeaponSystem {
       this.dummy.updateMatrix();
       this.muzzlePartMesh.setMatrixAt(i, this.dummy.matrix);
     }
+    drawLive(this.muzzlePartMesh, this.muzzleParts);
     if (mDirty) { this.muzzlePartMesh.instanceMatrix.needsUpdate = true; this.partP.needsUpdate = true; }
 
     // 3b. Smoke wisps
@@ -1006,6 +1010,7 @@ export class WeaponSystem {
       this.dummy.updateMatrix();
       this.smokeMesh.setMatrixAt(i, this.dummy.matrix);
     }
+    drawLive(this.smokeMesh, this.smokes);
     if (sDirty) {
       this.smokeMesh.instanceMatrix.needsUpdate = true;
       this.smokeAlpha.needsUpdate = true;
@@ -1087,6 +1092,7 @@ export class WeaponSystem {
       this.bloodMesh.setMatrixAt(i, this.dummy.matrix);
     }
     if (bloodDirty) this.bloodMesh.instanceMatrix.needsUpdate = true;
+    drawLive(this.bloodMesh, this.bloods);
   }
 
   destroy() {

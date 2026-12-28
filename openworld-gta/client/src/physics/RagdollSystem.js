@@ -3,6 +3,7 @@ import { getTerrainHeight } from '../world/Terrain';
 import { createEmptyPose } from '../animation/AnimationController';
 import { BloodFX } from '../entities/BloodFX';
 import { Piece } from '../engine/HumanBatch';
+import { drawLive } from '../engine/DrawCull';
 
 // Real walkable surface (roads, kerbs, footpaths, bridges, plazas), not just the raw terrain under them.
 // Bodies used to sink into raised pavements and drop straight through flyovers because only terrain was tested.
@@ -1834,6 +1835,7 @@ export class RagdollSystem {
       this.poolMesh.setMatrixAt(i, this.dummy.matrix);
     }
     if (poolsDirty) this.poolMesh.instanceMatrix.needsUpdate = true;
+    drawLive(this.poolMesh, this.pools);
 
     let dropsDirty = false;
     for (let i = 0; i < this.maxDrops; i++) {
@@ -1891,6 +1893,7 @@ export class RagdollSystem {
       this.dropMesh.setMatrixAt(i, this.dummy.matrix);
     }
     if (dropsDirty) this.dropMesh.instanceMatrix.needsUpdate = true;
+    drawLive(this.dropMesh, this.drops);
   }
 
   clearAll() {

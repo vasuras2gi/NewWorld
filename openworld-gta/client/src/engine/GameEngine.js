@@ -9,6 +9,7 @@ import { HumanBatch } from "./HumanBatch";
 import { BloodFX } from "../entities/BloodFX";
 import { BulletHoles } from "../entities/BulletHoles";
 import { useGameStore } from "../entities/store/useGameStore";
+import { beginCull, cullGroups, endCull, showGroups } from "./DrawCull";
 import { ChunkManager } from "../world/ChunkManager";
 import { InputManager } from "./InputManager";
 import { Car } from "../entities/Car";
@@ -1279,21 +1280,17 @@ export class GameEngine {
       this.car.setFirstPersonView(false);
       if (this.player.rig?.head) this.player.rig.head.visible = true;
       if (this.mode === "foot") {
-        this.player.mesh.visible = false;
-        this.ragdolls.spawn(
-          this.player.mesh.position,
-          this.player.heading,
+        // his own body falls (face, hair, clothes), not a stand-in
+        const P = this.player;
+        P.mesh.visible = true;
+        this.playerBody = this.ragdolls.spawn(
+          P.mesh.position,
+          P.heading,
           { x: (Math.random() - 0.5) * 8, y: 4, z: (Math.random() - 0.5) * 8 },
-          {
-            shirt: 0x1f7a8c,
-            pants: 0x1b2028,
-            skin: 0xf1c29b,
-            hair: 0x1a1412,
-            hasGlasses: true,
-          },
+          {},
           "torso",
-          this.player.rig,
-          { sourceType: "pistol" }
+          P.rig,
+          { sourceType: "pistol", drive: { rig: P.rig, anim: P.anim, mesh: P.mesh } }
         );
       }
     }
@@ -2740,11 +2737,11 @@ export class GameEngine {
     this.sunLight.position.set(50, 80, 40);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
-    this.sunLight.shadow.bias = -0.0008;
+    this.sunLight.shadow.bias = -0.00036;
     this.sunLight.shadow.radius = 3;
     this.sunLight.shadow.normalBias = 0.09;
     this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 220;
+    this.sunLight.shadow.camera.far = 470; // DayNightCycle keeps the light 330 m away
     const d = 42;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
@@ -2972,6 +2969,7 @@ export class GameEngine {
     const now = performance.now();
     const rawDelta = Math.min((now - this.lastTime) / 1000, 0.05);
     this.lastTime = now;
+    this._frMs = this._frMs ? this._frMs + (rawDelta * 1000 - this._frMs) * 0.05 : 16; // how long a frame really takes on screen
 
     if (this.bulletTime) this.triggerSlowMo(0.38, 0.15);
     if (this.slowMoTimer > 0) {
@@ -3003,7 +3001,7 @@ export class GameEngine {
     // dynamic casters only lag by one frame), which removes a whole extra pass over the casters from half of the frames
     {
       this._shadowTick = (this._shadowTick || 0) + 1;
-      const every = this.quality === 0 ? 3 : (this._fps || 60) < 50 ? 2 : 1; // LITE (auto) keeps shadows but redraws them less often
+      const every = this.quality === 0 ? 3 : (this._fps || 60) < 57 ? 2 : 1; // LITE (auto) keeps shadows but redraws them less often
       this.renderer.shadowMap.autoUpdate = false;
       if (this._shadowTick % every === 0) this.renderer.shadowMap.needsUpdate = true;
     }
@@ -3058,7 +3056,11 @@ export class GameEngine {
     }
     this.chunkManager.trees.update(this.camera.position);
     this.chunkManager.props.update(this.camera.position);
+    this.chunkManager.roadNetwork?.updateLamps(this.camera.position);
     this._updateReflections();
+    // chunks behind the camera and things of a few pixels do not get draw calls
+    beginCull(this.camera, this.postFX?._h || this.container.clientHeight, this.quality >= 2 ? 2 : this.quality === 1 ? 2.6 : 3.4);
+    cullGroups(this.chunkManager.activeChunks.values(), this.camera, this.sunLight.target.position, 75, this.sunLight.shadow.getFrustum());
     if (!this.usePostFX) {
       this.renderer.setRenderTarget(null);
       this.renderer.render(this.scene, this.camera);
@@ -3070,6 +3072,8 @@ export class GameEngine {
       sunStrength: this.dayNight.sunStrength || 0,
       vol: this._volFogParams(),
     });
+    endCull();
+    showGroups();
     this._gpuEnd();
     this.lastDrawCalls = this.renderer.info.render.calls;
     {
@@ -3089,7 +3093,7 @@ export class GameEngine {
     const p = this.mode === "car" ? this.car.mesh.position : this.player.mesh.position;
     const at = (this._reflAt = this._reflAt || new THREE.Vector3(1e6, 0, 0)), jump = at.distanceToSquared(p) > 3600;
     at.set(p.x, p.y + 1.6, p.z);
-    R.update(at, { sun: this.sunLight, hemi: this.hemiLight, every: this.quality >= 2 ? 2 : this.quality === 1 ? 5 : 12, force: jump });
+    R.update(at, { sun: this.sunLight, hemi: this.hemiLight, every: this.quality >= 2 ? 3 : this.quality === 1 ? 5 : 12, force: jump });
   }
 
   // keep the 3rd-person camera from poking through walls: march pivot -> camera and stop at the first solid
@@ -3203,6 +3207,8 @@ export class GameEngine {
         this.isWasted = false;
         this.playerHealth = 100;
         this.network?.notifyRespawned();
+        if (this.playerBody?.drive?.rig === this.player.rig) this.ragdolls.release(this.playerBody);
+        this.playerBody = null;
         BloodFX.clear(this.player.rig);
         this.slowMoTimer = 0;
         this.timeScale = 1.0;
@@ -4255,12 +4261,28 @@ export class GameEngine {
     this._scaleT = (this._scaleT || 0) + dt;
     const drs = this._drs ?? 1, g = this._gpuMs;
     const budget = Math.min(15.5, Math.max(13.2, (this._cpuMs || 0) * 0.95));
+    // The clock also counts the time the card waits for the processor. So the picture keeps all its pixels while the frame
+    // rate is fine, and a lower resolution is a trial: when frames do not get faster by it, pixels are not the problem.
+    const T = this._drsTrial;
+    if (T) {
+      if ((T.t -= dt) > 0) return true;
+      this._drsTrial = null;
+      if (Math.max(1 - g / T.g, 1 - this._frMs / T.f) < (1 - (drs * drs) / (T.drs * T.drs)) * 0.25) {
+        this._drsHold = 30;
+        this._drs = 1;
+        this._scaleT = 0;
+        this._applyRatio();
+        return true;
+      }
+    }
+    if (this._drsHold > 0) this._drsHold -= dt;
     let want = drs;
-    if (g > budget * 1.1 && this._scaleT > 0.9) want = Math.max(0.66, drs * Math.max(0.8, Math.sqrt(budget / g)));
+    if (g > budget * 1.1 && this._scaleT > 0.9 && this._frMs > 17.8 && !(this._drsHold > 0)) want = Math.max(0.66, drs * Math.max(0.8, Math.sqrt(budget / g)));
     else if (g < budget * 0.8 && drs < 1 && this._scaleT > 2.5) want = Math.min(1, drs * Math.min(1.1, Math.sqrt((budget * 0.93) / g)));
     if (Math.abs(want - drs) >= 0.035 || (want === 1 && drs < 1 && this._scaleT > 2.5)) {
       this._scaleT = 0;
-      this._gpuMs *= (want * want) / (drs * drs); // expected result, so the filter does not overshoot
+      if (want < drs) this._drsTrial = { t: 2, g, drs, f: this._frMs };
+      else this._gpuMs *= (want * want) / (drs * drs); // expected result, so the filter does not overshoot
       this._drs = want;
       this._applyRatio();
     }
@@ -4274,7 +4296,7 @@ export class GameEngine {
     const t = (this._aqT = (this._aqT || 0) + dt);
     const low = 26, high = 30; // below 26 for ~1 s: lower; 30+ for 12 s: restore
     const clocked = !!this._gpuMs && this.usePostFX; // resolution is handled by _scaleFromGpu
-    if (clocked && fps < low && this._gpuMs > 16 && (this._drs ?? 1) > 0.7) return; // let the resolution drop first
+    if (clocked && fps < low && this._gpuMs > 16 && (this._drs ?? 1) > 0.7 && !(this._drsHold > 0)) return; // let the resolution drop first
     const drs = clocked ? (fps < low ? 0 : 1) : this._drs ?? 1;
     if (fps < low) {
       this._lowT = (this._lowT || 0) + dt;

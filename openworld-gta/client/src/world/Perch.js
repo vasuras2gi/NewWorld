@@ -23,7 +23,7 @@ function roofGrid(g) {
   const inst = [];
   g.updateMatrixWorld(true);
   g.traverse((o) => {
-    if (!o.isMesh || !o.visible) return;
+    if (!o.isMesh || !o.visible || o.userData.noStand) return;
     if (o.isInstancedMesh) { if (o.count > 0) inst.push(o); return; }
     const pos = o.geometry.attributes.position;
     if (!pos) return;

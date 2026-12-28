@@ -260,7 +260,12 @@ export const PROPS = {
   press: { size: [1.4, 0.9, 0.8], f(k) { k.box('steel', 0xaeb4ba, 0, 0.88, 0, 1.4, 0.035, 0.8); k.box('paint', TINT, 0, 0.5, 0, 1.3, 0.72, 0.7); k.box('paint', 0xf3efe6, 0, 0.55, -0.354, 0.9, 0.34, 0.01); k.box('paint', 0x2e8b45, 0, 0.55, -0.361, 0.7, 0.1, 0.006); for (const x of [-0.6, 0.6]) wheel(k, x, 0.2, 0, 0.2, 0.05, 10); for (const y of [1.06, 1.24]) k.cyl('steel', 0xc3c8cd, -0.35, y, 0, 0.08, 0.08, 0.36, { rx: Math.PI / 2, seg: 16 }); for (const z of [-0.2, 0.2]) k.box('iron', 0x2e6b3a, -0.35, 1.13, z, 0.28, 0.48, 0.03); k.put(new THREE.TorusGeometry(0.24, 0.018, 6, 22), 'iron', 0xb3261e, -0.35, 1.2, -0.26, {}); for (let i = 0; i < 3; i++) k.box('iron', 0xb3261e, -0.35, 1.2, -0.26, 0.46, 0.025, 0.02, { rz: i * 1.047 }); for (let i = 0; i < 4; i++) k.lathe('glass', 0xcfd9dc, 0.2 + i * 0.12, 0.9, -0.2, [[0, 0], [0.03, 0], [0.038, 0.13], [0.034, 0.13], [0.028, 0.01]], { seg: 10, fine: true }); } },
 };
 /** Road lamp with a curved arm reaching over the carriageway (+z), power line insulators; the light is a separate piece. */
-export function roadLampGeometry(arm) {
+export function roadLampGeometry(arm, far = false) {
+  if (far) { // the same silhouette in a tenth of the triangles, for lamps further down the road
+    const k = new PropKit(1), S = 0x59616a;
+    k.lathe('iron', S, 0, 0, 0, [[0.2, 0], [0.12, 0.2], [0.1, 0.9], [0.06, 6.9]], { seg: 5 }); k.rod('iron', S, [[0, 6.8, 0], [0, 7.4, 0.3], [0, 7.48, arm * 0.45], [0, 7.05, arm - 0.72]], 0.045, { n: 12 });
+    k.box('wood', 0x4d3c2e, 0, 6.5, 0, 0.09, 0.11, 1.25); k.box('iron', 0x6b747d, 0, 7.0, arm - 0.27, 0.3, 0.09, 1.0); return k.build();
+  }
   const k = new PropKit(0), h = new PropKit(0), S = 0x59616a;
   k.cyl('stone', 0x8f8c86, 0, 0.06, 0, 0.3, 0.27, 0.16, { seg: 10 }); k.lathe('iron', S, 0, 0, 0, [[0.17, 0.12], [0.17, 0.16], [0.115, 0.2], [0.11, 0.9], [0.095, 0.95], [0.06, 6.9]], { seg: 10 }); k.box('iron', 0x474e56, 0, 0.62, 0.1, 0.12, 0.34, 0.03, { fine: true }); k.rod('iron', S, [[0, 6.8, 0], [0, 7.25, 0.12], [0, 7.5, 0.7], [0, 7.42, arm * 0.62], [0, 7.05, arm - 0.72]], 0.042, { n: 14 });
   k.box('wood', 0x4d3c2e, 0, 6.5, 0, 0.09, 0.11, 1.25); for (const z of [-0.5, 0.5]) k.lathe('plastic', 0x7a4a30, 0, 6.555, z, [[0.02, 0], [0.045, 0.02], [0.025, 0.05], [0.045, 0.07], [0, 0.11]], { seg: 8 });

@@ -7,10 +7,10 @@ const col = (h) => new THREE.Color(h);
 const SKY = [
   [-0.26, col(0x131d36), col(0x060b19)],
   [-0.13, col(0x54536e), col(0x141d3c)],
-  [-0.02, col(0xd9895c), col(0x36476f)],
-  [0.09, col(0xf0b377), col(0x4a6d9c)],
-  [0.24, col(0xdcd3bf), col(0x4a86bd)],
-  [0.46, col(0x87ceeb), col(0x1d5fc4)],
+  [-0.02, col(0xcf8a62), col(0x34496f)],
+  [0.09, col(0xecb47e), col(0x466a98)],
+  [0.24, col(0xd6d2c4), col(0x3f78b0)],
+  [0.46, col(0xa3c3dc), col(0x1f58ac)],
 ];
 
 export class DayNightCycle {
@@ -88,6 +88,9 @@ export class DayNightCycle {
     this.sunLight.position.set(lightX, lightY, playerZ + 40);
     this.sunLight.target.position.set(playerX, 0, playerZ);
     this.sunLight.target.updateMatrixWorld();
+    // Far back along the same line: a tower 200 m away must be between this light and the player, or its shadow is missing
+    // around the player, exists beyond the near shadow map, and so seems to run ahead of the car.
+    this.sunLight.position.sub(this.sunLight.target.position).setLength(330).add(this.sunLight.target.position);
     // sun colour follows its elevation: golden near the horizon, warm white at noon
     this._sunCol.lerpColors(this.sunColorGolden, this.sunColorDay, THREE.MathUtils.smoothstep(sunHeight, 0.06, 0.6));
     this.sunLight.color.lerpColors(this.moonColorNight, this._sunCol, dayFactor);

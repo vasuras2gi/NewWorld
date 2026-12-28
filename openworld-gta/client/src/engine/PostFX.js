@@ -171,8 +171,8 @@ export class PostFX {
           const float R = 1.35;                       // metres
           float rs = clamp(R / (z * uTan.y) * 0.5, 0.004, 0.16);
           float sum = 0.0;
-          for (int i = 0; i < 9; i++) {
-            float a = (float(i) + 0.5) / 9.0;
+          for (int i = 0; i < 7; i++) {
+            float a = (float(i) + 0.5) / 7.0;
             float ang = (n0 + float(i) * 0.7182818) * 6.2831853 ;
             vec2 o = vec2(cos(ang) / uAspect, sin(ang)) * a * rs;
             vec3 v = vpos(vUv + o) - C;
@@ -181,7 +181,7 @@ export class PostFX {
             sum += f * f * f * max(vn / (0.012 + vv), 0.0);
           }
           // a soft curve with a floor: corners get darker, they never turn black (daylight finds its way everywhere)
-          ao = 0.24 + 0.76 * exp(-sum * 1.8 / (R * R * R * R * R * R) * 5.0 / 9.0 * R * uAO);
+          ao = 0.24 + 0.76 * exp(-sum * 1.8 / (R * R * R * R * R * R) * 5.0 / 7.0 * R * uAO);
           ao = mix(ao, 1.0, smoothstep(40.0, 70.0, z));
         }
         float rays = 0.0, sh = 0.0;
@@ -225,6 +225,9 @@ export class PostFX {
       tFx: { value: this.fxRT2.texture },
       tBloom: { value: this.up[0].texture },
       tAdapt: { value: null },
+      tLum: { value: this.lumRT.texture },
+      uLocal: { value: 0.2 }, // local exposure: how far bright and dark parts of the picture are brought together
+      uNeon: { value: 0.3 }, // how much of its colour a very bright light keeps
       uFxTexel: { value: new THREE.Vector2() },
       uFx: { value: 1 },
       uBloomStrength: { value: 0.2 },
@@ -264,7 +267,8 @@ export class PostFX {
       uAdaptMin: { value: 0.72 },
       uAdaptMax: { value: 2.0 },
     }, `
-      uniform sampler2D tScene, tDepth, tFx, tBloom, tAdapt;
+      uniform sampler2D tScene, tDepth, tFx, tBloom, tAdapt, tLum;
+      uniform float uLocal, uNeon;
       uniform vec2 uFxTexel, uTan, uSunScreen;
       uniform mat3 uCamRot;
       uniform vec3 uSunTint, uHazeColor, uSunW;
@@ -277,6 +281,7 @@ export class PostFX {
       float luma0(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
       float linZ(float d) { return uNear * uFar / (uFar - d * (uFar - uNear)); }
 
+      float avgLog(sampler2D t) { return texture2D(t, vec2(0.5)).r; }
       // ACES filmic, fitted RRT + ODT (Stephen Hill): highlights lose saturation the way film does, instead of
       // turning into flat neon like the per-channel approximation
       vec3 acesFitted(vec3 c) {
@@ -342,7 +347,7 @@ export class PostFX {
             float kk = uVolH * rd.y * tf;
             float od = abs(kk) < 1e-3 ? dens0 * tf : dens0 * (1.0 - exp(-kk)) / (uVolH * rd.y);
             float fa = 1.0 - exp(-max(od, 0.0));
-            float phase = pow(max(dot(rd, uSunW), 0.0), 6.0) * 0.9 + 0.12;
+            float phase = pow(max(dot(rd, uSunW), 0.0), 6.0) * 0.45 + 0.10;
             vec3 fc = uHazeColor * 0.85 + uSunTint * uSunStr * phase * 0.75;
             col = mix(col, fc, min(fa, 0.8) * uVol);
           }
@@ -364,7 +369,18 @@ export class PostFX {
         // eye adaptation is partial, so dark places still feel dark
         float avgL = exp(texture2D(tAdapt, vec2(0.5)).r);
         float eye = clamp(pow(uAdaptKey / max(avgL, 1e-3), uAdaptAmt), uAdaptMin, uAdaptMax);
-        col = acesFitted(col * uExposure * eye * 1.55);
+        // local exposure, like dodging and burning a print: a wide blur of the brightness tells what surrounds this pixel
+        if (uLocal > 0.001) {
+          vec2 ls = textureLod(tLum, vUv, 2.0).rg * 0.45 + textureLod(tLum, vUv, 3.0).rg * 0.35 + textureLod(tLum, vUv, 4.0).rg * 0.2;
+          float around = ls.x / max(ls.y, 1e-3);
+          eye *= exp(clamp((avgLog(tAdapt) - around) * uLocal, -0.42, 0.34));
+        }
+        vec3 lin = col * uExposure * eye * 1.55;
+        col = acesFitted(lin);
+        // the film curve turns every strong light white; signs and lamps keep part of their own colour
+        float pk = max(lin.r, max(lin.g, lin.b));
+        vec3 hue = lin / max(pk, 1e-4);
+        col = mix(col, mix(hue, vec3(1.0), 0.10) * max(col.r, max(col.g, col.b)), uNeon * smoothstep(0.7, 2.6, pk) * (1.0 - min(hue.r, min(hue.g, hue.b))));
 
         col = pow(col, vec3(uGamma));
         col = mix(col, col * col * (3.0 - 2.0 * col), uContrast);
@@ -582,6 +598,8 @@ export class PostFX {
       U.uSat.value = L.sat * (1 + 0.06 * nightFactor);
       U.uAdaptMax.value = 1.7 + 0.45 * nightFactor;
       U.uFogStart.value = L.fogStart;
+      U.uLocal.value = L.local * (1 + 0.25 * nightFactor);
+      U.uNeon.value = L.neon + (0.75 - L.neon) * nightFactor;
     }
     const G = this.grade;
     if (G) {

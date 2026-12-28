@@ -11,6 +11,7 @@
 import * as THREE from "three";
 import { getPuffTexture } from "../entities/MuzzleFX";
 import { GFX } from "../engine/GfxShared";
+import { drawLive } from "../engine/DrawCull";
 
 const MAX_DEBRIS = 420;
 const MAX_DUST = 90;
@@ -354,6 +355,7 @@ export class DestructionSystem {
       dm.setMatrixAt(i, this.dummy.matrix);
     }
     if (any) dm.instanceMatrix.needsUpdate = true;
+    drawLive(dm, this.debris);
 
     const pm = this.dustMesh;
     let anyP = false;
@@ -379,6 +381,7 @@ export class DestructionSystem {
       pm.setMatrixAt(i, this.dummy.matrix);
     }
     if (anyP) pm.instanceMatrix.needsUpdate = this.dustA.needsUpdate = true;
+    drawLive(pm, this.dust);
   }
 
   destroy() {

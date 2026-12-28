@@ -10,12 +10,12 @@ const S = THREE.MathUtils.smoothstep;
 const K = ['lift', 'mid', 'gain'], N = ['sat', 'con', 'exp', 'leaf', 'sky', 'vig'];
 
 export const GRADES = {
-  noon: { lift: [0.0, 0.0035, 0.0075], mid: [1.02, 1.0, 0.965], gain: [1.055, 1.0, 0.925], sat: 1.06, con: 1.5, exp: 1.04, leaf: 0.62, sky: 0.55, vig: 0.9 },
-  golden: { lift: [0.003, 0.002, 0.009], mid: [1.07, 0.985, 0.93], gain: [1.15, 0.99, 0.79], sat: 1.12, con: 1.35, exp: 1.06, leaf: 0.75, sky: 0.3, vig: 1.15 },
+  noon: { lift: [0.0, 0.0025, 0.0085], mid: [1.02, 0.995, 0.955], gain: [1.075, 1.0, 0.905], sat: 1.14, con: 2.0, exp: 1.12, leaf: 0.62, sky: 0.62, vig: 1.0 },
+  golden: { lift: [0.0015, 0.003, 0.011], mid: [1.05, 0.985, 0.94], gain: [1.13, 1.0, 0.81], sat: 1.1, con: 1.75, exp: 1.06, leaf: 0.75, sky: 0.3, vig: 1.15 },
   dawn: { lift: [0.003, 0.004, 0.014], mid: [1.03, 0.99, 1.0], gain: [1.08, 0.985, 0.92], sat: 1.0, con: 1.0, exp: 1.03, leaf: 0.5, sky: 0.3, vig: 1.0 },
-  dusk: { lift: [0.002, 0.003, 0.011], mid: [0.985, 0.98, 1.045], gain: [1.05, 0.97, 1.0], sat: 1.06, con: 1.25, exp: 1.04, leaf: 0.4, sky: 0.35, vig: 1.2 },
-  night: { lift: [0.0, 0.0025, 0.007], mid: [0.955, 0.995, 1.055], gain: [1.08, 1.0, 0.885], sat: 1.06, con: 1.55, exp: 1.02, leaf: 0.35, sky: 0.25, vig: 1.25 },
-  storm: { lift: [0.002, 0.006, 0.008], mid: [0.965, 1.005, 1.01], gain: [0.985, 1.005, 0.985], sat: 0.78, con: 1.35, exp: 0.98, leaf: 0.7, sky: 0.2, vig: 1.25 },
+  dusk: { lift: [0.0, 0.004, 0.012], mid: [0.965, 0.995, 1.035], gain: [1.06, 0.995, 0.92], sat: 0.98, con: 1.6, exp: 1.04, leaf: 0.4, sky: 0.35, vig: 1.2 },
+  night: { lift: [0.0, 0.0025, 0.007], mid: [0.955, 0.995, 1.055], gain: [1.07, 1.0, 0.9], sat: 1.1, con: 1.75, exp: 1.02, leaf: 0.35, sky: 0.25, vig: 1.25 },
+  storm: { lift: [0.002, 0.006, 0.008], mid: [0.965, 1.005, 1.01], gain: [1.01, 1.0, 0.97], sat: 0.82, con: 1.75, exp: 1.0, leaf: 0.7, sky: 0.2, vig: 1.25 },
   inside: { lift: [0.002, 0.002, 0.004], mid: [1.015, 1.0, 0.98], gain: [1.03, 1.0, 0.95], sat: 1.0, con: 1.15, exp: 1.0, leaf: 0.3, sky: 0, vig: 1.0 },
 };
 /** Place moods: multiplied on top [mid rgb, gain rgb, sat]. */
@@ -84,7 +84,7 @@ export const GLSL_GRADE = /* glsl */ `
     c = mix(c, vec3(max(c.r, c.g * 0.80), c.g * 0.90, c.b * 0.72), leaf);
     // sky and glass: from cyan to a deeper azure
     float sky = clamp((c.b - c.r) / mx * 1.9, 0.0, 1.0) * step(c.g, c.b) * uSel.y * amt;
-    c = mix(c, c * vec3(0.82, 0.90, 1.0), sky);
+    c = mix(c, c * vec3(0.80, 0.94, 1.0), sky);
     // skin keeps its own colour: orange hues, neither grey nor neon
     float s = (mx - mn) / mx, hue = clamp((c.g - mn) / max(c.r - mn, 1e-4), 0.0, 1.0);
     float skin = step(c.g, c.r) * step(c.b, c.g) * smoothstep(0.15, 0.3, s) * (1.0 - smoothstep(0.65, 0.85, s)) * (1.0 - smoothstep(0.12, 0.35, abs(hue - 0.42)));

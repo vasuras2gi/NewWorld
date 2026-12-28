@@ -20,7 +20,8 @@ import { meerutSite, bazaarStall, makeRng, lotFiller, miniLot, slumBlock, jungle
 import { RoadNetwork } from "./RoadNetwork";
 import { compoundKind, buildCompound } from "./Compounds";
 import { themedTownChunk } from "./Towns";
-import { InteriorBuilder } from "./InteriorBuilder";
+import { InteriorBuilder, mergeShells } from "./InteriorBuilder";
+import { freezeBounds, groupBounds } from "../engine/DrawCull.js";
 import { FAR_LAYER } from "../engine/ShaderPatch.js";
 import { GLSL_NZ } from "../engine/NoiseTex.js";
 
@@ -340,7 +341,8 @@ export class ChunkManager {
     let inside = null;
     const px = playerPos.x;
     const pz = playerPos.z;
-    const cullSq = 54 * 54;
+    const cullSq = 40 * 40;
+    this._swapShells(px, pz);
 
     for (const list of this.chunkInteriors.values()) {
       for (let i = 0; i < list.length; i++) {
@@ -513,11 +515,30 @@ export class ChunkManager {
   _freezeStatic(group) {
     if (!group) return;
     group.updateMatrixWorld(true);
+    const sh = (group.userData.shells = mergeShells(group));
+    if (sh) { group.add(sh.mesh); sh.mesh.updateMatrixWorld(true); }
     group.traverse((o) => {
       o.matrixAutoUpdate = false;
+      if (o.isMesh) freezeBounds(o);
       if (o.isMesh && o.castShadow) o.layers.enable(FAR_LAYER); // also drawn into the city-wide shadow map
     });
+    if (sh) sh.mesh.layers.mask = 0; // off until the player is far enough
     group.matrixWorldAutoUpdate = false;
+    groupBounds(group);
+  }
+
+  /** From outside a chunk its walk-in buildings are one mesh instead of two per building. */
+  _swapShells(px, pz) {
+    const half = this.chunkSize / 2, on = 1 | (1 << FAR_LAYER);
+    for (const g of this.activeChunks.values()) {
+      const s = g.userData.shells;
+      if (!s) continue;
+      const b = g.userData.bounds.center, d = Math.max(Math.abs(b.x - px), Math.abs(b.z - pz)) - half, far = d > (s.far ? 20 : 26);
+      if (far === s.far) continue;
+      s.far = far;
+      s.mesh.layers.mask = far ? on : 0;
+      for (const o of s.src) o.layers.mask = far ? 0 : on;
+    }
   }
 
   /** Takes the trees and green leaf balls out of a part list and grows real plants in their place (Trees.js). */
@@ -2329,7 +2350,7 @@ export class ChunkManager {
     };
     const visit = (o) => {
       if (!o.visible) return;
-      if (o.isMesh && !o.isBatchedMesh && !o.userData.isGround && o.geometry.attributes.position && !o.geometry.attributes.position.isInterleavedBufferAttribute) {
+      if (o.isMesh && !o.isBatchedMesh && !o.userData.isGround && !o.userData.noStand && o.geometry.attributes.position && !o.geometry.attributes.position.isInterleavedBufferAttribute) {
         if (!o.isInstancedMesh) scan(o, o.matrixWorld);
         else if (o.count <= 80 && o.geometry.attributes.position.count < 400) // plain house blocks
           for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, im); scan(o, im.premultiply(o.matrixWorld)); }

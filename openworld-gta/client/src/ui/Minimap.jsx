@@ -9,13 +9,14 @@ export default function Minimap() {
     const size = 160;
     const half = size / 2;
     const scale = 1.1; // Zoom level
+    const reach = half * 1.42; // the square turns, so its corners count
     let rafId;
 
     const touch = document.body.classList.contains('touch');
     let lastDraw = 0;
     const render = (now) => {
       rafId = requestAnimationFrame(render);
-      if (touch && now - lastDraw < 66) return; // ~15 fps radar on phones
+      if (now - lastDraw < (touch ? 66 : 30)) return; // ~15 fps radar on phones, ~30 elsewhere
       lastDraw = now;
       const state = window.__GAME_STATE__;
       if (!state) return;
@@ -46,7 +47,7 @@ export default function Minimap() {
             const rh = (b.maxZ - b.minZ) * scale;
 
             // Skip off-screen buildings
-            if (Math.abs(rx) > size && Math.abs(rz) > size) continue;
+            if (rx > reach || rz > reach || rx + rw < -reach || rz + rh < -reach) continue;
             ctx.fillRect(rx, rz, rw, rh);
             ctx.strokeRect(rx, rz, rw, rh);
           }

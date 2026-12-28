@@ -39,6 +39,34 @@ const surfaceMat = () => chainCompile(new THREE.MeshStandardMaterial({ vertexCol
     .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nif (rF > 0.01) normal = gBump(-vViewPosition, normal, rH, 1.0);");
 });
 const shellMat = surfaceMat();
+/** All walls and roofs of a chunk's walk-in buildings as one mesh, for when nobody is near enough to walk in. */
+export function mergeShells(group) {
+  const src = [];
+  group.traverse((o) => { if (o.isMesh && o.userData.shell && o.parent.visible) src.push(o); });
+  if (src.length < 3) return null;
+  let n = 0;
+  for (const o of src) n += o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count;
+  const P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 3), K = new Uint8Array(n);
+  const inv = group.matrixWorld.clone().invert(), m = new THREE.Matrix4(), nm = new THREE.Matrix3(), v = new THREE.Vector3();
+  let w = 0;
+  for (const o of src) {
+    const { position: p, normal: q, color: c, aK: k } = o.geometry.attributes, ix = o.geometry.index, t = o.material.color, cnt = ix ? ix.count : p.count;
+    m.multiplyMatrices(inv, o.matrixWorld); nm.getNormalMatrix(m);
+    for (let i = 0; i < cnt; i++, w++) {
+      const j = ix ? ix.getX(i) : i, a = w * 3;
+      v.fromBufferAttribute(p, j).applyMatrix4(m); P[a] = v.x; P[a + 1] = v.y; P[a + 2] = v.z;
+      v.fromBufferAttribute(q, j).applyMatrix3(nm).normalize(); N[a] = v.x; N[a + 1] = v.y; N[a + 2] = v.z;
+      C[a] = c.getX(j) * t.r; C[a + 1] = c.getY(j) * t.g; C[a + 2] = c.getZ(j) * t.b; K[w] = k.getX(j);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  for (const [name, arr, size] of [["position", P, 3], ["normal", N, 3], ["color", C, 3], ["aK", K, 1]]) g.setAttribute(name, new THREE.BufferAttribute(arr, size));
+  const mesh = new THREE.Mesh(g, shellMat);
+  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.userData.disposeGeo = mesh.userData.noStand = true; // disposeGeo: a collapsing building is flattened in here too
+  mesh.layers.mask = 0;
+  return { mesh, src, far: false };
+}
 /** Merges room pieces; k on a part = its material, otherwise trim-coloured pieces are paint and the rest plaster. */
 function surfaceGeo(parts, trim, fallback = K_PLASTER) {
   const g = mergeColoredParts(parts), A = new Uint8Array(g.attributes.position.count); let o = 0;
@@ -146,6 +174,7 @@ export class InteriorBuilder {
     if (sx !== 1 || sz !== 1) group.scale.set(sx, 1, sz);
 
     const shellMesh = new THREE.Mesh(tpl.shell, mat);
+    shellMesh.userData.shell = true;
     shellMesh.castShadow = true;
     shellMesh.receiveShadow = true;
     group.add(shellMesh);
@@ -153,6 +182,7 @@ export class InteriorBuilder {
     let roofMesh = null;
     if (tpl.roof) {
       roofMesh = new THREE.Mesh(tpl.roof, mat);
+      roofMesh.userData.shell = true;
       roofMesh.castShadow = true;
       roofMesh.receiveShadow = true;
       group.add(roofMesh);
