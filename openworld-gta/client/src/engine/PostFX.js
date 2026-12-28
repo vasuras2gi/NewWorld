@@ -620,7 +620,7 @@ export class PostFX {
     // 7. anti-alias, upscale, sharpen, grain
     this.outPass.u.uTime.value = (now % 1000) * 0.001;
     this.outPass.u.uGrain.value = 0.010 + nightFactor * 0.004;
-    this.outPass.u.uSharp.value = Math.min(1, (L ? L.sharp ?? 0.5 : 0.5) + (1 - this.renderScale) * 1.2);
+    this.outPass.u.uSharp.value = Math.min(1, (L ? L.sharp ?? 0.5 : 0.5) + (1 - this.renderScale) * 0.6);
     this._run(this.outPass, null);
     r.autoClear = autoClear;
     r.toneMapping = prevTM;

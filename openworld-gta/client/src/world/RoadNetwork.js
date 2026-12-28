@@ -208,9 +208,10 @@ function desiTexture(gali) {
     ctx.fillStyle = 'rgba(214,206,186,0.5)'; for (let y = 10; y < H; y += 128) for (let k = 0; k < 14; k++) if (rn() > 0.3) ctx.fillRect(W / 2 - 4 + rn() * 1.5, y + k * 4, 7, 4); // what is left of the centre line
     for (const c of [W * 0.27, W * 0.73]) for (const s of [-26, 26]) for (let y = 0; y < H; y += 8) { ctx.fillStyle = `rgba(14,14,15,${0.12 + rn() * 0.14})`; ctx.fillRect(c + s - 13, y, 26, 8); rx.fillStyle = 'rgb(168,168,168)'; rx.fillRect(c + s - 12, y, 24, 8); }
   }
-  for (let i = 0; i < (gali ? 7 : 16); i++) { // patches, each from another year
-    const w = 30 + rn() * (gali ? 60 : 110), h = 30 + rn() * 130, x = rn() * (W - w), y = rn() * H, c = ['rgba(18,18,19,0.55)', 'rgba(30,30,32,0.5)', 'rgba(128,120,106,0.3)'][Math.floor(rn() * 3)];
-    wrapY(y, h, (yy) => { ctx.fillStyle = c; ctx.fillRect(x, yy, w, h); bx.fillStyle = '#9c9c9c'; bx.fillRect(x, yy, w, h); bx.fillStyle = '#4a4a4a'; for (const q of [[x, yy, w, 2], [x, yy + h, w, 2], [x, yy, 2, h], [x + w, yy, 2, h]]) bx.fillRect(...q); });
+  for (let i = 0; i < (gali ? 4 : 6); i++) { // patches, each from another year; ragged edges, or they tile into a chequer board
+    const w = 34 + rn() * (gali ? 50 : 90), h = 40 + rn() * 110, x = rn() * (W - w), y = rn() * H, c = ['rgba(18,18,19,0.3)', 'rgba(30,30,32,0.26)', 'rgba(128,120,106,0.16)'][Math.floor(rn() * 3)], P = [];
+    for (const [x0, y0, x1, y1] of [[0, 0, w, 0], [w, 0, w, h], [w, h, 0, h], [0, h, 0, 0]]) for (let k = 0; k < 6; k++) P.push([x0 + (x1 - x0) * k / 6 + (rn() - 0.5) * 13, y0 + (y1 - y0) * k / 6 + (rn() - 0.5) * 13]);
+    wrapY(y, h, (yy) => { for (const [g, col] of [[ctx, c], [bx, '#939393']]) { g.fillStyle = col; g.beginPath(); for (const [a, b] of P) g.lineTo(x + a, yy + b); g.closePath(); g.fill(); } bx.strokeStyle = '#5c5c5c'; bx.lineWidth = 2; bx.stroke(); });
   }
   for (let i = 0; i < (gali ? 5 : 9); i++) { // potholes: broken rim, gravel and dust inside
     const x = W * (0.12 + rn() * 0.76), y = rn() * H, r = 10 + rn() * (gali ? 18 : 22);
@@ -224,7 +225,7 @@ function desiTexture(gali) {
   for (let i = 0; i < (gali ? 40 : 110); i++) { const x = rn() * W, y = rn() * H; ctx.save(); ctx.translate(x, y); ctx.rotate(rn() * 3); ctx.fillStyle = ['#a59c86', '#8d3a2c', '#c4bfae', '#4f6a7c'][Math.floor(rn() * 4)]; ctx.globalAlpha = 0.6; ctx.fillRect(0, 0, 2 + rn() * 5, 2 + rn() * 3); ctx.restore(); } // wrappers and leaves pressed into the road
   const e = ctx.createLinearGradient(0, 0, W, 0), dust = gali ? '70,60,46' : '132,112,84', w = gali ? 0.16 : 0.13; e.addColorStop(0, `rgba(${dust},0.92)`); e.addColorStop(w * 0.5, `rgba(${dust},0.5)`); e.addColorStop(w, `rgba(${dust},0)`); e.addColorStop(1 - w, `rgba(${dust},0)`); e.addColorStop(1 - w * 0.5, `rgba(${dust},0.5)`); e.addColorStop(1, `rgba(${dust},0.92)`); fill(ctx, e);
   if (gali) for (const x of [8, W - 32]) { ctx.fillStyle = '#17181a'; ctx.fillRect(x, 0, 24, H); ctx.fillStyle = 'rgba(70,82,72,0.6)'; ctx.fillRect(x + 7, 0, 10, H); bx.fillStyle = '#1c1c1c'; bx.fillRect(x, 0, 24, H); rx.fillStyle = '#5c5c5c'; rx.fillRect(x + 5, 0, 14, H); }
-  const tex = cs.map((c) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; });
+  const tex = cs.map((c) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16; return t; });
   tex[0].colorSpace = THREE.SRGBColorSpace; tex[0].userData.maps = { rough: tex[1], bump: tex[2] }; return tex[0];
 }
 

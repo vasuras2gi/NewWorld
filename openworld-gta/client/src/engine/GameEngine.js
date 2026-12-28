@@ -2689,8 +2689,9 @@ export class GameEngine {
     this.postFX.grade = new ColorGrade();
     // PC graphics button: 'auto' (adaptive) or a fixed preset 0 LITE / 1 MED / 2 HIGH
     window.__GFXMODE__ = (m) => {
+      this._hd = m === "hd"; // HD: every pixel of the screen, whatever the frame rate; traffic and such still adapt
       if (m === "auto") { this._qManual = false; this._qCap = 2; this._qCapT = 0; this._highT = 0; this._lowT = 0; }
-      else { this._qManual = true; this.setQuality(Number(m)); }
+      else { this._qManual = true; this.setQuality(this._hd ? 2 : Number(m)); }
       window.__GAME_STATE__ && (window.__GAME_STATE__.gfxAuto = !this._qManual);
     };
     window.__SETQUALITY__ = (q, manual = false) => { if (manual) this._qManual = true; this.setQuality(q); };
@@ -2708,7 +2709,7 @@ export class GameEngine {
     GFX.setQuality(q);
     this._lowT = 0;
     this._highT = 0;
-    this._drs = q >= 2 && !this.isTouch ? 0.9 : 1; // HIGH starts a notch below native and climbs when the GPU has room
+    this._drs = q >= 2 && !this.isTouch && !this._hd ? 0.9 : 1; // HIGH starts a notch below native and climbs when the GPU has room
     if (!auto) this.usePostFX = q >= 2 || !this.isTouch; // phones on MED / LITE draw straight to the screen
     if (this.scene?.fog) {
       this.scene.fog.near = q === 0 ? 45 : 90;
@@ -4293,6 +4294,7 @@ export class GameEngine {
   // also when the player picked HIGH by hand. If the CPU is the slower side anyway, the picture keeps its pixels.
   _scaleFromGpu(dt) {
     if (!this._gpuMs || !this.usePostFX) return false;
+    if (this._hd) return true;
     this._scaleT = (this._scaleT || 0) + dt;
     const drs = this._drs ?? 1, g = this._gpuMs;
     const budget = Math.min(15.5, Math.max(13.2, (this._cpuMs || 0) * 0.95));
@@ -4326,7 +4328,7 @@ export class GameEngine {
 
   /** Freezes in a row mean a graphics card without any reserve: one notch smaller at once, it climbs back by itself. */
   easeResolution() {
-    if (!this._gpuMs || !this.usePostFX || (this._drs ?? 1) <= 0.75) return;
+    if (this._hd || !this._gpuMs || !this.usePostFX || (this._drs ?? 1) <= 0.75) return;
     this._drsTrial = null;
     this._scaleT = 0;
     this._drs = Math.max(0.72, this._drs * 0.88);
@@ -4388,7 +4390,7 @@ export class GameEngine {
     let ratio;
     if (this.usePostFX && this.postFX) {
       // the canvas stays at display resolution; only the 3D image behind it scales, and PostFX sharpens it back up
-      ratio = Math.min(dpr, 1.35);
+      ratio = Math.min(dpr, this._hd ? 2 : 1.35);
       this.postFX.lite = q < 2;
       this.postFX.setRenderScale(Math.max(0.5, (q === 0 ? 0.62 : q === 1 ? 0.8 : 1) * drs));
     } else ratio = (q === 0 ? Math.min(dpr, 0.85) : q === 1 ? Math.min(dpr, 1) : Math.min(dpr, 1.35)) * drs;

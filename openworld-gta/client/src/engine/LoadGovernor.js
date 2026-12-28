@@ -81,7 +81,7 @@ export class LoadGovernor {
   // than an empty street: the last two levels wait for _scaleFromGpu.
   _limit() {
     const e = this.e;
-    return e._gpuMs > 15 && (e._drs ?? 1) > 0.8 && !(e._drsHold > 0) ? 2 : this.max;
+    return !e._hd && e._gpuMs > 15 && (e._drs ?? 1) > 0.8 && !(e._drsHold > 0) ? 2 : this.max;
   }
 
   set(level) {

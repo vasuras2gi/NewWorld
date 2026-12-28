@@ -276,6 +276,7 @@ export class ChunkManager {
       pineCone: new THREE.ConeGeometry(1.45, 3.2, 9, 2),
       leafCluster: new THREE.IcosahedronGeometry(1.25, 1),
       bush: new THREE.IcosahedronGeometry(0.68, 1),
+      rock: new THREE.IcosahedronGeometry(1.25, 7), // fine facets: the merged world material is flat shaded
       trunk: new THREE.CylinderGeometry(0.16, 0.28, 2.6, 8, 3),
       pole: new THREE.CylinderGeometry(0.08, 0.14, 6.8, 6),
       arm: new THREE.BoxGeometry(0.12, 0.12, 2.5),
@@ -298,6 +299,19 @@ export class ChunkManager {
       };
       wobble(this.prims.leafCluster, 0.42);
       wobble(this.prims.bush, 0.38);
+      // a boulder: a ball with flat faces broken off it, then roughened
+      const a = this.prims.rock.attributes.position, v = new THREE.Vector3();
+      const cuts = Array.from({ length: 16 }, (_, i) => [new THREE.Vector3(h3(i, 1, 2) - 0.5, h3(i, 3, 4) - 0.35, h3(i, 5, 6) - 0.5).normalize(), 0.72 + h3(i, 7, 8) * 0.24]);
+      for (let i = 0; i < a.count; i++) {
+        v.fromBufferAttribute(a, i).normalize();
+        let r = 1;
+        for (const [n, d] of cuts) { const q = v.dot(n); if (q > 0.01) r = Math.min(r, d / q); }
+        r += 0.04 * Math.sin(v.x * 7 + v.y * 5) * Math.cos(v.z * 6) + 0.022 * Math.sin(v.x * 17 - v.z * 13) * Math.sin(v.y * 15) + 0.01 * Math.sin(v.x * 31 + v.z * 23) * Math.sin(v.y * 29 - v.x * 19);
+        r *= 1 + (h3(Math.round(v.x * 300), Math.round(v.y * 300), Math.round(v.z * 300)) - 0.5) * 0.075; // break up the even triangle grid
+        v.multiplyScalar(r * 1.33);
+        a.setXYZ(i, v.x, v.y, v.z);
+      }
+      this.prims.rock.computeVertexNormals();
     }
 
     this.dummy = new THREE.Object3D();
@@ -614,7 +628,7 @@ export class ChunkManager {
 
   // seamless procedural detail (grass blades, soil specks, pebbles) multiplied over the district colours
   static makeGroundDetailTexture() {
-    const S = 256;
+    const S = 512; // one tile is about 5 m: a centimetre a pixel
     const c = document.createElement("canvas");
     c.width = c.height = S;
     const g = c.getContext("2d");
@@ -622,29 +636,31 @@ export class ChunkManager {
     g.fillRect(0, 0, S, S);
     let seed = 12345;
     const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
-    const wrapDot = (x, y, w, h, col) => {
-      g.fillStyle = col;
-      for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) g.fillRect(x + ox, y + oy, w, h);
+    // draw again across the edges it touches, so the tile repeats without a seam
+    const wrap = (x, y, r, draw) => {
+      for (const ox of x < r ? [0, S] : x > S - r ? [0, -S] : [0]) for (const oy of y < r ? [0, S] : y > S - r ? [0, -S] : [0]) draw(x + ox, y + oy);
     };
-    // round grains only: rectangles and scuff lines read as brush strokes once the tile repeats
-    const disc = (x, y, r, col) => {
-      g.fillStyle = col;
-      for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { g.beginPath(); g.arc(x + ox, y + oy, r, 0, 6.3); g.fill(); }
-    };
-    for (let i = 0; i < 70; i++) { const v = 150 + Math.floor(rnd() * 100); disc(rnd() * S, rnd() * S, 8 + rnd() * 26, `rgba(${v},${v},${v},0.10)`); }
-    for (let i = 0; i < 5200; i++) { // soil, sand, clippings
-      const v = 90 + Math.floor(rnd() * 165);
-      wrapDot(rnd() * S, rnd() * S, 1 + rnd(), 1 + rnd(), `rgba(${v},${v},${v},0.32)`);
+    const disc = (x, y, r, col) => { g.fillStyle = col; wrap(x, y, r, (a, b) => { g.beginPath(); g.arc(a, b, r, 0, 6.3); g.fill(); }); };
+    for (let i = 0; i < 80; i++) { const v = 150 + Math.floor(rnd() * 100); disc(rnd() * S, rnd() * S, 16 + rnd() * 52, `rgba(${v},${v},${v},0.10)`); }
+    for (let i = 0; i < 16000; i++) { // soil and sand
+      const v = 90 + Math.floor(rnd() * 165), x = rnd() * S, y = rnd() * S;
+      g.fillStyle = `rgba(${v},${v},${v},0.26)`; g.fillRect(x, y, 1 + rnd() * 1.6, 1 + rnd() * 1.6);
     }
-    for (let i = 0; i < 260; i++) { // pebbles with a dark side
-      const x = rnd() * S, y = rnd() * S, r = 0.8 + rnd() * 1.3, v = 170 + Math.floor(rnd() * 80);
-      disc(x + 0.7, y + 0.7, r, 'rgba(50,50,50,0.35)'); disc(x, y, r, `rgba(${v},${v},${v},0.5)`);
+    g.lineCap = "round";
+    for (let i = 0; i < 3800; i++) { // blades and clippings lying every way, so no direction shows when the tile repeats
+      const x = rnd() * S, y = rnd() * S, a = rnd() * 6.283, l = 2 + rnd() * 5, v = rnd() < 0.5 ? 140 + rnd() * 40 : 215 + rnd() * 40;
+      g.strokeStyle = `rgba(${v | 0},${v | 0},${v | 0},0.2)`; g.lineWidth = 0.8 + rnd() * 0.9;
+      wrap(x, y, 11, (p, q) => { g.beginPath(); g.moveTo(p, q); g.lineTo(p + Math.cos(a) * l, q + Math.sin(a) * l); g.stroke(); });
+    }
+    for (let i = 0; i < 420; i++) { // small stones with a shaded side
+      const x = rnd() * S, y = rnd() * S, r = 1 + rnd() * 2.2, v = 170 + Math.floor(rnd() * 80);
+      disc(x + 1, y + 1, r, "rgba(60,60,60,0.22)"); disc(x, y, r, `rgba(${v},${v},${v},0.36)`);
     }
     const tex = new THREE.CanvasTexture(c);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(14, 14);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
+    tex.anisotropy = 8;
     return tex;
   }
 
@@ -1100,12 +1116,10 @@ export class ChunkManager {
     const addBoulder = (lx, lz, scale = 1.6, snowTop = false) => {
       if (this.roadNetwork.isNearCurvedRoad(worldX + lx, worldZ + lz, 3.5)) return;
       const y = getTerrainHeight(worldX + lx, worldZ + lz);
-      archParts.push({
-        geo: p.leafCluster,
-        color: snowTop ? 0xe2e8f0 : 0x525b68,
-        pos: [lx, y + scale * 0.45, lz],
-        scale: [scale * 1.2, scale * 0.85, scale],
-      });
+      const yaw = Math.abs(lx * 13.7 + lz * 7.3) % 6.28, py = y + scale * 0.45;
+      archParts.push({ geo: p.rock, color: snowTop ? 0x75726d : 0x5e5c58, pos: [lx, py, lz], rot: [0, yaw, 0], scale: [scale * 1.2, scale * 0.85, scale] });
+      // snow lies on top of a rock, it does not paint it white all over
+      if (snowTop) archParts.push({ geo: p.rock, color: 0xdfe7f0, pos: [lx, py + scale * 0.62, lz], rot: [0, yaw + 0.4, 0], scale: [scale * 0.98, scale * 0.4, scale * 0.82] });
     };
 
     const addJungleCanopy = (lx, lz, seedVal) => {

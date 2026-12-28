@@ -69,12 +69,15 @@ export class TextureFactory {
       gr.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = gr; ctx.fillRect(x - r, y - r, r * 2, r * 2);
     }
-    for (let i = 0; i < 9; i++) { // rectangular patch repairs (darker, slightly smoother)
-      const w = rnd(60, 190), h = rnd(30, 90), x = rnd(0, S - w), y = rnd(0, S - h);
-      ctx.fillStyle = 'rgba(20,23,29,0.45)'; ctx.fillRect(x, y, w, h);
-      ctx.strokeStyle = 'rgba(8,9,12,0.55)'; ctx.lineWidth = 1.5; ctx.strokeRect(x, y, w, h);
-      rCtx.fillStyle = '#a0a0a0'; rCtx.fillRect(x, y, w, h);
-      bCtx.fillStyle = '#707070'; bCtx.fillRect(x, y, w, h);
+    for (let i = 0; i < 4; i++) { // patch repairs (darker, slightly smoother), cut by hand: no two edges straight
+      const w = rnd(60, 150), h = rnd(30, 80), x = rnd(0, S - w), y = rnd(0, S - h), P = [];
+      for (const [x0, y0, x1, y1] of [[x, y, x + w, y], [x + w, y, x + w, y + h], [x + w, y + h, x, y + h], [x, y + h, x, y]])
+        for (let k = 0; k < 5; k++) P.push([x0 + (x1 - x0) * k / 5 + rnd(-6, 6), y0 + (y1 - y0) * k / 5 + rnd(-6, 6)]);
+      const trace = (g) => { g.beginPath(); P.forEach(([a, b], k) => (k ? g.lineTo(a, b) : g.moveTo(a, b))); g.closePath(); };
+      ctx.fillStyle = 'rgba(20,23,29,0.24)'; trace(ctx); ctx.fill();
+      ctx.strokeStyle = 'rgba(8,9,12,0.3)'; ctx.lineWidth = 1.2; ctx.stroke();
+      rCtx.fillStyle = '#a0a0a0'; trace(rCtx); rCtx.fill();
+      bCtx.fillStyle = '#777777'; trace(bCtx); bCtx.fill();
     }
     for (let i = 0; i < 16; i++) { // hairline cracks
       let x = rnd(0, S), y = rnd(0, S), a = rnd(0, 6.28);
@@ -223,7 +226,7 @@ export class TextureFactory {
     }
 
     const map = new THREE.CanvasTexture(colC);
-    map.anisotropy = 8;
+    map.anisotropy = 16;
     map.colorSpace = THREE.SRGBColorSpace;
 
     const roughnessMap = new THREE.CanvasTexture(rghC);
@@ -373,7 +376,7 @@ export class TextureFactory {
 
     const map = new THREE.CanvasTexture(colC);
     map.wrapS = map.wrapT = THREE.RepeatWrapping;
-    map.anisotropy = 8;
+    map.anisotropy = 16;
     map.colorSpace = THREE.SRGBColorSpace;
 
     const roughnessMap = new THREE.CanvasTexture(rghC);

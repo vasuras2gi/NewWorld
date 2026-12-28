@@ -51,7 +51,7 @@ export default function HUD() {
   // PC graphics: "auto" (adaptive) or a fixed preset 0 / 1 / 2
   const [gfxMode, setGfxMode] = useState(() => {
     const v = localStorage.getItem("pcGfx");
-    return v === "0" || v === "1" || v === "2" ? Number(v) : "auto";
+    return v === "0" || v === "1" || v === "2" ? Number(v) : v === "hd" ? "hd" : "auto";
   });
   const [gfxNow, setGfxNow] = useState(2);
   useEffect(() => {
@@ -65,7 +65,7 @@ export default function HUD() {
     return () => clearInterval(iv);
   }, [gfxMode]);
   const cycleGfx = () => {
-    const next = gfxMode === "auto" ? 0 : gfxMode === 2 ? "auto" : gfxMode + 1;
+    const next = gfxMode === "auto" ? 0 : gfxMode === 2 ? "hd" : gfxMode === "hd" ? "auto" : gfxMode + 1;
     setGfxMode(next);
     localStorage.setItem("pcGfx", String(next));
     window.__GFXMODE__?.(next);
@@ -146,8 +146,8 @@ export default function HUD() {
         <div style={{ display: "flex", gap: 5, marginTop: 6, flexWrap: "wrap" }}>
           <button onClick={() => setShowHelp((v) => !v)} style={BTN}>Controls [F1]</button>
           {!IS_TOUCH && <button onClick={() => toggleStudio()} style={BTN}>{studioOpen ? "Close Studio [B]" : "Anim Studio [B]"}</button>}
-          {!IS_TOUCH && <button onClick={cycleGfx} title="Graphics: AUTO adapts to your FPS; LOW / MED / HIGH are fixed" style={BTN}>
-            GFX {gfxMode === "auto" ? "AUTO" : ["LOW", "MED", "HIGH"][gfxMode]}{gfxMode === "auto" ? ` · ${["LOW", "MED", "HIGH"][gfxNow]}` : ""}
+          {!IS_TOUCH && <button onClick={cycleGfx} title="Graphics: AUTO adapts to your FPS; LOW / MED / HIGH are fixed; HD keeps full resolution (sharpest, lower FPS)" style={BTN}>
+            GFX {gfxMode === "auto" ? "AUTO" : gfxMode === "hd" ? "HD" : ["LOW", "MED", "HIGH"][gfxMode]}{gfxMode === "auto" ? ` · ${["LOW", "MED", "HIGH"][gfxNow]}` : ""}
           </button>}
           <button onClick={() => { document.exitPointerLock?.(); setCheatOpen((p) => !p); setTimeout(() => cheatInputRef.current?.focus(), 20); }} style={BTN}>Cheats [/]</button>
           <button onClick={toggleHindi} style={{ ...BTN, borderColor: hindiOn ? "rgba(74,222,128,0.6)" : "rgba(248,113,113,0.6)" }}>Hindi dialogues [F10]: {hindiOn ? "ON" : "OFF"}</button>
