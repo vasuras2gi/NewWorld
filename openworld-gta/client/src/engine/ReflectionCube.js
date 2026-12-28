@@ -6,6 +6,9 @@
 import * as THREE from "three";
 import { FAR_LAYER } from "./ShaderPatch.js";
 
+// the sky is mirrored by the cars but must not be on FAR_LAYER: it follows the player and would shade the city under it
+const SKY_LAYER = 5;
+
 /** Shared uniforms: bind with Object.assign(shader.uniforms, REFL). */
 export const REFL = { uRefl: { value: null }, uReflGround: { value: new THREE.Color(0.08, 0.08, 0.08) } };
 
@@ -30,6 +33,7 @@ export class ReflectionCube {
     this.cam.coordinateSystem = renderer.coordinateSystem;
     this.cam.updateCoordinateSystem();
     this.cam.layers.set(FAR_LAYER);
+    this.cam.layers.enable(SKY_LAYER);
     this.face = 0;
     this.wait = 0;
     this.list = [];
@@ -43,7 +47,7 @@ export class ReflectionCube {
     L.length = 0;
     const walk = (o) => {
       if (!o.visible) return;
-      if (o.isLight || (o.isMesh && (o.layers.mask & (1 << FAR_LAYER))) || o.userData.inReflections) { o.layers.enable(FAR_LAYER); L.push(o); if (!o.isLight) return; }
+      if (o.isLight || (o.isMesh && (o.layers.mask & (1 << FAR_LAYER))) || o.userData.inReflections) { o.layers.enable(o.userData.inReflections ? SKY_LAYER : FAR_LAYER); L.push(o); if (!o.isLight) return; }
       for (const c of o.children) walk(c);
     };
     for (const c of this.scene.children) walk(c);
