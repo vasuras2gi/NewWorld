@@ -492,6 +492,7 @@ export class RoadNetwork {
 
     this.buildMultiLevelPlannedCity();
     this.buildSampleGrid();
+    this._addRoadSkirts();
 
     // one mesh per 160 m tile: a single world-sized mesh is never frustum-culled (it was ~half a million triangles in
     // every pass, for a view that shows a tenth of them)
@@ -597,6 +598,60 @@ export class RoadNetwork {
     mesh.receiveShadow = true;
     this.group.add(mesh);
     this.collisionSamples.push({ x, z, r: size * 0.62 + 1.5 });
+  }
+
+  // Where the ground falls away beside a ground road, a stone wall hangs from the pavement edge down to it, so the road
+  // never floats over a gap. Walls only, no top: whatever the slope, nothing can end up lying over a carriageway.
+  _addRoadSkirts() {
+    const CELL = 24, grid = new Map();
+    for (const road of this._polys || []) {
+      const st = road.stations;
+      for (let i = 0; i + 1 < st.length; i++) {
+        const a = st[i], c = st[i + 1], pad = road.half + 1, seg = { a, c, road, i };
+        for (let gx = Math.floor((Math.min(a.x, c.x) - pad) / CELL); gx <= Math.floor((Math.max(a.x, c.x) + pad) / CELL); gx++)
+          for (let gz = Math.floor((Math.min(a.z, c.z) - pad) / CELL); gz <= Math.floor((Math.max(a.z, c.z) + pad) / CELL); gz++) {
+            const k = gx * 100003 + gz;
+            let l = grid.get(k);
+            if (!l) grid.set(k, (l = []));
+            l.push(seg);
+          }
+      }
+    }
+    // would a wall here (top at y) stand across a road? (one passing well above it does not count)
+    const crosses = (road, i, x, z, y) => {
+      for (const s of grid.get(Math.floor(x / CELL) * 100003 + Math.floor(z / CELL)) || []) {
+        if (s.road === road && Math.abs(s.i - i) <= 3) continue;
+        const dx = s.c.x - s.a.x, dz = s.c.z - s.a.z, l2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((x - s.a.x) * dx + (z - s.a.z) * dz) / l2));
+        if (Math.hypot(x - s.a.x - dx * t, z - s.a.z - dz * t) > s.road.half + 0.6) continue;
+        if (s.a.yC + (s.c.yC - s.a.yC) * t < y + 0.6) return true;
+      }
+      return false;
+    };
+    for (const road of this._polys || []) {
+      if (road.isFlyover) continue;
+      const st = road.stations;
+      for (let i = 0; i + 1 < st.length; i++) {
+        const a = st[i], c = st[i + 1];
+        if (road.bridgeFlags[i] || road.bridgeFlags[i + 1] || !a.paved || !c.paved || (a.elev + c.elev) * 0.5 >= 0.5) continue;
+        for (const side of [-1, 1]) {
+          const [ax, ay, az] = side < 0 ? [a.olx, a.yOL, a.olz] : [a.orx, a.yOR, a.orz];
+          const [cx, cy, cz] = side < 0 ? [c.olx, c.yOL, c.olz] : [c.orx, c.yOR, c.orz];
+          const mx = (ax + cx) / 2, mz = (az + cz) / 2, my = (ay + cy) / 2, nx = (a.nx + c.nx) / 2, nz = (a.nz + c.nz) / 2;
+          let drop = 0;
+          for (const o of [0.8, 2.4]) drop = Math.max(drop, my - getTerrainHeight(mx + nx * side * o, mz + nz * side * o));
+          if (drop <= 0.9 || crosses(road, i, mx, mz, my) || crosses(road, i, ax, az, ay) || crosses(road, i, cx, cz, cy)) continue;
+          const t = Math.min(26, drop + 1.2);
+          const top = [ax - mx, ay - 0.02, az - mz], end = [cx - mx, cy - 0.02, cz - mz];
+          const low = [top[0], top[1] - t, top[2]], lowEnd = [end[0], end[1] - t, end[2]];
+          const quad = side > 0 ? [top, low, end, end, low, lowEnd] : [top, end, low, end, lowEnd, low]; // facing away from the road
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.Float32BufferAttribute(quad.flat(), 3));
+          this.structParts.push({ geo, color: 0x78716c, pos: [mx, 0, mz], scale: [1, 1, 1] });
+        }
+      }
+    }
+    this._polys = null;
   }
 
   buildMultiLevelPlannedCity() {
@@ -1012,6 +1067,9 @@ export class RoadNetwork {
       const yOL = isFlyover && elev > 0.02 ? yL + fpLift : getTerrainHeight(olx, olz) + fpLift + 0.03;
       const yOR = isFlyover && elev > 0.02 ? yR + fpLift : getTerrainHeight(orx, orz) + fpLift + 0.03;
 
+      // the outer pavement edges, for the skirts hung under them once every road is laid
+      Object.assign(stations[i], { olx, olz, yOL, orx, orz, yOR, paved: isFlyover || !(this.isNearJunction(junctions, curr.x, curr.z, 2.0) || inCut(curr.x, curr.z)) });
+
       walkPos.push(
         lx, yL + fpLift, lz,   olx, yOL, olz,
         rx, yR + fpLift, rz,   orx, yOR, orz
@@ -1043,6 +1101,8 @@ export class RoadNetwork {
       }
     }
 
+    (this._polys || (this._polys = [])).push({ stations, half: totalHalfW, isFlyover, bridgeFlags });
+
     let lastPillarDist = -999;
     let lastLampDist = -999;
     let gapOffset = -1;
@@ -1070,28 +1130,6 @@ export class RoadNetwork {
 
       if (isFlyover) {
         this.addDeckSegment(mx, mz, yaw, halfW, totalHalfW, segLen * 0.55, s0.yC, s1.yC);
-      }
-
-      // roads graded onto a slope leave a ledge: where the ground beside the kerb falls away, build a stone retaining
-      // fill under the road down to the real ground so the road never hangs in mid-air
-      if (!isFlyover && !bridgeFlags[i] && !bridgeFlags[i + 1] && mElev < 0.5) {
-        let drop = 0;
-        for (const sd of [-1, 1]) {
-          for (const o2 of [totalHalfW + 0.8, totalHalfW + 2.4]) {
-            const hh = getTerrainHeight(mx + nx * sd * o2, mz + nz * sd * o2);
-            if (my - hh > drop) drop = my - hh;
-          }
-        }
-        if (drop > 0.9) {
-          const t = Math.min(26, drop + 1.2);
-          this.structParts.push({
-            geo: this.prims.box,
-            color: 0x78716c,
-            pos: [mx, my - t * 0.5 - 0.04, mz],
-            rot: [pitch, yaw, 0],
-            scale: [totalHalfW * 2 + 0.9, t, segLen + 0.3],
-          });
-        }
       }
 
       if (isFlyover && mElev > 0.02) {
@@ -1363,10 +1401,18 @@ export class RoadNetwork {
       const tx = s.tx ?? 0, tz = s.tz ?? 1;
       const yawT = Math.atan2(tx, tz);
       const yawN = Math.atan2(s.nx, s.nz);
+      // decals lie on the tarmac: tilted with the road, at the height it has that far off the centre line
+      const p0 = stations[i - 1], p1 = stations[i + 1];
+      const pitch = -Math.atan2(p1.yC - p0.yC, Math.hypot(p1.x - p0.x, p1.z - p0.z) || 1);
+      const across = Math.sign(s.nx * tz - s.nz * tx); // which way a part's local x runs along the road normal
+      const lie = (o) => {
+        const rise = (o < 0 ? s.yL : s.yR) - s.yC;
+        return { y: y0 + rise * Math.min(1, Math.abs(o) / halfW), rot: [pitch, yawT, Math.atan(across * (o < 0 ? -rise : rise) / halfW)] };
+      };
       const y0 = (s.yC ?? getTerrainHeight(s.x, s.z)) + 0.02;
       if (gully) {
         // open drain channel down the middle
-        if (!desi) this.structParts.push({ geo: gB, color: 0x14181d, pos: [s.x, y0 + 0.004, s.z], rot: [0, yawT, 0], scale: [0.42, 0.012, 6.2] });
+        if (!desi) this.structParts.push({ geo: gB, color: 0x14181d, pos: [s.x, y0 + 0.004, s.z], rot: [pitch, yawT, 0], scale: [0.42, 0.012, 6.2] });
         if (s.dist >= nextWire) {
           nextWire = s.dist + 9 + rnd() * 9;
           const wy = y0 + 5.0 + rnd() * 1.6;
@@ -1400,18 +1446,19 @@ export class RoadNetwork {
         // puddle in the dip
         if (rnd() > 0.35) {
           const po = (rnd() - 0.5) * halfW * 1.1;
-          this.puddleParts.push({ geo: this.prims.round, color: 0x1a2634, pos: [s.x + s.nx * po, y0 + 0.012, s.z + s.nz * po], rot: [0, yawT, 0], scale: [1.4 + rnd() * 1.6, 0.01, 2.0 + rnd() * 2.2] });
+          const at = lie(po);
+          this.puddleParts.push({ geo: this.prims.round, color: 0x1a2634, pos: [s.x + s.nx * po, at.y + 0.012, s.z + s.nz * po], rot: at.rot, scale: [1.4 + rnd() * 1.6, 0.01, 2.0 + rnd() * 2.2] });
         }
       } else {
         const r = rnd();
         const lane = (rnd() > 0.5 ? 1 : -1) * halfW * (0.35 + rnd() * 0.45);
-        const px = s.x + s.nx * lane, pz = s.z + s.nz * lane;
-        if (r < 0.5) this.puddleParts.push({ geo: this.prims.round, color: 0x1b2430, pos: [px, y0 + 0.012, pz], rot: [0, yawT, 0], scale: [1.6 + rnd() * 1.6, 0.01, 3.0 + rnd() * 3.5] });
+        const px = s.x + s.nx * lane, pz = s.z + s.nz * lane, at = lie(lane);
+        if (r < 0.5) this.puddleParts.push({ geo: this.prims.round, color: 0x1b2430, pos: [px, at.y + 0.012, pz], rot: at.rot, scale: [1.6 + rnd() * 1.6, 0.01, 3.0 + rnd() * 3.5] });
         else if (r < 0.78) { // manhole
-          this.structParts.push({ geo: gC, color: 0x2b2f36, pos: [px, y0 + 0.01, pz], scale: [0.95, 0.02, 0.95] });
-          this.structParts.push({ geo: gC, color: 0x4b5058, pos: [px, y0 + 0.02, pz], scale: [0.72, 0.02, 0.72] });
+          this.structParts.push({ geo: gC, color: 0x2b2f36, pos: [px, at.y + 0.01, pz], rot: at.rot, scale: [0.95, 0.02, 0.95] });
+          this.structParts.push({ geo: gC, color: 0x4b5058, pos: [px, at.y + 0.02, pz], rot: at.rot, scale: [0.72, 0.02, 0.72] });
         } else { // oil / patched asphalt
-          this.structParts.push({ geo: gB, color: rnd() > 0.5 ? 0x15181e : 0x2a2f38, pos: [px, y0 + 0.006, pz], rot: [0, yawT, 0], scale: [1.4 + rnd() * 2.2, 0.012, 2.4 + rnd() * 4.0] });
+          this.structParts.push({ geo: gB, color: rnd() > 0.5 ? 0x15181e : 0x2a2f38, pos: [px, at.y + 0.006, pz], rot: at.rot, scale: [1.4 + rnd() * 2.2, 0.012, 2.4 + rnd() * 4.0] });
         }
       }
     }
