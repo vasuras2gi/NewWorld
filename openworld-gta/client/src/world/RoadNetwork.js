@@ -9,6 +9,7 @@ import { TextureFactory } from './TextureFactory';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FAR_LAYER } from '../engine/ShaderPatch.js';
 import { applySurface } from './SurfaceShading';
+import { weldGeometry } from '../utils/PackGeo';
 
 function createAsphaltTexture(variant = 'avenue') {
   const isWide = variant === 'highway';
@@ -280,7 +281,7 @@ export function mergeFlatParts(parts, material) {
   geo.setAttribute('color', new THREE.BufferAttribute(outCol, 3));
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
-  return new THREE.Mesh(geo, material);
+  return new THREE.Mesh(weldGeometry(geo), material);
 }
 
 function smoothstep(edge0, edge1, x) {

@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { chamferBox, sidePlate, withEdge } from '../utils/Shapes';
+import { weldGeometry } from '../utils/PackGeo';
 import { GFX, chainCompile } from '../engine/GfxShared';
 import { cow, jet, light, liner } from './Aircraft';
 
@@ -348,12 +349,12 @@ export function propMaterial(wear = 1) { // wear 0: indoors, no chipped paint or
 
 export class PropBatch {
   constructor(scene) {
-    this.scene = scene; this.kinds = {}; const all = {}; let v = 0;
-    for (const k in PROPS) { all[k] = [buildProp(k, 0), buildProp(k, 1)]; for (const g of all[k]) v += g.attributes.position.count; }
-    this.mat = propMaterial(); this.cap = 1024; const b = (this.mesh = new THREE.BatchedMesh(this.cap, v, 0, this.mat));
+    this.scene = scene; this.kinds = {}; const all = {}; let v = 0, ni = 0;
+    for (const k in PROPS) { all[k] = [weldGeometry(buildProp(k, 0)), weldGeometry(buildProp(k, 1))]; for (const g of all[k]) { v += g.attributes.position.count; ni += g.index.count; } }
+    this.mat = propMaterial(); this.cap = 1024; const b = (this.mesh = new THREE.BatchedMesh(this.cap, v, ni, this.mat));
     for (const k in all) { const g = all[k]; g[0].computeBoundingSphere(); this.kinds[k] = { r: g[0].boundingSphere.radius, id: g.map((q) => { const id = b.addGeometry(q); q.dispose(); return id; }) }; }
     b.name = 'props'; b.sortObjects = false; b.perObjectFrustumCulled = true; b.frustumCulled = false; b.castShadow = b.receiveShadow = true; b.matrixAutoUpdate = false;
-    scene.add(b); this.items = []; this.byKey = new Map(); this.at = 0; this.tris = v / 3;
+    scene.add(b); this.items = []; this.byKey = new Map(); this.at = 0; this.tris = ni / 3;
   }
   /** One object: s = [x, y, z] scale, tint = colour hex. Returns a handle for drop(). */
   one(kind, x, y, z, { ry = 0, rx = 0, rz = 0, s = [1, 1, 1], tint = 0xffffff } = {}) {
@@ -367,7 +368,7 @@ export class PropBatch {
   add(key, list) { let L = this.byKey.get(key); if (!L) this.byKey.set(key, (L = [])); for (const p of list) L.push(this.one(p.kind, p.x, p.y, p.z, p)); }
   remove(key) { const L = this.byKey.get(key); if (!L) return; this.byKey.delete(key); for (const it of L) this.drop(it); }
   update(cam) {
-    const I = this.items, n = Math.ceil(I.length / 5), k = GFX.quality >= 2 ? 1 : GFX.quality === 1 ? 0.7 : 0.45;
+    const I = this.items, n = Math.ceil(I.length / 5), k = (GFX.quality >= 2 ? 1 : GFX.quality === 1 ? 0.7 : 0.45) * GFX.detail;
     for (let j = 0; j < n; j++) {
       const t = I[(this.at = (this.at + 1) % I.length)], d = Math.hypot(t.x - cam.x, t.y - cam.y, t.z - cam.z), l = d < t.near * k * (t.lod ? 1 : 1.12) ? 0 : 1, on = d < t.far * k * (t.on ? 1.05 : 1);
       if (l !== t.lod) { t.lod = l; this.mesh.setGeometryIdAt(t.id, t.K.id[l]); }

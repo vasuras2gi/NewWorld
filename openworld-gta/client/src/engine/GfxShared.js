@@ -15,6 +15,7 @@ export const GFX = {
   // A/B switches (window.__GFX__.flags.x = false in the console). Read by the update below.
   flags: { normals: true, sss: true, caustics: true, reflection: true, volFog: true, rays: true, noise: true },
   quality: 2,
+  detail: 1, // LoadGovernor: how far small things (props, plants) stay visible
   // the overall "look" (daytime light balance + grade). Tunable live: __GFX__.look.sat = 1.3
   // Tuned against the old defaults (sun 1, hemi 1, env 1, exposure 1.14, sat 1.18, contrast 0.22, bloom 0.52):
   // less flat ambient + stronger sun = real shadows and depth; richer grade; haze / fog only at distance.

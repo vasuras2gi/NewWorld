@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { PropKit, PROPS, TINT, propMaterial, packets, lettering } from './Props';
 import { chainCompile } from '../engine/GfxShared';
+import { indexArray, packNormals, weldGeometry } from '../utils/PackGeo';
 
 const PI = Math.PI, SG = [-1, 1], LIFT = 1; // modelled 1 m up: the street material puts dirt near the ground, a floor is clean
 const J = (n) => { const x = Math.sin(n * 91.17) * 43758.5453; return x - Math.floor(x); };
@@ -89,7 +90,7 @@ function mirror(k) { return { lod: k.lod, box: (m, c, x, y, z, w, h, d, o) => k.
 const cache = new Map();
 function model(kind) {
   let g = cache.get(kind); if (g) return g; const k = new PropKit(0); if (F[kind]) F[kind](k); else { PROPS[kind].f(k); }
-  const flip = !F[kind], A = new Uint8Array(k.A); g = { P: new Float32Array(k.P), N: new Float32Array(k.N), C: new Float32Array(k.C), U: new Float32Array(k.U), A, n: k.P.length / 3, flip }; cache.set(kind, g); return g;
+  const flip = !F[kind], w = weldGeometry(k.build(), false), T = w.attributes; g = { P: T.position.array, N: T.normal.array, C: T.color.array, U: T.uv.array, A: T.aM.array, I: w.index.array, n: T.position.count, flip }; cache.set(kind, g); return g;
 }
 const _c = new THREE.Color();
 let mat = null, paneM = null;
@@ -101,14 +102,14 @@ export class FurnList {
   constructor() { this.L = []; }
   add(kind, x, y, z, { ry = 0, tint = 0xffffff, s = 1 } = {}) { this.L.push({ kind, x, y, z, ry, tint, s: typeof s === 'number' ? [s, s, s] : s }); return this; }
   build() {
-    const M = this.L.map((q) => model(q.kind)); let n = 0; for (const m of M) n += m.n; if (!n) return null;
-    const P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 3), U = new Float32Array(n * 2), A = new Uint8Array(n * 4); let o = 0;
+    const M = this.L.map((q) => model(q.kind)); let n = 0, ni = 0; for (const m of M) { n += m.n; ni += m.I.length; } if (!n) return null;
+    const P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 3), U = new Float32Array(n * 2), A = new Uint8Array(n * 4), I = indexArray(ni, n); let o = 0, io = 0;
     this.L.forEach((q, i) => {
       const m = M[i], a = q.ry + (m.flip ? PI : 0), c = Math.cos(a), s = Math.sin(a), [sx, sy, sz] = q.s; _c.setHex(q.tint); U.set(m.U, o * 2); A.set(m.A, o * 4);
       for (let v = 0; v < m.n; v++) { const j = v * 3, k = (o + v) * 3, x = m.P[j] * sx, z = m.P[j + 2] * sz, nx = m.N[j] / sx, ny = m.N[j + 1] / sy, nz = m.N[j + 2] / sz, l = 1 / (Math.hypot(nx, ny, nz) || 1); P[k] = q.x + x * c + z * s; P[k + 1] = q.y + LIFT + m.P[j + 1] * sy; P[k + 2] = q.z - x * s + z * c; N[k] = (nx * c + nz * s) * l; N[k + 1] = ny * l; N[k + 2] = (nz * c - nx * s) * l; const t = Math.floor(m.A[v * 4 + 3] / 10 + 0.5) % 2; C[k] = m.C[j] * (t ? _c.r : 1); C[k + 1] = m.C[j + 1] * (t ? _c.g : 1); C[k + 2] = m.C[j + 2] * (t ? _c.b : 1); }
-      o += m.n;
+      for (let v = 0; v < m.I.length; v++) I[io++] = o + m.I[v]; o += m.n;
     });
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 3)); g.setAttribute('uv', new THREE.BufferAttribute(U, 2)); g.setAttribute('aM', new THREE.BufferAttribute(A, 4, true)); return g;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', packNormals(N)); g.setIndex(new THREE.BufferAttribute(I, 1)); g.setAttribute('color', new THREE.BufferAttribute(C, 3)); g.setAttribute('uv', new THREE.BufferAttribute(U, 2)); g.setAttribute('aM', new THREE.BufferAttribute(A, 4, true)); return g;
   }
   static mesh(geo) { const m = new THREE.Mesh(geo, furnitureMaterial()); m.position.y = -LIFT; m.receiveShadow = true; return m; }
 }

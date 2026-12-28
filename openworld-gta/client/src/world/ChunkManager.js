@@ -430,7 +430,7 @@ export class ChunkManager {
 
     if (key !== this.currentChunkKey) {
       this.currentChunkKey = key;
-      const needed = new Set();
+      const needed = (this.needed = new Set());
       this.loadQueue.length = 0;
       this.queuedKeys.clear();
 
@@ -446,6 +446,7 @@ export class ChunkManager {
 
           if (
             !this.activeChunks.has(chunkKey) &&
+            this._job?.key !== chunkKey &&
             !this.queuedKeys.has(chunkKey)
           ) {
             this.queuedKeys.add(chunkKey);
@@ -461,32 +462,6 @@ export class ChunkManager {
 
       this.loadQueue.sort((a, b) => a.distSq - b.distSq);
 
-      for (const [chunkKey, group] of this.activeChunks.entries()) {
-        if (!needed.has(chunkKey)) {
-          this.scene.remove(group);
-          group.traverse((child) => {
-            if (child.userData.disposeGeo && child.geometry)
-              child.geometry.dispose();
-            if (child.isInstancedMesh) {
-              child.dispose();
-              const gIdx = this.nightGlowMeshes.indexOf(child);
-              if (gIdx !== -1) this.nightGlowMeshes.splice(gIdx, 1);
-            }
-          });
-          this.smash.removeKey(chunkKey);
-          this.trees.remove(chunkKey); this.props.remove(chunkKey);
-          this.parkingSpots.delete(chunkKey);
-          this.activeChunks.delete(chunkKey);
-          this.ground.remove(...chunkKey.split(',').map(Number));
-          this.chunkColliders.delete(chunkKey);
-          this.chunkLamps.delete(chunkKey);
-          this.chunkMeta.delete(chunkKey);
-          this.chunkInteriors.delete(chunkKey);
-          this.chunkActivities.delete(chunkKey);
-          this.chunkBuildings.delete(chunkKey);
-        }
-      }
-
       for (const meta of this.chunkMeta.values()) {
         if (meta.detailMesh) {
           meta.detailMesh.visible =
@@ -495,20 +470,60 @@ export class ChunkManager {
       }
     }
 
-    // time-sliced: build at most ~one chunk per frame once the first ring is in (no hitching)
-    const t0 = performance.now();
-    const maxMs = isInitialLoad ? 1e9 : this.sliceMs || 5;
-    let built = 0;
-    while (this.loadQueue.length > 0 && built < (isInitialLoad ? 25 : 2)) {
-      const next = this.loadQueue.shift();
-      this.queuedKeys.delete(next.key);
-      if (!this.activeChunks.has(next.key)) {
-        this.loadChunk(next.cx, next.cz, next.key, cx, cz);
-        this.ground.add(next.cx, next.cz, this.activeChunks.get(next.key));
-        this._freezeStatic(this.activeChunks.get(next.key));
-        built++;
-        if (performance.now() - t0 > maxMs) break;
+    if (isInitialLoad) {
+      while (this.loadQueue.length > 0) {
+        const q = this.loadQueue.shift();
+        this.queuedKeys.delete(q.key);
+        for (const _ of this._chunkJob(q, cx, cz)); // eslint-disable-line no-unused-vars
       }
+      return;
+    }
+
+    // a few milliseconds per frame for the street ahead. Only what the player is about to stand in may take longer.
+    const t0 = performance.now(), slice = this.calm ? 2 : this.sliceMs || 4;
+    const near = [this._job, this.loadQueue[0]].some((q) => q && Math.abs(q.cx - cx) <= 1 && Math.abs(q.cz - cz) <= 1);
+    let steps = 0;
+    while (this._job || this.loadQueue.length) {
+      if (!this._job) {
+        const q = this.loadQueue.shift();
+        this.queuedKeys.delete(q.key);
+        if (this.activeChunks.has(q.key)) continue;
+        this._job = q;
+        q.run = this._chunkJob(q, cx, cz);
+      }
+      if (this._job.run.next().done) this._job = null;
+      steps++;
+      if (performance.now() - t0 > (!this.activeChunks.has(key) ? 1e9 : near ? slice * 2 : slice)) break;
+    }
+    if (!steps || this.activeChunks.size > this.needed.size + 12) this._unloadOne(); // never in the same frame as building
+  }
+
+  /** Takes one chunk that is out of range off the map (one per frame: freeing dozens of buffers at once was a hitch). */
+  _unloadOne() {
+    if (!this.needed || this.activeChunks.size <= this.needed.size) return;
+    for (const [chunkKey, group] of this.activeChunks) {
+      if (this.needed.has(chunkKey)) continue;
+      this.scene.remove(group);
+      group.traverse((child) => {
+        if (child.userData.disposeGeo && child.geometry) child.geometry.dispose();
+        if (child.isInstancedMesh) {
+          child.dispose();
+          const gIdx = this.nightGlowMeshes.indexOf(child);
+          if (gIdx !== -1) this.nightGlowMeshes.splice(gIdx, 1);
+        }
+      });
+      this.smash.removeKey(chunkKey);
+      this.trees.remove(chunkKey); this.props.remove(chunkKey);
+      this.parkingSpots.delete(chunkKey);
+      this.activeChunks.delete(chunkKey);
+      this.ground.remove(...chunkKey.split(',').map(Number));
+      this.chunkColliders.delete(chunkKey);
+      this.chunkLamps.delete(chunkKey);
+      this.chunkMeta.delete(chunkKey);
+      this.chunkInteriors.delete(chunkKey);
+      this.chunkActivities.delete(chunkKey);
+      this.chunkBuildings.delete(chunkKey);
+      return;
     }
   }
 
@@ -709,7 +724,28 @@ export class ChunkManager {
     return geo;
   }
 
+  /** Builds one chunk in one go (loading screen, tests). */
   loadChunk(cx, cz, key, playerCx, playerCz) {
+    for (const _ of this._buildChunk(cx, cz, key, playerCx, playerCz)); // eslint-disable-line no-unused-vars
+  }
+
+  // Everything of a finished chunk that is still to do before it stands still for good.
+  *_finishChunk(job) {
+    const group = this.activeChunks.get(job.key);
+    this.ground.add(job.cx, job.cz, group);
+    yield;
+    this._freezeStatic(group);
+    const m = this.chunkMeta.get(job.key), [px, pz] = this.currentChunkKey.split(",").map(Number);
+    if (m?.detailMesh) m.detailMesh.visible = Math.abs(m.cx - px) <= 1 && Math.abs(m.cz - pz) <= 1; // the player may have moved on meanwhile
+  }
+
+  *_chunkJob(job, pcx, pcz) {
+    yield* this._buildChunk(job.cx, job.cz, job.key, pcx, pcz);
+    yield* this._finishChunk(job);
+  }
+
+  // The world of a chunk is put together in small steps: every yield is a place where the frame may be drawn first.
+  *_buildChunk(cx, cz, key, playerCx, playerCz) {
     const group = new THREE.Group();
     const worldX = (cx + 0.5) * this.chunkSize;
     const worldZ = (cz + 0.5) * this.chunkSize;
@@ -722,6 +758,7 @@ export class ChunkManager {
     ground.userData.disposeGeo = true;
     ground.userData.isGround = true;
     group.add(ground);
+    yield;
 
     const colliders = [];
     const buildingSlots = [];
@@ -1357,6 +1394,7 @@ export class ChunkManager {
     if (district === "alptown") alpineTownChunk(lifeCtx, MOUNTAIN_TOWNS);
     if (district === "meerut") { meerutLandmarks(lifeCtx); rangpurChunk(lifeCtx, cx, cz, this.roadNetwork, spawnEnterable); compoundBuilt = true; }
 
+    yield;
     // ==================== AAA DENSE 4x4 MULTI-ARCHETYPE CITY BLOCKS ====================
     const offsets = [-25.5, -8.5, 8.5, 25.5];
     const neonColors = [0x38bdf8, 0xf43f5e, 0xfacc15, 0x4ade80, 0xc084fc, 0xf97316];
@@ -1370,6 +1408,7 @@ export class ChunkManager {
         }
         if (compoundBuilt) continue;
 
+        yield;
         const seed = (cx * 73856093) ^ (cz * 19349663) ^ (idx * 83492791);
         const r1 = this.seededRandom(seed);
         const r2 = this.seededRandom(seed + 17);
@@ -1745,6 +1784,7 @@ export class ChunkManager {
       }
     }
 
+    yield;
     parkourExtras(lifeCtx, district, cx, cz, buildingSlots);
 
     // ---- every solid building gets a walk-in GROUND FLOOR (cached interior template; the upper mass stays the
@@ -1782,6 +1822,7 @@ export class ChunkManager {
         let doorSide = null;
         for (const sd of [pref, "S", "N", "E", "W"]) { if (sd && free(sd)) { doorSide = sd; break; } }
         if (!doorSide) continue;
+        yield;
         const swap = doorSide === "E" || doorSide === "W";
         const fitW = swap ? b.d : b.w, fitD = swap ? b.w : b.d; // template frame: door on +z
         const hash = Math.floor(Math.abs(Math.sin(wx * 12.9898 + wz * 78.233) * 43758.5453));
@@ -1812,6 +1853,7 @@ export class ChunkManager {
       }
     }
 
+    yield;
     // ---- architectural dressing: every box building gets trim, pilasters and rooftop clutter ----
     {
       const tc = new THREE.Color();
@@ -1910,6 +1952,7 @@ export class ChunkManager {
       }
     }
 
+    yield;
     if (buildingSlots.length > 0) {
       // per-chunk copy of the 24-vertex box so it can carry the per-building facade attribute
       const bGeo = this.buildingGeo.clone();
@@ -2009,12 +2052,15 @@ export class ChunkManager {
       if (hasPole) worldLampList.push({ x: worldX + cfg.lightX, y: ly, z: worldZ + cfg.lightZ });
     });
 
+    yield;
     // every upright prop no builder gave a collider to becomes solid (palm trunks, benches, bins, kiosks, planters...)
     this.roadPropsRemoved = (this.roadPropsRemoved || 0) + clearRoadProps([archParts, detailParts], colliders, worldX, worldZ, p, getTerrainHeight, this.roadNetwork);
+    yield;
     autoSolidify([archParts, detailParts], colliders, worldX, worldZ, p, getTerrainHeight);
-
+    yield;
     this.plant(key, archParts, worldX, worldZ);
     this.plant(key, detailParts, worldX, worldZ);
+    yield;
 
     // grass tufts scattered over the open ground of green districts
     {
@@ -2026,6 +2072,7 @@ export class ChunkManager {
         const half = this.chunkSize / 2;
         const rn = this.roadNetwork;
         for (let i = 0; i < N; i++) {
+          if (i % 60 === 59) yield;
           const lx = (rnd(cx * 9301 + cz * 49297 + i * 13.17) - 0.5) * this.chunkSize;
           const lz = (rnd(cx * 7919 + cz * 31337 + i * 29.31 + 5.5) - 0.5) * this.chunkSize;
           const gx = worldX + lx, gz = worldZ + lz;
@@ -2063,6 +2110,7 @@ export class ChunkManager {
       group.add(archMesh);
     }
 
+    yield;
     let detailMesh = null;
     if (detailParts.length > 0) {
       detailMesh = new THREE.Mesh(mergeColoredParts(detailParts, 'wall'), this.archMat);
@@ -2071,6 +2119,7 @@ export class ChunkManager {
       group.add(detailMesh);
     }
 
+    yield;
     if (emissiveParts.length > 0) {
       const neonMesh = new THREE.Mesh(mergeColoredParts(emissiveParts), this.lampMat);
       neonMesh.userData.disposeGeo = true;

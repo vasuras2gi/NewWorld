@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { indexArray, packNormals } from './PackGeo';
 
 const _mat = new THREE.Matrix4();
 const _nm = new THREE.Matrix3();
@@ -24,18 +25,20 @@ function wallCode(p, arch) {
 }
 
 export function mergeColoredParts(parts, arch = null) {
-  let totalVerts = 0;
+  let totalVerts = 0, totalIdx = 0;
   for (let i = 0; i < parts.length; i++) {
     const g = parts[i].geo;
-    totalVerts += g.index ? g.index.count : g.attributes.position.count;
+    totalVerts += g.attributes.position.count;
+    totalIdx += g.index ? g.index.count : g.attributes.position.count;
   }
 
   const positions = new Float32Array(totalVerts * 3);
   const normals = new Float32Array(totalVerts * 3);
   const uvs = new Float32Array(totalVerts * 2);
   const colors = new Float32Array(totalVerts * 3);
+  const index = indexArray(totalIdx, totalVerts);
 
-  let o = 0; // output vertex cursor
+  let o = 0, io = 0; // output vertex / index cursor
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i];
     const g = p.geo;
@@ -43,7 +46,8 @@ export function mergeColoredParts(parts, arch = null) {
     const na = g.attributes.normal ? g.attributes.normal.array : null;
     const ua = g.attributes.uv ? g.attributes.uv.array : null;
     const idx = g.index ? g.index.array : null;
-    const count = idx ? idx.length : g.attributes.position.count;
+    const count = g.attributes.position.count, ni = idx ? idx.length : count;
+    for (let v = 0; v < ni; v++) index[io++] = o + (idx ? idx[v] : v);
 
     _pos.set(p.pos?.[0] || 0, p.pos?.[1] || 0, p.pos?.[2] || 0);
     _euler.set(p.rot?.[0] || 0, p.rot?.[1] || 0, p.rot?.[2] || 0);
@@ -56,8 +60,7 @@ export function mergeColoredParts(parts, arch = null) {
     const cr = _color.r + (arch ? wallCode(p, arch) : 0), cg = _color.g, cb = _color.b;
 
     for (let v = 0; v < count; v++) {
-      const s = idx ? idx[v] : v;
-      const s3 = s * 3, o3 = (o + v) * 3;
+      const s3 = v * 3, o3 = (o + v) * 3;
       const x = pa[s3], y = pa[s3 + 1], z = pa[s3 + 2];
       const w = 1 / (m[3] * x + m[7] * y + m[11] * z + m[15]);
       positions[o3] = (m[0] * x + m[4] * y + m[8] * z + m[12]) * w;
@@ -71,7 +74,7 @@ export function mergeColoredParts(parts, arch = null) {
         const l = Math.hypot(tx, ty, tz) || 1;
         normals[o3] = tx / l; normals[o3 + 1] = ty / l; normals[o3 + 2] = tz / l;
       }
-      if (ua) { uvs[(o + v) * 2] = ua[s * 2]; uvs[(o + v) * 2 + 1] = ua[s * 2 + 1]; }
+      if (ua) { uvs[(o + v) * 2] = ua[v * 2]; uvs[(o + v) * 2 + 1] = ua[v * 2 + 1]; }
       colors[o3] = cr; colors[o3 + 1] = cg; colors[o3 + 2] = cb;
     }
     o += count;
@@ -79,9 +82,10 @@ export function mergeColoredParts(parts, arch = null) {
 
   const merged = new THREE.BufferGeometry();
   merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  merged.setAttribute('normal', packNormals(normals));
   merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  merged.setIndex(new THREE.BufferAttribute(index, 1));
   merged.computeBoundingSphere();
   return merged;
 }

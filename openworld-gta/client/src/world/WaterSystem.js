@@ -85,8 +85,8 @@ export class WaterSystem {
   }
 
   // before the main render; `enabled` = HIGH + post-fx + flag
-  renderReflection(camera, enabled, fps = 60) {
-    return this.reflection ? this.reflection.render(camera, enabled, fps) : false;
+  renderReflection(camera, enabled, fps = 60, every = 0) {
+    return this.reflection ? this.reflection.render(camera, enabled, fps, every) : false;
   }
 
   destroy() {

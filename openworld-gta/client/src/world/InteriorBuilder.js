@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { mergeColoredParts } from "../utils/GeometryMerger";
+import { indexArray, packNormals } from "../utils/PackGeo";
 import { FurnList, paneMaterial } from "./Furniture";
 import { chainCompile } from "../engine/GfxShared";
 
@@ -44,23 +45,25 @@ export function mergeShells(group) {
   const src = [];
   group.traverse((o) => { if (o.isMesh && o.userData.shell && o.parent.visible) src.push(o); });
   if (src.length < 3) return null;
-  let n = 0;
-  for (const o of src) n += o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count;
-  const P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 3), K = new Uint8Array(n);
+  let n = 0, ni = 0;
+  for (const o of src) { const c = o.geometry.attributes.position.count; n += c; ni += o.geometry.index ? o.geometry.index.count : c; }
+  const P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 3), K = new Uint8Array(n), I = indexArray(ni, n);
   const inv = group.matrixWorld.clone().invert(), m = new THREE.Matrix4(), nm = new THREE.Matrix3(), v = new THREE.Vector3();
-  let w = 0;
+  let w = 0, iw = 0;
   for (const o of src) {
-    const { position: p, normal: q, color: c, aK: k } = o.geometry.attributes, ix = o.geometry.index, t = o.material.color, cnt = ix ? ix.count : p.count;
+    const { position: p, normal: q, color: c, aK: k } = o.geometry.attributes, ix = o.geometry.index, t = o.material.color, cnt = p.count;
+    for (let i = 0, e = ix ? ix.count : cnt; i < e; i++) I[iw++] = w + (ix ? ix.array[i] : i);
     m.multiplyMatrices(inv, o.matrixWorld); nm.getNormalMatrix(m);
     for (let i = 0; i < cnt; i++, w++) {
-      const j = ix ? ix.getX(i) : i, a = w * 3;
+      const j = i, a = w * 3;
       v.fromBufferAttribute(p, j).applyMatrix4(m); P[a] = v.x; P[a + 1] = v.y; P[a + 2] = v.z;
       v.fromBufferAttribute(q, j).applyMatrix3(nm).normalize(); N[a] = v.x; N[a + 1] = v.y; N[a + 2] = v.z;
       C[a] = c.getX(j) * t.r; C[a + 1] = c.getY(j) * t.g; C[a + 2] = c.getZ(j) * t.b; K[w] = k.getX(j);
     }
   }
   const g = new THREE.BufferGeometry();
-  for (const [name, arr, size] of [["position", P, 3], ["normal", N, 3], ["color", C, 3], ["aK", K, 1]]) g.setAttribute(name, new THREE.BufferAttribute(arr, size));
+  for (const [name, arr, size] of [["position", P, 3], ["color", C, 3], ["aK", K, 1]]) g.setAttribute(name, new THREE.BufferAttribute(arr, size));
+  g.setAttribute("normal", packNormals(N)); g.setIndex(new THREE.BufferAttribute(I, 1));
   const mesh = new THREE.Mesh(g, shellMat);
   mesh.castShadow = mesh.receiveShadow = true;
   mesh.userData.disposeGeo = mesh.userData.noStand = true; // disposeGeo: a collapsing building is flattened in here too
@@ -70,7 +73,7 @@ export function mergeShells(group) {
 /** Merges room pieces; k on a part = its material, otherwise trim-coloured pieces are paint and the rest plaster. */
 function surfaceGeo(parts, trim, fallback = K_PLASTER) {
   const g = mergeColoredParts(parts), A = new Uint8Array(g.attributes.position.count); let o = 0;
-  for (const p of parts) { const n = p.geo.index ? p.geo.index.count : p.geo.attributes.position.count; A.fill(p.k ?? (p.color === trim ? K_PAINT : fallback), o, o + n); o += n; }
+  for (const p of parts) { const n = p.geo.attributes.position.count; A.fill(p.k ?? (p.color === trim ? K_PAINT : fallback), o, o + n); o += n; }
   g.setAttribute("aK", new THREE.BufferAttribute(A, 1)); return g;
 }
 

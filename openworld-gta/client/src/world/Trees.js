@@ -271,7 +271,7 @@ export class TreeBatch {
   }
   /** A quarter of the trees per frame choose their level of detail. */
   update(cam) {
-    const I = this.items, n = Math.ceil(I.length / 4), k = GFX.quality >= 2 ? 1 : GFX.quality === 1 ? 0.7 : 0.45;
+    const I = this.items, n = Math.ceil(I.length / 4), k = (GFX.quality >= 2 ? 1 : GFX.quality === 1 ? 0.7 : 0.45) * GFX.detail;
     for (let j = 0; j < n; j++) {
       const t = I[(this.at = (this.at + 1) % I.length)], d = Math.hypot(t.x - cam.x, t.y - cam.y, t.z - cam.z) / (t.s * k), h = t.lod;
       const l = d < (h === 0 ? 20 : 17) ? 0 : d < (h <= 1 ? 54 : 48) ? 1 : 2, on = d * t.s * k < t.far * k;

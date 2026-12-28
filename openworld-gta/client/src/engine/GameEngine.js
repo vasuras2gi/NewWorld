@@ -45,6 +45,7 @@ import { getDistrict, DISTRICT_NAMES, getTerrainHeight, getAreaName } from "../w
 import { WorldLifeManager } from "../world/WorldLifeManager";
 import { WaterSystem } from "../world/WaterSystem";
 import { GFX } from "./GfxShared";
+import { LoadGovernor } from "./LoadGovernor";
 import { isInWater, RIVER_WATER_Y } from "../world/Terrain";
 import { buildCityEnvironmentMap } from "../world/EnvironmentBuilder";
 import { PostFX } from "./PostFX";
@@ -174,6 +175,8 @@ export class GameEngine {
       this.chunkManager,
       this.car
     );
+    this._lodBase = { humans: 1, vehicles: 1 };
+    this.governor = new LoadGovernor(this);
     if (this.quality < 2) this.setQuality(this.quality);
     this.weather = new WeatherSystem(this.scene, this.chunkManager);
     this.vehicleFX = new VehicleFX(this.scene);
@@ -2715,6 +2718,8 @@ export class GameEngine {
       this.humans.uniforms.uHDetail.value = q ? 1 : 0;
     }
     if (this.vehicles) this.vehicles.lodBias = q >= 2 ? 1 : q === 1 ? 1.5 : 2.6;
+    this._lodBase = { humans: q >= 2 ? 1 : q === 1 ? 1.4 : 2.2, vehicles: q >= 2 ? 1 : q === 1 ? 1.5 : 2.6 };
+    this.governor?.apply();
     if (this.renderer.shadowMap) this.renderer.shadowMap.type = THREE.PCFShadowMap;
     if (this.sunLight) {
       this.sunLight.shadow.radius = q >= 2 ? 3 : q === 1 ? 2 : 1; // PCF penumbra in shadow-map texels (soft edges, no extra cost)
@@ -2968,6 +2973,7 @@ export class GameEngine {
     this.animationFrameId = requestAnimationFrame(this.loop);
     const now = performance.now();
     const rawDelta = Math.min((now - this.lastTime) / 1000, 0.05);
+    this.governor.frame(now - this.lastTime);
     this.lastTime = now;
     this._frMs = this._frMs ? this._frMs + (rawDelta * 1000 - this._frMs) * 0.05 : 16; // how long a frame really takes on screen
 
@@ -3001,7 +3007,7 @@ export class GameEngine {
     // dynamic casters only lag by one frame), which removes a whole extra pass over the casters from half of the frames
     {
       this._shadowTick = (this._shadowTick || 0) + 1;
-      const every = this.quality === 0 ? 3 : (this._fps || 60) < 57 ? 2 : 1; // LITE (auto) keeps shadows but redraws them less often
+      const every = this.quality === 0 ? 3 : Math.max(this.governor.now.shadow, (this._fps || 60) < 57 ? 2 : 1); // LITE (auto) keeps shadows but redraws them less often
       this.renderer.shadowMap.autoUpdate = false;
       if (this._shadowTick % every === 0) this.renderer.shadowMap.needsUpdate = true;
     }
@@ -3051,7 +3057,8 @@ export class GameEngine {
       this.water.renderReflection(
         this.camera,
         this.quality >= 2 && this.usePostFX && GFX.flags.reflection && !this.chunkManager.activeInterior && this.cameraMode !== "first",
-        this._fps || 60
+        this._fps || 60,
+        this.governor.now.water
       );
     }
     this.chunkManager.trees.update(this.camera.position);
@@ -3059,7 +3066,7 @@ export class GameEngine {
     this.chunkManager.roadNetwork?.updateLamps(this.camera.position);
     this._updateReflections();
     // chunks behind the camera and things of a few pixels do not get draw calls
-    beginCull(this.camera, this.postFX?._h || this.container.clientHeight, this.quality >= 2 ? 2 : this.quality === 1 ? 2.6 : 3.4);
+    beginCull(this.camera, this.postFX?._h || this.container.clientHeight, (this.quality >= 2 ? 2 : this.quality === 1 ? 2.6 : 3.4) * this.governor.now.px);
     cullGroups(this.chunkManager.activeChunks.values(), this.camera, this.sunLight.target.position, 75, this.sunLight.shadow.getFrustum());
     if (!this.usePostFX) {
       this.renderer.setRenderTarget(null);
@@ -3093,7 +3100,9 @@ export class GameEngine {
     const p = this.mode === "car" ? this.car.mesh.position : this.player.mesh.position;
     const at = (this._reflAt = this._reflAt || new THREE.Vector3(1e6, 0, 0)), jump = at.distanceToSquared(p) > 3600;
     at.set(p.x, p.y + 1.6, p.z);
-    R.update(at, { sun: this.sunLight, hemi: this.hemiLight, every: this.quality >= 2 ? 3 : this.quality === 1 ? 5 : 12, force: jump });
+    const less = this.governor.now.refl;
+    if (!less && !jump) return; // the mirror image stands still for a while
+    R.update(at, { sun: this.sunLight, hemi: this.hemiLight, every: (this.quality >= 2 ? 3 : this.quality === 1 ? 5 : 12) * (less || 1), force: jump });
   }
 
   // keep the 3rd-person camera from poking through walls: march pivot -> camera and stop at the first solid
@@ -4072,6 +4081,7 @@ export class GameEngine {
       this.triggerExplosion(p, false)
     );
     this.vehicleFX.update(delta);
+    this.chunkManager.calm = this.governor.calm > 0;
     this.chunkManager.update(activePos.x, activePos.z);
     this.metro?.update(delta);
     this.air?.update(delta);
@@ -4274,8 +4284,8 @@ export class GameEngine {
       if ((T.t -= dt) > 0) return true;
       this._drsTrial = null;
       if (Math.max(1 - g / T.g, 1 - this._frMs / T.f) < (1 - (drs * drs) / (T.drs * T.drs)) * 0.25) {
-        this._drsHold = 30;
-        this._drs = 1;
+        this._drsHold = 12;
+        this._drs = T.drs; // only this step back: jumping to full size choked a card that was busy already, for half a minute
         this._scaleT = 0;
         this._applyRatio();
         return true;
@@ -4293,6 +4303,15 @@ export class GameEngine {
       this._applyRatio();
     }
     return true;
+  }
+
+  /** Freezes in a row mean a graphics card without any reserve: one notch smaller at once, it climbs back by itself. */
+  easeResolution() {
+    if (!this._gpuMs || !this.usePostFX || (this._drs ?? 1) <= 0.75) return;
+    this._drsTrial = null;
+    this._scaleT = 0;
+    this._drs = Math.max(0.72, this._drs * 0.88);
+    this._applyRatio();
   }
 
   // GTA-style smart rendering: dynamic resolution first (cheap, invisible steps), preset change only when that is not enough,

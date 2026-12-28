@@ -258,7 +258,7 @@ export class WaterReflection {
   }
 
   /** @returns true when the reflection texture was refreshed this frame */
-  render(camera, enabled, fps = 60) {
+  render(camera, enabled, fps = 60, every = 0) {
     if (!enabled) { if (this.activeLevel !== null) this.setActive(null); return false; }
     const p = camera.position;
     let level = this.pickLevel(p.x, p.y, p.z);
@@ -270,7 +270,7 @@ export class WaterReflection {
     if (level === null) { if (this.activeLevel !== null) this.setActive(null); this.stats.skipped++; return false; }
     if (level !== this.activeLevel) this.setActive(level);
     // refresh every 2nd frame, every 3rd when the frame rate is already struggling (the texture matrix is kept)
-    if (this.rt && (this.frame++ % (fps < 45 ? 3 : 2)) !== 0) return false;
+    if (this.rt && (this.frame++ % (every || (fps < 45 ? 3 : 2))) !== 0) return false;
 
     const r = this.renderer;
     const size = r.getDrawingBufferSize(new THREE.Vector2());

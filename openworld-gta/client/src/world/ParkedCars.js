@@ -9,7 +9,7 @@ import { VehicleFactory, VEHICLE_SPECS } from "../entities/VehicleFactory";
 import { carColor } from "../entities/RealVehicle";
 
 const TYPES = ["sedan", "sedan", "suv", "sports", "taxi", "sedan", "suv", "sports"];
-const SHOW = 85, HIDE = 110, MAX_PER_TYPE = 9;
+const SHOW = 85, HIDE = 25, MAX_PER_TYPE = 9; // HIDE: metres beyond the show distance
 
 export class ParkedCars {
   constructor(scene, chunkManager) {
@@ -18,6 +18,7 @@ export class ParkedCars {
     this.pool = new Map(); // type -> [car]
     this.active = new Map(); // spot id -> car
     this.t = 0;
+    this.show = SHOW; // LoadGovernor brings it down when the frame rate suffers
   }
 
   _acquire(type, color) {
@@ -48,14 +49,14 @@ export class ParkedCars {
     // release far spots
     for (const [id, c] of this.active) {
       const s = c.spot;
-      if (!s || s.stolen || Math.hypot(s.x - playerPos.x, s.z - playerPos.z) > HIDE || !this.cm.parkingSpots.get(s.key)?.includes(s)) {
+      if (!s || s.stolen || Math.hypot(s.x - playerPos.x, s.z - playerPos.z) > this.show + HIDE || !this.cm.parkingSpots.get(s.key)?.includes(s)) {
         c.mesh.visible = false; c.spot = null; this.active.delete(id);
       }
     }
     for (const list of this.cm.parkingSpots.values()) {
       for (const s of list) {
         if (s.stolen || this.active.has(s.id)) continue;
-        if (Math.hypot(s.x - playerPos.x, s.z - playerPos.z) > SHOW) continue;
+        if (Math.hypot(s.x - playerPos.x, s.z - playerPos.z) > this.show) continue;
         if (made >= 2) return;
         if (s.ok === undefined && !(s.ok = this._roomy(s))) { this._drop(s); continue; }
         const type = TYPES[s.h % TYPES.length];
