@@ -3,6 +3,7 @@ import { mergeColoredParts } from "../utils/GeometryMerger";
 import { indexArray, packNormals } from "../utils/PackGeo";
 import { FurnList, paneMaterial } from "./Furniture";
 import { chainCompile } from "../engine/GfxShared";
+import { posterMesh } from "./Posters";
 
 const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 const cylGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 10);
@@ -257,6 +258,7 @@ export class InteriorBuilder {
     const roofParts = [];
     const glowParts = [];
     const paneParts = [];
+    const art = []; // framed pictures of the poster art
     const furn = new FurnList();
     const put = (kind, x, z, o = {}) => furn.add(kind, x, o.y ?? 0.16, z, o);
     const colliders = [];
@@ -439,7 +441,7 @@ export class InteriorBuilder {
       put("stovetop", inX0 - 0.32, hd * 0.12, { ry: -Math.PI / 2 }); solid(inX0 - 0.32, hd * 0.12, 0.6, 1.2, 0.7);
       put("drum", -inX0 + 0.4, hd * 0.45, { tint: 0x2f5f86 }); solid(-inX0 + 0.4, hd * 0.45, 0.6, 0.6, 0.9);
       put("rug", 0, hd * 0.05, { tint: 0x5a4632, s: [0.5, 1, 0.5] }); put("bulb", 0, 0, { y: h - 0.6 });
-      put("poster", -inX0 + 0.02, -hd * 0.55, { y: 1.7, ry: Math.PI / 2, tint: 0x8a3a2a }); put("poster", -1.35, -inZ0 + 0.02, { y: 1.75, tint: 0x2f4f6a });
+      art.push({ x: -inX0 + 0.03, y: 1.8, z: -hd * 0.55, ry: Math.PI / 2, w: 1.5, h: 0.85, i: 8 }, { x: -1.35, y: 1.85, z: -inZ0 + 0.03, ry: 0, w: 1.5, h: 0.85, i: 3 });
       addSpot("home_chill", 0, -0.4, 0, "social_talk");
     } else if (type === "cyber_club") { // bar on the left, decks on the right, arcade by the east wall
       const bx = -hw * 0.45, bz = -hd * 0.42;
@@ -633,6 +635,7 @@ export class InteriorBuilder {
       gMesh.userData.disposeGeo = true;
       interiorGroup.add(gMesh);
     }
+    if (art.length) { const m = posterMesh(art); m.userData.disposeGeo = false; interiorGroup.add(m); } // shared by every copy of the room
     group.add(interiorGroup);
 
     const meta = {

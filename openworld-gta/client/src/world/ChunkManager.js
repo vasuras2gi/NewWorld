@@ -22,6 +22,7 @@ import { RoadNetwork } from "./RoadNetwork";
 import { compoundKind, buildCompound } from "./Compounds";
 import { themedTownChunk } from "./Towns";
 import { InteriorBuilder, mergeShells } from "./InteriorBuilder";
+import { posterMesh, ART_COUNT } from "./Posters";
 import { freezeBounds, groupBounds } from "../engine/DrawCull.js";
 import { FAR_LAYER } from "../engine/ShaderPatch.js";
 import { GLSL_NZ } from "../engine/NoiseTex.js";
@@ -766,6 +767,7 @@ export class ChunkManager {
     const detailParts = [];
     const emissiveParts = [];
     const interiors = [];
+    const posters = []; // pictures on hoardings and walls, one mesh for the chunk
     const activitySpots = [];
     const p = this.prims;
 
@@ -1354,6 +1356,7 @@ export class ChunkManager {
 
     const lifeCtx = {
       p,
+      poster: (x, y, z, ry, w, h, i) => posters.push({ x, y, z, ry, w, h, i }),
       arch: archParts,
       detail: detailParts,
       glow: emissiveParts,
@@ -1853,6 +1856,32 @@ export class ChunkManager {
       }
     }
 
+    // ---- big banners high on building walls that look on to a road
+    for (const b of buildingSlots) {
+      if (b.h < 10) continue;
+      let seed = Math.abs(Math.floor(Math.sin((worldX + b.lx) * 41.17 + (worldZ + b.lz) * 289.3) * 43758.5453)) % 2147483647 || 1;
+      const rr = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      if (rr() > 0.45) continue;
+      const first = Math.floor(rr() * 4);
+      for (let k = 0; k < 4; k++) {
+        const ry = (((first + k) % 4) * Math.PI) / 2, nx = Math.round(Math.sin(ry)), nz = Math.round(Math.cos(ry));
+        const face = nx ? b.d : b.w, out = (nx ? b.w : b.d) / 2;
+        const bw = Math.min(11, face - 1.8), bh = bw * 0.5625;
+        const lo = b.baseY + GROUND_FLOOR_H + 1.2, hi = b.baseY + b.h - 1.1 - bh;
+        if (bw < 5 || hi < lo) continue;
+        const at = (o) => [b.lx + nx * o, b.lz + nz * o];
+        const [rx, rz] = at(out + 10);
+        if (!this.roadNetwork.isNearCurvedRoad(worldX + rx, worldZ + rz, 7)) continue;
+        const hidden = [3, 9].some((o) => { const [px, pz] = at(out + o); return buildingSlots.some((q) => q !== b && Math.abs(px - q.lx) < q.w / 2 + 0.5 && Math.abs(pz - q.lz) < q.d / 2 + 0.5); });
+        if (hidden) continue;
+        const y = Math.min(hi, lo + rr() * 6) + bh / 2;
+        const [fx, fz] = at(out + 0.16), [px, pz] = at(out + 0.31);
+        archParts.push({ geo: p.box, color: 0x15181c, pos: [fx, y, fz], scale: nx ? [0.26, bh + 0.3, bw + 0.3] : [bw + 0.3, bh + 0.3, 0.26] });
+        posters.push({ x: px, y, z: pz, ry, w: bw, h: bh, i: Math.floor(rr() * ART_COUNT) });
+        break;
+      }
+    }
+
     yield;
     // ---- architectural dressing: every box building gets trim, pilasters and rooftop clutter ----
     {
@@ -2127,6 +2156,7 @@ export class ChunkManager {
     }
 
     group.add(lightPools, lightCones);
+    if (posters.length) group.add(posterMesh(posters));
 
     this.scene.add(group);
     this.activeChunks.set(key, group);

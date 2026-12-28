@@ -584,8 +584,9 @@ export function cyberExtras(ctx, lx, lz, seed, side) {
     const y = height(wx + 7.6, wz);
     const col = pick(rnd, [0x00f5ff, 0xff007f, 0xbc13fe, 0x39ff14, 0xffbe0b]);
     B(0x0b1020, lx + 7.6, y + 8, wz - worldZ, 0.5, 16, 0.5);
-    G(col, lx + 7.9, y + 12.5, wz - worldZ, 0.2, 7.5, 5.2);
-    G(0xffffff, lx + 8.05, y + 12.5, wz - worldZ, 0.08, 4.5, 3.0);
+    G(col, lx + 8.0, y + 12.5, wz - worldZ, 0.2, 6.3, 5.3); // neon frame round two pictures, one above the other, on each face
+    const art = Math.floor(rnd() * 12);
+    [-1, 1].forEach((f, n) => [1.45, -1.45].forEach((dy, k) => ctx.poster?.(lx + 8.0 + f * 0.11, y + 12.5 + dy, wz - worldZ, (f * Math.PI) / 2, 5.0, 2.8, art + n * 2 + k)));
     solid(lx + 7.6, wz - worldZ, 0.3, 0.3, y + 16);
   }
 }
@@ -1512,8 +1513,10 @@ export function lotFiller(ctx, lx, lz, seed) {
   } else { // billboard plaza + food truck
     B(0x3b4048, lx, y + 0.04, lz, 15, 0.08, 15);
     for (const px of [-3, 3]) B(0x475569, lx + px, y + 4.2, lz - 6.8, 0.4, 8.4, 0.4);
-    B(0x111827, lx, y + 8.6, lz - 6.8, 9.2, 4.2, 0.3);
-    G(pick(rnd, [0x38bdf8, 0xf43f5e, 0xfacc15, 0x4ade80, 0xc084fc]), lx, y + 8.6, lz - 6.62, 8.6, 3.6, 0.1);
+    B(0x111827, lx, y + 9.2, lz - 6.8, 9.2, 5.4, 0.3);
+    const art = Math.floor(rnd() * 12);
+    ctx.poster?.(lx, y + 9.2, lz - 6.63, 0, 8.8, 4.95, art);
+    ctx.poster?.(lx, y + 9.2, lz - 6.97, Math.PI, 8.8, 4.95, art + 5);
     solid(lx - 3, lz - 6.8, 0.25, 0.25, y + 8.4); solid(lx + 3, lz - 6.8, 0.25, 0.25, y + 8.4);
     const tc = pick(rnd, [0xb8551d, 0x2b7f96, 0x9c2a55, 0x6b8f2c]);
     ctx.prop('foodtruck', lx + 1, y + 0.08, lz + 2, { tint: tc, soft: true });
