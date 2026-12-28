@@ -2700,6 +2700,7 @@ export class NPCManager {
                   Math.floor(Math.random() * ENEMY_MELEE_MOVES.length)
                 ];
             n.anim.playAction(moveId, {
+              mesh: n.mesh, foe: t.mesh.position,
               onHit: () => {
                 if (
                   Math.hypot(
@@ -2797,6 +2798,7 @@ export class NPCManager {
           }
 
           const chaseSpd = n.legInjured ? 2.1 : 5.2;
+          if (distToPlayer < 4.2 && !n.lArmDisabled && !n.rArmDisabled) n.anim.guard(n.fightStyle ? FIGHT_STYLES[n.fightStyle].idle : "idle_guard");
           if (n._wait && distToPlayer < 11) {
             // waiting for a free slot: keep a ring distance, back off if too close, drift sideways
             const sideX = -toPz / distToPlayer, sideZ = toPx / distToPlayer;
@@ -2804,7 +2806,7 @@ export class NPCManager {
             n.mesh.position.x += (sideX * n.strafeDir * 1.5 + (toPx / distToPlayer) * away) * delta;
             n.mesh.position.z += (sideZ * n.strafeDir * 1.5 + (toPz / distToPlayer) * away) * delta;
             if (!n.anim.isActionPlaying()) n.anim.setBase(n.strafeDir > 0 ? "strafe_right" : "strafe_left", 0.7);
-          } else if (distToPlayer > 2.25 && !n.anim.isActionPlaying()) {
+          } else if (distToPlayer > (n.attackCooldown <= 0.25 ? 1.8 : 2.35) && !n.anim.isActionPlaying()) { // steps in when he is ready to strike
             n.mesh.position.x += (toPx / distToPlayer) * chaseSpd * delta;
             n.mesh.position.z += (toPz / distToPlayer) * chaseSpd * delta;
             n.anim.setBase(n.legInjured ? "limp_walk" : "run", 0.94);
@@ -2858,9 +2860,9 @@ export class NPCManager {
           if (
             playerOnFoot &&
             !n._wait &&
-            distToPlayer <= 2.45 &&
+            distToPlayer <= 1.95 &&
             n.attackCooldown <= 0 &&
-            !n.anim.isActionPlaying()
+            n.anim.isFree()
           ) {
             const isFollowUp = n.comboQueue > 0;
             const sty = n.fightStyle && !n.rArmDisabled && !n.lArmDisabled ? FIGHT_STYLES[n.fightStyle] : n.fightStyle ? null : !n.rArmDisabled && !n.lArmDisabled && n.isFighter ? FIGHT_STYLES.freestyle : null;
@@ -2884,10 +2886,8 @@ export class NPCManager {
               n.comboQueue > 0 ? 0.16 : (sty ? 1.25 : 0.95) + Math.random() * 0.6;
             n.anim.foe = this.playerRig || null;
 
-            n.vx = (toPx / distToPlayer) * 3.2;
-            n.vz = (toPz / distToPlayer) * 3.2;
-
             n.anim.playAction(moveId, {
+              mesh: n.mesh, foe: playerPos,
               onHit: (_c, blowN = 0) => {
                 const dNow = Math.hypot(
                   playerPos.x - n.mesh.position.x,

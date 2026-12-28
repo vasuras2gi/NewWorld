@@ -2365,7 +2365,7 @@ class AnimationLibrary {
   }
 
   listClips() {
-    return Object.values(this.clips);
+    return [...new Set(Object.values(this.clips))];
   }
 }
 

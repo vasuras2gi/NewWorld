@@ -212,6 +212,7 @@ export function fightStep(mgr, h, tgt, dt, chunkManager) {
   if (fs.state !== "stagger") mgr.faceTo(h, tgt.x, tgt.z, fs.state === "attack" ? 0.5 : 0.28);
 
   evaluateDefence(mgr, h, tgt, dist);
+  if (!fs.st.sword && dist < fs.st.reach + 2.2) h.anim.guard(idleOf(fs)); // fists stay up while he circles
 
   // knock-back residual velocity
   if (h.knockX || h.knockZ) {
@@ -272,21 +273,34 @@ export function fightStep(mgr, h, tgt, dt, chunkManager) {
         fs.state = "guard";
         break;
       }
-      if (!h.anim.isActionPlaying()) {
+      const act = h.anim.layers.action;
+      if (act.playing && act.foe) { act.foe.x = tgt.x; act.foe.z = tgt.z; }
+      if (h.anim.isFree()) {
         if (fs.idx >= fs.combo.length) {
           fs.state = "recover";
           fs.t = 0.45 + Math.random() * 0.5 + (1 - fs.st.skill) * 0.4;
           fs.atkCd = 0.2 + Math.random() * 0.6;
           break;
         }
+        // too far for the steps of the move itself: walk up to him first
+        const next = fs.combo[fs.idx];
+        if (!fs.st.sword && dist > h.anim.reachOf(next) && (fs.stepIn = (fs.stepIn || 0) + dt) < 0.9) {
+          if (!h.anim.isActionPlaying()) {
+            p.x += nx * 3.6 * dt;
+            p.z += nz * 3.6 * dt;
+            h.anim.setBase("run", 1);
+          }
+          break;
+        }
+        fs.stepIn = 0;
         const move = fs.combo[fs.idx++];
-        // step into the strike
-        if (dist > fs.st.reach - 0.5) {
+        if (fs.st.sword && dist > fs.st.reach - 0.5) {
           h.knockX = nx * 3.4;
           h.knockZ = nz * 3.4;
         }
         h.anim.foe = tgt.human ? tgt.human.rig : tgt.isPlayer ? mgr.playerRig || null : null;
         h.anim.playAction(move, {
+          mesh: h.mesh, foe: { x: tgt.x, z: tgt.z },
           onHit: (clip) => landStrike(mgr, h, tgt, move, chunkManager, (clip.hits?.length || 1) > 1 ? 0.6 : 1),
         });
       }
@@ -294,10 +308,12 @@ export function fightStep(mgr, h, tgt, dt, chunkManager) {
     }
     case "recover": {
       fs.t -= dt;
-      h.anim.setBase(idleOf(fs), 1);
-      // retreat a little / weave after the combo
-      p.x -= nx * 1.2 * dt;
-      p.z -= nz * 1.2 * dt;
+      if (h.anim.isActionPlaying()) h.anim.setBase(idleOf(fs), 1);
+      else { // a few steps back after the combo, guard up
+        p.x -= nx * 1.3 * dt;
+        p.z -= nz * 1.3 * dt;
+        h.anim.setBase("walk_back", 1);
+      }
       if (fs.t <= 0) fs.state = "guard";
       break;
     }
@@ -378,16 +394,19 @@ function landStrike(mgr, h, tgt, move, chunkManager, share = 1) {
 export function shadowStep(mgr, h, dt) {
   const fs = h.fs;
   fs.state = "shadow";
-  // boxers shadow-box (jab-jab-cross-hook + weaves) and karateka run a kata (authored full-body loops); kung fu, muay
-  // thai and the rest hold their own stance and throw their signature strikes, with now and then a ritual / form
+  // everybody holds the stance of his own style and throws its strings into the air, with now and then a ritual / form
   const ma = fs.st.ma && MA_STYLES[fs.st.ma];
-  const loopBase = !fs.st.sword && fs.style === "boxer" ? "shadow_box" : !fs.st.sword && fs.style === "karate" ? "kata_flow" : null;
-  h.anim.setBase(loopBase || idleOf(fs), 1);
+  h.anim.setBase(idleOf(fs), 1);
   fs.shadowT -= dt;
   if (fs.shadowT <= 0) {
     if (fs.st.sword) h.anim.playAction(SWORD_STYLES.katana.light[Math.floor(Math.random() * 7)][0]);
-    else if (!loopBase && ma && ma.npc && !h.anim.isActionPlaying()) { const x = ma.npc[Math.floor(Math.random() * ma.npc.length)]; h.anim.playAction(x[Math.floor(Math.random() * x.length)]); }
-    fs.shadowT = 2.5 + Math.random() * 2.5;
+    else if (ma && ma.npc && h.anim.isFree()) {
+      if (!fs.air || fs.airI >= fs.air.length) { fs.air = ma.npc[Math.floor(Math.random() * ma.npc.length)]; fs.airI = 0; }
+      h.anim.playAction(fs.air[fs.airI++]);
+      fs.shadowT = 0.05;
+      if (fs.airI < fs.air.length) return shadowTurn(h, dt);
+    } else { fs.shadowT = 0.05; return shadowTurn(h, dt); }
+    fs.shadowT = 2.2 + Math.random() * 2.5;
     fs.wander = h.heading + (Math.random() - 0.5) * 2.2;
   }
   fs.ritualT = (fs.ritualT ?? 5 + Math.random() * 6) - dt;
@@ -395,7 +414,11 @@ export function shadowStep(mgr, h, dt) {
     fs.ritualT = 11 + Math.random() * 10;
     startGesture(h, mgr, Math.random() < 0.6 ? "flourish" : "respect");
   }
-  const d = wrap((fs.wander ?? h.heading) - h.heading);
+  shadowTurn(h, dt);
+}
+
+function shadowTurn(h, dt) {
+  const fs = h.fs, d = wrap((fs.wander ?? h.heading) - h.heading);
   h.heading += d * Math.min(1, dt * 2.5);
   h.mesh.rotation.y = h.heading;
 }
@@ -427,7 +450,7 @@ function applyFightPoseCore(mgr, h) {
   };
 
   if (fs.state === "block" && !h.anim.isActionPlaying()) {
-    guardArms();
+    if (fs.st.sword) guardArms();
     r.spine.rotation.x += 0.18;
     r.head.rotation.x += 0.25;
   }
@@ -466,7 +489,7 @@ function applyFightPoseCore(mgr, h) {
     r.rightArm.rotation.x += 0.6 * k;
   }
 
-  if ((fs.state === "guard" || fs.state === "recover") && !(fs.gestureUntil > now)) {
+  if (fs.st.sword && (fs.state === "guard" || fs.state === "recover") && !(fs.gestureUntil > now)) {
     // fighter's bounce & sway (reads as real footwork)
     const t = now * 8 + h.phase;
     r.pelvis.position.y += Math.sin(t) * 0.025;

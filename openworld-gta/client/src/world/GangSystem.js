@@ -626,14 +626,15 @@ export class GangSystem {
   }
 
   // martial-arts strike: each member has a style and plays its strings through, then a finisher
-  martial(p, applyHit) {
-    if (p.anim.isActionPlaying() && p.anim.getActionProgress() < 0.72) return;
+  martial(p, applyHit, foe = null) {
+    if (!p.anim.isFree()) return;
     const st = STYLES[p.style] || STYLES.BOXING, any = (a) => a[Math.floor(Math.random() * a.length)];
     if (!p.str || p.strI >= p.str.length) { p.str = Math.random() < 0.3 ? [any(st.finishers)] : any(st.strings); p.strI = 0; }
     const id = p.str[p.strI++], fin = p.str.length === 1, clip = animLibrary.getClip(id), n = clip.hits?.length || 1;
     p.combo++;
-    p.cd = clip.duration * 0.74 + (p.strI >= p.str.length ? rr(0.3, 0.6) : 0.02);
+    p.cd = clip.duration * (clip.free || 0.74) + (p.strI >= p.str.length ? rr(0.3, 0.6) : 0.02);
     p.anim.playAction(id, {
+      mesh: p.group, foe,
       onHit: (_c, i = 0) => applyHit(st.dmg * (fin ? 1.7 : 1) * (n > 1 ? 0.6 : 1) * rr(0.85, 1.2), (clip.hits?.[i] || clip).hitZone || (Math.random() < 0.2 ? "head" : "torso"), true),
     });
   }
@@ -847,7 +848,7 @@ export class GangSystem {
           aiming = gunner && !melee && d < w.range;
           if (p.cd <= 0 && d <= (melee ? (gunner ? 2.4 : w.range) : w.range * 0.95)) {
             if (melee) p.anim.foe = t.ref?.rig || null;
-            if (melee) this.martial(p, (dmg, zone, m) => this.hitTarget(p, t, dmg, zone, m));
+            if (melee) this.martial(p, (dmg, zone, m) => this.hitTarget(p, t, dmg, zone, m), tp);
             else {
               this.fire(p, tp, (dmg, zone, m) => this.hitTarget(p, t, dmg, zone, m));
               p.burst++;

@@ -29,7 +29,7 @@ export const CHEAT_LIST = [
   { code: 'BOXING',     label: 'Style: Boxing',   desc: 'Jab, cross, hooks, uppercuts, Dempsey roll, bolo and gazelle punch', category: 'Fight Styles' },
   { code: 'KARATE',     label: 'Style: Karate',   desc: 'Reverse and triple punch, knife hands, side kick, double flying kick', category: 'Fight Styles' },
   { code: 'TAEKWONDO',  label: 'Style: Taekwondo', desc: 'Double and triple kicks, axe, spinning hook, 540 and flying side kick', category: 'Fight Styles' },
-  { code: 'CAPOEIRA',   label: 'Style: Capoeira',  desc: 'Ginga, armada, compasso, queixada, cartwheel kicks, aerial', category: 'Fight Styles' },
+  { code: 'CAPOEIRA',   label: 'Style: Capoeira',  desc: 'Armada, compasso, queixada, martelo, rasteira, cartwheel kick, aerial', category: 'Fight Styles' },
   { code: 'KRAVMAGA',   label: 'Style: Krav Maga', desc: 'Straight bursts, elbows, groin kick, headbutt, grab and knee', category: 'Fight Styles' },
   { code: 'FREESTYLE',  label: 'Style: Freestyle',desc: 'Street mix: jab, cross, uppercut, side kick, dropkick (default)', category: 'Fight Styles' },
   { code: 'STYLE',      label: 'Next Style',      desc: 'Cycle through the fighting styles (key Y)', category: 'Fight Styles' },

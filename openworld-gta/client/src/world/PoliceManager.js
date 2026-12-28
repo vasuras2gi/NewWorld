@@ -1648,13 +1648,14 @@ export class PoliceManager {
               u.tactic = 'flank';
               u.tacticTimer = 2.2 + Math.random() * 1.2;
             }
-          } else if (!chasingNpc && playerMode === 'foot' && oDist < 2.7 && u.meleeCooldown <= 0 && !u.anim.isActionPlaying()) {
+          } else if (!chasingNpc && playerMode === 'foot' && oDist < 2 && u.meleeCooldown <= 0 && !u.anim.isActionPlaying()) {
             u.officer.rotation.y = targetYaw;
             u.meleeCooldown = 1.1;
             const moveId = u.rArmDisabled
               ? 'kick_front'
               : COP_MELEE_MOVES[Math.floor(Math.random() * COP_MELEE_MOVES.length)];
             u.anim.playAction(moveId, {
+              mesh: u.officer, foe: playerPos,
               onHit: () => {
                 if (Math.hypot(playerPos.x - u.officer.position.x, playerPos.z - u.officer.position.z) < 2.8 && onPlayerHit) {
                   onPlayerHit(11);
@@ -1665,7 +1666,7 @@ export class PoliceManager {
           } else if (!canUseGun) {
             u.officer.rotation.y = targetYaw;
             const spd = u.legInjured ? 2.1 : 5.0;
-            if (oDist > 2.2 && !u.anim.isActionPlaying()) {
+            if (oDist > 1.75 && !u.anim.isActionPlaying()) {
               u.officer.position.x += (odx / oDist) * spd * delta;
               u.officer.position.z += (odz / oDist) * spd * delta;
               moveBaseClip = u.legInjured ? 'limp_walk' : 'run';

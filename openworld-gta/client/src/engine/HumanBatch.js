@@ -488,19 +488,37 @@ const LFORE = LARM.slice(2), RFORE = RARM.slice(2);
 const LLEG = [B.lLegH, B.lLeg, B.lKneeH, B.lKnee, B.lAnkle], RLEG = [B.rLegH, B.rLeg, B.rKneeH, B.rKnee, B.rAnkle];
 const LSHIN = LLEG.slice(2), RSHIN = RLEG.slice(2);
 
+// narrower along the axis (x,y,z) through the point O: the fingers of a fist lie side by side
+function squeeze(m, x, y, z, O, q) {
+  const c = O[0] * x + O[1] * y + O[2] * z;
+  for (let r = 0; r < 12; r += 4) { const e = (m[r] * x + m[r + 1] * y + m[r + 2] * z) * (q - 1); m[r] += e * x; m[r + 1] += e * y; m[r + 2] += e * z; m[r + 3] -= e * c; }
+}
+// a tight fist: bend of the two finger bones, how much narrower they get, axis and angle of the thumb (right hand frame)
+const FIT = { a: 1.5, b: 1.6, qa: 0.88, qb: 0.82, t: [-0.423, 0.899, 0.117, 1.486] };
 // closes the fingers of one hand: they are children of the hand bone
 function fingers(G, l, lod, g, gun) {
   const bH = l ? B.lHand : B.rHand, cA = l ? B.lCurlA : B.rCurlA, cB = l ? B.lCurlB : B.rCurlB, cT = l ? B.lThumb : B.rThumb;
   if (lod > 1) { copyBone(cA, bH); copyBone(cB, bH); copyBone(cT, bH); return; }
-  const fh = G.f[l ? "lHand" : "rHand"], o = G.o, w = l ? 1 : -1; // toward the palm
-  turn(_d, fh[2], fh[5], fh[8], w * (0.30 + g * 1.05), o[l ? "lCurlA" : "rCurlA"]);
+  const f = G.f[l ? "lHand" : "rHand"], o = G.o, w = l ? 1 : -1; // toward the palm
+  const k = gun ? 0 : Math.max(0, (g - 0.6) / 0.4), O = o[l ? "lCurlA" : "rCurlA"], P = o[l ? "lCurlB" : "rCurlB"], T = o[l ? "lThumb" : "rThumb"]; // k: a tight fist
+  turn(_d, f[2], f[5], f[8], w * (0.30 + g * 1.05 + k * (FIT.a - 1.35)), O);
+  if (k > 0) squeeze(_d, f[2], f[5], f[8], O, 1 - (1 - FIT.qa) * k);
   mul(cA, bH, _d);
-  turn(_d, fh[2], fh[5], fh[8], w * (0.42 + g * 1.15), o[l ? "lCurlB" : "rCurlB"]);
+  turn(_d, f[2], f[5], f[8], w * (0.42 + g * 1.15 + k * (FIT.b - 1.57)), P);
+  if (k > 0) squeeze(_d, f[2], f[5], f[8], O, 1 - (1 - FIT.qb) * k);
   mul(cB, cA, _d);
-  turn(_d, fh[1], fh[4], fh[7], w * (0.10 + g * (gun ? 0.3 : 0.55)), o[l ? "lThumb" : "rThumb"]);
+  if (k > 0) { // the thumb lies down across the fingers
+    const x = FIT.t[0], y = -w * FIT.t[1], z = -w * FIT.t[2], n = 1 / Math.sqrt(x * x + y * y + z * z);
+    turn(_d, (f[0] * x + f[1] * y + f[2] * z) * n, (f[3] * x + f[4] * y + f[5] * z) * n, (f[6] * x + f[7] * y + f[8] * z) * n, FIT.t[3] * k, T);
+    mul(cT, bH, _d);
+    turn(_d, f[1], f[4], f[7], w * (0.10 + g * 0.55) * (1 - k), T);
+    mul(cT, cT, _d);
+    return;
+  }
+  turn(_d, f[1], f[4], f[7], w * (0.10 + g * (gun ? 0.3 : 0.55)), T);
   mul(cT, bH, _d);
   if (!gun) return;
-  turn(_d, fh[0], fh[3], fh[6], -0.95 * g, o[l ? "lThumb" : "rThumb"]); // first person: the thumb lies down along the gun
+  turn(_d, f[0], f[3], f[6], -0.95 * g, T); // first person: the thumb lies down along the gun
   mul(cT, cT, _d);
 }
 
@@ -536,19 +554,31 @@ function arm(h, G, s, C, up, lo, side, all, fore) {
   const O = o[l ? "lElbow" : "rElbow"], k = 1 / s;
   quat(bA, k);
   half(l ? B.lArmH : B.rArmH, B.spine, bA, s, o[l ? "lArm" : "rArm"], sx, sy, sz);
-  segment(bE, jx, jy, jz, tx, ty, tz, e[8], e[9], e[10], s, f[l ? "lElbow" : "rElbow"], O);
+  // wrists of a recorded fight: the forearm turns with the hand, half of it by the elbow and all of it at the wrist
+  const X = !held && h.lod < 2 && h.rig.hands && h.rig.hands.on ? h.rig.hands.v : null, x0 = l ? 6 : 9;
+  if (X) {
+    const a = X[x0] * 0.55, c = Math.cos(a), n = Math.sin(a);
+    segment(bE, jx, jy, jz, tx, ty, tz, e[8] * c + e[0] * n, e[9] * c + e[1] * n, e[10] * c + e[2] * n, s, f[l ? "lElbow" : "rElbow"], O);
+  } else segment(bE, jx, jy, jz, tx, ty, tz, e[8], e[9], e[10], s, f[l ? "lElbow" : "rElbow"], O);
   quat(bE, k);
   half(l ? B.lElbowH : B.rElbowH, bA, bE, s, O, jx, jy, jz);
   if (held) {
     const m = K.m, w = _hold;
     for (let c = 0; c < 9; c += 3) for (let r = 0; r < 3; r++) w[c + r] = P[r] * m[i0 + c] + P[4 + r] * m[i0 + c + 1] + P[8 + r] * m[i0 + c + 2];
     put(bH, w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], f[l ? "lHand" : "rHand"], o[l ? "lHand" : "rHand"], tx, ty, tz);
+  } else if (X) {
+    // roll about the forearm, then the bend toward the palm, then sideways
+    const q = 1 - 0.7 * X[l ? 12 : 13], fl = X[x0 + 1] * q, sd = X[x0 + 2] * q; // a fist is held in line with the forearm
+    const cr = Math.cos(X[x0]), sr = Math.sin(X[x0]), cz = Math.cos(fl), sz_ = Math.sin(fl), cx = Math.cos(sd), sx_ = Math.sin(sd), w = _hold;
+    const a0 = cr * cz, a1 = sz_, a2 = -sr * cz, b0 = sr * sx_ - cr * sz_ * cx, b1 = cz * cx, b2 = sr * sz_ * cx + cr * sx_, c0 = cr * sz_ * sx_ + sr * cx, c1 = -cz * sx_, c2 = cr * cx - sr * sz_ * sx_;
+    for (let r = 0; r < 3; r++) { w[r] = e[r] * a0 + e[4 + r] * a1 + e[8 + r] * a2; w[3 + r] = e[r] * b0 + e[4 + r] * b1 + e[8 + r] * b2; w[6 + r] = e[r] * c0 + e[4 + r] * c1 + e[8 + r] * c2; }
+    put(bH, w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], f[l ? "lHand" : "rHand"], o[l ? "lHand" : "rHand"], tx + e[4] * 0.018, ty + e[5] * 0.018, tz + e[6] * 0.018); // a little into the cuff, so no gap opens under a bent wrist
   } else put(bH, e[0], e[1], e[2], e[4], e[5], e[6], e[8], e[9], e[10], f[l ? "lHand" : "rHand"], o[l ? "lHand" : "rHand"], tx, ty, tz);
   if (h.lod < 2) {
     // a bent arm holds something or guards the face: close the hand quickly, open it slowly (a punch keeps its fist)
     const bend = 1 - (u[4] * e[4] + u[5] * e[5] + u[6] * e[6]) * k * k, i = l ? 0 : 1;
-    const want = held ? K.grip : h.dead ? 0.15 : Math.max(h.grip[i], Math.min(0.92, Math.max(0, (bend - 0.35) * 1.5)));
-    h.g[i] += Math.max(-h.batch.dt * 1.5, Math.min(h.batch.dt * 9, want - h.g[i]));
+    const want = held ? K.grip : h.dead ? 0.15 : X ? X[l ? 12 : 13] : Math.max(h.grip[i], Math.min(0.92, Math.max(0, (bend - 0.35) * 1.5)));
+    h.g[i] += Math.max(-h.batch.dt * (X ? 9 : 1.5), Math.min(h.batch.dt * 9, want - h.g[i]));
   }
   fingers(G, l, h.lod, h.g[l ? 0 : 1]);
 }
