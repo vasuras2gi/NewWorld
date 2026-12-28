@@ -20,7 +20,8 @@ export default function LoadingScreen({ stage, progress }) {
         opacity: done ? 0 : 1, transition: 'opacity .6s ease', pointerEvents: done ? 'none' : 'auto',
       }}
     >
-      <div style={{ fontSize: 'clamp(40px, 9vw, 120px)', fontWeight: 800, letterSpacing: '-0.03em', lineHeight: 0.95 }}>Bayview</div>
+      <div style={{ fontSize: 'clamp(40px, 9vw, 120px)', fontWeight: 800, letterSpacing: '-0.03em', lineHeight: 0.95 }}>Gangster</div>
+      <div style={{ marginTop: 12, fontSize: 'clamp(13px, 2vw, 20px)', fontWeight: 700, letterSpacing: '0.32em', color: '#f2b84b' }}>BHASMA · RAAKH</div>
       <div style={{ margin: '22px 0 10px', fontSize: 15, color: '#a9b8ca', fontVariantNumeric: 'tabular-nums' }}>
         {s.text} {Math.round(k * 100)}%
         {stage === 'shaders' && <span style={{ color: '#7f90a5' }}> · the first start after an update takes longer</span>}

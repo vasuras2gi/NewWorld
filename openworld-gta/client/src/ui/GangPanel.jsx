@@ -45,7 +45,7 @@ export default function GangPanel() {
       )}
       {G.cmdHold && (
         <div style={{ position: "fixed", right: 24, top: "22%", zIndex: 40, background: "rgba(3,10,20,0.88)", border: "1px solid #22d3ee", borderRadius: 12, padding: "12px 16px", color: "#e2f8ff", fontFamily: "system-ui", fontSize: 14, lineHeight: 1.7 }}>
-          <div style={{ color: "#22d3ee", fontWeight: 800, marginBottom: 4 }}>CREW COMMANDS (hold U + number)</div>
+          <div style={{ color: "#22d3ee", fontWeight: 800, marginBottom: 4 }}>{G.name} COMMANDS (hold U + number)</div>
           {[["1", "Follow me"], ["2", "Hold here / wait"], ["3", "Guard this place"], ["4", "Get in my car"], ["5", "Convoy (own cars)"], ["6", "Attack nearby"], ["7", "Steal / mug"], ["8", "Raid rival turf"], ["9", G.passive ? "Weapons free" : "Ceasefire"], ["0", "Go to my waypoint"]].map(([k, t]) => (
             <div key={k}><b style={{ color: "#facc15", display: "inline-block", width: 22 }}>{k}</b>{t}</div>
           ))}
@@ -60,7 +60,7 @@ export default function GangPanel() {
               ) : (
                 <input autoFocus value={nameDraft} maxLength={18} onChange={(e) => setNameDraft(e.target.value)} onBlur={() => { if (nameDraft.trim()) G.setName(nameDraft.trim()); setNameDraft(null); }} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); e.stopPropagation(); }} style={{ fontSize: 20, background: "#111827", color: "#22d3ee", border: "1px solid #155e75", borderRadius: 6, padding: "2px 8px" }} />
               )}
-              <span style={{ color: "#94a3b8" }}>RESPECT {G.rep} · TURFS {G.turfs.filter((t) => t.owner === "player").length} · CASH {money(cash)}</span>
+              <span style={{ color: "#94a3b8" }}>BOSS BHASMA · RESPECT {G.rep} · TURFS {G.turfs.filter((t) => t.owner === "player").length} · CASH {money(cash)}</span>
               <button style={{ ...btn(false), marginLeft: "auto" }} onClick={close}>CLOSE [U]</button>
             </div>
             <div style={{ marginBottom: 8 }}>

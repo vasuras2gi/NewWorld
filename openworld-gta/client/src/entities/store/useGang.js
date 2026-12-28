@@ -13,7 +13,7 @@ const saved = load();
 
 // UI mirror of the GangSystem state (the system pushes snapshots ~2x/second)
 export const useGang = create((set, get) => ({
-  name: saved?.name ?? 'STREET KINGS',
+  name: !saved?.name || saved.name === 'STREET KINGS' ? 'RAAKH' : saved.name, // Bhasma's gang (old saves carry the old default)
   rep: saved?.rep ?? 0,
   captured: saved?.captured ?? [], // rival turf ids that now belong to the player
   ownTurfs: saved?.ownTurfs ?? [], // [{ id, x, z, name }]

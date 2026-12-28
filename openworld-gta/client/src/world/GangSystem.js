@@ -317,7 +317,7 @@ export class GangSystem {
     }
     if (!member) { this.order = o; this.guardPoint = o === "HOLD" || o === "GUARD" ? { x: pp.x, z: pp.z } : null; }
     const msg = { FOLLOW: "COME WITH ME", HOLD: "HOLD HERE - WAIT FOR MY ORDER", GUARD: "STAND GUARD - WATCH THIS PLACE", STEAL: "GO STEAL - BRING THE CASH", KILL: "ATTACK - HUNT THEM DOWN", RAID: "RAID THE NEAREST RIVAL TURF" }[o];
-    if (!silent) this.hooks.toast?.(`${member ? member.name + ": " : "CREW: "}${msg}`);
+    if (!silent) this.hooks.toast?.(`${member ? member.name + ": " : useGang.getState().name + ": "}${msg}`);
     this.pushSnapshot();
   }
 
