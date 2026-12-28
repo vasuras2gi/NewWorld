@@ -8,149 +8,32 @@
 // =====================================================================================
 import * as THREE from "three";
 import { buildWeaponMesh } from "../entities/WeaponDefs";
-import { twoHandIK } from "../entities/TwoHandIK";
+import { twoHandIK, bladeOffGround } from "../entities/TwoHandIK";
 import { animLibrary } from "../animation/AnimationClips";
-import { FIGHT_STYLES as MA_STYLES } from "../animation/FightStyles";
+import { FIGHT_STYLES as MA_STYLES, SWORD_STYLES } from "../animation/FightStyles";
 
 export const FIGHT_STYLES = {
-  kungfu: {
-    label: "KUNG FU MASTER",
-    ma: "kungfu",
-    skill: 0.93,
-    dodge: 0.55,
-    block: 0.34,
-    reach: 2.5,
-    speed: 5.7,
-    dmg: 10,
-    combos: [
-      ["kf_chain_punch", "kf_tiger_claw"],
-      ["kf_tiger_claw", "palm_strike", "kf_crane_kick"],
-      ["kf_chain_punch", "kf_dragon_palm"],
-      ["kick_sweep", "kf_tiger_claw", "kf_tornado"],
-      ["kf_crane_kick", "kf_chain_punch"],
-    ],
-  },
-  muaythai: {
-    label: "MUAY THAI FIGHTER",
-    ma: "muaythai",
-    skill: 0.9,
-    dodge: 0.46,
-    block: 0.38,
-    reach: 2.4,
-    speed: 5.6,
-    dmg: 10,
-    combos: [
-      ["punch_jab", "punch_cross", "mt_round_kick"],
-      ["mt_teep", "mt_elbow", "mt_clinch_knee"],
-      ["mt_elbow", "punch_cross", "mt_round_kick"],
-      ["punch_jab", "mt_clinch_knee", "mt_spin_elbow"],
-      ["mt_round_kick", "mt_round_kick"],
-    ],
-  },
-  brawler: {
-    label: "BRAWLER",
-    ma: "freestyle",
-    skill: 0.42,
-    dodge: 0.22,
-    block: 0.30,
-    reach: 2.15,
-    speed: 5.6,
-    dmg: 8,
-    combos: [
-      ["punch_jab", "punch_cross"],
-      ["punch_hook", "punch_cross", "kick_front"],
-      ["kick_front", "punch_overhand"],
-      ["punch_jab", "kick_axe"],
-    ],
-  },
-  boxer: {
-    label: "BOXER",
-    ma: "boxing",
-    skill: 0.8,
-    dodge: 0.5,
-    block: 0.3,
-    reach: 2.1,
-    speed: 5.2,
-    dmg: 8,
-    combos: [
-      ["punch_jab", "punch_jab", "punch_cross"],
-      ["punch_jab", "punch_cross", "punch_hook"],
-      ["punch_cross", "punch_hook", "punch_uppercut"],
-      ["punch_jab", "punch_cross", "punch_hook", "punch_cross"],
-      ["punch_jab", "punch_jab", "punch_overhand"],
-      ["bx_one_two", "punch_hook", "bx_body_hook"],
-      ["punch_jab", "bx_one_two", "punch_uppercut"],
-    ],
-  },
-  karate: {
-    label: "MARTIAL ARTIST",
-    ma: "karate",
-    skill: 0.92,
-    dodge: 0.52,
-    block: 0.34,
-    reach: 2.5,
-    speed: 5.8,
-    dmg: 10,
-    combos: [
-      ["kick_front", "punch_cross", "kick_roundhouse"],
-      ["punch_jab", "palm_strike", "kick_spin"],
-      ["kick_roundhouse", "punch_cross", "punch_uppercut"],
-      ["knee_strike", "elbow_smash", "kick_axe"],
-      ["palm_strike", "knee_flying"],
-      ["kr_gyaku", "kr_shuto", "kr_mawashi"],
-      ["punch_jab", "kr_gyaku", "kr_ushiro"],
-    ],
-  },
-  taekwondo: { label: "TAEKWONDO FIGHTER", ma: "taekwondo", skill: 0.9, dodge: 0.55, block: 0.26, reach: 2.55, speed: 6.0, dmg: 10, combos: [] },
-  capoeira: { label: "CAPOEIRISTA", ma: "capoeira", skill: 0.88, dodge: 0.66, block: 0.12, reach: 2.55, speed: 6.0, dmg: 10, combos: [] },
-  kravmaga: { label: "KRAV MAGA FIGHTER", ma: "kravmaga", skill: 0.86, dodge: 0.36, block: 0.46, reach: 2.2, speed: 5.6, dmg: 11, combos: [] },
-  ronin: {
-    label: "RONIN",
-    skill: 0.9,
-    dodge: 0.38,
-    block: 0.45,
-    reach: 3.3,
-    speed: 5.9,
-    dmg: 13,
-    sword: true,
-    combos: [
-      ["sword_slash_r", "sword_slash_l", "sword_thrust"],
-      ["sword_slash_r", "sword_rising"],
-      ["sword_thrust", "sword_slash_l", "sword_spin"],
-      ["sword_slash_l", "sword_slash_r", "sword_overhead"],
-      ["sword_overhead"],
-    ],
-  },
+  kungfu: { label: "KUNG FU MASTER", ma: "kungfu", skill: 0.93, dodge: 0.55, block: 0.34, reach: 2.5, speed: 5.7, dmg: 10 },
+  muaythai: { label: "MUAY THAI FIGHTER", ma: "muaythai", skill: 0.9, dodge: 0.46, block: 0.38, reach: 2.4, speed: 5.6, dmg: 10 },
+  brawler: { label: "BRAWLER", ma: "freestyle", skill: 0.42, dodge: 0.22, block: 0.30, reach: 2.15, speed: 5.6, dmg: 8 },
+  boxer: { label: "BOXER", ma: "boxing", skill: 0.8, dodge: 0.5, block: 0.3, reach: 2.1, speed: 5.2, dmg: 8 },
+  karate: { label: "MARTIAL ARTIST", ma: "karate", skill: 0.92, dodge: 0.52, block: 0.34, reach: 2.5, speed: 5.8, dmg: 10 },
+  taekwondo: { label: "TAEKWONDO FIGHTER", ma: "taekwondo", skill: 0.9, dodge: 0.55, block: 0.26, reach: 2.55, speed: 6.0, dmg: 10 },
+  capoeira: { label: "CAPOEIRISTA", ma: "capoeira", skill: 0.88, dodge: 0.66, block: 0.12, reach: 2.55, speed: 6.0, dmg: 10 },
+  kravmaga: { label: "KRAV MAGA FIGHTER", ma: "kravmaga", skill: 0.86, dodge: 0.36, block: 0.46, reach: 2.2, speed: 5.6, dmg: 11 },
+  ronin: { label: "RONIN", skill: 0.9, dodge: 0.38, block: 0.45, reach: 3.3, speed: 5.9, dmg: 13, sword: true },
 };
 
-// every string the style knows, on top of the ones written above
-for (const st of Object.values(FIGHT_STYLES)) if (st.ma) st.combos = [...st.combos, ...MA_STYLES[st.ma].npc, ...MA_STYLES[st.ma].light.map((x) => x.slice(0, 3))];
+// every string the style knows (the long ones cut short: an opponent leaves openings)
+for (const st of Object.values(FIGHT_STYLES)) {
+  const set = st.ma ? MA_STYLES[st.ma] : SWORD_STYLES.katana, short = (x) => x.slice(0, 3);
+  st.combos = [...(set.npc || []), ...set.light.map(short), ...set.heavy.map(short)];
+}
 
-const MOVE_DMG = {
-  sword_slash_r: 1.0,
-  sword_slash_l: 1.0,
-  sword_thrust: 1.25,
-  sword_rising: 1.3,
-  sword_overhead: 1.8,
-  sword_spin: 1.5,
-  punch_jab: 0.8,
-  punch_cross: 1.0,
-  punch_hook: 1.15,
-  punch_uppercut: 1.3,
-  kick_front: 1.25,
-  kick_roundhouse: 1.45,
-  knee_strike: 1.2,
-  elbow_smash: 1.1,
-  punch_overhand: 1.4,
-  palm_strike: 1.15,
-  kick_axe: 1.5,
-  kick_spin: 1.7,
-  knee_flying: 1.4,
-  kick_sweep: 1.0,
-  kf_chain_punch: 1.0, kf_tiger_claw: 1.1, kf_crane_kick: 1.35, kf_dragon_palm: 1.5, kf_tornado: 1.7,
-  mt_elbow: 1.2, mt_teep: 0.9, mt_round_kick: 1.5, mt_clinch_knee: 1.3, mt_spin_elbow: 1.6,
-  bx_one_two: 1.1, bx_body_hook: 1.2,
-  kr_gyaku: 1.1, kr_shuto: 1.0, kr_mawashi: 1.45, kr_ushiro: 1.7,
+/** how hard a move hits, next to a plain cross */
+const weightOf = (id) => {
+  const d = animLibrary.getClip(id)?.damage || 34;
+  return id.startsWith("sword") ? Math.min(1.9, Math.max(0.9, d / 52)) : Math.min(1.7, Math.max(0.8, d / 34));
 };
 
 const idleOf = (fs) => (fs.st.ma && MA_STYLES[fs.st.ma] ? MA_STYLES[fs.st.ma].idle : "idle_fight");
@@ -189,6 +72,7 @@ export function initFighter(h, styleKey = "brawler") {
     h.rig.rHandSocket.add(h.sword);
   }
   if (h.sword) h.sword.visible = !!st.sword;
+  h.anim.hold(st.sword ? "idle_sword" : null, "upper", 0.88); // the blade stays up while he circles
   h.fs = {
     style: styleKey,
     st,
@@ -479,7 +363,7 @@ function landStrike(mgr, h, tgt, move, chunkManager, share = 1) {
   if (Math.abs(wrap(want - h.heading)) > 1.0) return;
   // fighters trade lighter blows with each other so a brawl lasts long enough to watch
   const scale = tgt.isPlayer ? 1 : 0.4;
-  const dmg = Math.round(fs.st.dmg * (MOVE_DMG[move] || 1.15) * share * scale * (fs.spar ? 0 : 1));
+  const dmg = Math.round(fs.st.dmg * weightOf(move) * share * scale * (fs.spar ? 0 : 1));
   const dir = { x: (tgt.x - p.x) / (dist || 1), z: (tgt.z - p.z) / (dist || 1) };
   if (fs.st.sword) mgr.hooks.burst?.(tgt.x, p.y + 1.2, tgt.z, 7);
   if (tgt.isPlayer) {
@@ -501,8 +385,8 @@ export function shadowStep(mgr, h, dt) {
   h.anim.setBase(loopBase || idleOf(fs), 1);
   fs.shadowT -= dt;
   if (fs.shadowT <= 0) {
-    if (fs.st.sword) h.anim.playAction(["sword_slash_r", "sword_slash_l", "sword_spin", "sword_thrust"][Math.floor(Math.random() * 4)]);
-    else if (!loopBase && ma && ma.npc && !h.anim.isActionPlaying()) h.anim.playAction(ma.npc[Math.floor(Math.random() * ma.npc.length)]);
+    if (fs.st.sword) h.anim.playAction(SWORD_STYLES.katana.light[Math.floor(Math.random() * 7)][0]);
+    else if (!loopBase && ma && ma.npc && !h.anim.isActionPlaying()) { const x = ma.npc[Math.floor(Math.random() * ma.npc.length)]; h.anim.playAction(x[Math.floor(Math.random() * x.length)]); }
     fs.shadowT = 2.5 + Math.random() * 2.5;
     fs.wander = h.heading + (Math.random() - 0.5) * 2.2;
   }
@@ -520,7 +404,13 @@ export function shadowStep(mgr, h, dt) {
 // Applied AFTER anim.update so it layers on top of the clip pose.
 export function applyFightPose(mgr, h) {
   applyFightPoseCore(mgr, h);
-  if (h.sword && h.sword.visible && h.fs && !h.dead && !h.ragdoll) twoHandIK(h.rig, h.sword, 1);
+  if (h.sword && h.sword.visible && h.fs && !h.dead && !h.ragdoll) {
+    const grip = h.anim.applyBlade(h.sword, Math.min(0.05, Math.max(0, mgr.time - (h.fs.bladeAt || 0))));
+    h.fs.bladeAt = mgr.time;
+    if (grip < 0) h.sword.rotation.set(-Math.PI / 2 + 0.38, 0, 0);
+    bladeOffGround(h.sword, 1.07, h.mesh.position.y, h.heading);
+    twoHandIK(h.rig, h.sword, grip < 0 ? 1 : grip);
+  }
 }
 
 function applyFightPoseCore(mgr, h) {

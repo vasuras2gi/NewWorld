@@ -20,7 +20,7 @@ const AnimationStudio = IS_TOUCH ? null : lazy(() => import("./AnimationStudio.j
 const BTN = { padding: "3px 9px", background: "rgba(15,23,42,0.72)", color: "#e2e8f0", border: "1px solid rgba(148,163,184,0.35)", borderRadius: 999, cursor: "pointer", fontSize: 11, fontFamily: "system-ui, sans-serif", backdropFilter: "blur(4px)" };
 const HELP = [
   ["ON FOOT", [["W A S D", "Move"], ["Shift", "Sprint"], ["Space", "Jump"], ["C", "Crouch / slide"], ["X", "Roll"], ["Q / E", "Peek left / right (Q next to cover = take cover)"], ["E", "Pick up (near item)"], ["F", "Enter / steal car"]]],
-  ["COMBAT", [["LMB", "Shoot / punch"], ["RMB", "Aim / kick"], ["V", "Melee"], ["Z", "Guard"], ["1 - 0", "Weapons (press again for more)"], ["H", "Sword"], ["I", "Scope on / off"], ["L", "Red dot on / off"], [";", "Silencer on / off"], ["R", "Reload"]]],
+  ["COMBAT", [["LMB", "Shoot / punch"], ["RMB", "Aim / kick"], ["Y", "Next fighting style"], ["W/S/A D + click", "Cross, uppercut, hook / straight, spinning, side kick"], ["Shift or Jump + RMB", "Flying kick"], ["V", "Melee"], ["Z", "Guard"], ["1 - 0", "Weapons (press again for more)"], ["H", "Sword"], ["I", "Scope on / off"], ["L", "Red dot on / off"], [";", "Silencer on / off"], ["R", "Reload"]]],
   ["PARKOUR", [["Run at wall", "Vault / climb"], ["Jump at ledge", "Grab"], ["Jump x2", "Flip"], ["Sprint + C", "Slide"], ["Sprint-jump by wall", "Wall-run"], ["Jump + Back", "Wall kick"]]],
   ["WORLD", [["M", "Map"], ["J", "Business"], ["P", "Empire"], ["Y", "Rob"], ["U", "Crew"], ["Tab", "1st / 3rd person"], ["`", "Online (gang world)"], ["/", "Cheats"], ["F9", "Mute / unmute ALL sound"], ["F10", "Hindi dialogues on / off (other sounds stay)"]]],
 ];
@@ -38,6 +38,8 @@ export default function HUD() {
   const weaponName = useGameStore((s) => s.weaponName);
   const ammo = useGameStore((s) => s.ammo);
   const combo = useGameStore((s) => s.combo);
+  const styleName = useGameStore((s) => s.styleName);
+  const moveName = useGameStore((s) => s.moveName);
   const promptText = useGameStore((s) => s.promptText);
   const weatherLabel = useGameStore((s) => s.weatherLabel);
   const clockText = useGameStore((s) => s.clockText);
@@ -126,6 +128,7 @@ export default function HUD() {
     e.preventDefault();
     if (cheatInput.trim()) {
       window.__CHEATS__?.execute(cheatInput);
+      window.__CHEATS__?.relock();
     }
     setCheatInput("");
     setCheatOpen(false);
@@ -204,7 +207,7 @@ export default function HUD() {
               ref={cheatInputRef}
               value={cheatInput}
               onChange={(e) => setCheatInput(e.target.value)}
-              placeholder="Type cheat (e.g. TOOFAN, BARISH, HESOYAM, GUNS, NOCOPS)..."
+              placeholder="Type cheat (e.g. KUNGFU, BOXING, KARATE, GUNS, NOCOPS)..."
               style={{
                 flex: 1, padding: "7px 10px", background: "#020617", color: "#facc15",
                 border: "1px solid #475569", borderRadius: 5, fontFamily: "monospace",
@@ -228,7 +231,7 @@ export default function HUD() {
                 key={c.code}
                 type="button"
                 title={c.desc}
-                onClick={() => { window.__CHEATS__?.execute(c.code); setCheatOpen(false); }}
+                onClick={() => { window.__CHEATS__?.execute(c.code); window.__CHEATS__?.relock(); setCheatOpen(false); }}
                 style={{
                   padding: "6px 9px", fontSize: 11, background: "#1e293b", color: "#cbd5e1",
                   border: "1px solid #334155", borderRadius: 4, cursor: "pointer",
@@ -277,6 +280,16 @@ export default function HUD() {
         </div>
       )}
 
+      {moveName && mode === "foot" && !studioOpen && (
+        <div className="hud-move" style={{
+          position: "fixed", top: "calc(24% + 66px)", right: 32, pointerEvents: "none", textAlign: "right",
+          fontFamily: "system-ui, sans-serif", textShadow: "0 2px 8px rgba(0,0,0,0.95)",
+        }}>
+          <div style={{ fontSize: 17, fontWeight: 700, color: "#f8fafc" }}>{moveName}</div>
+          <div style={{ fontSize: 11, letterSpacing: 2, textTransform: "uppercase", color: "#7dd3fc" }}>{styleName}</div>
+        </div>
+      )}
+
       {promptText && mode === "foot" && !studioOpen && !cheatOpen && (
         <div className="hud-prompt" style={{
           position: "fixed", bottom: 90, left: "50%", transform: "translateX(-50%)",
@@ -303,9 +316,9 @@ export default function HUD() {
             </>
           ) : (
             <>
-              <div style={{ fontSize: "14px", fontWeight: "bold", color: "#38bdf8" }}>{weaponName}</div>
+              <div style={{ fontSize: "14px", fontWeight: "bold", color: "#38bdf8" }}>{weaponName === "FREE HANDS" && styleName ? `FREE HANDS · ${styleName.toUpperCase()}` : weaponName}</div>
               <div style={{ fontSize: "12px", color: "#ddd", marginTop: 2 }}>
-                {weaponName === "FREE HANDS" ? "LMB: Punch | RMB: Kick | In air: RMB Flying Kick · Shift Dash · C Slam | , . ' : style gestures" : (weaponName === "KATANA" || weaponName === "BLADE OF THE GODS") ? "LMB: Slash combo | RMB: Heavy | Hold RMB: Slam | Z: Parry | H: Swap" : `AMMO: ${ammo} | R: Reload | I: Scope | L: Red dot | ; Silencer | V: Melee`}
+                {weaponName === "FREE HANDS" ? "LMB: Hands | RMB: Kicks | W / A D / S + click: straight / side / uppercut, spin | Shift or Jump + RMB: Flying kick | Y: Next style" : (weaponName === "KATANA" || weaponName === "BLADE OF THE GODS") ? "LMB: Cuts | RMB: Heavy | W / A D / S + click: thrust / side / low, rising | Shift + click: Dash cut | Z: Parry | H: Swap" : `AMMO: ${ammo} | R: Reload | I: Scope | L: Red dot | ; Silencer | V: Melee`}
               </div>
             </>
           )}

@@ -45,3 +45,22 @@ export function twoHandIK(rig, weaponObj, weight = 1, gripZ = 0.14) {
     elbow.rotation.x += (ex - elbow.rotation.x) * weight;
   }
 }
+
+const _h = new THREE.Vector3(), _b = new THREE.Vector3(), _n = new THREE.Vector3(), _pq = new THREE.Quaternion();
+
+/** The point of a blade `len` long never goes into the ground: it is turned up, and out to the side (right) when it hangs straight down. */
+export function bladeOffGround(socket, len, groundY, heading) {
+  socket.updateWorldMatrix(true, false);
+  const m = socket.matrixWorld.elements;
+  _h.set(m[12], m[13], m[14]);
+  _b.set(-m[8], -m[9], -m[10]).normalize();
+  const low = Math.max(-0.98, -(_h.y - groundY - 0.05) / len);
+  if (_b.y >= low || low > 0.6) return;
+  const out = Math.min(1, (low - _b.y) * 2.5);
+  _n.set(_b.x + Math.cos(heading) * out, 0, _b.z - Math.sin(heading) * out).normalize().multiplyScalar(Math.sqrt(1 - low * low));
+  _n.y = low;
+  _q1.setFromUnitVectors(_b, _n);
+  socket.parent.getWorldQuaternion(_pq);
+  _q2.copy(_pq).multiply(socket.quaternion).premultiply(_q1);
+  socket.quaternion.copy(_pq.invert()).multiply(_q2);
+}

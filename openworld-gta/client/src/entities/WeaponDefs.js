@@ -15,16 +15,12 @@ export const WEAPON_DEFS = {
   katana: {
     id: 'katana', name: 'KATANA', isGun: false, isSword: true, projectileType: 'melee',
     fireRate: 300, damage: 48, pellets: 1, spread: 0, range: 4.2, recoil: 0, camKick: 0, knockback: 14, zoomFov: 60,
-    ammoPerPickup: Infinity, trail: 0x9be7ff,
-    combo: ['sword_slash_r', 'sword_slash_l', 'sword_thrust', 'sword_rising', 'sword_slash_l', 'sword_spin'],
-    heavy: ['sword_overhead', 'sword_spin'],
+    ammoPerPickup: Infinity, trail: 0x9be7ff, // moves: SWORD_STYLES in animation/FightStyles.js
   },
   broadsword: {
     id: 'broadsword', name: 'BLADE OF THE GODS', isGun: false, isSword: true, projectileType: 'melee',
     fireRate: 300, damage: 80, pellets: 1, spread: 0, range: 4.6, recoil: 0, camKick: 0, knockback: 22, zoomFov: 60,
     ammoPerPickup: Infinity, trail: 0xff9a3c,
-    combo: ['sword_slash_r', 'sword_slash_l', 'sword_overhead', 'sword_rising', 'sword_slash_r', 'sword_spin'],
-    heavy: ['sword_overhead', 'sword_spin', 'heavy_slam'],
   },
   pistol: {
     id: 'pistol', silencer: true, name: '9MM PISTOL', isGun: true, projectileType: 'hitscan', goreSource: 'pistol', pose: 'pistol',

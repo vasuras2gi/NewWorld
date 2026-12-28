@@ -13,12 +13,14 @@ export const useGameStore = create((set) => ({
   weaponName: 'FREE HANDS',
   ammo: 0,
   combo: 0,
+  styleName: '',
+  moveName: '',
   promptText: '',
   weatherLabel: 'SUNNY',
   clockText: '10:05',
   cheatToast: '',
-  setDebugStats: (fps, drawCalls, speed, wantedLevel, crimeHeat, mode, weaponName, ammo, combo, promptText, weatherLabel, clockText) =>
-    set({ fps, drawCalls, speed, wantedLevel, crimeHeat, mode, weaponName, ammo, combo, promptText, weatherLabel, clockText }),
+  setDebugStats: (fps, drawCalls, speed, wantedLevel, crimeHeat, mode, weaponName, ammo, combo, promptText, weatherLabel, clockText, styleName = '', moveName = '') =>
+    set({ fps, drawCalls, speed, wantedLevel, crimeHeat, mode, weaponName, ammo, combo, promptText, weatherLabel, clockText, styleName, moveName }),
   setCombatState: (health, isWasted, damageFlash) =>
     set({ health, isWasted, damageFlash }),
   setCheatToast: (cheatToast) => set({ cheatToast }),

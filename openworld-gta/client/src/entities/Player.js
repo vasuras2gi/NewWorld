@@ -11,10 +11,10 @@ const _flyPivot = new THREE.Vector3();
 const _flyPivotRot = new THREE.Vector3();
 const WEAPON_KEYS = ["Digit1","Digit2","Digit3","Digit4","Digit5","Digit6","Digit7","Digit8","Digit9","Digit0","Minus","Equal"];
 import { SwordTrail } from "./SwordTrail";
-import { twoHandIK } from "./TwoHandIK";
+import { twoHandIK, bladeOffGround } from "./TwoHandIK";
 import { CoverSystem } from "../physics/CoverSystem";
 import { AnimationController } from "../animation/AnimationController";
-import { FIGHT_STYLES } from "../animation/FightStyles";
+import { FIGHT_STYLES, SWORD_STYLES } from "../animation/FightStyles";
 import { animLibrary } from "../animation/AnimationClips";
 import { getTerrainHeight } from "../world/Terrain";
 import { Parkour } from "./Parkour";
@@ -138,6 +138,9 @@ export class Player {
     this.lastOf = {};
     this.blowInfo = { hold: false, launch: false };
     this.sprintingNow = false;
+    this.guardT = 0; // blade up: a fight is on, or was a moment ago
+    this.demo = null; // the new style shows itself: { list, i, t }
+    this.moveName = "";
     this.lungeGap = 1.08;
     this.activeStrike = null;
     this.queuedAttack = null;
@@ -275,6 +278,47 @@ export class Player {
     if (walk || input.isPressed("Space") || !this.isGrounded || this.activeStrike || this.rollTimer > 0 || this.inCover || this.flyBlend > 0.1) this.cancelGesture(false);
   }
 
+  /** fists: the martial art; sword in hand: the blade's own set of moves */
+  moveSet() {
+    const wd = this.getActiveWeaponDef();
+    if (wd.isSword) return SWORD_STYLES[this.activeWeapon] || SWORD_STYLES.katana;
+    return FIGHT_STYLES[this.fightStyle] || FIGHT_STYLES.freestyle;
+  }
+
+  /** a new martial art: bare hands, its stance, and its signature moves thrown into the air (any key or click cuts them short) */
+  setFightStyle(id, show = true) {
+    const st = FIGHT_STYLES[id];
+    if (!st) return false;
+    this.fightStyle = id;
+    try { localStorage.setItem("ow_fight_style", id); } catch { /* ignore */ }
+    this.chainStep = 0;
+    this.lastMove = "";
+    this.combo = null;
+    this.queuedAttack = null;
+    this.lastStr = { L: -1, H: -1 };
+    this.cancelGesture(true);
+    if (this.activeWeapon !== "fists") this.equipWeapon("fists");
+    this.demo = show ? { list: st.demo, i: 0, t: 0.12 } : null;
+    return true;
+  }
+
+  updateDemo(delta, input) {
+    const d = this.demo;
+    if (!d) return;
+    const busy = input.isPressed("KeyW") || input.isPressed("KeyA") || input.isPressed("KeyS") || input.isPressed("KeyD") || input.isPressed("Space") ||
+      input.isMouseDown(0) || input.isMouseDown(2);
+    if (busy || !this.isGrounded || this.rollTimer > 0 || this.inCover || this.isCrouching || this.flyBlend > 0.1 || this.activeWeapon !== "fists" || this.anim.isImpactPlaying()) { this.demo = null; return; }
+    if ((d.t -= delta) > 0) return;
+    const clip = d.i < d.list.length && animLibrary.getClip(d.list[d.i++]);
+    if (!clip) { this.demo = null; return; }
+    this.anim.foe = null;
+    this.anim.playAction(clip.id);
+    this.moveName = clip.name;
+    this.chainTimer = 1.9;
+    const h = clip.hits;
+    d.t = d.i < d.list.length ? Math.max(clip.duration * 0.62, h ? clip.duration * h[h.length - 1].t + 0.2 : 0) : clip.duration;
+  }
+
   // ---------------------------------------------------------------- AIR MOVES
   // flying kick: pick the enemy ahead (can be well below you), then home in on his chest
   startFlyingKick(camYaw, targetsOrFn, onMeleeImpact) {
@@ -300,14 +344,22 @@ export class Player {
     }
     if (!best) return false;
     const d3 = Math.hypot(best.pos.x - p.x, best.pos.y - p.y, best.pos.z - p.z);
-    const T = THREE.MathUtils.clamp(d3 / 15, 0.22, 0.75);
+    const T = THREE.MathUtils.clamp(d3 / 14, 0.26, 0.75);
+    const id = this.moveSet().fly || "kick_flying", clip = animLibrary.getClip(id);
     // target slots come from a reused pool: keep our own copy (pos is the live position vector)
     const tgt = { ...best };
-    this.airMove = { type: "kick", t: 0, T, target: tgt, cb: onMeleeImpact || this.fallbackOnMeleeImpact };
+    const hitT = clip.hits ? clip.hits[clip.hits.length - 1].t : 0.6;
+    if (clip.dense) this.anim.sampleClip(clip, hitT, this.anim.layerPose);
+    this.airMove = { type: "kick", t: 0, T, hip: clip.dense ? this.anim.layerPose.pelvisY : 0.85, gap: clip.hits?.[clip.hits.length - 1].gap || 0.95, target: tgt, cb: onMeleeImpact || this.fallbackOnMeleeImpact };
     this.activeStrike = null;
     this.queuedAttack = null;
     this.lockedTarget = tgt;
-    this.anim.playAction("kick_flying", { speed: 0.62 / (T + 0.25) });
+    // the foot (or knee) is out when he gets there
+    const reachT = clip.duration * hitT;
+    this.anim.foe = clip.dense ? best.ref?.rig || null : null;
+    this.anim.playAction(clip.id, { speed: THREE.MathUtils.clamp(reachT / T, 0.5, 2) });
+    this.lastMove = clip.id;
+    this.moveName = clip.name;
     return true;
   }
 
@@ -362,16 +414,17 @@ export class Player {
       this.airMove = null;
       return;
     }
-    // foot (about hip height) toward his chest
-    const dx = t.pos.x - p.x, dz = t.pos.z - p.z, dy = t.pos.y + 1.05 - (p.y + 0.85);
-    const d3 = Math.hypot(dx, dy, dz) || 0.01;
-    const sp = THREE.MathUtils.clamp(d3 / Math.max(0.06, m.T - m.t), 9, 22);
-    this.vx = (dx / d3) * sp;
-    this.vz = (dz / d3) * sp;
-    this.vy = (dy / d3) * sp;
+    // the foot (as high as his own hips at that moment) meets the chest exactly when the leg is out
+    const dx = t.pos.x - p.x, dz = t.pos.z - p.z, h = Math.hypot(dx, dz) || 0.01;
+    const left = Math.max(0, h - m.gap), dy = t.pos.y + Math.max(0.08, 1.1 - m.hip) - p.y, tl = Math.max(0.03, m.T - m.t);
+    const k = Math.min(1, 22 / Math.max(0.01, Math.hypot(left, dy) / tl)) / tl;
+    this.vx = (dx / h) * left * k;
+    this.vz = (dz / h) * left * k;
+    this.vy = dy * k;
     this.heading = Math.atan2(-dx, -dz);
-    if (d3 < 1.35) {
-      const h = Math.hypot(dx, dz) || 1;
+    if ((m.t > m.T - 0.03 && left < 0.3) || (m.t >= m.T && left < 0.8)) {
+      this.blowInfo.hold = false;
+      this.blowInfo.launch = true;
       const dir = new THREE.Vector3(dx / h, 0.28, dz / h).normalize();
       this.comboCount++;
       this.comboResetTimer = 3.2;
@@ -380,7 +433,7 @@ export class Player {
       // bounce off him
       this.vx = (-dx / h) * 3;
       this.vz = (-dz / h) * 3;
-      this.vy = 5.5;
+      this.vy = 3.4;
       this.airMove = null;
     }
   }
@@ -463,9 +516,10 @@ export class Player {
     const wd = WEAPON_DEFS[weaponId];
     if (wd.isSword) {
       this.trail.setColor(wd.trail);
-      this.gunSocket.rotation.x = -Math.PI / 2 + 0.38;
+      this.gunSocket.rotation.set(-Math.PI / 2 + 0.38, 0, 0);
+      if (this.anim) this.anim.blade.on = false; // a new blade starts in its own grip
     } else {
-      this.gunSocket.rotation.x = -Math.PI / 2;
+      this.gunSocket.rotation.set(-Math.PI / 2, 0, 0);
     }
     Object.entries(this.weaponMeshes).forEach(([id, mesh]) => {
       mesh.visible = id === weaponId;
@@ -645,6 +699,26 @@ export class Player {
     }
   }
 
+  /** a drawn sword on the move: guard up when somebody is about to fight, otherwise low at the side, on the shoulder, or trailing in a sprint */
+  carryBlade(delta, moving, sprinting) {
+    this.guardT = Math.max(0, this.guardT - delta);
+    if ((this.foeScan = (this.foeScan || 0) - delta) <= 0) {
+      this.foeScan = 0.3;
+      const list = this.fallbackGetTargets ? this.resolveTargetList(this.fallbackGetTargets) : [], p = this.mesh.position;
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i], r = t && t.ref;
+        if (!r || !t.pos || t.type === "corpse" || t.type === "driven" || r.dead) continue;
+        if (t.type !== "extra" && r.state !== "aggro" && r.state !== "blocking" && r.state !== "stagger") continue;
+        if (Math.hypot(t.pos.x - p.x, t.pos.z - p.z) < 7.5) { this.guardT = Math.max(this.guardT, 1.2); break; }
+      }
+    }
+    const great = this.activeWeapon === "broadsword", set = this.moveSet(), run = great ? "run_gsword" : "run_sword";
+    if (!moving && this.isGrounded && !this.isLowProfile()) this.anim.hold(null);
+    else if (sprinting || this.isLowProfile() || !this.isGrounded || this.rollTimer > 0) this.anim.hold(run, "rightArm", 0.9);
+    else if (this.guardT > 0) this.anim.hold(set.idle, "upper", 0.88);
+    else this.anim.hold(great ? set.relaxed : "carry_sword", "rightArm", 0.86);
+  }
+
   getMuzzleWorldPosition(targetVec) {
     // first person: shots, tracers and muzzle smoke come out of the view model's barrel
     if (this.fpView && this.fpView.getMuzzleWorldPosition(targetVec)) return targetVec;
@@ -690,57 +764,42 @@ export class Player {
 
   // Combo tree: next move depends on the last move, the stick direction, air/sprint state and a
   // per-chain seed, so no two combos play out the same way.
-  chooseMove(isHeavy) {
+  chooseMove(isHeavy, camYaw = this.heading) {
     const wd = this.getActiveWeaponDef();
     const step = this.chainStep;
     const last = this.lastMove;
-    const pick = (arr) => arr[(this.comboSeed + step) % arr.length];
     const hasI = this.intentT > 0;
-    const fx = -Math.sin(this.heading), fz = -Math.cos(this.heading);
+    // seen from behind his back, as the keys are: he turns into the stick within a few frames, so his own heading says nothing
+    const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
     const rel = hasI ? this.intentX * fx + this.intentZ * fz : 0;
-    const side = hasI ? this.intentX * Math.cos(this.heading) - this.intentZ * Math.sin(this.heading) : 0;
+    const side = hasI ? this.intentX * Math.cos(camYaw) - this.intentZ * Math.sin(camYaw) : 0;
     const fwd = rel > 0.5, back = rel < -0.5, lateral = Math.abs(side) > 0.6 && Math.abs(rel) < 0.6;
 
-    const style = FIGHT_STYLES[this.fightStyle] || FIGHT_STYLES.freestyle;
-    if (this.isGrounded && step >= 3 && this.sinceFin >= (wd.isSword ? 4 : 6)) {
+    const style = this.moveSet(), kind = isHeavy ? "H" : "L";
+    if (!this.isGrounded) return { id: this.fresh(style.air[kind], "air" + kind), heavy: isHeavy };
+    if (this.sprintingNow) { this.combo = null; return { id: this.fresh(style.sprint[kind], "run" + kind), heavy: isHeavy }; }
+    if (step >= 3 && this.sinceFin >= (wd.isSword ? 5 : 7)) {
       // a run of landed blows ends in a finisher
       this.sinceFin = 0;
       this.combo = null;
-      const fin = wd.isSword ? ["sword_rising", "sword_overhead", "sword_spin"] : style.finishers;
-      return { id: this.fresh(fin, "fin"), heavy: true, fin: true };
+      return { id: this.fresh(style.finishers, "fin"), heavy: true, fin: true };
     }
-    if (wd.isSword) {
-      if (!this.isGrounded) return { id: "sword_overhead" };
-      if (isHeavy) return { id: step % 2 === 0 ? "sword_overhead" : "sword_spin" };
-      const T = {
-        "": back ? ["sword_thrust"] : lateral ? ["sword_slash_l", "sword_slash_r"] : ["sword_slash_r", "sword_slash_l"],
-        sword_slash_r: ["sword_slash_l", "sword_thrust", "sword_rising"],
-        sword_slash_l: ["sword_slash_r", "sword_thrust", "sword_spin"],
-        sword_thrust: ["sword_slash_l", "sword_rising", "sword_slash_r"],
-        sword_rising: ["sword_slash_r", "sword_slash_l"],
-        sword_spin: ["sword_slash_r", "sword_thrust"],
-        sword_overhead: ["sword_slash_l", "sword_thrust"],
-        sword_dash: ["sword_slash_r", "sword_slash_l"],
-      };
-      return { id: pick(T[last] || T[""]) };
-    }
-    // ---- unarmed
-    if (!this.isGrounded) {
-      const air = isHeavy ? ["kick_jump", "kick_air_spin"] : ["jump_punch", "punch_air_cross"];
-      return { id: air[(this.comboSeed + step) % air.length] };
-    }
-    const kind = isHeavy ? "H" : "L";
-    if (this.sprintingNow) { this.combo = null; return { id: this.fresh(style.sprint[kind], "run" + kind), heavy: isHeavy }; }
+    // the stick asks for a certain blow: forward the straight one, sideways the hook / side kick, back the uppercut / spinning one.
+    // Pushed anew it comes at once; held down, every other blow (forward: only once, he just walks at his man)
+    const dir = back ? "back" : lateral ? "side" : fwd ? "fwd" : null;
     let c = this.combo;
-    if (!c || c.kind !== kind || c.style !== style || c.i >= c.s.length || step === 0) {
+    const fresh = !c || c.kind !== kind || c.style !== style || c.i >= c.s.length || step === 0;
+    const anew = dir !== this.stickDir || (dir !== "fwd" && !this.stickMove);
+    this.stickDir = dir;
+    this.stickMove = !!dir && anew && (dir !== "fwd" || step > 0);
+    if (this.stickMove) return { id: this.fresh(style.open[kind][dir], kind + dir), heavy: isHeavy };
+    if (fresh) {
       // a new string: never the one just played, never opening with the move just thrown
       const sets = isHeavy ? style.heavy : style.light, prev = this.lastStr[kind];
       let k = 0;
       for (let n = 0; n < 8; n++) { k = Math.floor(Math.random() * sets.length); if (k !== prev && sets[k][0] !== last) break; }
       this.lastStr[kind] = k;
       c = this.combo = { kind, style, s: sets[k], i: 0 };
-      const dir = back ? "back" : lateral ? "side" : fwd && step > 0 ? "fwd" : null; // the stick chooses how it opens
-      if (dir) { c.i = 1; return { id: this.fresh(style.open[kind][dir], kind + dir), heavy: isHeavy }; }
     }
     return { id: c.s[c.i++], heavy: isHeavy };
   }
@@ -778,7 +837,7 @@ export class Player {
     // airborne + heavy + empty hands: launch a flying kick at the nearest enemy in front, even one below you
     if (!this.isGrounded && isHeavy && !this.airMove && this.startFlyingKick(camYaw, targetsOrFn, onMeleeImpact)) return true;
 
-    const clipId0 = this.chooseMove(isHeavy);
+    const clipId0 = this.chooseMove(isHeavy, camYaw);
     if (clipId0.heavy) isHeavy = true;
     return this.executeCombatClip(clipId0.id, isHeavy, camYaw, targetsOrFn, onMeleeImpact, !!clipId0.fin);
   }
@@ -804,46 +863,52 @@ export class Player {
     const fwdZ = hasIntent ? this.intentZ : -Math.cos(camYaw);
     const dirW = hasIntent ? 5.5 : 3.6;
 
-    let bestTarget = null;
-    let bestScore = Infinity;
-    for (let i = 0; i < targets.length; i++) {
-      const t = targets[i];
-      const dx = t.pos.x - this.mesh.position.x;
-      const dz = t.pos.z - this.mesh.position.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist > 8.5 || dist < 0.01) continue;
-      if (!this.meleeHeightOk(t, 1.8, 1.8)) continue;
-      if (t.ref && (t.ref.dead || (t.ref.hp !== undefined && t.ref.hp <= 0))) continue;
-      const dot = (dx / dist) * fwdX + (dz / dist) * fwdZ;
-      if (hasIntent && dot < -0.2) continue;
-      let score = dist - dot * dirW;
-      // the fight flows to whoever is still standing and coming at him, not to the one already on the floor
-      const ts = t.ref?.state;
-      if (ts === "knockdown" || ts === "getup") score += 3;
-      else if (ts === "flee") score += 1.2;
-      else if (ts === "aggro" || ts === "blocking" || ts === "stagger") score -= 0.8;
-      if (score < bestScore) {
-        bestScore = score;
-        bestTarget = t;
+    // nobody where the stick points: then the one the camera looks at (back + click is an uppercut, not a turn away from him)
+    const seek = (fwdX, fwdZ, min) => {
+      let best = null, bestScore = Infinity;
+      for (let i = 0; i < targets.length; i++) {
+        const t = targets[i];
+        const dx = t.pos.x - this.mesh.position.x;
+        const dz = t.pos.z - this.mesh.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 8.5 || dist < 0.01) continue;
+        if (!this.meleeHeightOk(t, 1.8, 1.8)) continue;
+        if (t.type === "corpse" || t.type === "driven") continue;
+        if (t.ref && (t.ref.dead || (t.ref.hp !== undefined && t.ref.hp <= 0))) continue;
+        const dot = (dx / dist) * fwdX + (dz / dist) * fwdZ;
+        if (dot < min) continue;
+        let score = dist - dot * dirW;
+        // the fight flows to whoever is still standing and coming at him, not to the one already on the floor
+        const ts = t.ref?.state;
+        if (ts === "knockdown" || ts === "getup") score += 3;
+        else if (ts === "flee") score += 1.2;
+        else if (ts === "aggro" || ts === "blocking" || ts === "stagger") score -= 0.8;
+        if (score < bestScore) {
+          bestScore = score;
+          best = t;
+        }
       }
-    }
+      return best;
+    };
+    let bestTarget = seek(fwdX, fwdZ, hasIntent ? 0.25 : -2);
+    if (!bestTarget && hasIntent) bestTarget = seek(-Math.sin(camYaw), -Math.cos(camYaw), -2);
 
     this.lockedTarget = bestTarget;
-    // nobody left standing in reach: the man on the floor is kicked where he lies
-    if (bestTarget && this.isGrounded && !this.getActiveWeaponDef().isSword && !this.getActiveWeaponDef().isGun) {
+    // a living man on the floor right at his feet: the heavy button stamps on him, the light one goes on with the string
+    const wDef = this.getActiveWeaponDef();
+    if (bestTarget && isHeavy && this.isGrounded && !wDef.isSword && !wDef.isGun) {
       const ls = bestTarget.ref?.state;
-      if (bestTarget.type === "corpse" || bestTarget.type === "driven" || ls === "knockdown" || ls === "downed") {
-        clipId = this.fresh(["downed_kick", "kick_low", "kick_low_l", "downed_kick"], "floor");
+      if ((ls === "knockdown" || ls === "downed") && Math.hypot(bestTarget.pos.x - this.mesh.position.x, bestTarget.pos.z - this.mesh.position.z) < 2) {
+        clipId = this.fresh(["downed_kick", "km_stomp"], "floor");
         clipObj = animLibrary.getClip(clipId);
         finisher = false;
       }
     }
     // gap-closer: far target -> dash attack instead of whiffing
-    const wDef = this.getActiveWeaponDef();
     if (bestTarget && this.isGrounded && !wDef.isGun) {
       const bd = Math.hypot(bestTarget.pos.x - this.mesh.position.x, bestTarget.pos.z - this.mesh.position.z);
-      if (bd > 4.4 && clipObj.id !== "sword_dash") {
-        const dashId = wDef.isSword ? "sword_dash" : this.fresh((FIGHT_STYLES[this.fightStyle] || FIGHT_STYLES.freestyle).dash, "dash");
+      if (bd > 4.4 && !this.moveSet().sprint.H.includes(clipObj.id)) {
+        const dashId = this.fresh(this.moveSet().dash, "dash");
         const dc = animLibrary.getClip(dashId);
         if (dc) {
           clipId = dashId;
@@ -858,7 +923,7 @@ export class Player {
     const blows = clipObj.hits
       ? clipObj.hits.map((h) => ({ ...h, a: Math.max(0.05, duration * h.t - 0.035), b: duration * h.t + (clipObj.hits.length > 1 ? 0.11 : 0.2) }))
       : [{ t: hitRatio, limb: "", a: duration * Math.max(0.18, hitRatio - 0.14), b: duration * Math.min(0.92, hitRatio + 0.32), damage: clipObj.damage, knockback: clipObj.knockback, hitZone: clipObj.hitZone, impactClip: clipObj.impactClip }];
-    this.lungeGap = wDef.isSword ? 1.75 : this.gapOf(blows[0].limb);
+    this.lungeGap = this.gapOf(blows[0], wDef.isSword);
     this.attackTrackTimer = Math.max(0.18, duration * blows[blows.length - 1].t + 0.05);
     this.anim.foe = bestTarget && !wDef.isSword && !wDef.isGun ? bestTarget.ref?.rig || null : null;
 
@@ -873,6 +938,9 @@ export class Player {
       this.mesh.rotation.y = this.heading;
     }
 
+    this.demo = null;
+    this.guardT = 3.2;
+    this.moveName = clipObj.name;
     this.anim.playAction(clipId);
     this.anim.yawFrom(yaw0 - this.heading); // the body whips round into the blow instead of snapping
 
@@ -899,8 +967,10 @@ export class Player {
   }
 
   // how close the feet go for a punch, an elbow or knee, a kick (body centre to body centre)
-  gapOf(limb) {
-    const k = limb ? limb[1] : "";
+  gapOf(blow, blade) {
+    if (blow.gap) return blow.gap; // measured on the motion itself
+    if (blade) return 1.5;
+    const limb = blow.limb, k = limb ? limb[1] : "";
     return k === "W" ? 0.84 : k === "A" ? 1.02 : k === "K" || k === "E" ? 0.68 : 0.98;
   }
 
@@ -913,7 +983,8 @@ export class Player {
     while (s.hi + 1 < s.blows.length && s.elapsed >= s.blows[s.hi + 1].a) {
       s.hi++;
       s.hitRefs.clear(); // each blow of a string can land again
-      if (s.blows[s.hi].limb) this.lungeGap = this.gapOf(s.blows[s.hi].limb);
+      const nx = s.blows[s.hi];
+      if (nx.limb) this.lungeGap = this.gapOf(nx, nx.limb === "BL");
     }
     const blow = s.blows[Math.max(0, s.hi)];
     if (s.hi >= 0 && s.elapsed <= blow.b) {
@@ -923,7 +994,7 @@ export class Player {
       const impactCb = s.onMeleeImpact || this.fallbackOnMeleeImpact;
 
       // a punch / kick connects with ONE person; only blades (and super-punch) sweep through a crowd
-      const multi = !!this.superPunch || String(s.clip.id || "").startsWith("sword") || !!s.clip.multi;
+      const multi = !!this.superPunch || blow.limb === "BL" || String(s.clip.id || "").startsWith("sword") || !!s.clip.multi;
       let soleIdx = -1;
       if (!multi) {
         if (s.hitRefs.size > 0) soleIdx = -2; // this swing already landed
@@ -987,7 +1058,7 @@ export class Player {
           const ragdollDelay = s.clip.ragdollDelay ?? 0.22;
 
           // bare hands: an enemy keeps his feet through a string until his guard breaks or a finisher lands
-          this.blowInfo.hold = !String(s.clip.id).startsWith("sword") && !this.superPunch;
+          this.blowInfo.hold = blow.limb !== "BL" && !String(s.clip.id).startsWith("sword") && !this.superPunch;
           this.blowInfo.launch = s.finisher || (!!s.clip.knockdown && s.hi === s.blows.length - 1) || !this.isGrounded || s.clip.id === "kick_sweep";
           if (impactCb) {
             impactCb(
@@ -1717,11 +1788,17 @@ export class Player {
       }
     }
 
-    // H: cycle sword stance  fists -> katana -> blade of the gods -> fists
-    if (this.justPressed(input, "KeyH") && this.isGrounded && !this.anim.isActionPlaying()) {
-      const order = ["fists", "katana", "broadsword"];
-      const i = order.indexOf(this.activeWeapon);
-      this.equipWeapon(order[i < 0 ? 1 : (i + 1) % order.length]);
+    // H: cycle sword stance  fists -> katana -> blade of the gods -> fists (pressed in the middle of a blow: right after it)
+    if (this.justPressed(input, "KeyH")) this.swapT = 0.9;
+    if (this.swapT > 0) {
+      this.swapT -= delta;
+      if (this.isGrounded && (this.activeStrike ? !this.strikeLocked() : !this.anim.isActionPlaying())) {
+        this.swapT = 0;
+        this.demo = null;
+        const order = ["fists", "katana", "broadsword"];
+        const i = order.indexOf(this.activeWeapon);
+        this.equipWeapon(order[i < 0 ? 1 : (i + 1) % order.length]);
+      }
     }
 
     // ==================== SUPERHERO FLIGHT ====================
@@ -1921,7 +1998,7 @@ export class Player {
             // be there when the blow lands, whatever the last one did to him
             const as = this.activeStrike, nb = as ? as.blows[Math.min(as.blows.length - 1, as.hi + 1)] : null;
             const due = nb && nb.a > as.elapsed ? (1.5 * left) / Math.max(0.05, nb.a - as.elapsed) : 0;
-            const step = Math.min(left, Math.min(15, Math.max(3.2, left * 9.5, due)) * delta * (as?.clip?.id === "sword_dash" ? 1.5 : 1));
+            const step = Math.min(left, Math.min(15, Math.max(3.2, left * 9.5, due)) * delta * (as?.clip?.id === "sword_dash" || as?.clip?.id === "gs_dash" ? 1.5 : 1));
             this.mesh.position.x += (dx / dist) * step;
             this.mesh.position.z += (dz / dist) * step;
           }
@@ -1935,6 +2012,8 @@ export class Player {
     }
 
     this.updateActiveStrike(delta);
+    this.updateDemo(delta, input);
+    if (this.justPressed(input, "KeyY") && !isGun) this.onStyleKey?.();
 
     let moveFwd = 0;
     let moveRight = 0;
@@ -2159,8 +2238,9 @@ export class Player {
         );
       }
     } else {
-      this.anim.setBase(isGun ? "idle" : isSword ? "idle_sword" : (FIGHT_STYLES[this.fightStyle] || FIGHT_STYLES.freestyle).idle, 1.0);
+      this.anim.setBase(isGun ? "idle" : isSword && this.moveSet().relaxed && this.guardT <= 0 ? this.moveSet().relaxed : this.moveSet().idle, 1.0);
     }
+    if (isSword) this.carryBlade(delta, isMoving, isSprinting); else this.anim.hold(null);
 
     feetOn(this.anim, this.mesh, chunkManager, this.isGrounded && this.rollTimer <= 0);
     this.anim.update(delta);
@@ -2198,8 +2278,12 @@ export class Player {
       const live = !!s && s.elapsed > s.hitStart - 0.16 && s.elapsed < s.hitEnd + 0.12;
       this.mesh.updateMatrixWorld(true);
       const wm = this.weaponMeshes[this.activeWeapon];
-      if (wm && this.rollTimer <= 0 && this.flyBlend < 0.1 && this.isGrounded) {
-        twoHandIK(this.rig, wm, 1);
+      const grip = this.blocking ? -1 : this.anim.applyBlade(this.gunSocket, delta);
+      if (grip < 0) this.gunSocket.rotation.set(-Math.PI / 2 + 0.38, 0, 0);
+      if (wm) bladeOffGround(this.gunSocket, -wm.userData.muzzleZ, this.mesh.position.y, this.heading);
+      this.gunSocket.updateMatrixWorld(true);
+      if (wm && this.rollTimer <= 0 && this.flyBlend < 0.1 && (grip >= 0 || this.isGrounded)) {
+        twoHandIK(this.rig, wm, grip < 0 ? 1 : grip);
         this.mesh.updateMatrixWorld(true);
       }
       this._tb.set(0, 0, -0.2);

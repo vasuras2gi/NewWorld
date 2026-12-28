@@ -1,7 +1,9 @@
 import * as THREE from "three";
 
-// Ribbon trail swept by a blade (base + tip samples). Additive, fades in ~0.28s.
-const N = 22;
+// Ribbon swept by the outer half of a blade. Additive, gone in ~0.2 s; the arc between two frames is
+// rounded (Catmull-Rom), so a fast cut does not leave a fan of straight pieces.
+const S = 16, SUB = 4, N = (S - 1) * SUB + 1, LIFE = 0.2, FROM = 0.5;
+const cr = (a, b, c, d, u) => b + 0.5 * u * (c - a + u * (2 * a - 5 * b + 4 * c - d + u * (3 * (b - c) + d - a)));
 export class SwordTrail {
   constructor(scene) {
     this.scene = scene;
@@ -35,28 +37,31 @@ export class SwordTrail {
 
   // base/tip are world-space Vector3; emit=false lets the trail fade out
   update(dt, base, tip, emit) {
-    for (const s of this.samples) s.age += dt;
+    const A = this.samples;
+    for (const s of A) s.age += dt;
     if (emit && base && tip) {
-      this.samples.unshift({ bx: base.x, by: base.y, bz: base.z, tx: tip.x, ty: tip.y, tz: tip.z, age: 0 });
+      const s = A.length >= S ? A.pop() : {};
+      s.bx = base.x + (tip.x - base.x) * FROM; s.by = base.y + (tip.y - base.y) * FROM; s.bz = base.z + (tip.z - base.z) * FROM;
+      s.tx = tip.x; s.ty = tip.y; s.tz = tip.z; s.age = 0;
+      A.unshift(s);
     }
-    while (this.samples.length > N || (this.samples.length && this.samples[this.samples.length - 1].age > 0.3)) this.samples.pop();
-    if (this.samples.length < 2) {
+    while (A.length && A[A.length - 1].age > LIFE) A.pop();
+    if (A.length < 2) {
       this.mesh.visible = false;
       return;
     }
     this.mesh.visible = true;
     const pos = this.geo.attributes.position.array;
     const col = this.geo.attributes.color.array;
-    const n = this.samples.length;
+    const n = A.length, R = this.color.r, G = this.color.g, B = this.color.b;
     for (let i = 0; i < N; i++) {
-      const s = this.samples[Math.min(i, n - 1)];
-      const f = i < n ? Math.max(0, 1 - s.age / 0.28) : 0;
-      const o = i * 6;
-      pos[o] = s.bx; pos[o + 1] = s.by; pos[o + 2] = s.bz;
-      pos[o + 3] = s.tx; pos[o + 4] = s.ty; pos[o + 5] = s.tz;
-      // base side dim, tip side bright
-      col[o] = this.color.r * f * 0.15; col[o + 1] = this.color.g * f * 0.15; col[o + 2] = this.color.b * f * 0.15;
-      col[o + 3] = this.color.r * f * 0.9; col[o + 4] = this.color.g * f * 0.9; col[o + 5] = this.color.b * f * 0.9;
+      const f0 = Math.min(i / SUB, n - 1), k = Math.min(n - 2, Math.floor(f0)), u = f0 - k;
+      const a = A[Math.max(0, k - 1)], b = A[k], c = A[k + 1], d = A[Math.min(n - 1, k + 2)], o = i * 6;
+      pos[o] = cr(a.bx, b.bx, c.bx, d.bx, u); pos[o + 1] = cr(a.by, b.by, c.by, d.by, u); pos[o + 2] = cr(a.bz, b.bz, c.bz, d.bz, u);
+      pos[o + 3] = cr(a.tx, b.tx, c.tx, d.tx, u); pos[o + 4] = cr(a.ty, b.ty, c.ty, d.ty, u); pos[o + 5] = cr(a.tz, b.tz, c.tz, d.tz, u);
+      const f = Math.max(0, 1 - (b.age + (c.age - b.age) * u) / LIFE), g = f * f * 0.55;
+      col[o] = col[o + 1] = col[o + 2] = 0; // fades out towards the hand
+      col[o + 3] = R * g; col[o + 4] = G * g; col[o + 5] = B * g;
     }
     this.geo.attributes.position.needsUpdate = true;
     this.geo.attributes.color.needsUpdate = true;

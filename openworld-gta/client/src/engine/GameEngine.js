@@ -188,8 +188,9 @@ export class GameEngine {
       }, 3200);
     };
     this.cheats = new CheatManager(this, this.showToast);
+    this.player.onStyleKey = () => this.cheats.execute("STYLE");
     if (import.meta.env?.DEV) window.__ENGINE__ = this;
-    window.__CHEATS__ = { execute: (code) => this.cheats.execute(code) };
+    window.__CHEATS__ = { execute: (code) => this.cheats.execute(code), relock: () => this.cheats.relock() };
 
     this.traffic = new TrafficManager(
       this.scene,
@@ -1222,8 +1223,7 @@ export class GameEngine {
           if (this.mode !== "foot" || this.isWasted || !this._onMeleeHit) return;
           P.critNext = true;
           P.activeStrike = null;
-          const sw = P.getActiveWeaponDef().isSword;
-          P.triggerCustomClip(sw ? "sword_thrust" : "punch_cross", this.camYaw, () => this.getMeleeTargets(), this._onMeleeHit);
+          P.triggerCustomClip(P.fresh(P.moveSet().open.L.fwd, "riposte"), this.camYaw, () => this.getMeleeTargets(), this._onMeleeHit);
         },
       });
       return;
@@ -1774,7 +1774,7 @@ export class GameEngine {
     if (target.type === "extra") {
       const e = target.ref;
       const clipId = this.player.activeStrike?.clip?.id || "";
-      const up = clipId === "punch_uppercut" || clipId === "knee_flying" || clipId === "sword_rising";
+      const up = /upper|_rise|rising|bolo|fly_knee|knee_flying|gs_drag/.test(clipId);
       const res = e.onHit(dmg * (this.player.superPunch ? 2.5 : 1.2), dir, hitZone === "head" ? "head" : "torso", true, { kb, heavy: isHeavy, up });
       if (res?.dodged) {
         return;
@@ -4333,7 +4333,9 @@ export class GameEngine {
           this.player.comboCount,
           this.currentPrompt,
           areaAndWeather,
-          this.dayNight.getClockString()
+          this.dayNight.getClockString(),
+          wDef.isGun ? "" : this.player.moveSet().name,
+          !wDef.isGun && this.player.chainTimer > 0 ? this.player.moveName : ""
         );
       if (window.__GAME_STATE__) { window.__GAME_STATE__.gfx = this.quality; window.__GAME_STATE__.gfxAuto = !this._qManual; }
       this._fps = fps;

@@ -4,6 +4,7 @@
 //    0-2 pelvis position, 3-5 pelvis, 6-8 spine, 9-11 head, 12-14 left arm, 15 left elbow,
 //    16-18 right arm, 19 right elbow, 20-22 left leg, 23 left knee, 24-26 right leg,
 //    27 right knee, 28-30 left ankle, 31-33 right ankle (radians / metres x 3400)
+//  sword clips have 39: 34-37 the blade in the right hand (quaternion), 38 left hand on the grip (0..1)
 //  A recorded clip takes the place of the hand-keyed one with the same id and keeps its damage,
 //  reach and hit data; until the file has arrived the keyed clips play.
 // =====================================================================================
@@ -20,7 +21,7 @@ const set1 = (d, a, n) => { d[0] = ch(a, n); d[1] = 0; d[2] = 0; };
 
 /** Pose of a recorded clip at normalised time p. */
 export function sampleDense(m, p, o) {
-  const a = m.data, n = m.n;
+  const a = m.data, n = m.n, C = m.ch;
   let f, q, u;
   if (m.loop) {
     f = (((p % 1) + 1) % 1) * n;
@@ -33,13 +34,17 @@ export function sampleDense(m, p, o) {
   }
   const u2 = u * u, u3 = u2 * u;
   w0 = -0.5 * u3 + u2 - 0.5 * u; w1 = 1.5 * u3 - 2.5 * u2 + 1; w2 = -1.5 * u3 + 2 * u2 + 0.5 * u; w3 = 0.5 * u3 - 0.5 * u2;
-  h = m.off + h * CH; i = m.off + i * CH; j = m.off + j * CH; l = m.off + l * CH;
+  h = m.off + h * C; i = m.off + i * C; j = m.off + j * C; l = m.off + l * C;
   o.pelvisX = ch(a, 0); o.pelvisY = ch(a, 1); o.pelvisZ = ch(a, 2);
   set3(o.pelvis, a, 3); set3(o.spine, a, 6); set3(o.head, a, 9);
   set3(o.leftArm, a, 12); set1(o.lElbow, a, 15); set3(o.rightArm, a, 16); set1(o.rElbow, a, 19);
   set3(o.leftLeg, a, 20); set1(o.lKnee, a, 23); set3(o.rightLeg, a, 24); set1(o.rKnee, a, 27);
   set3(o.lAnkle, a, 28); set3(o.rAnkle, a, 31);
   o.footW = 1;
+  if (C > CH) {
+    const x = ch(a, 34), y = ch(a, 35), z = ch(a, 36), w = ch(a, 37), s = 1 / (Math.sqrt(x * x + y * y + z * z + w * w) || 1);
+    o.bq[0] = x * s; o.bq[1] = y * s; o.bq[2] = z * s; o.bq[3] = w * s; o.bw = 1; o.g2 = ch(a, 38);
+  } else o.bw = 0;
   return o;
 }
 
@@ -52,11 +57,11 @@ export async function loadMocap(lib, edited = {}) {
     const man = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, len)));
     const data = new Int16Array(buf, 4 + len);
     for (const [id, m] of Object.entries(man)) {
-      const d = (mocap.clips[id] = { id, data, off: m.o, n: m.n, loop: !!m.l, duration: m.d, stride: m.s || 0 });
+      const d = (mocap.clips[id] = { id, data, off: m.o, n: m.n, ch: m.c || CH, loop: !!m.l, duration: m.d, stride: m.s || 0 });
       if (edited[id]) continue; // the player's own edit from the animation studio wins
       const old = lib.clips[id];
       const c = { category: "action", mask: "full", name: id, keys: lib.clips.idle.keys, ...old, id, duration: m.d, loop: !!m.l };
-      if (m.h) { c.hitTime = m.h; c.hits = blowsOf(c, m.hs || [m.h], m.lb); }
+      if (m.h) { c.hitTime = m.h; c.hits = blowsOf(c, m.hs || [m.h], m.lb, m.g); }
       if (m.s) c.stride = m.s; else delete c.stride;
       delete c.gait;
       c._spin = !!m.spin;

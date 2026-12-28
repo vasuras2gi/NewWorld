@@ -48,7 +48,20 @@ function setAnkle(r, leg, knee, ankle, a, upright) {
   ankle.quaternion.copy(_fa.invert()).multiply(_fb.setFromEuler(_fe));
 }
 
-const STAND = /^(idle|crouch$|cover_)/;
+// the blade in the hand: a motion that knows nothing of it leaves it where it is
+function blendBlade(to, from, w) {
+  const ba = to.bw * (1 - w), bb = from.bw * w, bs = ba + bb;
+  if (bs < 0.001) return;
+  const A = to.bq, B = from.bq, sg = A[0] * B[0] + A[1] * B[1] + A[2] * B[2] + A[3] * B[3] < 0 ? -1 : 1;
+  let l = 0;
+  for (let n = 0; n < 4; n++) { A[n] = (A[n] * ba * sg + B[n] * bb) / bs; l += A[n] * A[n]; }
+  l = Math.sqrt(l) || 1;
+  for (let n = 0; n < 4; n++) A[n] /= l;
+  to.g2 = (to.g2 * ba + from.g2 * bb) / bs;
+  to.bw = Math.max(to.bw, bs);
+}
+
+const STAND = /^(idle|guard_|crouch$|cover_)/;
 const GAIT = { walk: 1, jog: 1, run: 1 };
 
 // everything that is walking, running, strafing or backing off goes through the recorded gait blend
@@ -58,7 +71,7 @@ for (const id of ['crouch_walk', 'crouch_walk_f', 'crouch_walk_b', 'crouch_walk_
 const _qa = new THREE.Quaternion(), _ea = new THREE.Euler();
 
 export function createEmptyPose() {
-  const p = { pelvisX: 0, pelvisY: 0.84, pelvisZ: 0, footW: 0, lAnkle: [0, 0, 0], rAnkle: [0, 0, 0] };
+  const p = { pelvisX: 0, pelvisY: 0.84, pelvisZ: 0, footW: 0, lAnkle: [0, 0, 0], rAnkle: [0, 0, 0], bw: 0, g2: 0, bq: [0, 0, 0, 1] }; // b..: blade in the hand (sword clips)
   for (let i = 0; i < BONE_LIST.length; i++) p[BONE_LIST[i]] = [0, 0, 0];
   return p;
 }
@@ -111,10 +124,62 @@ export class AnimationController {
     this.inertAsk = 0;
     this.fresh = false;
     this.foe = null;       // rig of the enemy the current strike is aimed at
+    this.holds = [];       // what the arms carry over the legs' motion: { id, mask, max, w, t }
+    this.blade = { q: new THREE.Quaternion(), goal: new THREE.Quaternion(), off: new THREE.Quaternion(), t: 1, T: 0.16, grip: 1, cut: 0, lost: 0, on: false };
   }
 
   /** next frame starts from the pose on screen and lets the difference die out (no crossfade, no pop) */
-  blendFrom(dur = 0.16) { this.inertAsk = Math.max(this.inertAsk, dur); }
+  blendFrom(dur = 0.16) { this.inertAsk = Math.max(this.inertAsk, dur); this.blade.cut = Math.max(this.blade.cut, dur); }
+
+  /** arms (and blade) of a looping clip laid over walking and running; call every frame, null lets go */
+  hold(id, mask = 'upper', max = 1) {
+    let has = false;
+    for (const h of this.holds) { h.want = h.id === id && h.mask === mask ? max : 0; if (h.want) has = true; }
+    if (id && !has) this.holds.push({ id, mask, want: max, max, u: 0, w: 0, t: 0 });
+  }
+
+  _carry(dt) {
+    const H = this.holds;
+    for (let i = 0; i < H.length; i++) {
+      const h = H[i];
+      h.u = clamp(h.u + (h.want ? dt : -dt) / 0.36, 0, 1);
+      h.w = h.max * h.u * h.u * (3 - 2 * h.u);
+      if (!h.want && h.u <= 0) { H.splice(i--, 1); continue; }
+      const clip = animLibrary.getClip(h.id);
+      if (!clip.dense) continue;
+      h.t = (h.t + dt / clip.duration) % 1;
+      this.sampleClip(clip, h.t, this.prevPose);
+      this.blendPose(this.finalPose, this.prevPose, h.mask, h.w);
+    }
+  }
+
+  /** turns the blade in the hand the way the motion wants it; says how firmly the left hand holds the grip (-1: motion without a blade) */
+  applyBlade(socket, dt) {
+    const b = this.blade, f = this.finalPose;
+    if (f.bw < 0.001) { // between two motions that know the blade: it stays as it was
+      if (!b.on || (b.lost += dt) > 0.3) { b.on = false; return -1; }
+      socket.quaternion.copy(b.q);
+      return b.grip;
+    }
+    b.lost = 0;
+    const ox = b.goal.x, oy = b.goal.y, oz = b.goal.z, ow = b.goal.w;
+    b.goal.set(f.bq[0], f.bq[1], f.bq[2], f.bq[3]);
+    if (!b.on) { b.on = true; b.t = b.T; b.grip = f.g2; }
+    else if (b.cut || Math.abs(ox * b.goal.x + oy * b.goal.y + oz * b.goal.z + ow * b.goal.w) < 0.94) {
+      b.off.copy(b.goal).invert().multiply(b.q); // from where it is now into the new motion, without a jump
+      b.t = 0; b.T = b.cut ? clamp(b.cut * 1.1, 0.15, 0.44) : 0.16;
+    }
+    b.cut = 0;
+    b.q.copy(b.goal);
+    if (b.t < b.T) {
+      b.t += dt;
+      const u = Math.min(1, b.t / b.T);
+      b.q.multiply(_qa.identity().slerp(b.off, 1 - u * u * u * (10 - 15 * u + 6 * u * u)));
+    }
+    b.grip += (f.g2 - b.grip) * (1 - Math.exp(-22 * dt));
+    socket.quaternion.copy(b.q);
+    return b.grip;
+  }
 
   _inertia(dt) {
     const f = this.finalPose, n = this.iv, cur = n.cur, out = n.out, vel = n.vel;
@@ -329,7 +394,7 @@ export class AnimationController {
 
   sampleClip(clip, normT, outPose) {
     if (clip.dense) { sampleDense(clip.dense, normT, outPose); return; }
-    outPose.footW = 0;
+    outPose.footW = 0; outPose.bw = 0;
     const keys = clip.keys;
     if (!keys || keys.length === 0) return;
     if (clip.loop && keys.length >= 3 && !keys[0].curve) {
@@ -416,6 +481,7 @@ export class AnimationController {
   blendPose(targetPose, srcPose, maskName, weight, shortestAngle = false) {
     if (weight <= 0.001) return;
     const mask = BONE_MASKS[maskName] || BONE_MASKS.full;
+    if (srcPose.bw > 0 && maskName !== 'lower') blendBlade(targetPose, srcPose, weight);
 
     for (let i = 0; i < mask.length; i++) {
       const key = mask[i];
@@ -456,7 +522,7 @@ export class AnimationController {
   }
 
   _copyPose(a, b) {
-    b.pelvisX = a.pelvisX; b.pelvisY = a.pelvisY; b.pelvisZ = a.pelvisZ; b.footW = a.footW;
+    b.pelvisX = a.pelvisX; b.pelvisY = a.pelvisY; b.pelvisZ = a.pelvisZ; b.footW = a.footW; b.bw = 0;
     for (let i = 0; i < BONE_LIST.length; i++) { const p = a[BONE_LIST[i]], q = b[BONE_LIST[i]]; q[0] = p[0]; q[1] = p[1]; q[2] = p[2]; }
     for (let n = 0; n < 3; n++) { b.lAnkle[n] = a.lAnkle[n]; b.rAnkle[n] = a.rAnkle[n]; }
   }
@@ -556,6 +622,7 @@ export class AnimationController {
     else this.sampleClip(baseClip, base.time / Math.max(0.01, baseClip.duration), this.finalPose);
     this._turnSteps(baseClip, dt);
     if (baseClip.gait) this.scaleGait(this.finalPose, this._amp, baseClip);
+    if (this.holds.length) this._carry(dt);
 
     const act = this.layers.action;
     if (act.playing && act.clipId) {

@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { getTerrainHeight } from '../world/Terrain';
 import { TELEPORTS as BAY_TELEPORTS } from '../world/maps/BayMap';
 import { FIGHT_STYLES, STYLE_IDS } from '../animation/FightStyles';
+import { useBiz } from '../entities/store/useBiz';
+import { useGang } from '../entities/store/useGang';
 
 export const CHEAT_LIST = [
   // Vehicles & Stunts
@@ -22,15 +24,15 @@ export const CHEAT_LIST = [
   { code: 'SUPERJUMP',  label: 'Super Jump',     desc: 'Toggle High Parkour Jump',               category: 'Combat' },
   { code: 'SUPERSPEED', label: 'Super Speed',    desc: 'Toggle Super Sprint',                    category: 'Combat' },
   { code: 'SUPERPUNCH', label: 'Super Punch',    desc: 'Toggle Mega Knockback Melee',            category: 'Combat' },
-  { code: 'KUNGFU',     label: 'Style: Kung Fu',  desc: 'Chain punches, tiger claw, traps, crescent, crane and tornado kicks', category: 'Fight Styles' },
-  { code: 'MUAYTHAI',   label: 'Style: Muay Thai',desc: 'Elbows, teep, low and body kicks, clinch knees, spinning elbow', category: 'Fight Styles' },
-  { code: 'BOXING',     label: 'Style: Boxing',   desc: 'One-two, jab-cross-hook, body flurry, four-punch flurry, uppercut', category: 'Fight Styles' },
-  { code: 'KARATE',     label: 'Style: Karate',   desc: 'Kata strikes, reverse punch, knife hand, high kicks, spinning back kick', category: 'Fight Styles' },
-  { code: 'TAEKWONDO',  label: 'Style: Taekwondo', desc: 'Left-right kicks, axe kick, crescent, spinning and jumping kicks', category: 'Fight Styles' },
-  { code: 'CAPOEIRA',   label: 'Style: Capoeira',  desc: 'Ginga, cartwheel kicks, aerials, sweeps', category: 'Fight Styles' },
-  { code: 'KRAVMAGA',   label: 'Style: Krav Maga', desc: 'Palm strikes, elbows, knees, hammer fists, low kicks', category: 'Fight Styles' },
-  { code: 'FREESTYLE',  label: 'Style: Freestyle',desc: 'Mixed street fighting (default)',          category: 'Fight Styles' },
-  { code: 'STYLE',      label: 'Next Style',      desc: 'Cycle through the fighting styles',        category: 'Fight Styles' },
+  { code: 'KUNGFU',     label: 'Style: Kung Fu',  desc: 'Chain punches, tiger and snake hands, crane, side and flying kicks, sweeps', category: 'Fight Styles' },
+  { code: 'MUAYTHAI',   label: 'Style: Muay Thai',desc: 'Elbows, clinch knees, low and switch kicks, teep, flying knee', category: 'Fight Styles' },
+  { code: 'BOXING',     label: 'Style: Boxing',   desc: 'Jab, cross, hooks, uppercuts, Dempsey roll, bolo and gazelle punch', category: 'Fight Styles' },
+  { code: 'KARATE',     label: 'Style: Karate',   desc: 'Reverse and triple punch, knife hands, side kick, double flying kick', category: 'Fight Styles' },
+  { code: 'TAEKWONDO',  label: 'Style: Taekwondo', desc: 'Double and triple kicks, axe, spinning hook, 540 and flying side kick', category: 'Fight Styles' },
+  { code: 'CAPOEIRA',   label: 'Style: Capoeira',  desc: 'Ginga, armada, compasso, queixada, cartwheel kicks, aerial', category: 'Fight Styles' },
+  { code: 'KRAVMAGA',   label: 'Style: Krav Maga', desc: 'Straight bursts, elbows, groin kick, headbutt, grab and knee', category: 'Fight Styles' },
+  { code: 'FREESTYLE',  label: 'Style: Freestyle',desc: 'Street mix: jab, cross, uppercut, side kick, dropkick (default)', category: 'Fight Styles' },
+  { code: 'STYLE',      label: 'Next Style',      desc: 'Cycle through the fighting styles (key Y)', category: 'Fight Styles' },
 
   // Superpowers
   { code: 'FLY',        label: 'Flight',         desc: 'Superhero flight: double-tap Space, W fly, Shift boost, C land', category: 'Powers' },
@@ -83,41 +85,77 @@ for (const c of CHEAT_LIST) {
 CHEAT_LIST.push({ code: 'TPAIRPORT', label: 'Teleport: Bayview Airport', desc: 'Bayview International', category: 'Teleport' });
 CHEAT_LIST.push({ code: 'TPMETRO', label: 'Teleport: Central Metro Station', desc: 'BAYLINE elevated metro', category: 'Teleport' });
 
+// everything that can be typed straight into the game
+const TYPED = [...new Set([...CHEAT_LIST.map((c) => c.code), 'GUNS', 'NOCOPS'])].filter((c) => /^[A-Z]{3,}$/.test(c));
+
 export class CheatManager {
   constructor(engine, onToast) {
     this.engine = engine;
     this.onToast = onToast || (() => {});
     this.godMode = false;
-    this.keyBuffer = '';
+    this.typed = []; // letters of the code being typed: { ch, snap }
+    this.lastKey = 0;
 
+    // Runs before every other key handler: from the fourth letter that spells a code the letters no
+    // longer reach the game, and whatever the first ones switched on (studio, map, crouch) is undone.
     this.onKeyDown = (e) => {
-      if (this.engine.studioOpen) return;
+      if (this._own || e.ctrlKey || e.altKey || e.metaKey) return;
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-      if (e.key.length === 1 && /[a-zA-Z]/.test(e.key)) {
-        this.keyBuffer = (this.keyBuffer + e.key.toUpperCase()).slice(-14);
-        this.checkBufferMatch();
-      }
+      const letter = /^Key([A-Z])$/.exec(e.code || '')?.[1];
+      if (!letter) { if (!/^Shift/.test(e.code)) this.typed.length = 0; return; }
+      const now = performance.now(), T = this.typed;
+      if (e.repeat) { if (T.length >= 4) e.stopImmediatePropagation(); return; }
+      if (now - this.lastKey > 1600) T.length = 0;
+      this.lastKey = now;
+      if (this.engine.studioOpen && !(T.length && !T[0].snap.studio)) { T.length = 0; return; }
+      T.push({ ch: letter, snap: this.snapshot() });
+      let word = T.map((t) => t.ch).join('');
+      while (word && !TYPED.some((c) => c.startsWith(word))) { T.shift(); word = word.slice(1); }
+      const done = TYPED.includes(word);
+      if (T.length < 4 && !done) return;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      const snap = T[0].snap;
+      this.undo(snap);
+      if (!done) return;
+      T.length = 0;
+      this.execute(word);
+      if (snap.locked) this.relock();
     };
-    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keydown', this.onKeyDown, true);
   }
 
-  checkBufferMatch() {
-    const quickCodes = [
-      'BIKE', 'PLANE', 'HELI', 'MONSTER', 'SPORTS', 'POLICE',
-      'WEAPONS', 'GUNS', 'AMMO', 'GODMODE', 'HEAL', 'REPAIR', 'FLIP',
-      'WANTED', 'CLEAR', 'NOCOPS', 'NEVERWANTED', 'RAAT', 'DIN',
-      'TPDESERT', 'TPSLUMS', 'TPJUNGLE', 'TPNEON', 'TPHARBOR', 'TPFROST', 'TPTOWN', 'TPBAZAAR', 'TPMOUNTAIN', 'TPLAKE', 'TPRIVER', 'TPDOWNTOWN', 'TPAIRPORT', 'TPMETRO',
-      'FLY', 'SLOWMO', 'SHOCKWAVE', 'THOR', 'HULK', 'DEMON', 'REAPER', 'KNIGHT', 'WARLOCK', 'HORDE', 'BOSS', 'CRIME', 'FIGHT', 'DOJO', 'RAGE', 'COLLAPSE', 'DUEL',
-      'RAIN', 'STORM', 'SUNNY', 'SUPERJUMP', 'SUPERSPEED', 'SUPERPUNCH',
-    ];
-    for (let i = 0; i < quickCodes.length; i++) {
-      if (this.keyBuffer.endsWith(quickCodes[i])) {
-        this.keyBuffer = '';
-        this.execute(quickCodes[i]);
-        break;
-      }
+  snapshot() {
+    const e = this.engine, p = e.player;
+    return { studio: !!e.studioOpen, map: !!e.mapOpen, cine: !!e.camCine, crouch: !!p?.isCrouching, style: p?.fightStyle, locked: !!document.pointerLockElement };
+  }
+
+  undo(was) {
+    const e = this.engine, p = e.player;
+    if (e.studioOpen && !was.studio) this.press('KeyB');
+    if (e.mapOpen && !was.map) {
+      const biz = useBiz.getState(), gang = useGang.getState();
+      if (biz.open || gang.open) {
+        if (biz.open) biz.setOpen(false);
+        if (gang.open) gang.setOpen(false);
+        window.__MAP__?.setOpen(false);
+      } else this.press('KeyM');
     }
+    if (!!e.camCine !== was.cine) e.toggleCinematic();
+    if (p) { p.isCrouching = was.crouch; if (was.style && p.fightStyle !== was.style) p.setFightStyle(was.style, false); }
+  }
+
+  press(code) {
+    this._own = true;
+    for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { code, key: code.slice(3).toLowerCase(), bubbles: true }));
+    this._own = false;
+  }
+
+  /** the mouse goes back to the game after a code was typed */
+  relock() {
+    if (this.engine.input?.touchMode || document.pointerLockElement) return;
+    try { this.engine.renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); } catch { /* the next click does it */ }
   }
 
   spawnVehicleInFront(type, colorHex, label) {
@@ -244,14 +282,9 @@ export class CheatManager {
       case 'STYLE': {
         let id = code.toLowerCase();
         if (code === 'STYLE') id = STYLE_IDS[(STYLE_IDS.indexOf(e.player.fightStyle) + 1) % STYLE_IDS.length];
-        e.player.fightStyle = id;
-        e.player.chainStep = 0;
-        e.player.lastMove = '';
-        e.player.combo = null;
-        try { localStorage.setItem('ow_fight_style', id); } catch { /* ignore */ }
-        this.onToast(`FIGHT STYLE: ${FIGHT_STYLES[id].name.toUpperCase()} (bare hands)  ,  . '  = gestures`);
-        e.player.cancelGesture?.(true);
-        e.player.startGesture?.('respect'); // every style opens with its own salute
+        const was = e.mode === 'foot';
+        e.player.setFightStyle(id, was);
+        this.onToast(`${FIGHT_STYLES[id].name.toUpperCase()}   LMB hands · RMB legs · Shift + RMB flying · Y next style`);
         return true;
       }
 
@@ -437,6 +470,6 @@ export class CheatManager {
   }
 
   destroy() {
-    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keydown', this.onKeyDown, true);
   }
 }
