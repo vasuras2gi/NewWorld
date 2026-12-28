@@ -165,10 +165,10 @@ function house(ctx, q, lx, lz, rnd) {
     if (!op) return; const sg = i ? 1 : -1;
     for (let f = 0; f < floors; f++) for (const k of d > 7 ? [0.28, 0.72] : [0.5]) if (rnd() < 0.7) { const lit = rnd() < 0.2; (lit ? gl : b)(lit ? 0xffd08a : 0x23282d, sg * (w / 2 + 0.02), y + f * fh + 1.7, -d * k, 0.05, 1.05, 0.95); dt(trim, sg * (w / 2 + 0.2), y + f * fh + 2.36, -d * k, 0.4, 0.07, 1.3); }
     if (rnd() < 0.5) P("posters" + (rnd() < 0.5 ? "" : 2), X(sg * (w / 2 + 0.02), -d * 0.5), y + 0.7, Z(sg * (w / 2 + 0.02), -d * 0.5), { ry: ry - sg * Math.PI / 2, fit: [2.2, 1.6, 0] });
-    else if (art() < 0.7) ctx.poster?.(X(sg * (w / 2 + 0.07), -d * 0.5), y + 1.75, Z(sg * (w / 2 + 0.07), -d * 0.5), ry + (sg * Math.PI) / 2, 2.7, 1.52, pic());
+    else if (art() < 0.07) ctx.poster?.(X(sg * (w / 2 + 0.07), -d * 0.5), y + 1.75, Z(sg * (w / 2 + 0.07), -d * 0.5), ry + (sg * Math.PI) / 2, 2.7, 1.52, pic());
     dt(0x5e6162, sg * (w / 2 + 0.07), y + h / 2, -d * 0.12, 0.1, h, 0.1);
   });
-  if (row && art() < (q.main ? 0.24 : 0.06)) { // a hoarding standing on the roof, over the parapet
+  if (row && art() < (q.main ? 0.035 : 0)) { // a hoarding standing on the roof, over the parapet
     const hw = Math.min(w - 0.5, 6.4), hh = hw * 0.5625, cy = top + 1.2 + hh / 2, o = ov - 0.2;
     for (const e of [-1, 1]) dt(0x3a3d40, e * hw * 0.35, top + 0.7, o - 0.14, 0.12, 1.4, 0.12);
     b(0x15181c, 0, cy, o - 0.07, hw + 0.2, hh + 0.2, 0.1);
@@ -184,7 +184,7 @@ function house(ctx, q, lx, lz, rnd) {
     b(k < 0.34 ? 0x1c1917 : k < 0.44 ? 0x2a2622 : shut, u, y + 1.22, 0.03, sw, 2.2, 0.08);
     if (k < 0.34) { p("shopfront", u, y + 0.12, 0.08, { tint: shut, fit: [sw + 0.1, 2.2, 0] }); solid(X(u, 0.4), Z(u, 0.4), along ? sw / 2 : 0.4, along ? 0.4 : sw / 2, y + 1); gl(0xffe2ad, u, y + 2.12, 0.16, sw - 0.8, 0.07, 0.06); }
     else if (k < 0.44) p("channel", u, y + 0.12, 0.08, { fit: [sw, 2.2, 0] });
-    else { p("shutter", u, y + 0.12, 0.08, { tint: shut, fit: [sw + 0.1, 2.2, 0] }); if (rnd() < 0.22) p("posters", u + (rnd() - 0.5) * 0.6, y + 0.6, 0.17, { fit: [1.5, 1.2, 0] }); else if (art() < 0.3) ctx.poster?.(X(u, 0.21), y + 1.4, Z(u, 0.21), ry + Math.PI, 1.7, 0.96, pic()); }
+    else { p("shutter", u, y + 0.12, 0.08, { tint: shut, fit: [sw + 0.1, 2.2, 0] }); if (rnd() < 0.22) p("posters", u + (rnd() - 0.5) * 0.6, y + 0.6, 0.17, { fit: [1.5, 1.2, 0] }); else if (art() < 0.02) ctx.poster?.(X(u, 0.21), y + 1.4, Z(u, 0.21), ry + Math.PI, 1.7, 0.96, pic()); }
     if (rnd() < 0.86) { b(sign, u, y + 2.67, ov + 0.07, bw - 0.12, 0.62, 0.12); p((rnd() < 0.62 ? "signboard" : "signplain") + ["", 2, 3, 4][Math.floor(rnd() * 4)], u, y + 2.35, ov + 0.12, { tint: sign, fit: [bw - 0.1, 0.64, 0] }); }
     if (!ov && rnd() < 0.42) { p("tinroof", u, y + 2.24, 0.62, { rx: 0.24, tint: pick(rnd, TIN), fit: [bw - 0.1, 0, 1.25] }); if (rnd() < 0.6) gl(0xdaf0ff, u, y + 2.06, 0.3, 1.15, 0.05, 0.05); }
   } else {

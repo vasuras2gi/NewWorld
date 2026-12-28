@@ -1856,12 +1856,13 @@ export class ChunkManager {
       }
     }
 
-    // ---- big banners high on building walls that look on to a road
-    for (const b of buildingSlots) {
+    // ---- a big banner high on a building wall that looks on to a road: a landmark here and there, one in a chunk at most
+    const banner = Math.abs(cx * 7 + cz * 13) % 4 === 0;
+    for (const b of banner ? buildingSlots : []) {
+      if (posters.some((q) => q.wall)) break;
       if (b.h < 10) continue;
       let seed = Math.abs(Math.floor(Math.sin((worldX + b.lx) * 41.17 + (worldZ + b.lz) * 289.3) * 43758.5453)) % 2147483647 || 1;
       const rr = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-      if (rr() > 0.45) continue;
       const first = Math.floor(rr() * 4);
       for (let k = 0; k < 4; k++) {
         const ry = (((first + k) % 4) * Math.PI) / 2, nx = Math.round(Math.sin(ry)), nz = Math.round(Math.cos(ry));
@@ -1877,7 +1878,7 @@ export class ChunkManager {
         const y = Math.min(hi, lo + rr() * 6) + bh / 2;
         const [fx, fz] = at(out + 0.16), [px, pz] = at(out + 0.31);
         archParts.push({ geo: p.box, color: 0x15181c, pos: [fx, y, fz], scale: nx ? [0.26, bh + 0.3, bw + 0.3] : [bw + 0.3, bh + 0.3, 0.26] });
-        posters.push({ x: px, y, z: pz, ry, w: bw, h: bh, i: Math.floor(rr() * ART_COUNT) });
+        posters.push({ x: px, y, z: pz, ry, w: bw, h: bh, i: Math.floor(rr() * ART_COUNT), wall: true });
         break;
       }
     }
