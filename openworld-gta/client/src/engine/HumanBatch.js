@@ -16,9 +16,11 @@
 import * as THREE from "three";
 import { chainCompile } from "./GfxShared.js";
 import { sceneHooks } from "./RigidBatcher.js";
+import { addAnatomy } from "./Anatomy.js";
 
 const NB = 32;
-const W = NB * 3 + 12; // texels per person: 3 per bone, 8 tints, 4 wounds
+const NW = 8; // wounds per person
+const W = NB * 3 + 8 + NW + NW / 4; // texels per person: 3 per bone, 8 tints, the wounds, how far each is torn open
 const F = W * 4;
 export const REGION = { raw: 0, skin: 1, top: 2, bottom: 3, shoes: 4, hair: 5, acc: 6, acc2: 7 };
 const LOD_D = [9, 22, 48]; // metres (at 60 degrees field of view) where the next level starts
@@ -119,7 +121,9 @@ export async function loadHumans({ base = "/humans/", name = "humans", size = 51
   }
   for (const m of info.mods) if (m.n.startsWith("shoe_")) levelSole(geo.attributes.position.array, m.v[0], m.v[1], info.scale);
   geo.setIndex(new THREE.BufferAttribute(index, 1));
-  return { info, geo, tex, mods, scale: info.scale };
+  const data = { info, geo, tex, mods, scale: info.scale };
+  try { data.inner = addAnatomy(data, THREE); } catch (e) { console.warn("anatomy", e); }
+  return data;
 }
 
 // ---- shader -------------------------------------------------------------------------------------------------------
@@ -127,7 +131,8 @@ const VERT = /* glsl */ `
 	attribute vec4 aBi, aBw, aMat;
 	uniform highp sampler2D uSkel;
 	#ifdef HUMAN_LOOK
-		varying vec2 vHUv; varying vec3 vHP, vHQ, vHB; varying vec4 vHM, vHW0, vHW1, vHW2, vHW3;
+		varying vec2 vHUv; varying vec3 vHP, vHQ, vHB; varying vec4 vHM;
+		flat varying vec3 vHR; // row, number of wounds, 1 = the flesh under the skin
 	#endif
 	void hBone( const in int b, const in int row, const in float w, inout vec4 r0, inout vec4 r1, inout vec4 r2 ) {
 		int x = b * 3;
@@ -137,7 +142,7 @@ const VERT = /* glsl */ `
 	}
 `;
 const skinGLSL = (s) => /* glsl */ `
-	int hRow = int( getIndirectIndex( gl_DrawID ) + 0.5 );
+	int hId = int( getIndirectIndex( gl_DrawID ) + 0.5 ), hRow = hId % 1024;
 	vec4 h0 = vec4( 0.0 ), h1 = vec4( 0.0 ), h2 = vec4( 0.0 );
 	ivec4 hI = ivec4( aBi + 0.5 );
 	hBone( hI.x, hRow, aBw.x, h0, h1, h2 );
@@ -167,16 +172,17 @@ const LOOK_VERT = /* glsl */ `
 		vHM = vec4( lay, kind == 3 ? max( aMat.z / 255.0, 0.72 ) : aMat.z / 255.0, rough, float( kind ) );
 		vHUv = uv;
 		vHB = position * hS;
-		vHW0 = texelFetch( uSkel, ivec2( ${NB * 3 + 8}, hRow ), 0 );
-		vHW1 = texelFetch( uSkel, ivec2( ${NB * 3 + 9}, hRow ), 0 );
-		vHW2 = texelFetch( uSkel, ivec2( ${NB * 3 + 10}, hRow ), 0 );
-		vHW3 = texelFetch( uSkel, ivec2( ${NB * 3 + 11}, hRow ), 0 );
+		vHR = vec3( float( hRow ), texelFetch( uSkel, ivec2( ${NB * 3}, hRow ), 0 ).w, float( hId / 1024 ) );
+		// the same body once more, a little smaller: the flesh under skin and clothes
+		if ( vHR.z > 0.5 ) transformed -= normal * ( aBi.x > 1.5 && aBi.x < 3.5 || aBi.x > 29.5 ? 0.0035 : 0.0075 ) / hS;
 	}
 `;
 const FRAG = /* glsl */ `
 	uniform mediump sampler2DArray uHAtlas, uHNrm;
 	uniform float uHDetail;
-	varying vec2 vHUv; varying vec3 vHP, vHQ, vHB; varying vec4 vHM, vHW0, vHW1, vHW2, vHW3;
+	uniform highp sampler2D uSkel;
+	varying vec2 vHUv; varying vec3 vHP, vHQ, vHB; varying vec4 vHM;
+	flat varying vec3 vHR;
 	float hNoise( vec3 p ) {
 		vec3 i = floor( p ), f = fract( p );
 		f = f * f * ( 3.0 - 2.0 * f );
@@ -186,15 +192,53 @@ const FRAG = /* glsl */ `
 		vec2 n = mix( m.xz, m.yw, f.y );
 		return mix( n.x, n.y, f.z );
 	}
-	// x: soaked in blood, y: the hole itself
-	void hWound( const in vec4 w, const in float n, inout vec2 b ) {
-		if ( w.w <= 0.0 ) return;
-		vec3 d = vHB - w.xyz;
-		if ( d.y < 0.0 ) d *= vec3( 1.5, 0.42, 1.5 ); // it runs down
-		float r = length( d ) / w.w;
-		b.x = max( b.x, 1.0 - smoothstep( 0.62, 0.96, r + n ) );
-		b.y = max( b.y, 1.0 - smoothstep( 0.09, 0.15, length( vHB - w.xyz ) / w.w ) );
+	// b.x: soaked in blood, b.y: the hole of a bullet, b.z: torn flesh around it
+	// q: distance from the middle of the nearest torn opening (1 = its rim); y counts big ones only (they break bone)
+	void hWounds( const in float n, inout vec3 b, inout vec2 q ) {
+		int row = int( vHR.x + 0.5 ), cnt = int( vHR.y + 0.5 );
+		for ( int i = 0; i < cnt; i ++ ) {
+			vec4 w = texelFetch( uSkel, ivec2( ${NB * 3 + 8} + i, row ), 0 );
+			vec3 d = vHB - w.xyz;
+			float e = length( d ), o = texelFetch( uSkel, ivec2( ${NB * 3 + 8 + NW} + i / 4, row ), 0 )[ i % 4 ];
+			if ( e > w.w * 2.6 && e > o * 1.6 ) continue;
+			if ( d.y < 0.0 ) d *= vec3( 1.5, 0.42, 1.5 ); // it runs down
+			b.x = max( b.x, 1.0 - smoothstep( 0.62, 0.96, length( d ) / w.w + n ) );
+			if ( o > 0.0 ) {
+				float r = e / o + n * 0.55;
+				q.x = min( q.x, r );
+				if ( o > 0.045 ) q.y = min( q.y, r );
+			} else {
+				float r = e / 0.0075 + n * 1.1;
+				b.y = max( b.y, 1.0 - smoothstep( 0.62, 1.0, r ) );
+				b.z = max( b.z, 1.0 - smoothstep( 1.3, 2.1, r ) );
+			}
+		}
 	}
+	#ifdef HUMAN_GORE
+	vec3 hFlesh( const in vec3 p ) { // muscle in strands, wet, with streaks of fat
+		float f = hNoise( p * vec3( 210.0, 26.0, 210.0 ) ), m = hNoise( p * 45.0 );
+		vec3 c = mix( vec3( 0.075, 0.004, 0.004 ), vec3( 0.36, 0.035, 0.026 ), f * 0.75 + m * 0.25 );
+		return mix( c, vec3( 0.52, 0.30, 0.15 ), smoothstep( 0.70, 0.86, hNoise( p * 62.0 + 7.0 ) ) * 0.55 );
+	}
+	vec3 hOrgan( const in int k, const in vec3 p, inout float rough ) {
+		float a = hNoise( p * 40.0 ), f = hNoise( p * 150.0 ), v = 1.0 - smoothstep( 0.0, 0.055, abs( hNoise( p * 75.0 + 3.0 ) - 0.5 ) ); // v: fine vessels
+		vec3 c;
+		if ( k == 0 ) { rough = 0.5; c = mix( vec3( 0.50, 0.39, 0.25 ), vec3( 0.72, 0.62, 0.46 ), a ) * ( 0.8 + 0.25 * f ); }
+		else if ( k == 1 ) { c = mix( vec3( 0.26, 0.012, 0.012 ), vec3( 0.42, 0.035, 0.028 ), a ); c = mix( c, vec3( 0.60, 0.40, 0.17 ), smoothstep( 0.62, 0.80, hNoise( p * 55.0 + 11.0 ) ) * 0.7 ); c = mix( c, vec3( 0.10, 0.008, 0.02 ), v * 0.7 ); }
+		else if ( k == 2 ) c = mix( vec3( 0.42, 0.13, 0.12 ), vec3( 0.60, 0.27, 0.24 ), a ) * ( 0.72 + 0.4 * f );
+		else if ( k == 3 ) { c = mix( vec3( 0.52, 0.22, 0.17 ), vec3( 0.66, 0.36, 0.27 ), a ); c = mix( c, vec3( 0.32, 0.03, 0.03 ), v * 0.6 ); }
+		else if ( k == 4 ) c = mix( vec3( 0.13, 0.014, 0.010 ), vec3( 0.23, 0.032, 0.020 ), a );
+		else if ( k == 5 ) { c = mix( vec3( 0.46, 0.22, 0.19 ), vec3( 0.62, 0.38, 0.33 ), a ); c = mix( c, vec3( 0.30, 0.02, 0.02 ), v * 0.75 ); }
+		else if ( k == 6 ) { rough = 0.8; c = vec3( 0.020, 0.004, 0.004 ); }
+		else if ( k == 7 ) c = vec3( 0.56, 0.50, 0.44 ) * ( 0.8 + 0.3 * f );
+		else if ( k == 8 ) { rough = 0.3; c = vec3( 0.70, 0.63, 0.50 ); }
+		else if ( k == 9 ) c = mix( vec3( 0.34, 0.03, 0.03 ), vec3( 0.46, 0.09, 0.07 ), a );
+		else { c = mix( vec3( 0.46, 0.21, 0.14 ), vec3( 0.58, 0.33, 0.22 ), a ); c = mix( c, vec3( 0.28, 0.03, 0.03 ), v * 0.5 ); }
+		// smeared with blood, less on what stands out
+		float s = smoothstep( 0.46, 0.72, hNoise( p * 24.0 + 5.0 ) * 0.75 + f * 0.25 );
+		return mix( c, vec3( 0.16, 0.007, 0.006 ), s * ( k == 0 || k == 8 ? 0.62 : 0.5 ) );
+	}
+	#endif
 `;
 const LOOK_FRAG = /* glsl */ `
 	vec3 hCoord = vec3( vHUv, floor( vHM.x + 0.5 ) );
@@ -206,15 +250,48 @@ const LOOK_FRAG = /* glsl */ `
 	#endif
 	diffuseColor.rgb = hTex.rgb * mix( vHP, vHQ, hTex.a ) * mix( 0.74, 1.0, vHM.y );
 	float hBeard = hSkin * hTex.a;
-	vec2 hBlood = vec2( 0.0 );
-	if ( vHW0.w > 0.0 ) {
+	vec3 hBlood = vec3( 0.0 );
+	float hWet = 0.0, hGoreR = 0.25;
+	if ( vHR.y > 0.5 ) {
 		float hn = ( hNoise( vHB * 38.0 ) - 0.5 ) * 0.55 + ( hNoise( vHB * 130.0 ) - 0.5 ) * 0.30;
-		hWound( vHW0, hn, hBlood ); hWound( vHW1, hn, hBlood ); hWound( vHW2, hn, hBlood ); hWound( vHW3, hn, hBlood );
-		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.115, 0.006, 0.005 ), hBlood.x * 0.92 ) * ( 1.0 - 0.85 * hBlood.y );
+		vec2 hq = vec2( 9.0 );
+		hWounds( hn, hBlood, hq );
+		#ifdef HUMAN_HAIR
+			if ( hq.x < 1.0 ) discard;
+		#endif
+		#ifdef HUMAN_GORE
+			bool organ = vHM.w > 5.5;
+			int pal = int( vHM.x + 0.5 );
+			if ( organ ? ( ( pal == 0 || pal > 6 && pal < 9 ) && hq.y < 0.5 ) : vHR.z > 0.5 ? hq.x < 0.80 || hq.x > 1.2 : hq.x < 1.0 ) discard;
+			if ( organ ) {
+				diffuseColor.rgb = hOrgan( pal, vHB, hGoreR );
+				if ( pal == 0 ) diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.20, 0.012, 0.010 ), ( 1.0 - smoothstep( 0.5, 0.62, hq.y ) ) * 0.85 ); // splintered edge
+				hWet = 1.0;
+			} else if ( vHR.z > 0.5 || ! gl_FrontFacing ) {
+				diffuseColor.rgb = hFlesh( vHB ) * ( gl_FrontFacing ? 1.0 : 0.45 );
+				hWet = 1.0;
+			} else hBlood.z = max( hBlood.z, 1.0 - smoothstep( 1.02, 1.16, hq.x ) );
+		#else
+			hBlood.z = max( hBlood.z, 1.0 - smoothstep( 0.95, 1.1, hq.x ) );
+			hBlood.y = max( hBlood.y, ( 1.0 - smoothstep( 0.5, 0.95, hq.x ) ) * 0.7 );
+		#endif
+		if ( hWet < 0.5 ) {
+			// old blood is dark and dry at the edge of the stain, fresh and wet near the wound
+			vec3 stain = mix( vec3( 0.075, 0.004, 0.003 ), vec3( 0.165, 0.007, 0.006 ), smoothstep( 0.35, 1.0, hBlood.x ) );
+			diffuseColor.rgb = mix( diffuseColor.rgb, stain, hBlood.x * 0.93 );
+			diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( 0.05, 0.003, 0.003 ), vec3( 0.40, 0.045, 0.035 ), hSkin * 0.8 + 0.2 ), hBlood.z * 0.9 );
+			diffuseColor.rgb *= 1.0 - 0.94 * hBlood.y;
+		} else { hSkin = 0.0; hBeard = 0.0; hBlood = vec3( 0.0 ); }
 	}
 `;
 const NORMAL_FRAG = /* glsl */ `
 	float hDist = length( vViewPosition );
+	#ifdef HUMAN_GORE
+	if ( hWet > 0.5 ) { // no texture in here: small bumps from the noise itself
+		vec3 hp = vHB * 95.0, dq = vec3( hNoise( hp + vec3( 0.12, 0.0, 0.0 ) ), hNoise( hp + vec3( 0.0, 0.12, 0.0 ) ), hNoise( hp + vec3( 0.0, 0.0, 0.12 ) ) ) - hNoise( hp );
+		normal = normalize( normal - dq * 2.2 );
+	} else
+	#endif
 	if ( uHDetail > 0.0 && hDist < 26.0 ) {
 		vec2 hN = ( texture( uHNrm, hCoord ).xy * 2.0 - 1.0 ) * uHDetail * ( 1.0 - smoothstep( 14.0, 26.0, hDist ) );
 		vec3 dp0 = dFdx( vViewPosition ), dp1 = dFdy( vViewPosition );
@@ -247,8 +324,9 @@ const LIGHT_FRAG = /* glsl */ `
 const _m = new THREE.Matrix4(), _fr = new THREE.Frustum(), _sp = new THREE.Sphere();
 
 class HumanMesh extends THREE.BatchedMesh {
-  constructor(owner, hair, capacity) {
-    super(capacity, 1, 1, hair ? owner.hairMat : owner.bodyMat);
+  constructor(owner, hair, capacity, gore = false) {
+    super(capacity, 1, 1, gore ? owner.goreMat : hair ? owner.hairMat : owner.bodyMat);
+    this.gore = gore; // people who are torn open somewhere: skin, the flesh under it, and what is inside
     this.owner = owner;
     this.hairPass = hair;
     this.geometry = owner.data.geo;
@@ -256,8 +334,8 @@ class HumanMesh extends THREE.BatchedMesh {
     this.frustumCulled = false;
     this.matrixAutoUpdate = false;
     this.receiveShadow = true;
-    this.castShadow = !hair;
-    this.name = owner.name + (hair ? "Hair" : "");
+    this.castShadow = !hair && !gore;
+    this.name = owner.name + (hair ? "Hair" : gore ? "Gore" : "");
     if (!hair) this.customDepthMaterial = owner.depthMat;
   }
   fill(camera, shadow) {
@@ -270,6 +348,8 @@ class HumanMesh extends THREE.BatchedMesh {
       _sp.radius = 1.25 * h.scale;
       if (!_fr.intersectsSphere(_sp)) continue;
       const lod = shadow ? Math.min(3, h.lod + 1) : h.lod;
+      const open = h.inner && (h.owner || h).open > 0 && h.dist < 40;
+      if (this.gore ? !open : open && !shadow && !this.hairPass) continue;
       const mods = this.hairPass ? h.hairMods : h.mods;
       for (let i = 0; i < mods.length; i++) {
         const m = mods[i];
@@ -279,6 +359,11 @@ class HumanMesh extends THREE.BatchedMesh {
         st[n] = r[0] * 4;
         ct[n] = r[1];
         ids[n++] = h.row;
+        if (this.gore && n < max) { st[n] = st[n - 1]; ct[n] = ct[n - 1]; ids[n++] = h.row + 1024; }
+      }
+      if (this.gore) for (const m of h.inner) {
+        if (n >= max || (m.head && h.noHead)) continue;
+        st[n] = m.lods[0][0] * 4; ct[n] = m.lods[0][1]; ids[n++] = h.row;
       }
     }
     this._multiDrawCount = n;
@@ -305,12 +390,14 @@ export class HumanBatch {
     this.uniforms = { uSkel: { value: this.skel }, uHAtlas: { value: data.tex.color }, uHNrm: { value: data.tex.normal }, uHDetail: { value: detail } };
     this.bodyMat = this._material(false);
     this.hairMat = this._material(true);
+    this.goreMat = this._material(false, true);
     this.depthMat = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
     this.depthMat.onBeforeCompile = (sh) => this._patchVertex(sh);
     this.depthMat.customProgramCacheKey = () => "humanDepth1";
     this.body = new HumanMesh(this, false, rows * 8);
     this.hair = new HumanMesh(this, true, rows * 3);
-    scene.add(this.body, this.hair);
+    this.goreMesh = new HumanMesh(this, false, 600, true);
+    scene.add(this.body, this.hair, this.goreMesh);
     sceneHooks.push(this);
   }
 
@@ -323,19 +410,21 @@ export class HumanBatch {
       .replace("#include <defaultnormal_vertex>", "vec3 transformedNormal = normalMatrix * ( mat3( batchingMatrix ) * objectNormal + vec3( 0.0, 1e-5, 0.0 ) );");
   }
 
-  _material(hair) {
-    const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, side: hair ? THREE.DoubleSide : THREE.FrontSide });
-    m.name = hair ? "humanHair" : "human";
-    m.defines = { ...m.defines, HUMAN_LOOK: 1, ...(hair ? { HUMAN_HAIR: 1 } : {}) };
-    chainCompile(m, hair ? "humanHair1" : "human1", (sh) => {
+  _material(hair, gore = false) {
+    const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, side: hair || gore ? THREE.DoubleSide : THREE.FrontSide });
+    m.name = hair ? "humanHair" : gore ? "humanGore" : "human";
+    m.defines = { ...m.defines, HUMAN_LOOK: 1, ...(hair ? { HUMAN_HAIR: 1 } : {}), ...(gore ? { HUMAN_GORE: 1 } : {}) };
+    chainCompile(m, hair ? "humanHair2" : gore ? "humanGore2" : "human2", (sh) => {
       Object.assign(sh.uniforms, this.uniforms);
       this._patchVertex(sh);
       sh.vertexShader = sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n" + LOOK_VERT);
+      // what is inside lies a little deeper along the line of sight, so it never pokes through tight clothes
+      if (gore) sh.vertexShader = sh.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\n\tgl_Position = projectionMatrix * vec4( mvPosition.xyz * ( 1.0 + ( vHM.w > 5.5 ? 0.016 : vHR.z > 0.5 ? 0.003 : 0.0 ) / max( 0.1, length( mvPosition.xyz ) ) ), 1.0 );");
       sh.fragmentShader = sh.fragmentShader
         .replace("#include <common>", "#include <common>\n" + FRAG)
         .replace("#include <map_fragment>", LOOK_FRAG)
-        .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix( mix( vHM.z, 0.62, hBeard ), 0.28, hBlood.x );")
-        .replace("#include <metalnessmap_fragment>", "float metalnessFactor = step( 4.7, vHM.w ) * 0.85;")
+        .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix( mix( mix( vHM.z, 0.62, hBeard ), 0.28, hBlood.x ), hGoreR, hWet );")
+        .replace("#include <metalnessmap_fragment>", "float metalnessFactor = step( 4.7, vHM.w ) * 0.85 * ( 1.0 - hWet );")
         .replace("#include <normal_fragment_maps>", NORMAL_FRAG)
         .replace("#include <aomap_fragment>", "reflectedLight.indirectDiffuse *= vHM.y * mix( 1.30, 1.75, hSkin ); reflectedLight.indirectSpecular *= vHM.y * vHM.y; reflectedLight.directSpecular *= vHM.y;")
         .replace("#include <opaque_fragment>", LIGHT_FRAG + "\n#include <opaque_fragment>");
@@ -376,8 +465,8 @@ export class HumanBatch {
   dispose() {
     const k = sceneHooks.indexOf(this);
     if (k >= 0) sceneHooks.splice(k, 1);
-    for (const m of [this.body, this.hair]) { m.removeFromParent(); m._matricesTexture?.dispose(); m._indirectTexture?.dispose(); }
-    this.skel.dispose(); this.bodyMat.dispose(); this.hairMat.dispose(); this.depthMat.dispose();
+    for (const m of [this.body, this.hair, this.goreMesh]) { m.removeFromParent(); m._matricesTexture?.dispose(); m._indirectTexture?.dispose(); }
+    this.skel.dispose(); this.bodyMat.dispose(); this.hairMat.dispose(); this.goreMat.dispose(); this.depthMat.dispose();
   }
 }
 
@@ -730,8 +819,11 @@ export class Human {
     this.mods = [];
     this.hairMods = [];
     for (const n of mods) { const m = d.mods.get(n); if (m) (m.hair ? this.hairMods : this.mods).push(m); else console.warn("no such body part", n); }
-    this.tint = new Float32Array(48).fill(0.5, 0, 32); // 8 colours, then 4 wounds (x, y, z in the bind pose, radius)
-    this.wounds = 0;
+    this.tint = new Float32Array(32 + NW * 5).fill(0.5, 0, 32); // 8 colours, the wounds (x, y, z in the bind pose, radius of the stain), their openings
+    this.hurt = new Float32Array(NW); // damage taken at each wound
+    this.open = 0; // widest opening
+    this.inner = d.inner ? Object.values(d.inner[sex]) : null;
+    this.parts = d.inner ? d.inner[sex] : null;
     for (let i = 3; i < 32; i += 4) this.tint[i] = 0;
     this.tint[7] = d.info.skins[skin] || 0;
     for (const k in cloth || {}) this.tint[REGION[k] * 4 + 3] = (d.info.cloths[cloth[k]] ?? -1) + 1;
@@ -752,14 +844,21 @@ export class Human {
     this.x = this.y = this.z_ = this.dist = 0;
     this.noHead = false;
   }
-  /** Blood where a joint-local point meets the body: the nearest spot on skin or cloth soaks. */
-  wound(jointObj, p, radius) {
+  /**
+   * A joint-local point p was hit: the nearest spot on skin or cloth soaks. Damage adds up where hits land close together;
+   * past a point the spot tears open (max: how wide it may get), down to bone and organs.
+   */
+  wound(jointObj, p, radius, damage = 0, max = 0.11) {
     const r = this.rig, G = this.G;
     const n = jointObj === r.head ? "head" : jointObj === r.spine ? "spine" : jointObj === r.pelvis ? "pelvis" : jointObj === r.leftArm ? "lArm" : jointObj === r.rightArm ? "rArm" : jointObj === r.lElbow ? "lElbow" : jointObj === r.rElbow ? "rElbow" : jointObj === r.leftLeg ? "lLeg" : jointObj === r.rightLeg ? "rLeg" : jointObj === r.lKnee ? "lKnee" : jointObj === r.rKnee ? "rKnee" : null;
     if (!n) return;
-    const o = G.o[n], f = G.f[n], k = this.batch.data.scale / 32767;
-    const x = (o[0] + f[0] * p.x + f[1] * p.y + f[2] * p.z) / k, y = (o[1] + f[3] * p.x + f[4] * p.y + f[5] * p.z) / k, z = (o[2] + f[6] * p.x + f[7] * p.y + f[8] * p.z) / k;
-    const P = this.batch.data.geo.attributes.position.array, I = this.batch.data.geo.index.array;
+    const o = G.o[n], f = G.f[n];
+    this.woundBind(o[0] + f[0] * p.x + f[1] * p.y + f[2] * p.z, o[1] + f[3] * p.x + f[4] * p.y + f[5] * p.z, o[2] + f[6] * p.x + f[7] * p.y + f[8] * p.z, radius, damage, max);
+  }
+  /** The same in the bind pose (metres); open: tear it this wide at once. */
+  woundBind(x, y, z, radius, damage = 0, max = 0.11, open = 0) {
+    const k = this.batch.data.scale / 32767, P = this.batch.data.geo.attributes.position.array, I = this.batch.data.geo.index.array, T = this.tint;
+    x /= k; y /= k; z /= k;
     let best = 1e18, bi = -1;
     for (const m of this.mods) {
       const [s, c] = m.lods[1];
@@ -769,10 +868,35 @@ export class Human {
       }
     }
     if (bi < 0) return;
-    const j = 32 + (this.wounds++ % 4) * 4, T = this.tint;
-    T[j] = P[bi] * k; T[j + 1] = P[bi + 1] * k; T[j + 2] = P[bi + 2] * k; T[j + 3] = radius;
+    x = P[bi] * k; y = P[bi + 1] * k; z = P[bi + 2] * k;
+    const n = T[3], O = 32 + NW * 4;
+    let at = -1, bd = 1e9, weak = 0;
+    for (let i = 0; i < n; i++) {
+      const j = 32 + i * 4, d = Math.hypot(T[j] - x, T[j + 1] - y, T[j + 2] - z);
+      if (d < Math.max(0.028, T[O + i]) + (this.hurt[i] > 40 ? 0.03 : 0) && d < bd) { bd = d; at = i; }
+      if (T[O + i] + this.hurt[i] * 1e-4 < T[O + weak] + this.hurt[weak] * 1e-4) weak = i;
+    }
+    if (at < 0) { // a new one; when there are eight, the smallest makes room
+      at = n < NW ? n : weak;
+      if (n < NW) T[3] = n + 1;
+      const j = 32 + at * 4;
+      T[j] = x; T[j + 1] = y; T[j + 2] = z; T[j + 3] = radius; T[O + at] = this.hurt[at] = 0;
+    } else T[35 + at * 4] = Math.min(0.17, T[35 + at * 4] + radius * 0.16);
+    const h = (this.hurt[at] += damage);
+    if (open || h > 58) T[O + at] = Math.max(T[O + at], open, Math.min(max, 0.026 + (h - 58) * 0.00055));
+    if (T[O + at] > 0) { T[35 + at * 4] = Math.max(T[35 + at * 4], T[O + at] * 1.75); this.open = Math.max(this.open, T[O + at]); }
   }
-  clearWounds() { this.tint.fill(0, 32); this.wounds = 0; }
+  /** Something tore a whole region open: "chest", "belly", "skull" or a limb's root ("lArm" ...). */
+  tear(what, size) {
+    const o = this.G.o, l = { chest: [-0.015, o.head[1] - 0.175, -0.2], belly: [0, 1.0, -0.2], skull: [0.055, o.lids[1] + 0.055, -0.13], neck: [0, o.head[1] - 0.005, -0.09] }[what] || [o[what][0], o[what][1] + (what.endsWith("Arm") ? 0 : -0.03), -0.02];
+    let d = what === "skull" ? 0.2 : 0.13; // where he was shot, if he was shot about there
+    for (let i = 0, T = this.tint, x = l[0], y = l[1]; i < T[3]; i++) {
+      const j = 32 + i * 4, e = Math.hypot(T[j] - x, T[j + 1] - y);
+      if (this.hurt[i] > 0 && e < d && (what !== "skull" || T[j + 1] > o.head[1] + 0.06)) { d = e; l[0] = T[j]; l[1] = T[j + 1]; l[2] = T[j + 2]; }
+    }
+    this.woundBind(l[0], l[1], l[2], size * 1.7, 0, size, size);
+  }
+  clearWounds() { this.tint.fill(0, 32); this.tint[3] = 0; this.hurt.fill(0); this.open = 0; }
   setTint(region, c) {
     const i = REGION[region] * 4;
     if (Array.isArray(c)) { this.tint[i] = c[0]; this.tint[i + 1] = c[1]; this.tint[i + 2] = c[2]; }
@@ -794,6 +918,7 @@ export class Piece {
     this.zone = zone;
     this.mods = owner.mods.filter((m) => re.test(m.name));
     this.hairMods = zone === "head" ? owner.hairMods : [];
+    this.inner = owner.parts ? [owner.parts[zone]] : null;
     this.tint = owner.tint;
     this.p = new Float64Array(9);
     this.z = new Float64Array([0, 1, 0]);

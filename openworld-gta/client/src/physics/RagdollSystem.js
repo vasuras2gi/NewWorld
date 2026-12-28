@@ -107,6 +107,24 @@ const TOPPLE = [0.62, 1.12, 1.2, 1.1, 0.95, 0.85, 1.1, 0.95, 0.85, 0.55, 0.32, 0
 
 const FIXED_DT = 1 / 90;
 
+// spilled bowel: one smooth, bulging tube through the physics chain
+const GUT_R = 44, GUT_S = 8;
+function gutTube() {
+  const g = new THREE.BufferGeometry(), n = GUT_R * GUT_S, idx = [];
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
+  const C = new Float32Array(n * 3);
+  for (let i = 0; i < GUT_R; i++) for (let j = 0; j < GUT_S; j++) { // vessels and blood, uneven along the length
+    const q = 0.72 + 0.28 * Math.sin(i * 1.9 + j * 0.8) * Math.sin(i * 0.63 + j * 1.7), b = Math.sin(i * 0.9 + j * 2.1) * Math.sin(i * 0.37 + 1) > 0.42 ? 0.35 : 1, o = (i * GUT_S + j) * 3;
+    C[o] = q * (b < 1 ? 0.6 : 1); C[o + 1] = q * b; C[o + 2] = q * b;
+    if (i < GUT_R - 1) { const a = i * GUT_S + j, c = i * GUT_S + ((j + 1) % GUT_S); idx.push(a, a + GUT_S, c, c, a + GUT_S, c + GUT_S); }
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(C, 3));
+  g.setIndex(idx);
+  return g;
+}
+const _gp = [0, 0, 0], _gt = [0, 0, 0], _gu = [0, 0, 0], _gw = [0, 0, 0];
+
 export class RagdollSystem {
   constructor(scene, maxCount = 14) {
     this.scene = scene;
@@ -196,7 +214,7 @@ export class RagdollSystem {
       glasses: new THREE.MeshStandardMaterial({ color: 0x0b0f17, roughness: 0.15, metalness: 0.7 }),
       meat: new THREE.MeshStandardMaterial({ color: 0x4d0b0a, roughness: 0.32, vertexColors: true }),
       bone: new THREE.MeshStandardMaterial({ color: 0xcdbb9c, roughness: 0.5 }),
-      intestine: new THREE.MeshStandardMaterial({ color: 0xc24a5e, roughness: 0.24, metalness: 0.12 }),
+      intestine: new THREE.MeshStandardMaterial({ color: 0xb0604e, roughness: 0.46, envMapIntensity: 0.35, vertexColors: true, side: THREE.DoubleSide }),
       vein: new THREE.MeshStandardMaterial({ color: 0x990a14, roughness: 0.22, metalness: 0.18 }),
       organ: new THREE.MeshStandardMaterial({ color: 0x6b0f1a, roughness: 0.28 }),
     };
@@ -453,12 +471,11 @@ export class RagdollSystem {
     group.add(ribcageMesh);
 
     const intestineMeshes = [];
-    for (let i = 0; i < 6; i++) {
-      const seg = new THREE.Mesh(this.geos.intestine, this.mats.intestine);
-      seg.visible = false;
-      group.add(seg);
-      intestineMeshes.push(seg);
-    }
+    const gut = new THREE.Mesh(gutTube(), this.mats.intestine);
+    gut.visible = false;
+    gut.frustumCulled = false; // its shape is written in world space
+    group.add(gut);
+    intestineMeshes.push(gut);
     const organLump = new THREE.Mesh(this.geos.organLump, this.mats.organ);
     organLump.visible = false;
     group.add(organLump);
@@ -713,9 +730,11 @@ export class RagdollSystem {
 
     for (let i = 0; i < 15; i++) {
       const boost = i === zoneNode ? 1.45 : 0.72;
-      r.nodes[i].vx += ix * boost * 0.55;
-      r.nodes[i].vy += iy * boost * 0.55;
-      r.nodes[i].vz += iz * boost * 0.55;
+      // many hits at once (pellets, a burst) do not add up into a flight
+      const n = r.nodes[i], push = (v, a) => (v * a <= 0 ? v + a : Math.sign(a) * Math.max(Math.abs(v), Math.min(Math.abs(v + a), Math.abs(a) * 1.25)));
+      n.vx = push(n.vx, ix * boost * 0.55);
+      n.vy = push(n.vy, iy * boost * 0.55);
+      n.vz = push(n.vz, iz * boost * 0.55);
     }
   }
 
@@ -854,6 +873,8 @@ export class RagdollSystem {
     }
   }
 
+  _human(r) { const g = r.drive ? r.drive.rig : r.owner?.rig; return r.rigDriven && (!g || !!g.human); } // (a fresh body has no owner yet)
+
   applyCalibratedGore(r, hitZone, impulseVec, goreOpts = {}) {
     const speed = Math.hypot(impulseVec.x || 0, impulseVec.y || 0, impulseVec.z || 0);
     const source = goreOpts.sourceType || (hitZone === 'car' ? 'car' : 'pistol');
@@ -903,7 +924,10 @@ export class RagdollSystem {
     }
 
     if (source === 'rifle') {
-      if (hitZone === 'head' && zoneTrauma >= 75) {
+      if (hitZone === 'head' && zoneTrauma >= 75 && zoneTrauma < 420 && this._human(r)) {
+        r.skullOpen = true; // the skull breaks open where he was hit; only a lot more takes the head off
+        this.emitGoreSpray(r.nodes[2].x, r.nodes[2].y, r.nodes[2].z, impulseVec.x * 0.4, 2.6, impulseVec.z * 0.4, 14, true, 'brain');
+      } else if (hitZone === 'head' && zoneTrauma >= 75) {
         r.headCrushed = true;
         r.headMesh.visible = false;
         this.activateStump(r, 1, 2);
@@ -911,7 +935,7 @@ export class RagdollSystem {
         this.emitGoreSpray(r.nodes[2].x, r.nodes[2].y, r.nodes[2].z, impulseVec.x * 0.4, 3.2, impulseVec.z * 0.4, 20, true, 'brain');
       } else if (hitZone === 'torso' && zoneTrauma >= 100) {
         r.ribsExposed = true;
-        r.gutRuptured = true;
+        if (zoneTrauma >= 150 || !this._human(r)) r.gutRuptured = true;
         this.initVeinRibbon(r, 0);
       } else if ((hitZone === 'lArm' || hitZone === 'rArm' || hitZone === 'lLeg' || hitZone === 'rLeg') && zoneTrauma >= 80) {
         this.severCleanJoint(r, hitZone, impulseVec, false);
@@ -924,10 +948,13 @@ export class RagdollSystem {
     }
 
     if (source === 'shotgun') {
-      if (hitZone === 'head') {
+      if (hitZone === 'head' && zoneTrauma < 520 && this._human(r)) {
+        r.skullOpen = true;
+        this.emitGoreSpray(r.nodes[2].x, r.nodes[2].y, r.nodes[2].z, impulseVec.x * 0.4, 3.0, impulseVec.z * 0.4, 8, true, 'brain');
+      } else if (hitZone === 'head') {
         this.severCleanJoint(r, 'head', impulseVec, true);
       } else if (hitZone === 'lArm' || hitZone === 'rArm' || hitZone === 'lLeg' || hitZone === 'rLeg') {
-        this.severCleanJoint(r, hitZone, impulseVec, false);
+        if (zoneTrauma >= 60 || !this._human(r)) this.severCleanJoint(r, hitZone, impulseVec, false);
       } else if (hitZone === 'torso') {
         r.gutRuptured = true;
         r.ribsExposed = true;
@@ -958,18 +985,20 @@ export class RagdollSystem {
   }
 
   initIntestinesIfRuptured(r) {
-    if (!r.gutRuptured) return;
+    if (!r.gutRuptured || r.gutOut) return;
+    r.gutOut = true;
     const pelv = r.nodes[0];
     r.organLump.visible = true;
     for (let i = 0; i < 6; i++) {
       const n = r.nodes[15 + i];
-      n.x = pelv.x + (Math.random() - 0.5) * 0.12;
-      n.y = pelv.y + 0.10 + i * 0.03;
-      n.z = pelv.z + (Math.random() - 0.5) * 0.12;
+      const at = i === 0 ? this.gutRoot(r, this._gr || (this._gr = [0, 0, 0])) : this._gr;
+      n.x = at[0] + (Math.random() - 0.5) * 0.08;
+      n.y = at[1] + i * 0.02;
+      n.z = at[2] + (Math.random() - 0.5) * 0.08;
       n.vx = pelv.vx * 0.75 + (Math.random() - 0.5) * 3.8;
       n.vy = pelv.vy * 0.75 + 1.2 + Math.random() * 2.5;
       n.vz = pelv.vz * 0.75 + (Math.random() - 0.5) * 3.8;
-      r.intestineMeshes[i].visible = true;
+      r.intestineMeshes[0].visible = true;
     }
   }
 
@@ -985,10 +1014,13 @@ export class RagdollSystem {
     r.rigDriven = !!goreOpts.rigDriven;
     // drive = { rig, anim, mesh, alive?, onEnd? }: the dead body is the entity's OWN character model (face, hair, outfit)
     r.drive = goreOpts.drive || null;
-    r.trauma = 0;
+    r.zoneTrauma = {};
     if (r.drive) { r.rigDriven = true; r.driveYaw = heading; r.driveRest = false; r.driveSev = ''; r.driveY = undefined; }
     r.owner = null;
     r.severed = {};
+    r.soaked = {};
+    r.skullOpen = false;
+    r.gutRest = r.gutOut = false;
     r.group.position.y = 0;
     r.sleeping = false;
     r._still = 0;
@@ -1334,6 +1366,54 @@ export class RagdollSystem {
     mesh.quaternion.setFromUnitVectors(this.upVec, this.tempDir.divideScalar(len));
   }
 
+  // where the belly is open: in front of the spine, half way up from the hips
+  gutRoot(r, out) {
+    const N = r.nodes, p = N[0], c = N[1], a = N[9], b = N[12];
+    const ux = c.x - p.x, uy = c.y - p.y, uz = c.z - p.z, rx = b.x - a.x, ry = b.y - a.y, rz = b.z - a.z;
+    let fx = uy * rz - uz * ry, fy = uz * rx - ux * rz, fz = ux * ry - uy * rx; // up x right = front
+    const l = 0.085 / (Math.hypot(fx, fy, fz) || 1);
+    fx *= l; fy *= l; fz *= l;
+    out[0] = p.x + ux * 0.32 + fx; out[1] = p.y + uy * 0.32 + fy; out[2] = p.z + uz * 0.32 + fz;
+    return out;
+  }
+
+  syncGut(r) {
+    const m = r.intestineMeshes[0];
+    if (!m.visible || (r.sleeping && r.gutRest)) return;
+    r.gutRest = !!r.sleeping;
+    const N = r.nodes, P = m.geometry.attributes.position, Q = m.geometry.attributes.normal, p = P.array, q = Q.array, root = this.gutRoot(r, [0, 0, 0]);
+    const at = (i, k) => (i <= 0 ? root[k] : k === 0 ? N[14 + Math.min(6, i)].x : k === 1 ? N[14 + Math.min(6, i)].y : N[14 + Math.min(6, i)].z);
+    _gu[0] = 0.3; _gu[1] = 1; _gu[2] = 0.2;
+    for (let i = 0; i < GUT_R; i++) {
+      const f = (i / (GUT_R - 1)) * 6, s = Math.min(5, Math.floor(f)), t = f - s, wob = Math.min(1, f) * 0.028;
+      for (let k = 0; k < 3; k++) {
+        const a = at(s - 1, k), b = at(s, k), c = at(s + 1, k), d = at(s + 2, k);
+        _gp[k] = 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+        _gt[k] = 0.5 * (c - a + 2 * (2 * a - 5 * b + 4 * c - d) * t + 3 * (3 * b - a - 3 * c + d) * t * t);
+      }
+      _gp[0] += Math.sin(i * 0.95) * wob; _gp[2] += Math.cos(i * 0.8 + 1) * wob; // it lies in loops, not in a line
+      _gt[0] += Math.cos(i * 0.95) * wob * 7; _gt[2] -= Math.sin(i * 0.8 + 1) * wob * 6;
+      let l = 1 / (Math.hypot(_gt[0], _gt[1], _gt[2]) || 1); for (let k = 0; k < 3; k++) _gt[k] *= l;
+      const d = _gu[0] * _gt[0] + _gu[1] * _gt[1] + _gu[2] * _gt[2]; for (let k = 0; k < 3; k++) _gu[k] -= _gt[k] * d;
+      l = 1 / (Math.hypot(_gu[0], _gu[1], _gu[2]) || 1); for (let k = 0; k < 3; k++) _gu[k] *= l;
+      _gw[0] = _gt[1] * _gu[2] - _gt[2] * _gu[1]; _gw[1] = _gt[2] * _gu[0] - _gt[0] * _gu[2]; _gw[2] = _gt[0] * _gu[1] - _gt[1] * _gu[0];
+      const rad = (i === GUT_R - 1 ? 0.004 : 0.0205) * (0.84 + 0.26 * Math.abs(Math.sin(i * 1.15)));
+      for (let j = 0; j < GUT_S; j++) {
+        const a = (j / GUT_S) * 6.28318, c = Math.cos(a), sn = Math.sin(a), o = (i * GUT_S + j) * 3;
+        for (let k = 0; k < 3; k++) { q[o + k] = _gu[k] * c + _gw[k] * sn; p[o + k] = _gp[k] + q[o + k] * rad; }
+      }
+    }
+    P.needsUpdate = Q.needsUpdate = true;
+  }
+
+  // what the injuries of this body look like on a real character: torn open down to the ribs, the bowels or the skull
+  _tearOpen(r, H) {
+    const s = r.soaked;
+    if (r.ribsExposed && !s.ribs) { s.ribs = true; H.tear('chest', 0.1); }
+    if (r.gutRuptured && !s.gut) { s.gut = true; H.tear('belly', 0.085); }
+    if (r.skullOpen && !s.skull) { s.skull = true; H.tear('skull', 0.062); }
+  }
+
   syncMeshes(r) {
     if (!r.group.visible) return;
     const nodes = r.nodes;
@@ -1417,11 +1497,7 @@ export class RagdollSystem {
 
     if (r.gutRuptured) {
       r.organLump.position.set(nodes[0].x, nodes[0].y + 0.08, nodes[0].z);
-      for (let i = 0; i < 6; i++) {
-        const na = i === 0 ? nodes[0] : nodes[14 + i];
-        const nb = nodes[15 + i];
-        this.alignCylinder(r.intestineMeshes[i], na, nb, 0.040 - i * 0.003, 0.16);
-      }
+      this.syncGut(r);
     }
 
     if (r.veinAnchor !== -1) {
@@ -1454,6 +1530,8 @@ export class RagdollSystem {
   _tornParts(r, H, sv) {
     r.headMesh.visible = r.lHandMesh.visible = r.rHandMesh.visible = r.lFootMesh.visible = r.rFootMesh.visible = false;
     r.ribcageMesh.visible = r.organLump.visible = false;
+    for (const s of r.stumps) s.mesh.visible = false;
+    for (const s of r.shards) s.mesh.visible = false; // the real bones show through the wounds
     for (const k in r.limbMeshes) r.limbMeshes[k].visible = false;
     H.dead = true;
     if (r.pieceOwner !== H) {
@@ -1462,6 +1540,7 @@ export class RagdollSystem {
       r.pieceOwner = H;
       r.soaked = {};
     }
+    this._tearOpen(r, H);
     const N = r.nodes, dy = r.group.position.y;
     for (const zone of ['head', 'lArm', 'rArm', 'lLeg', 'rLeg']) {
       const on = zone === 'head' ? sv.head && !r.headCrushed : sv[zone];
@@ -1472,10 +1551,7 @@ export class RagdollSystem {
       p.size = H.scale;
       if (!r.soaked[zone]) { // both ends of the cut are soaked in blood
         r.soaked[zone] = true;
-        const g = H.rig, s = zone[0] === 'l' ? -1 : 1;
-        if (zone === 'head') H.wound(g.spine, this._v1.set(0, 0.44, -0.04), 0.11);
-        else if (zone.endsWith('Arm')) H.wound(g.spine, this._v1.set(s * 0.17, 0.38, 0), 0.13);
-        else H.wound(g.pelvis, this._v1.set(s * 0.10, -0.06, -0.04), 0.14);
+        H.tear(zone === 'head' ? 'neck' : zone, zone === 'head' ? 0.062 : zone.endsWith('Arm') ? 0.058 : 0.07); // the bone end shows on the body and on the piece
       }
       if (zone === 'head') {
         const a = N[2], q = r.headMesh.quaternion, u = this._v1.set(0, 1, 0).applyQuaternion(q), b = this._v2.set(0, 0, 1).applyQuaternion(q);
@@ -1563,37 +1639,60 @@ export class RagdollSystem {
     for (let k = 0; k < this.ragdolls.length; k++) {
       const r = this.ragdolls[k];
       if (!r.active || !r.drive || r.isLive) continue;
-      for (let i = 0; i < 15; i++) {
-        const nd = r.nodes[i];
-        const ox = nd.x - origin.x, oy = nd.y - origin.y, oz = nd.z - origin.z;
-        const t = ox * dir.x + oy * dir.y + oz * dir.z;
-        if (t < 0.5 || t > maxDist || (best && t >= best.dist)) continue;
-        const px = ox - dir.x * t, py = oy - dir.y * t, pz = oz - dir.z * t;
-        const rad = Math.max(0.16, nd.radius * 1.4);
-        if (px * px + py * py + pz * pz > rad * rad) continue;
-        const zone = i === 2 ? 'head' : i >= 3 && i <= 5 ? 'lArm' : i >= 6 && i <= 8 ? 'rArm' : i >= 9 && i <= 11 ? 'lLeg' : i >= 12 ? 'rLeg' : 'torso';
-        best = { dist: t, zone, r };
-      }
+      best = this.rayTestBody(r, origin, dir, maxDist, best);
     }
     return best;
+  }
+
+  // The body part a ray meets on a lying ragdoll: the one it passes nearest the middle of (arms rest against the chest)
+  rayTestBody(r, origin, dir, maxDist, best) {
+    const N = r.nodes, sv = r.severed || {};
+    let q = 1, hit = null;
+    for (let i = 0; i < 16; i++) {
+      const a = i === 15 ? N[0] : N[i], b = i === 15 ? N[1] : a; // 15: the belly, between hips and chest
+      const ox = (a.x + b.x) / 2 - origin.x, oy = (a.y + b.y) / 2 - origin.y, oz = (a.z + b.z) / 2 - origin.z;
+      const t = ox * dir.x + oy * dir.y + oz * dir.z;
+      if (t < 0.5 || t > maxDist) continue;
+      const px = ox - dir.x * t, py = oy - dir.y * t, pz = oz - dir.z * t;
+      const rad = Math.max(0.16, a.radius * 1.4), m = (px * px + py * py + pz * pz) / (rad * rad);
+      if (m >= q) continue;
+      const zone = i === 2 ? 'head' : i >= 3 && i <= 5 ? 'lArm' : i >= 6 && i <= 8 ? 'rArm' : i >= 9 && i <= 11 ? 'lLeg' : i >= 12 && i < 15 ? 'rLeg' : 'torso';
+      if (zone === 'head' && r.headCrushed) continue;
+      q = m;
+      hit = { dist: t, zone, r };
+    }
+    return hit && (!best || hit.dist < best.dist) ? hit : best;
+  }
+
+  // a bullet in a dead body: a jolt where it lands (it does not throw the body about), damage counted for each part
+  shootBody(r, dir, kb, zone, goreOpts, dmg) {
+    const src = goreOpts.sourceType || 'pistol', Z = r.zoneTrauma || (r.zoneTrauma = {});
+    const bullet = src === 'pistol' || src === 'rifle' || src === 'sniper' || src === 'shotgun';
+    const nIdx = zone === 'head' ? 2 : zone === 'lLeg' ? 10 : zone === 'rLeg' ? 13 : zone === 'lArm' ? 4 : zone === 'rArm' ? 7 : 1;
+    if (bullet) {
+      r.sleeping = false;
+      r._still = 0;
+      const k = Math.min(16, kb) * (src === 'shotgun' ? 0.045 : 0.13);
+      for (let i = 0; i < 15; i++) {
+        const n = r.nodes[i], w = i === nIdx ? 1 : 0.22;
+        n.vx += (dir.x || 0) * k * w; n.vy += k * 0.22 * w; n.vz += (dir.z || 0) * k * w;
+      }
+    } else this.applyImpulse(r, dir, Math.min(16, kb), zone);
+    const nd = r.nodes[nIdx];
+    this.emitGoreSpray(nd.x, nd.y + 0.1, nd.z, (dir.x || 0) * 2, 1.6, (dir.z || 0) * 2, src === 'shotgun' ? 2 : 6, false, 'blood');
+    Z[zone] = (Z[zone] || 0) + dmg;
+    if (src === 'melee' || src === 'car' || r.severed?.[zone] || (bullet && Z[zone] < 60)) return;
+    this.applyCalibratedGore(r, zone, { x: (dir.x || 0) * kb * 0.5, y: 2, z: (dir.z || 0) * kb * 0.5 }, { ...goreOpts, sourceType: src === 'sniper' ? 'rifle' : src, zoneTrauma: Z[zone] + 25 });
   }
 
   // a shot / punch / car on a lying driven body: impulse, blood, and enough damage tears limbs off (same rules as NPC corpses)
   hitDriven(r, dir, kb = 10, zone = 'torso', goreOpts = {}, dmg = 20) {
     if (!r || !r.active || !r.drive || r.isLive) return false;
-    this.applyImpulse(r, dir, Math.min(16, kb), zone);
+    this.shootBody(r, dir, kb, zone, goreOpts, dmg);
     r.muscleTimer = 0;
     r.life = Math.min(22, Math.max(r.life, 9));
     r.driveRest = false;
     r.group.position.y = 0;
-    r.trauma = (r.trauma || 0) + dmg;
-    const nIdx = zone === 'head' ? 2 : zone === 'lLeg' ? 10 : zone === 'rLeg' ? 13 : zone === 'lArm' ? 4 : zone === 'rArm' ? 7 : 1;
-    const nd = r.nodes[nIdx];
-    this.emitGoreSpray(nd.x, nd.y + 0.1, nd.z, (dir.x || 0) * 2, 1.6, (dir.z || 0) * 2, 6, false, 'blood');
-    const src = goreOpts.sourceType || 'pistol';
-    if (src !== 'melee' && src !== 'car' && (r.trauma >= 70 || src === 'shotgun' || src === 'sniper')) {
-      this.applyCalibratedGore(r, zone, { x: (dir.x || 0) * kb, y: 3, z: (dir.z || 0) * kb }, { ...goreOpts, sourceType: src === 'sniper' ? 'rifle' : src, zoneTrauma: r.trauma + 40 });
-    }
     this.syncMeshes(r);
     return true;
   }
@@ -1750,7 +1849,7 @@ export class RagdollSystem {
 
       if (d.isChunk) {
         this.dummy.rotation.set(d.life * 9, d.life * 7, 0);
-        this.dummy.scale.set(sc * 1.15, sc * 1.15, sc * 0.65);
+        this.dummy.scale.set(sc * 0.75, sc * 0.6, sc * 0.22);
       } else {
         if (spd > 0.25) {
           this.dummy.lookAt(
@@ -1762,9 +1861,9 @@ export class RagdollSystem {
           this.dummy.rotation.set(0, d.life * 3, 0);
         }
         this.dummy.scale.set(
-          sc * 0.72,
-          sc * 0.72,
-          sc * Math.min(2.6, 0.55 + spd * 0.26)
+          sc * 0.5,
+          sc * 0.5,
+          sc * Math.min(1.25, 0.4 + spd * 0.13)
         );
       }
 

@@ -366,8 +366,33 @@ export const BloodFX = {
     return this._wt;
   },
 
+  // Real bodies soak the blood into their skin and clothes, and tear open (character shader). The hit test only knows a
+  // rough body shape, so the bullet's line itself decides which part it goes through, where it enters and where it leaves.
+  _woundHuman(rig, parts, at, dir, amount, source) {
+    const l = dir ? Math.hypot(dir.x, dir.y, dir.z) : 0, R = [0.105, 0.165, 0.165, 0.06, 0.06, 0.05, 0.05, 0.09, 0.09, 0.065, 0.065], v = new THREE.Vector3();
+    const dx = l ? dir.x / l : 0, dy = l ? dir.y / l : 0, dz = l ? dir.z / l : 0;
+    let q = 1e9, best = null, t = 0, r = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const [p, ox, oy, oz] = parts[i];
+      if (!p || !p.visible) continue;
+      for (const k of i === 1 ? [0.06, 0.2, 0.34] : i === 0 ? [oy] : i === 2 ? [0] : [oy * 0.4, oy, oy * 1.6]) {
+        p.localToWorld(v.set(ox, k, oz)).sub(at);
+        const s = v.x * dx + v.y * dy + v.z * dz, m = Math.hypot(v.x - dx * s, v.y - dy * s, v.z - dz * s) / R[i] + Math.abs(s) * 0.25;
+        if (m < q) { q = m; best = p; t = s; r = R[i]; }
+      }
+    }
+    if (!best) return;
+    const trunk = best === rig.spine || best === rig.pelvis, head = best === rig.head, rifle = source === "rifle" || source === "sniper";
+    const power = source === "shotgun" ? 1.15 : rifle ? 1 : source === "pistol" ? 0.65 : 0, max = trunk ? 0.115 : head ? 0.075 : 0.05, size = Math.min(0.1, 0.045 + amount * 0.0009);
+    const hit = (s, dmg, rad) => rig.human.wound(best, best.worldToLocal(v.set(at.x + dx * s, at.y + dy * s, at.z + dz * s)), rad, dmg, max);
+    hit(power ? t - r - 0.03 : 0, amount * power, size);
+    if (rifle && (trunk || head)) hit(t + r + 0.03, amount * 0.8, size * 1.25); // out at the other side
+    (rig._wounds || (rig._wounds = [])).length || rig._wounds.push({});
+  },
+
   // PUT THE WOUND EXACTLY WHERE THE BULLET LANDED: find the nearest body part, convert the hit point to its space
-  woundAt(rig, worldPoint, shotDir, amount = 10) {
+  // source: what hit him; a rifle or shotgun tears flesh open much sooner than a pistol, and rifles go through
+  woundAt(rig, worldPoint, shotDir, amount = 10, source = "") {
     if (!rig || !scene || !worldPoint) return;
     const parts = [
       [rig.head, 0, 0.12, 0], [rig.spine, 0, 0.26, 0], [rig.pelvis, 0, 0, 0],
@@ -377,6 +402,7 @@ export const BloodFX = {
     rig.group.updateMatrixWorld(true);
     let best = null, bd = 1e9;
     const v = new THREE.Vector3();
+    if (rig.human) return this._woundHuman(rig, parts, worldPoint, shotDir, amount, source);
     for (const [p, ox, oy, oz] of parts) {
       if (!p) continue;
       v.set(ox, oy, oz);
@@ -393,11 +419,6 @@ export const BloodFX = {
     const m = new THREE.Mesh(woundPlane || (woundPlane = new THREE.PlaneGeometry(1, 1)), mats[kind]);
     m.scale.set(size, size, 1);
     const lp = best.worldToLocal(worldPoint.clone());
-    if (rig.human) { // real bodies soak the blood into their skin and clothes (character shader)
-      rig.human.wound(best, lp, Math.min(0.105, 0.045 + amount * 0.0011));
-      list.push(m);
-      return;
-    }
     m.position.copy(lp);
     // face the shooter: plane normal = direction back toward where the bullet came from
     const n = new THREE.Vector3(-(shotDir?.x || 0), -(shotDir?.y || 0), -(shotDir?.z || 1));
@@ -428,10 +449,10 @@ export const BloodFX = {
   },
 
   clear(rig) {
+    rig?.human?.clearWounds();
     const list = rig?._wounds;
     if (!list || !list.length) return;
-    rig.human?.clearWounds();
-    for (const m of list) m.parent?.remove(m);
+    for (const m of list) m.parent?.remove?.(m);
     list.length = 0;
   },
 };

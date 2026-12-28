@@ -1579,7 +1579,6 @@ export class NPCManager {
     if (n.gunMesh) n.gunMesh.visible = false;
     n.anim.stopOverlays();
     n.ragdollRootYaw = n.mesh.rotation.y;
-    n.corpseTrauma = 0;
     n._corpseY = undefined;
     r.life = 10; // left alone, a body lies for 10 s; every new hit keeps it around a bit longer
     r.group.position.y = 0;
@@ -1592,20 +1591,12 @@ export class NPCManager {
     const r = n.corpse;
     if (!r || !r.active || r.owner !== n || !this.ragdollSystem) return false;
     const RS = this.ragdollSystem;
-    RS.applyImpulse(r, dir, Math.min(16, kb), zone);
+    RS.shootBody(r, dir, kb, zone, goreOpts, dmg);
     r.muscleTimer = 0;
     r.life = Math.min(20, Math.max(r.life, 8));
     n.respawnTimer = r.life;
     r.group.position.y = 0;
     n._corpseRest = false;
-    n.corpseTrauma = (n.corpseTrauma || 0) + dmg;
-    const nIdx = zone === "head" ? 2 : zone === "lLeg" ? 10 : zone === "rLeg" ? 13 : zone === "lArm" ? 4 : zone === "rArm" ? 7 : 1;
-    const nd = r.nodes[nIdx];
-    RS.emitGoreSpray(nd.x, nd.y + 0.1, nd.z, (dir.x || 0) * 2, 1.6, (dir.z || 0) * 2, 6, false, "blood");
-    const src = goreOpts.sourceType || "pistol";
-    if (src !== "melee" && src !== "car" && (n.corpseTrauma >= 70 || src === "shotgun" || src === "sniper")) {
-      RS.applyCalibratedGore(r, zone, { x: (dir.x || 0) * kb, y: 3, z: (dir.z || 0) * kb }, { ...goreOpts, sourceType: src === "sniper" ? "rifle" : src, zoneTrauma: n.corpseTrauma + 40 });
-    }
     RS.syncMeshes(r);
     return true;
   }
@@ -1614,19 +1605,7 @@ export class NPCManager {
   rayTestCorpse(origin, dir, maxDist, n) {
     const r = n.corpse;
     if (!r || !r.active || r.owner !== n) return null;
-    let best = null;
-    for (let i = 0; i < 15; i++) {
-      const nd = r.nodes[i];
-      const ox = nd.x - origin.x, oy = nd.y - origin.y, oz = nd.z - origin.z;
-      const t = ox * dir.x + oy * dir.y + oz * dir.z;
-      if (t < 0.5 || t > maxDist || (best && t >= best.dist)) continue;
-      const px = ox - dir.x * t, py = oy - dir.y * t, pz = oz - dir.z * t;
-      const rad = Math.max(0.16, nd.radius * 1.4);
-      if (px * px + py * py + pz * pz > rad * rad) continue;
-      const zone = i === 2 ? "head" : i >= 3 && i <= 5 ? "lArm" : i >= 6 && i <= 8 ? "rArm" : i >= 9 && i <= 11 ? "lLeg" : i >= 12 ? "rLeg" : "torso";
-      best = { dist: t, zone };
-    }
-    return best;
+    return this.ragdollSystem.rayTestBody(r, origin, dir, maxDist, null);
   }
 
   _updateCorpse(n, delta) {

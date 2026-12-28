@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { vehicleOf } from '../entities/RealVehicle';
 
 export class CoverSystem {
-  // Fast local-space OBB raycast against a car (2.3m x 1.55m x 4.6m)
+  // Fast local-space OBB raycast against a car: its real size (a truck is far taller and longer than a sedan)
   static rayHitCar(origin, dir, carMesh) {
     const pos = carMesh.position;
     const rot = carMesh.rotation.y;
@@ -23,12 +24,13 @@ export class CoverSystem {
     const invY = Math.abs(rdy) > 1e-6 ? 1 / rdy : 1e9;
     const invZ = Math.abs(rdz) > 1e-6 ? 1 / rdz : 1e9;
 
-    const tx1 = (-1.15 - ox) * invX;
-    const tx2 = (1.15 - ox) * invX;
+    const b = vehicleOf(carMesh)?.type?.box, hx = b ? Math.max(-b[0], b[3]) : 1.15, top = b ? b[4] + 0.03 : 1.58, z0 = b ? b[2] : -2.3, z1 = b ? b[5] : 2.3;
+    const tx1 = (-hx - ox) * invX;
+    const tx2 = (hx - ox) * invX;
     const ty1 = (0.05 - oy) * invY;
-    const ty2 = (1.58 - oy) * invY;
-    const tz1 = (-2.3 - oz) * invZ;
-    const tz2 = (2.3 - oz) * invZ;
+    const ty2 = (top - oy) * invY;
+    const tz1 = (z0 - oz) * invZ;
+    const tz2 = (z1 - oz) * invZ;
 
     const tmin = Math.max(Math.min(tx1, tx2), Math.min(ty1, ty2), Math.min(tz1, tz2));
     const tmax = Math.min(Math.max(tx1, tx2), Math.max(ty1, ty2), Math.max(tz1, tz2));

@@ -65,8 +65,8 @@ export class WeaponSystem {
     this.maxBlood = 160;
     this.bloodIdx = 0;
     BloodFX.init(scene);
-    const bloodDropGeo = new THREE.ConeGeometry(0.018, 0.14, 4);
-    bloodDropGeo.rotateX(Math.PI / 2);
+    const bloodDropGeo = new THREE.IcosahedronGeometry(0.009, 1); // small drops, drawn out along their flight
+    bloodDropGeo.scale(1, 1, 2.6);
     this.bloodMesh = new THREE.InstancedMesh(
       bloodDropGeo,
       new THREE.MeshBasicMaterial({ color: 0xffffff }),
@@ -344,7 +344,7 @@ export class WeaponSystem {
     BloodFX.groundBlood(x, y, z, dir, count > 14 ? 3 : 1 + (count > 8 ? 1 : 0), count > 14 ? 1.5 : 1.0);
     BloodFX.sprayWalls(x, y, z, dir, count); // walls / cars within reach get spatter too
     const total = Math.round(count * 1.6);
-    const shades = [0x6e0606, 0x990b0b, 0xb91c1c, 0xdc143c];
+    const shades = [0x4a0404, 0x620606, 0x7a0a0a, 0x8c0d0d];
     for (let i = 0; i < total; i++) {
       const idx = this.bloodIdx;
       this.bloodIdx = (this.bloodIdx + 1) % this.maxBlood;
@@ -660,7 +660,7 @@ export class WeaponSystem {
       if (hitType === 'npc' && hitNpc) {
         this.spawnBlood(this.hitPoint.x, this.hitPoint.y, this.hitPoint.z, this.rayDir, isSniper || hitZone === 'head' ? 18 : 9);
         const wasAlive = hitNpc.hp > 0;
-        BloodFX.woundAt(hitNpc.rig, this.hitPoint, this.rayDir, finalDamage);
+        BloodFX.woundAt(hitNpc.rig, this.hitPoint, this.rayDir, finalDamage, isSniper ? 'sniper' : goreOpts.sourceType);
         hitNpc._woundHandled = true;
         npcManager.markPlayerHit(hitNpc);
         npcManager.damageNPC(
@@ -671,13 +671,16 @@ export class WeaponSystem {
         if (killed && shotCrimeType !== 'cop') shotCrimeType = 'kill';
       } else if (hitType === 'corpse' && hitCorpseNpc) {
         this.spawnBlood(this.hitPoint.x, this.hitPoint.y, this.hitPoint.z, this.rayDir, 10);
+        BloodFX.woundAt(hitCorpseNpc.rig, this.hitPoint, this.rayDir, finalDamage, isSniper ? 'sniper' : goreOpts.sourceType);
         npcManager.hitCorpse(hitCorpseNpc, this.rayDir, knockback, hitZone, goreOpts, finalDamage);
       } else if (hitType === 'driven' && hitDrivenR) {
         this.spawnBlood(this.hitPoint.x, this.hitPoint.y, this.hitPoint.z, this.rayDir, 10);
+        BloodFX.woundAt(hitDrivenR.drive?.rig, this.hitPoint, this.rayDir, finalDamage, isSniper ? 'sniper' : goreOpts.sourceType);
         npcManager.ragdollSystem.hitDriven(hitDrivenR, this.rayDir, knockback, hitZone, goreOpts, finalDamage);
       } else if (hitType === 'cop' && hitOfficerUnit) {
         this.spawnBlood(this.hitPoint.x, this.hitPoint.y, this.hitPoint.z, this.rayDir, isSniper || hitZone === 'head' ? 18 : 10);
         const wasAlive = hitOfficerUnit.hp > 0;
+        BloodFX.woundAt(hitOfficerUnit.rig, this.hitPoint, this.rayDir, finalDamage, isSniper ? 'sniper' : goreOpts.sourceType);
         policeManager.damageOfficer(
           hitOfficerUnit, finalDamage, this.rayDir, knockback, pickupManager, hitZone, null, isSniper ? 0.02 : 0.2, goreOpts
         );
@@ -702,7 +705,7 @@ export class WeaponSystem {
         let glassHit = false;
         if (coverHit.type === 'car' && coverHit.hitCar) {
           // the car's hit box is bigger than the car: find where the bullet really meets the bodywork / glass
-          const ex = this.exactCarHit(coverHit.hitCar, this.rayOrigin, this.rayDir, hitDist + 1.2);
+          const ex = this.exactCarHit(coverHit.hitCar, this.rayOrigin, this.rayDir, hitDist + 12); // the windscreen is well behind the bumper where the box begins
           if (ex) { this.hitPoint.copy(ex.point); holeNormal = ex.normal; glassHit = ex.glass; holeKind = ex.glass ? 'glass' : 'metal'; }
           else holeNormal = null; // passed through the empty corner of the box: no mark floating in the air
         }

@@ -4,6 +4,7 @@ import { CharacterFactory } from '../entities/CharacterFactory';
 import { VehicleFactory, VEHICLE_SPECS } from '../entities/VehicleFactory';
 import { buildWeaponMesh } from '../entities/WeaponDefs';
 import { CoverSystem } from '../physics/CoverSystem';
+import { BloodFX } from '../entities/BloodFX';
 import {
   AnimationController,
   createEmptyPose,
@@ -254,6 +255,7 @@ export class PoliceManager {
     u.knockdownElapsed = 0;
     u.settleTimer = 0;
     u.anim.ragdollBlend = 0;
+    BloodFX.clear(u.rig);
     const zt = u.zoneTrauma;
     zt.head = zt.torso = zt.lArm = zt.rArm = zt.lLeg = zt.rLeg = 0;
     const sp = u.hitSpring;
