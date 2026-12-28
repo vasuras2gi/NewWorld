@@ -756,6 +756,7 @@ export class RagdollSystem {
       z: (hitDir.z || 0) * knockback,
     };
     this.applyImpulse(r, hitDir, knockback, hitZone);
+    r.zoneTrauma = { [hitZone]: goreOpts.zoneTrauma || 0 };
     this.applyCalibratedGore(r, hitZone, impulseVec, goreOpts);
     this.spawnBloodPool(r.nodes[0].x, r.nodes[0].z, r.gutRuptured || r.headCrushed ? 2.0 : 1.15, r.nodes[0].y);
     this.syncMeshes(r);
@@ -923,8 +924,15 @@ export class RagdollSystem {
       return;
     }
 
+    // a real body goes in steps: a hole, then the flesh tears open to the bone, and only a lot more takes the part off
+    const human = this._human(r), limbHit = hitZone === 'lArm' || hitZone === 'rArm' || hitZone === 'lLeg' || hitZone === 'rLeg';
+    if (human && limbHit && (source === 'rifle' || source === 'shotgun') && zoneTrauma < (source === 'rifle' ? 240 : 300)) {
+      if (zoneTrauma >= 75) (r.limbOpen || (r.limbOpen = {}))[hitZone] = true;
+      return;
+    }
+
     if (source === 'rifle') {
-      if (hitZone === 'head' && zoneTrauma >= 75 && zoneTrauma < 420 && this._human(r)) {
+      if (hitZone === 'head' && zoneTrauma >= 75 && zoneTrauma < 650 && human) {
         r.skullOpen = true; // the skull breaks open where he was hit; only a lot more takes the head off
         this.emitGoreSpray(r.nodes[2].x, r.nodes[2].y, r.nodes[2].z, impulseVec.x * 0.4, 2.6, impulseVec.z * 0.4, 14, true, 'brain');
       } else if (hitZone === 'head' && zoneTrauma >= 75) {
@@ -935,7 +943,7 @@ export class RagdollSystem {
         this.emitGoreSpray(r.nodes[2].x, r.nodes[2].y, r.nodes[2].z, impulseVec.x * 0.4, 3.2, impulseVec.z * 0.4, 20, true, 'brain');
       } else if (hitZone === 'torso' && zoneTrauma >= 100) {
         r.ribsExposed = true;
-        if (zoneTrauma >= 150 || !this._human(r)) r.gutRuptured = true;
+        if (zoneTrauma >= 190 || !human) r.gutRuptured = true;
         this.initVeinRibbon(r, 0);
       } else if ((hitZone === 'lArm' || hitZone === 'rArm' || hitZone === 'lLeg' || hitZone === 'rLeg') && zoneTrauma >= 80) {
         this.severCleanJoint(r, hitZone, impulseVec, false);
@@ -948,16 +956,17 @@ export class RagdollSystem {
     }
 
     if (source === 'shotgun') {
-      if (hitZone === 'head' && zoneTrauma < 520 && this._human(r)) {
+      if (hitZone === 'head' && zoneTrauma < 900 && human) {
         r.skullOpen = true;
         this.emitGoreSpray(r.nodes[2].x, r.nodes[2].y, r.nodes[2].z, impulseVec.x * 0.4, 3.0, impulseVec.z * 0.4, 8, true, 'brain');
       } else if (hitZone === 'head') {
         this.severCleanJoint(r, 'head', impulseVec, true);
       } else if (hitZone === 'lArm' || hitZone === 'rArm' || hitZone === 'lLeg' || hitZone === 'rLeg') {
-        if (zoneTrauma >= 60 || !this._human(r)) this.severCleanJoint(r, hitZone, impulseVec, false);
+        this.severCleanJoint(r, hitZone, impulseVec, false);
       } else if (hitZone === 'torso') {
-        r.gutRuptured = true;
+        if (human && zoneTrauma < 90) return; // a few pellets only make holes
         r.ribsExposed = true;
+        if (!human || zoneTrauma >= 190) r.gutRuptured = true;
         this.initVeinRibbon(r, 0);
         this.emitGoreSpray(r.nodes[0].x, r.nodes[0].y + 0.15, r.nodes[0].z, impulseVec.x * 0.35, 2.8, impulseVec.z * 0.35, 18, true, 'blood');
       }
@@ -967,8 +976,8 @@ export class RagdollSystem {
 
     if (source === 'explosion' || goreOpts.explosive) {
       this.severCleanJoint(r, 'torso', impulseVec, false);
-      if (Math.random() < 0.65) this.severCleanJoint(r, Math.random() > 0.5 ? 'lLeg' : 'rLeg', impulseVec, false);
-      if (Math.random() < 0.55) this.severCleanJoint(r, Math.random() > 0.5 ? 'lArm' : 'rArm', impulseVec, false);
+      if (Math.random() < 0.45) this.severCleanJoint(r, Math.random() > 0.5 ? 'lLeg' : 'rLeg', impulseVec, false);
+      if (Math.random() < 0.38) this.severCleanJoint(r, Math.random() > 0.5 ? 'lArm' : 'rArm', impulseVec, false);
       this.initIntestinesIfRuptured(r);
       return;
     }
@@ -1014,7 +1023,9 @@ export class RagdollSystem {
     r.rigDriven = !!goreOpts.rigDriven;
     // drive = { rig, anim, mesh, alive?, onEnd? }: the dead body is the entity's OWN character model (face, hair, outfit)
     r.drive = goreOpts.drive || null;
-    r.zoneTrauma = {};
+    r.zoneTrauma = { [hitZone]: isLive ? 0 : goreOpts.zoneTrauma || 0 }; // what he took alive counts on
+    r.limbOpen = {};
+    r.hitAt = null;
     if (r.drive) { r.rigDriven = true; r.driveYaw = heading; r.driveRest = false; r.driveSev = ''; r.driveY = undefined; }
     r.owner = null;
     r.severed = {};
@@ -1411,6 +1422,7 @@ export class RagdollSystem {
     const s = r.soaked;
     if (r.ribsExposed && !s.ribs) { s.ribs = true; H.tear('chest', 0.1); }
     if (r.gutRuptured && !s.gut) { s.gut = true; H.tear('belly', 0.085); }
+    for (const z in r.limbOpen) if (!s['open' + z] && !r.severed?.[z]) { s['open' + z] = true; H.tear('open' + z, z.endsWith('Arm') ? 0.042 : 0.056); }
     if (r.skullOpen && !s.skull) { s.skull = true; H.tear('skull', 0.062); }
   }
 
@@ -1661,10 +1673,13 @@ export class RagdollSystem {
       q = m;
       hit = { dist: t, zone, r };
     }
+    if (hit) { const h = r.hitAt || (r.hitAt = { x: 0, y: 0, z: 0 }); h.x = origin.x + dir.x * hit.dist; h.y = origin.y + dir.y * hit.dist; h.z = origin.z + dir.z * hit.dist; }
     return hit && (!best || hit.dist < best.dist) ? hit : best;
   }
 
-  // a bullet in a dead body: a jolt where it lands (it does not throw the body about), damage counted for each part
+  // A bullet in a dead body: the part it lands in is knocked away and drags the rest along, so an arm flops, a leg kicks
+  // and the trunk rolls. Lying parts are lifted off the ground a little (on the ground they would stick); a long burst
+  // keeps the body jerking but never carries it off. Damage is counted for each part.
   shootBody(r, dir, kb, zone, goreOpts, dmg) {
     const src = goreOpts.sourceType || 'pistol', Z = r.zoneTrauma || (r.zoneTrauma = {});
     const bullet = src === 'pistol' || src === 'rifle' || src === 'sniper' || src === 'shotgun';
@@ -1672,10 +1687,15 @@ export class RagdollSystem {
     if (bullet) {
       r.sleeping = false;
       r._still = 0;
-      const k = Math.min(16, kb) * (src === 'shotgun' ? 0.045 : 0.13);
+      const pellet = src === 'shotgun', k = src === 'sniper' ? 9 : pellet ? 2.6 : src === 'rifle' ? 6.6 : 5, top = pellet ? 8 : k * 1.2;
+      const at = r.hitAt || r.nodes[nIdx], limb = nIdx !== 1;
+      const push = (v, a, m) => (v * a <= 0 ? v + a : Math.sign(a) * Math.max(Math.abs(v), Math.min(Math.abs(v + a), m)));
       for (let i = 0; i < 15; i++) {
-        const n = r.nodes[i], w = i === nIdx ? 1 : 0.22;
-        n.vx += (dir.x || 0) * k * w; n.vy += k * 0.22 * w; n.vz += (dir.z || 0) * k * w;
+        const n = r.nodes[i], d2 = (n.x - at.x) ** 2 + (n.y - at.y) ** 2 + (n.z - at.z) ** 2, w = 0.05 + 0.95 * Math.exp(-d2 / (limb ? 0.07 : 0.1)), hz = limb ? 1 : 0.6; // the heavy trunk jerks and rolls, it does not slide off
+        const low = n.fy === undefined || n.y - n.fy < 0.1;
+        n.vx = push(n.vx, (dir.x || 0) * k * w * hz, top * w * hz);
+        n.vz = push(n.vz, (dir.z || 0) * k * w * hz, top * w * hz);
+        n.vy = push(n.vy, k * w * (low ? (limb ? 0.62 : 0.5) : 0.06), top * w * 0.6);
       }
     } else this.applyImpulse(r, dir, Math.min(16, kb), zone);
     const nd = r.nodes[nIdx];

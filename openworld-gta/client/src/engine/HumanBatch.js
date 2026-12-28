@@ -888,13 +888,17 @@ export class Human {
   }
   /** Something tore a whole region open: "chest", "belly", "skull" or a limb's root ("lArm" ...). */
   tear(what, size) {
-    const o = this.G.o, l = { chest: [-0.015, o.head[1] - 0.175, -0.2], belly: [0, 1.0, -0.2], skull: [0.055, o.lids[1] + 0.055, -0.13], neck: [0, o.head[1] - 0.005, -0.09] }[what] || [o[what][0], o[what][1] + (what.endsWith("Arm") ? 0 : -0.03), -0.02];
-    let d = what === "skull" ? 0.2 : 0.13; // where he was shot, if he was shot about there
+    const o = this.G.o, l = { chest: [-0.015, o.head[1] - 0.175, -0.2], belly: [0, 1.0, -0.2], skull: [0.055, o.lids[1] + 0.055, -0.13], neck: [0, o.head[1] - 0.005, -0.09] }[what] || (what.startsWith("open") ? this._midLimb(what.slice(4)) : 0) || [o[what][0], o[what][1] + (what.endsWith("Arm") ? 0 : -0.03), -0.02];
+    let d = what === "skull" ? 0.2 : what.startsWith("open") ? 0.3 : 0.13; // where he was shot, if he was shot about there
     for (let i = 0, T = this.tint, x = l[0], y = l[1]; i < T[3]; i++) {
       const j = 32 + i * 4, e = Math.hypot(T[j] - x, T[j + 1] - y);
       if (this.hurt[i] > 0 && e < d && (what !== "skull" || T[j + 1] > o.head[1] + 0.06)) { d = e; l[0] = T[j]; l[1] = T[j + 1]; l[2] = T[j + 2]; }
     }
     this.woundBind(l[0], l[1], l[2], size * 1.7, 0, size, size);
+  }
+  _midLimb(z) { // half way down the upper arm / thigh, at the front
+    const o = this.G.o, a = o[z], b = o[z[0] + (z.endsWith("Arm") ? "Elbow" : "Knee")];
+    return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2 - 0.1];
   }
   clearWounds() { this.tint.fill(0, 32); this.tint[3] = 0; this.hurt.fill(0); this.open = 0; }
   setTint(region, c) {
