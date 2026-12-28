@@ -169,12 +169,10 @@ export function realDamage(root, hp) {
 
 /** Bullets on glass: 0 nothing, 1 cracked, 2 the windows fall out. */
 export function realGlassHit(root, isGlass) {
-  const ud = root.userData;
-  if (!isGlass || ud.glassBroken) return 0;
-  if (++ud.glassHits < 6) return 1;
-  ud.glassBroken = true;
-  ud.real.glassGone = true;
-  return 2;
+  // bullets crack a pane, they never make it vanish: the holes and the blood stay on it (a blast does blow it out)
+  if (!isGlass || root.userData.real.glassGone) return 0;
+  root.userData.glassHits++;
+  return 1;
 }
 
 // ---- the player's own car -------------------------------------------------------------------------------------------

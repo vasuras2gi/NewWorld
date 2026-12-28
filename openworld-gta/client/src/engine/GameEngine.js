@@ -3825,7 +3825,7 @@ export class GameEngine {
               this.pickups,
               (severity, type) =>
                 this.police.reportCrime(activePos, severity, type),
-              (carMesh, dmg, hp) => this.damageCarByMesh(carMesh, dmg, hp),
+              (carMesh, dmg, hp, glass, dir, n) => this.damageCarByMesh(carMesh, dmg, hp, glass, dir, n),
               (pos, isRocket) => {
                 this.network?.reportExplosion(pos, firedWeapon); // before the local blast: it may kill us, and a dead player cannot report
                 this.triggerExplosion(pos, isRocket);

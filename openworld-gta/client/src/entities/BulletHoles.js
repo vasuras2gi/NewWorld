@@ -7,9 +7,10 @@ const POOL = 220;
 const Z = new THREE.Vector3(0, 0, 1);
 
 function mkTex(kind) {
-  const S = 64, c = document.createElement('canvas');
-  c.width = c.height = S;
+  const S = 64, fine = kind === 'glass' || kind === 'blood' ? 4 : 1, c = document.createElement('canvas'); // seen from close by: four times as sharp
+  c.width = c.height = S * fine;
   const g = c.getContext('2d');
+  g.scale(fine, fine);
   const cx = S / 2, cy = S / 2;
   const jag = (r, n, col, w) => {
     g.strokeStyle = col; g.lineWidth = w;
@@ -61,9 +62,9 @@ export class BulletHoles {
     this.geo = new THREE.PlaneGeometry(1, 1);
     this.mats = {};
     for (const k of ['glass', 'concrete', 'metal', 'ground', 'blood']) {
-      this.mats[k] = new THREE.MeshBasicMaterial({ map: mkTex(k), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: true });
+      this.mats[k] = new THREE.MeshBasicMaterial({ map: mkTex(k), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: true, side: k === 'glass' || k === 'blood' ? THREE.DoubleSide : THREE.FrontSide }); // a window is seen from inside too
     }
-    this.sizes = { glass: 0.2, concrete: 0.3, metal: 0.1, ground: 0.26, blood: 0.42 }; // flat marks: on curved bodywork a big one would stand off the surface
+    this.sizes = { glass: 0.26, concrete: 0.3, metal: 0.1, ground: 0.26, blood: 0.5 }; // flat marks: on curved bodywork a big one would stand off the surface
     this.pool = [];
     for (let i = 0; i < POOL; i++) {
       const m = new THREE.Mesh(this.geo, this.mats.concrete);
