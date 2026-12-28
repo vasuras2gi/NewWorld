@@ -7,6 +7,7 @@ import { VEHICLE_SPECS } from '../entities/VehicleFactory';
 import { StoreLife } from './StoreLife';
 import { Ventures } from './Ventures';
 import { StickUp } from './StickUp';
+import { LootBag } from './LootBag';
 import { InteriorBuilder } from './InteriorBuilder';
 
 const KEEPER_KINDS = new Set(['shop', 'bank', 'gunshop', 'hotel', 'club', 'buyer', 'dealer', 'fence', 'chop']);
@@ -70,6 +71,7 @@ export class BusinessSystem {
     this.cool = {}; // robbery cooldowns
     this.life = new StoreLife(scene, hooks, this); // the people inside and everything they do
     this.ventures = new Ventures(scene, hooks, this); // stalls, offices, houses and bought land
+    this.bag = new LootBag(hooks); // the side bag the takings go into
     this.stick = new StickUp(hooks, this); // anyone, anywhere, at gunpoint (after StoreLife: the till comes first)
     this.mats = {};
     const beamGeo = new THREE.CylinderGeometry(0.10, 0.10, 16, 8, 1, true);
@@ -284,7 +286,7 @@ export class BusinessSystem {
   state(id) { return useBiz.getState().props[id]; }
   marker(id) { return this.markers.find((m) => m.id === id) || this.ventures.get(id); }
   allSites() { return this.ventures.list.length ? this.markers.concat(this.ventures.list) : this.markers; }
-  destroy() { this.life.destroy(); this.stick.destroy(); }
+  destroy() { this.life.destroy(); this.stick.destroy(); this.bag.destroy(); }
 
   effKind(m) {
     if (m.site) return m.kind;
@@ -511,6 +513,7 @@ export class BusinessSystem {
     this.ventures.update(dt, pos);
     this.life.update(dt, pos);
     this.stick.update(dt);
+    this.bag.update(dt);
     const n = this.near, forSale = n && !this.state(n.id) && (n.site ? n.price > 0 : KIND[n.kind].buyable);
     this.prompt = this.life.prompt || this.stick.prompt
       || (n ? `[J] ${this.displayName(n)}${forSale ? ` - $${n.price.toLocaleString()}` : ''} | [P] Empire` : '');

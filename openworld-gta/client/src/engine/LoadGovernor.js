@@ -136,12 +136,12 @@ export class LoadGovernor {
     const all = e.npcs?.npcs;
     if (!all) return;
     let out = 0, total = 0;
-    for (const n of all) if (!n.reinf) { total++; if (n.benched) { if (n.state === "respawning") out++; else n.benched = false; } }
+    for (const n of all) if (!n.reinf && !n.cast) { total++; if (n.benched) { if (n.state === "respawning") out++; else n.benched = false; } }
     const wantOut = Math.round(total * (1 - L.people));
     if (out < wantOut) {
       for (const n of all) {
         const p = n.mesh.position;
-        if (n.benched || n.reinf || n.state !== "walk" || n.gang || n.isArmed || n.isCriminal || !n.mesh.visible || !far(p, 30) || (this._seen(p, 1.5) && !far(p, 90))) continue;
+        if (n.benched || n.reinf || n.cast || n.state !== "walk" || n.gang || n.isArmed || n.isCriminal || !n.mesh.visible || !far(p, 30) || (this._seen(p, 1.5) && !far(p, 90))) continue;
         n.benched = true; n.state = "respawning"; n.respawnTimer = 1e9; n.mesh.visible = false; n.hpBar.group.visible = false; p.y = -500;
         break; // one at a time
       }

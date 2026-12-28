@@ -240,18 +240,21 @@ export class NPCManager {
     return { group, fill, fillMat };
   }
 
-  spawnNPC(index) {
+  // cast: { x, y, z, heading, look, job, gang, hp, armed, fighter, lawful, rig?, anim?, gun? } - see spawnCast
+  spawnNPC(index, cast = null) {
     const profileIdx =
       index < 4
         ? 0
         : index < 8
           ? 1
           : 2 + ((index - 8) % (JOB_PROFILES.length - 2));
-    const prof = JOB_PROFILES[profileIdx];
+    const prof = cast
+      ? { job: cast.job || "citizen", gang: cast.gang || null, hp: cast.hp || 100, skill: 0.6, fighter: cast.fighter !== false, armed: !!cast.armed, shirts: [cast.look.shirt], pants: [cast.look.pants] }
+      : JOB_PROFILES[profileIdx];
 
     const gender =
-      prof.job === "worker" ? "male" : index % 2 === 0 ? "male" : "female";
-    const age = prof.gang
+      cast ? cast.look.gender || "male" : prof.job === "worker" ? "male" : index % 2 === 0 ? "male" : "female";
+    const age = cast ? "adult" : prof.gang
       ? "young"
       : index % 5 === 0
         ? "elder"
@@ -263,11 +266,11 @@ export class NPCManager {
 
     const shirtColor = prof.shirts[index % prof.shirts.length];
     const pantsColor = prof.pants[index % prof.pants.length];
-    const skinColor = skinTones[index % skinTones.length];
-    const hairColor = hairColors[index % hairColors.length];
-    const hasGlasses = index % 4 === 0;
+    const skinColor = cast?.look.skin ?? skinTones[index % skinTones.length];
+    const hairColor = cast?.look.hair ?? hairColors[index % hairColors.length];
+    const hasGlasses = cast ? !!cast.look.hasGlasses : index % 4 === 0;
 
-    const rig = CharacterFactory.createHumanoid({
+    const rig = cast?.rig || CharacterFactory.createHumanoid({
       role: "npc",
       gender,
       age,
@@ -279,7 +282,7 @@ export class NPCManager {
       hasGlasses,
     });
 
-    const baseArmed = prof.armed || index % 9 === 0;
+    const baseArmed = cast ? !!cast.armed : prof.armed || index % 9 === 0;
     const isFighter = age === "elder" ? false : prof.fighter;
     // ~40% of all NPCs are trained fighters with a real style (fighter jobs make up ~70% of the crowd)
     const fightStyle = isFighter && Math.random() < (prof.gang ? 0.75 : 0.62) ? NPC_STYLES[Math.floor(Math.random() * NPC_STYLES.length)] : null;
@@ -287,7 +290,14 @@ export class NPCManager {
     let gunMesh = null;
     let muzzleFlash = null;
 
-    if (baseArmed) {
+    if (cast?.gun) { // already holds one
+      gunMesh = cast.gun;
+      gunMesh.visible = false;
+      muzzleFlash = worldFlash();
+      muzzleFlash.position.set(0, 0.05, -0.25);
+      muzzleFlash.visible = false;
+      gunMesh.add(muzzleFlash);
+    } else if (baseArmed) {
       const built = buildWeaponMesh(weaponId);
       gunMesh = built.group;
       gunMesh.rotation.x = -Math.PI / 2;
@@ -313,7 +323,7 @@ export class NPCManager {
     const npc = {
       mesh: rig.group,
       rig,
-      anim: new AnimationController(rig),
+      anim: cast?.anim || new AnimationController(rig),
       hpBar,
       job: prof.job,
       gang: prof.gang,
@@ -421,8 +431,51 @@ export class NPCManager {
     const wr = Math.random();
     npc.anim.loco.style = age === "elder" ? "wk_old" : prof.gang ? (wr < 0.6 ? "wk_strutting" : "wk_proud")
       : wr < 0.16 ? "wk_handsinpockets" : wr < 0.26 ? "wk_proud" : wr < 0.34 && gender === "male" ? "wk_heavyset" : wr < 0.4 ? "wk_depressed" : null;
-    this.placeNearPlayer(npc, 0, 35, true);
+    if (cast) {
+      Object.assign(npc, { cast: true, lawful: !!cast.lawful, state: "cast", familyId: -1, activityCooldown: 1e9 });
+      npc.mesh.position.set(cast.x, cast.y, cast.z);
+      npc.mesh.rotation.set(0, cast.heading || 0, 0);
+      npc.mesh.visible = true;
+      npc.hpBar.group.visible = false;
+    } else this.placeNearPlayer(npc, 0, 35, true);
     this.npcs.push(npc);
+    return npc;
+  }
+
+  // ==================== DIRECTED PEDESTRIANS (shop staff, customers, people in a scene) ====================
+  // While state is "cast" the director moves and poses him. The moment he is hit, or told to fight or run,
+  // he is an ordinary NPC with every ability the others have.
+  spawnCast(cast) {
+    this._castN = (this._castN || 0) + 1;
+    return this.spawnNPC(8 + (this._castN % 200), cast);
+  }
+
+  enrage(n, { armed = false } = {}) {
+    if (n.gone || n.state === "respawning" || n.state === "dying" || n.state === "finisher_locked") return;
+    this.releaseActivity(n);
+    if (armed) {
+      this.ensureGun(n, "pistol");
+      n.isArmed = true; n.quickDraw = true;
+      n.gunMesh.visible = true;
+    }
+    n.isFighter = true;
+    if (!n.fightStyle && Math.random() < 0.7) n.fightStyle = NPC_STYLES[Math.floor(Math.random() * NPC_STYLES.length)];
+    if (n.cast && n.fightStyle === "capoeira") n.fightStyle = "kravmaga"; // no cartwheels behind a shop counter
+    n.attackCooldown = 0.5; n.shootCooldown = 0.8; n.tacState = "engage";
+    if (n.state !== "knockdown" && n.state !== "getup" && n.state !== "downed" && n.state !== "stagger") n.state = "aggro";
+  }
+
+  // taken out of the world; the list itself is tidied at the start of the next update
+  removeCast(n) {
+    if (!n || n.gone) return;
+    n.gone = true;
+    if (n.corpse) this._endCorpse(n);
+    this.releaseLiveRagdoll(n);
+    this.releaseActivity(n);
+    this.scene.remove(n.mesh);
+    n.mesh.visible = false;
+    n.state = "respawning";
+    n.respawnTimer = 1e9;
   }
 
   // ==================== LIVING CITY WORK / SHOP / GATHERING SYSTEM ====================
@@ -890,6 +943,8 @@ export class NPCManager {
       npc.mesh.position.z,
       npc.mesh.position.y
     );
+    const fy = npc.floorAt?.(npc.mesh.position.x, npc.mesh.position.z);
+    if (fy != null) npc.mesh.position.y = fy; // a shop floor sits a little above the ground the road code knows
     if (npc.perch && npc.war) {
       // rooftop gunmen stay on their roof, unless it collapsed or they were knocked off the edge
       if (perchHolds(npc, npc.mesh.position.x, npc.mesh.position.z)) npc.mesh.position.y = npc.perchY;
@@ -948,7 +1003,7 @@ export class NPCManager {
     let candidate = null, maxDistSq = -1;
     for (let i = 0; i < this.npcs.length; i++) {
       const n = this.npcs[i];
-      if (n.state !== "walk" && n.state !== "respawning") continue;
+      if (n.cast || (n.state !== "walk" && n.state !== "respawning")) continue;
       if (n.corpse) continue;
       if (n.reinf) continue;
       const dSq = (n.mesh.position.x - seatPos.x) ** 2 + (n.mesh.position.z - seatPos.z) ** 2;
@@ -978,7 +1033,7 @@ export class NPCManager {
     let maxDistSq = -1;
     for (let i = 0; i < this.npcs.length; i++) {
       const n = this.npcs[i];
-      if (n.state !== "walk" && n.state !== "respawning") continue;
+      if (n.cast || (n.state !== "walk" && n.state !== "respawning")) continue;
       if (n.corpse) continue;
       const dx = n.mesh.position.x - doorPos.x;
       const dz = n.mesh.position.z - doorPos.z;
@@ -1113,6 +1168,7 @@ export class NPCManager {
   }
 
   placeNearPlayer(npc, px, pz, initial = false, chunkManager = null) {
+    if (npc.cast && !initial) { this.removeCast(npc); return; } // a shopkeeper is not recycled into a passer-by
     npc.perch = false; // a rooftop spot never survives being moved somewhere else
     this.resetHealthAndLimbs(npc);
     npc.rivalTarget = null;
@@ -1689,7 +1745,7 @@ export class NPCManager {
     n.isCriminal = true;
     n.crimeTimer = 30;
     if (n.isArmed && !n.rArmDisabled && n.gunMesh) n.gunMesh.visible = true;
-    const busy = ["aggro", "stagger", "getup", "evade_roll", "blocking", "held"];
+    const busy = ["aggro", "stagger", "getup", "evade_roll", "blocking", "held", "cast"];
     if (!busy.includes(n.state)) {
       n.state = "aggro";
       n.mesh.visible = true;
@@ -1915,7 +1971,7 @@ export class NPCManager {
     const face = Math.atan2(-toPx, -toPz);
     const shootAt = () => {
       if (!this.tryShotToken(n)) { n.ammo = n.ammo; return; }
-      n.isCriminal = true;
+      n.isCriminal = !n.lawful;
       n.crimeTimer = 20;
       if (n.muzzleFlash) {
         n.muzzleFlash.visible = true; this.onGunshot?.(n.mesh.position, n.weaponId);
@@ -2005,7 +2061,7 @@ export class NPCManager {
         const col = chunkManager.resolveCollision(p.x, p.z, 0.4, p.y);
         if (col.hit) { p.x = col.x; p.z = col.z; }
       }
-      p.y = getWalkY(p.x, p.z, p.y);
+      p.y = n.floorAt?.(p.x, p.z) ?? getWalkY(p.x, p.z, p.y);
     }
     n.anim.update(delta);
     if (n.tacState === "peek") aimPose();
@@ -2061,7 +2117,7 @@ export class NPCManager {
     if (n.shootCooldown <= 0 && distToPlayer < (this.isPerched(n) ? 46 : 28) && n.ammo > 0) {
       if (!this.tryShotToken(n)) { n.shootCooldown = 0.4 + Math.random() * 0.4; return false; }
       n.shootCooldown = 0.75 + Math.random() * 0.55;
-      n.isCriminal = true;
+      n.isCriminal = !n.lawful;
       n.crimeTimer = 20;
       n.ammo--;
       const spread = n.lArmDisabled ? 2.4 : 1.2;
@@ -2093,6 +2149,7 @@ export class NPCManager {
           b.state === "downed" ||
           b.state === "knockdown" ||
           b.state === "held" ||
+          b.state === "cast" ||
           b.state === "finisher_locked"
         )
           continue;
@@ -2135,6 +2192,7 @@ export class NPCManager {
     onPlayerHit,
     chunkManager = null
   ) {
+    for (let i = this.npcs.length - 1; i >= 0; i--) if (this.npcs[i].gone) { this.npcs[i].hpBar.fillMat.dispose(); this.npcs.splice(i, 1); }
     const playerOnFoot = !playerCar;
     this.frameIdx++;
     this.clock = (this.clock || 0) + delta;
@@ -2383,6 +2441,12 @@ export class NPCManager {
       }
 
       this.updateHealthBar(n, playerPos);
+
+      if (n.state === "cast") { // directed by a shop or a scene, which moves and poses him
+        n.mesh.visible = distToPlayer < 105;
+        this.setShadow(n, distToPlayer < 34);
+        continue;
+      }
 
       // held up at gunpoint: StickUp poses them
       if (n.state === "held") {
@@ -2744,7 +2808,9 @@ export class NPCManager {
         this.setShadow(n, distToPlayer < 34);
         n.mesh.rotation.y = Math.atan2(-toPx, -toPz);
 
-        if (n.isArmed && !n.rArmDisabled && distToPlayer > 3.6 && policeManager) {
+        const gunUp = n.isArmed && !n.rArmDisabled && distToPlayer > (n.quickDraw ? 1.5 : 3.6) && !!policeManager;
+        if (n.gunMesh) n.gunMesh.visible = gunUp; // holstered for a fist fight: punches with a pistol in hand pointed it anywhere
+        if (gunUp) {
           if (this.armedTactics(n, delta, distToPlayer, toPx, toPz, playerPos, policeManager, onPlayerHit, chunkManager)) continue;
         } else {
           if (n.lArmDisabled && n.rArmDisabled) {

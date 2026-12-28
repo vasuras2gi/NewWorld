@@ -68,6 +68,8 @@ const CRIME_NAMES = ["DRUG DEAL", "CAR THEFT", "KIDNAPPING", "MUGGING", "MURDER"
 const CIVILIAN_SHIRTS = [0x64748b, 0xe2e8f0, 0xf59e0b, 0x0ea5e9, 0xf472b6, 0x84cc91];
 const SKINS = [0xf1c29b, 0xe0ac82, 0xc6865c, 0x8d5524, 0xffd5b8];
 
+const STILL = { setBase() {}, playAction() {}, playImpact() {}, update() {}, guard() {}, hold() {}, stopOverlays() {}, yawFrom() {}, isFree: () => false, isActionPlaying: () => false, reachOf: () => 0, layers: { action: {} } };
+
 export class WorldLifeManager {
   constructor(scene, hooks = {}) {
     this.scene = scene;
@@ -359,6 +361,16 @@ export class WorldLifeManager {
         return res;
       }
     }
+    if (!attacker) { // the player: from this blow on he is an ordinary NPC, with its falls, reactions and fighting
+      const armed = !!(h.armed && h.gun), fights = !!(h.gang || h.fighter || armed), n = this.promote(h);
+      if (n) {
+        const npcs = this.hooks.getNPCs();
+        npcs.markPlayerHit(n);
+        npcs.damageNPC(n, dmg * (zone === "head" ? 2.6 : 1), dir || { x: 0, z: -1 }, melee ? 8 : 12, this.hooks.getPickups?.(), zone || "torso", null, 0.12, melee, { byPlayer: true });
+        if (fights) npcs.enrage(n, { armed });
+        return { dodged: false, blocked: false };
+      }
+    }
     h.lastHitDir = dir || { x: 0, z: -1 };
     h.lastHitZone = zone || "torso";
     h.lastHitDmg = dmg;
@@ -429,7 +441,33 @@ export class WorldLifeManager {
     }
   }
 
+  // the script keeps a motionless stand-in (so its bookkeeping still works); the body walks off as an ordinary NPC
+  promote(h) {
+    const npcs = this.hooks.getNPCs?.();
+    const i = this.humans.indexOf(h);
+    if (!npcs || i < 0 || h.dead || !h.active) return null;
+    const rig = h.rig, p = h.mesh.position;
+    if (h.sword) h.sword.visible = false;
+    const n = npcs.spawnCast({
+      rig, anim: h.anim, gun: h.armed ? h.gun : null, armed: !!(h.armed && h.gun), gang: h.gang, job: h.gang ? `gang_${h.gang}` : "citizen",
+      hp: Math.max(20, h.hp), fighter: !!(h.gang || h.fighter || h.armed), x: p.x, y: p.y, z: p.z, heading: h.heading ?? h.mesh.rotation.y,
+      look: h.look,
+    });
+    n.anim.stopOverlays();
+    n.state = "walk";
+    this.humans.splice(i, 1);
+    const ghost = new THREE.Object3D();
+    ghost.position.copy(p);
+    Object.assign(h, { npc: n, active: false, hostile: false, mesh: ghost, pos: ghost.position, anim: STILL, gun: h.gun ? { visible: false } : null, sword: null, fs: null, onHit: null });
+    if (h.scene) h.scene.alerted = true;
+    return n;
+  }
+
   updateHuman(h, dt, playerPos, chunkManager) {
+    if (h.hostile && !h.dead && Math.hypot(playerPos.x - h.mesh.position.x, playerPos.z - h.mesh.position.z) < 60) {
+      const n = this.promote(h);
+      if (n) { this.hooks.getNPCs().enrage(n, { armed: n.isArmed }); return; }
+    }
     if (h.held && !h.dead) { h.anim.update(dt); return; }
     this._updateHumanCore(h, dt, playerPos, chunkManager);
     if (h.fs && !h.dead) {
@@ -780,6 +818,10 @@ export class WorldLifeManager {
   }
 
   updateScene(sc, dt, playerPos, chunkManager) {
+    for (const a of sc.actors) if (a.npc) { // promoted: the script follows what really happens to him
+      a.dead = a.npc.state === "dying" || a.npc.state === "respawning" || a.npc.state === "finisher_locked";
+      a.mesh.position.copy(a.npc.mesh.position);
+    }
     const crooks = sc.actors.filter((a) => a.gang && !a.dead);
     const victims = sc.actors.filter((a) => !a.gang && !a.dead);
     const near = Math.hypot(sc.x - playerPos.x, sc.z - playerPos.z) < 70;

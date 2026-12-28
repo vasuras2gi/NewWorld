@@ -7,11 +7,7 @@
 //  BusinessSystem builds the rooms and owns the money; this file owns the people and the show.
 // =====================================================================================
 import * as THREE from "three";
-import { CharacterFactory } from "../entities/CharacterFactory";
-import { AnimationController } from "../animation/AnimationController";
 import { reachTo, ARM } from "../animation/Reach";
-import { buildWeaponMesh } from "../entities/WeaponDefs";
-import { worldFlash } from "../entities/MuzzleFX";
 import { getTerrainHeight } from "./Terrain";
 import { useBiz } from "../entities/store/useBiz";
 import { hashOf } from "./Ventures";
@@ -83,7 +79,7 @@ export function textSprite(text, { color = "#fff", bg = "rgba(10,12,18,0.82)", w
 export const dropSprite = (s) => { if (!s) return; s.parent?.remove(s); s.material.map.dispose(); s.material.dispose(); };
 
 // the left hand of a rig (only the right one comes with a socket)
-function leftHand(rig) {
+export function leftHand(rig) {
   if (!rig.lHandSocket && rig.lElbow) {
     rig.lHandSocket = new THREE.Group();
     rig.lHandSocket.position.set(0, -0.295, -0.025);
@@ -136,41 +132,32 @@ export class StoreLife {
   headingTo(from, to) { return Math.atan2(-(to.x - from.x), -(to.z - from.z)); } // models look down -z
 
   // ---------- people ----------
+  // every one of them is a real NPC (NPCManager): this file only directs him while nothing is happening to him
   actor(S, role, at, heading, look) {
     const i = Math.floor(Math.random() * 1000);
-    const rig = CharacterFactory.createHumanoid({
-      role: "npc", gender: look?.gender || (i % 3 === 0 ? "female" : "male"), age: "adult", job: "citizen",
-      shirtColor: look?.shirt ?? pick([0x8c2f24, 0x2b5288, 0xc9a030, 0x4a5a44, 0x6b4a7a, 0xd9d2c4, 0x2f8078]),
-      pantsColor: look?.pants ?? pick([0x1f2937, 0x3b3128, 0x23395b, 0x4a4a4a]),
-      skinColor: look?.skin ?? pick([0xf1c29b, 0xe0ac82, 0xc6865c, 0x8d5524]), hairColor: pick([0x2b1b12, 0x111111, 0x6b4423]), hasGlasses: i % 5 === 0,
+    const npc = this.hooks.npcs.spawnCast({
+      x: at.x, y: at.y, z: at.z, heading, lawful: true, hp: role === "guard" ? 140 : 90,
+      job: role === "cashier" ? "shopkeeper" : role === "guard" ? "guard" : "citizen",
+      fighter: role !== "customer" || Math.random() < 0.7,
+      look: {
+        gender: look?.gender || (i % 3 === 0 ? "female" : "male"),
+        shirt: look?.shirt ?? pick([0x8c2f24, 0x2b5288, 0xc9a030, 0x4a5a44, 0x6b4a7a, 0xd9d2c4, 0x2f8078]),
+        pants: look?.pants ?? pick([0x1f2937, 0x3b3128, 0x23395b, 0x4a4a4a]),
+        skin: look?.skin ?? pick([0xf1c29b, 0xe0ac82, 0xc6865c, 0x8d5524]), hair: pick([0x2b1b12, 0x111111, 0x6b4423]), hasGlasses: i % 5 === 0,
+      },
     });
-    const g = rig.group;
-    g.position.copy(at);
-    g.rotation.set(0, heading, 0);
-    this.scene.add(g);
+    const g = npc.mesh;
+    npc.floorAt = (x, z) => (S.f.interior && this.inside(S, { x, y: S.f.y, z }, 0.35) ? S.f.y : null);
     const a = {
-      role, rig, group: g, anim: new AnimationController(rig), pos: g.position, mesh: g, height: 1.8, radius: 0.5, kind: "human",
-      active: true, dead: false, hp: role === "guard" ? 140 : 80, heading, path: [], speed: 1.35, mode: "stand", hands: 0, duck: 0,
-      aim: false, plead: 0, gun: null, flash: null, flashT: 0, cd: rr(0.6, 1.4), reach: null, reachW: 0, bubble: null, bubbleT: 0, store: S,
-      look: { shirt: 0x444444, pants: 0x222222, skin: 0xc6865c, hair: 0x222222, gender: "male", hasGlasses: false, isPolice: false },
+      role, npc, rig: npc.rig, group: g, anim: npc.anim, pos: g.position, mesh: g, heading, path: [], speed: 1.35, mode: "stand", hands: 0, duck: 0,
+      plead: 0, reach: null, reachW: 0, bubble: null, bubbleT: 0, store: S, lastHp: npc.hp, dead: false,
     };
     a.anim.setBase("idle", 1);
-    a.onHit = (dmg, dir, zone, melee) => this.hit(a, dmg, dir, zone, melee);
     S.cast.push(a);
     return a;
   }
 
-  arm(a, id = "pistol") {
-    if (a.gun) return;
-    const built = buildWeaponMesh(id), gun = built.group;
-    gun.rotation.x = -Math.PI / 2;
-    a.flash = worldFlash();
-    a.flash.position.set(0, 0.05, built.muzzleZ);
-    a.flash.visible = false;
-    gun.add(a.flash);
-    a.rig.rHandSocket.add(gun);
-    a.gun = gun;
-  }
+  arm(a) { this.hooks.npcs.ensureGun(a.npc, "pistol"); }
 
   say(a, text, time = 2.4) {
     dropSprite(a.bubble);
@@ -200,31 +187,6 @@ export class StoreLife {
     return m;
   }
 
-  hit(a, dmg, dir, zone, melee) {
-    if (a.dead) return;
-    const S = a.store;
-    a.hp -= zone === "head" ? dmg * 2.2 : dmg;
-    this.hooks.blood?.(a.pos.x, a.pos.y + 1.2, a.pos.z, dir || { x: 0, y: 0, z: 0 }, zone === "head" ? 10 : 6);
-    if (a.hp > 0) {
-      try { a.anim.playImpact(zone === "head" ? "impact_head_snap" : "impact_gut_fold"); } catch { /* ignore */ }
-      if (a.role === "guard" || a.role === "fighter") this.hostile(S, a, 0.1);
-    } else this.kill(a, dir, zone, melee);
-    this.startHoldup(S, true);
-  }
-
-  kill(a, dir, zone, melee) {
-    a.dead = true; a.path = []; a.aim = false;
-    dropSprite(a.bubble); a.bubble = null;
-    if (a.flash) a.flash.visible = false;
-    if (a.gun) { a.gun.visible = false; this.hooks.pickups?.spawn(_a.set(a.pos.x + 0.6, a.pos.y, a.pos.z + 0.4), "pistol"); }
-    const d = Math.hypot(dir?.x || 0, dir?.z || 0) || 1, kb = melee ? 7 : 6;
-    const rs = this.hooks.ragdolls;
-    const rag = rs?.spawn(a.group.position, a.heading, { x: ((dir?.x || 0) / d) * kb, y: zone === "head" ? 2.6 : 3.2, z: ((dir?.z || 0) / d) * kb }, a.look, zone || "torso", a.rig, { sourceType: melee ? "melee" : "pistol", drive: { rig: a.rig, anim: a.anim, mesh: a.group, alive: () => a.dead } });
-    if (!rag) a.anim.setBase("downed_writhe", 1);
-    this.hooks.crime?.(a.pos, 40, "kill");
-    if (a.role === "cashier") a.store.till = "open";
-  }
-
   // ---------- a room comes to life / goes quiet ----------
   open(m) {
     const f = m.frame, k = m.keeper;
@@ -237,7 +199,7 @@ export class StoreLife {
         if (Math.random() > risk.guard) continue;
         const x = n ? f.hw - 1.0 : -f.hw + 1.3, z = f.hd - 1.1;
         const g = this.actor(S, "guard", this.world(S, x, z), f.r + Math.PI + (n ? 0.5 : -0.5), { shirt: 0x1e293b, pants: 0x0f172a, gender: "male" });
-        this.arm(g); g.gun.visible = false;
+        this.arm(g);
       }
       if (WITH_MANAGER.has(kind)) this.actor(S, "manager", this.world(S, f.hw - 1.0, -f.hd + 1.4), f.r + Math.PI + 0.6, { shirt: 0xe5e7eb, pants: 0x1f2937 });
     }
@@ -248,13 +210,13 @@ export class StoreLife {
     return S;
   }
 
-  dropBag(S) {
+  dropBag(S) { // only the running total on screen goes; the bag stays on the player's shoulder
     if (S.got) useBiz.getState().setRobbery(null);
-    if (S.bag) { S.bag.parent?.remove(S.bag); S.bag = null; }
     S.got = 0;
   }
 
   close(S) {
+    if (this.biz.bag.job?.owner === S) this.biz.bag.cancel(true);
     this.dropBag(S);
     for (const a of S.cast) this.remove(a);
     S.cast.length = 0;
@@ -303,10 +265,10 @@ export class StoreLife {
   }
 
   remove(a) {
-    if (a.ragdoll) a.ragdoll = null;
-    dropSprite(a.bubble);
-    this.scene.remove(a.group);
-    a.active = false; a.dead = true;
+    dropSprite(a.bubble); a.bubble = null;
+    // someone out in the street, fighting or running, is left to get on with it
+    if (a.gone || a.dead || a.npc.state === "cast") this.hooks.npcs?.removeCast(a.npc);
+    a.dead = true;
   }
 
   owned(S) { const s = this.biz.state(S.m.id); return s?.owner === "player" ? s : null; }
@@ -382,12 +344,14 @@ export class StoreLife {
     S.left = cool ? 0 : S.risk.bundles;
     S.each = Math.max(1, Math.round(S.total / S.risk.bundles));
     const c = S.cashier;
-    if (!c.dead) { c.hands = 1; this.say(c, cool ? "Till khaali hai!" : pick(["Goli mat chalana!", "Theek hai! Theek hai!", "Arre bhai, shaant!"])); }
+    if (!c.dead && c.npc.state === "cast") { c.hands = 1; this.say(c, cool ? "Till khaali hai!" : pick(["Goli mat chalana!", "Theek hai! Theek hai!", "Arre bhai, shaant!"])); }
     for (const a of S.cast) {
-      if (a.dead || a === c) continue;
+      if (a.dead || a === c || a.npc.state !== "cast") continue;
       if (a.role === "customer") {
         a.path = [];
-        if (Math.random() < 0.55 || !S.f.interior) { // runs for it
+        const nerve = Math.random();
+        if (nerve < 0.3) this.rage(S, a); // loses their temper
+        else if (nerve < 0.72 || !S.f.interior) { // runs for it
           a.mode = "flee"; a.speed = 3.6; a.reach = null;
           a.path = [{ p: this.world(S, 0, S.f.hd - 0.8) }, { p: this.world(S, 0, S.f.hd + 1.2) }, { p: this.world(S, rr(-9, 9), S.f.hd + rr(8, 14)), gone: true }];
           this.say(a, pick(["Bhaago!", "Bachao!", "Police ko bulao!"]), 1.8);
@@ -403,8 +367,17 @@ export class StoreLife {
   }
 
   hostile(S, a, delay) {
-    if (a.dead || a.mode === "fight") return;
+    if (a.dead || a.npc.state !== "cast") return;
     a.mode = "draw"; a.drawT = delay; a.path = [];
+  }
+
+  // from here on he is an angry NPC like any other: fists and fighting styles, or a gun with cover
+  rage(S, a, armed = false) {
+    if (a.dead || a.npc.state !== "cast") return;
+    a.hands = 0; a.duck = 0; a.plead = 0; a.reach = null; a.path = []; a.mode = "fight";
+    a.anim.stopOverlays();
+    this.hooks.npcs.enrage(a.npc, { armed });
+    this.say(a, pick(armed ? ["Bandook neeche!", "Bas bahut hua!"] : ["Tu rukja!", "Maaro saale ko!", "Chor! Pakdo!", "Himmat kaise hui!"]), 1.8);
   }
 
   alarm(S) {
@@ -433,7 +406,7 @@ export class StoreLife {
   }
 
   loot(S) {
-    const P = this.hooks.player;
+    if (this.biz.bag.busy) return;
     if (!S.bundles.length) {
       if (S.left <= 0) return;
       // nobody is handing it over: take it straight out of the till
@@ -447,27 +420,23 @@ export class StoreLife {
       S.left = 0;
       return;
     }
-    if (!S.bag) { // the loot bag, slung at the player's hip
-      S.bag = makeItem("bag");
-      S.bag.position.set(-0.36, 0.95, 0.04);
-      S.bag.rotation.y = Math.PI / 2;
-      P.mesh.add(S.bag);
-    }
-    const list = S.bundles.splice(0);
+    // each wad is picked off the counter and put in the bag; walk away and the rest stays where it is
+    const list = S.bundles.splice(0), ct = S.f.counter;
+    const xs = list.map((b) => this.local(S, b.m.position).x), mid = xs.reduce((s, x) => s + x, 0) / xs.length;
+    const stand = this.world(S, mid + 0.18, ct[1] + 0.66); // left shoulder over the money
+    const face = this.world(S, mid + 0.18, ct[1] - 0.6);
     S.got = S.got || 0;
-    list.forEach((b, i) => this.later(i * 0.16, () => {
-      this.fly("cash", b.m.position.clone(), () => S.bag.getWorldPosition(_b), 0.35, (m) => {
-        this.scene.remove(m);
+    const items = list.map((b, i) => ({
+      pos: b.m.position.clone(), mesh: b.m, bundle: b,
+      done: () => {
         useBiz.getState().addCash(b.value);
         S.got += b.value;
-        this.money(this.world(S, S.f.counter[0] - 0.5 + i * 0.25, S.f.counter[1], 1.45 + (i % 2) * 0.2), `+$${b.value.toLocaleString()}`);
+        this.money(this.world(S, ct[0] - 0.5 + (i % 4) * 0.25, ct[1], 1.45 + (i % 2) * 0.2), `+$${b.value.toLocaleString()}`);
         useBiz.getState().setRobbery({ name: S.m.name, text: `Loot: $${S.got.toLocaleString()}` });
-      }, b.m);
+      },
     }));
-    this.grabT = 0.5 + list.length * 0.16;
-    this.grabAt = list[0].m.position.clone();
-    this.later(list.length * 0.16 + 0.5, () => {
-      if (S.left > 0 || S.done) return;
+    const finish = () => {
+      if (S.left > 0 || S.bundles.length || S.done) return;
       S.done = true;
       const B = useBiz.getState();
       B.addGoods("stolen", S.kind === "bank" ? 5 : 1 + Math.floor(Math.random() * 3));
@@ -475,13 +444,15 @@ export class StoreLife {
       this.biz.cool[S.m.id] = this.biz.t + (S.kind === "bank" ? 420 : 200);
       this.hooks.crime?.(this.hooks.getPos(), S.kind === "bank" ? 160 : 80, "kill");
       this.hooks.toast?.(`ROBBERY KAAMYAAB: $${S.got.toLocaleString()} - AB NIKLO!`);
-    });
+    };
+    const took = this.biz.bag.stash(items, { stand, face, owner: S, onDone: () => { useBiz.getState().persist(); finish(); }, onCancel: (rest) => { useBiz.getState().persist(); S.bundles.push(...rest.map((r) => r.bundle)); } });
+    if (!took) S.bundles.push(...list);
   }
 
   // ---------- a purchase or sale, acted out. spec = [what the player hands over, what comes back] ----------
   startDeal(m, spec, apply) {
     const S = this.stores.get(m.id), P = this.hooks.player;
-    if (!S || S.mode !== "calm" || S.cashier.dead || this.deal || this.hooks.getMode() !== "foot" || P.mesh.position.distanceTo(S.cashier.pos) > 9) return false;
+    if (!S || S.mode !== "calm" || S.cashier.dead || S.cashier.npc.state !== "cast" || this.deal || this.hooks.getMode() !== "foot" || P.mesh.position.distanceTo(S.cashier.pos) > 9) return false;
     const c = S.f.counter;
     const stand = this.world(S, c[0], c[1] + 1.05);
     const was = P.activeWeapon;
@@ -548,7 +519,7 @@ export class StoreLife {
       const d = Math.hypot(S.f.cx - pos.x, S.f.cz - pos.z), R = S.m.range || 45;
       if (!sites.includes(S.m) || d > R + 30 || (S.mode !== "calm" && d > R + 1)) this.close(S); // a robbed room is put right behind your back
     }
-    for (const m of sites) {
+    for (const m of H.npcs ? sites : []) {
       if (!m.keeper || !m.frame || this.stores.has(m.id)) continue;
       if (Math.hypot(m.frame.cx - pos.x, m.frame.cz - pos.z) < (m.range || 45)) { this.open(m); break; } // one a frame: people take a moment to build
     }
@@ -579,7 +550,7 @@ export class StoreLife {
       else if (S.mode === "calm") {
         if (this.isOpen(S) && !S.m.noCustomers) {
           S.next -= dt;
-          const busy = S.cast.filter((a) => a.role === "customer").length, mine = !!this.owned(S);
+          const busy = S.cast.filter((a) => a.role === "customer" && !a.dead && a.npc.state === "cast").length, mine = !!this.owned(S);
           if (S.next <= 0 && busy < (mine ? 3 : 2) - (S.m.site ? 1 : 0)) { S.next = mine ? rr(3.5, 7) : rr(9, 17); this.spawnCustomer(S); }
           else if (S.next <= 0) S.next = 2;
         }
@@ -590,13 +561,13 @@ export class StoreLife {
       for (let i = S.cast.length - 1; i >= 0; i--) {
         const a = S.cast[i];
         this.updateActor(S, a, dt, pos);
-        if (a.gone) { this.remove(a); S.cast.splice(i, 1); } else if (!a.dead) this.targets.push(a);
+        if (a.gone) { this.remove(a); S.cast.splice(i, 1); } // hits on them go through the NPC system
       }
       if (S.alarm) S.alarm.visible = Math.floor(this.t * 5) % 2 === 0;
-      if (S.mode === "holdup" && near && foot && (S.bundles.length || (S.left > 0 && (S.cashier.dead || S.plan !== "comply" || S.cashier.gun)))) {
+      if (S.mode === "holdup" && near && foot && (S.bundles.length || (S.left > 0 && (S.cashier.dead || S.plan !== "comply" || S.cashier.npc.state !== "cast")))) {
         const c = this.world(S, S.f.counter[0], S.f.counter[1], 0, _b);
-        const armed = S.cast.some((a) => !a.dead && a.mode === "fight" && a.role === "cashier");
-        if (!armed && c.distanceTo(P.mesh.position) < 3.2) { this.lootStore = S; this.prompt = S.bundles.length ? "[E] Cash uthao" : "[E] Till kholo"; }
+        const armed = !S.cashier.dead && S.cashier.npc.state === "aggro" && S.cashier.npc.isArmed;
+        if (!armed && !this.biz.bag.busy && c.distanceTo(P.mesh.position) < 3.2) { this.lootStore = S; this.prompt = S.bundles.length ? "[E] Cash uthao" : "[E] Till kholo"; }
       }
       // the loot bag and its count go once the player is out of there
       if (S.got && !near) this.dropBag(S);
@@ -607,7 +578,6 @@ export class StoreLife {
       if ((w.t -= dt) <= 0) { this.timers.splice(i, 1); w.fn(); }
     }
     this.updateDeal(dt);
-    if (this.grabT > 0 && this.grabAt) { this.grabT -= dt; reachTo(P.rig.rightArm, P.rig.rElbow, this.grabAt, ARM[0], ARM[1], 1, 0.85); }
 
     for (let i = this.flying.length - 1; i >= 0; i--) {
       const f = this.flying[i];
@@ -630,10 +600,10 @@ export class StoreLife {
     if (S.policeT > 0) { S.policeT -= dt; if (S.policeT <= 0) H.crime?.(H.getPos(), 40, "kill"); }
     // long gone: the room is put back together when the player next comes by
     if (!this.inside(S, H.getPos(), 14)) return;
-    if (c.dead) { if (S.left > 0 || S.bundles.length) return; return; }
+    if (c.dead || c.npc.state !== "cast") return;
     S.planT -= dt;
     S.lowT = covered ? 0 : S.lowT + dt;
-    if (c.mode === "fight" || c.mode === "draw") return;
+    if (c.mode === "draw" || c.mode === "brawl") return;
     if (S.plan === "comply") {
       if (S.planT > 0) return;
       // without a gun on them they think again
@@ -660,19 +630,33 @@ export class StoreLife {
 
   cashierFights(S) {
     const c = S.cashier;
-    if (c.dead) return;
+    if (c.dead || c.npc.state !== "cast") return;
     S.plan = "fighter";
-    c.plead = 0; c.hands = 0; c.duck = 0; c.reach = null; c.role = "cashier";
-    this.arm(c);
-    c.mode = "fight"; c.cd = 0.7;
+    c.plead = 0; c.hands = 0; c.duck = 0; c.reach = null;
+    if (Math.random() < 0.6) { this.rage(S, c, true); return; } // a pistol from under the counter
+    // no pistol under this counter: comes round it with bare fists
+    const ct = S.f.counter, x = ct[0] + 1.55;
+    c.mode = "brawl"; c.speed = 3.2;
+    c.path = [{ p: this.world(S, x, ct[1] - 0.2) }, { p: this.world(S, x, ct[1] + 1.1) }];
     this.say(c, pick(["Aa ja phir!", "Meri dukaan lootega?!", "Ruk, abhi batata hoon!"]));
   }
 
   updateActor(S, a, dt, pos) {
-    if (a.dead) return;
     const far = Math.abs(a.pos.x - pos.x) + Math.abs(a.pos.z - pos.z) > 70;
     const P = this.hooks.player.mesh.position;
     if (a.bubble) { a.bubbleT -= dt; if (a.bubbleT <= 0) { dropSprite(a.bubble); a.bubble = null; } }
+    if (a.dead) return;
+    // the NPC system deals with blows, bullets, falls and death; the room only reacts to them
+    const n = a.npc;
+    if (n.gone) { a.gone = true; return; }
+    if (n.state === "dying" || n.state === "respawning" || n.state === "finisher_locked") {
+      a.dead = true; a.path = []; dropSprite(a.bubble); a.bubble = null;
+      if (a.role === "cashier") S.till = "open";
+      this.startHoldup(S, true);
+      return;
+    }
+    if (n.hp < a.lastHp) { a.lastHp = n.hp; this.startHoldup(S, true); }
+    if (n.state !== "cast") { a.path = []; return; } // on his own now: fighting, running or on the floor
     let moving = false;
     if (a.wait > 0) a.wait -= dt;
     else if (a.path.length) {
@@ -695,33 +679,17 @@ export class StoreLife {
         else { a.payT += dt; if (a.payT > 4) { a.reach = null; a.path.shift(); } }
       } else a.path.shift();
     }
-    // a gun drawn and used
+    // reaching for a gun, or clear of the counter and ready to swing
     if (a.mode === "draw") {
       a.drawT -= dt;
-      if (a.drawT <= 0) { this.arm(a); a.gun.visible = true; a.mode = "fight"; this.say(a, a.role === "guard" ? "Bandook neeche!" : "Bas bahut hua!", 2); }
-    }
-    a.aim = a.mode === "fight";
-    if (a.aim) {
-      a.hands = 0; a.duck = 0;
-      a.heading = this.headingTo(a.pos, P);
-      a.cd -= dt;
-      // only a clear line: both in the room, or the player in front of the door
-      const q = this.local(S, P), clear = this.inside(S, P) || (q.z > 0 && Math.abs(q.x) < 2.6 && q.z < S.f.hd + 14);
-      const d = a.pos.distanceTo(P);
-      if (a.cd <= 0 && clear && d < 16) {
-        a.cd = rr(0.9, 1.6);
-        a.flashT = 0.07; if (a.flash) a.flash.visible = true;
-        this.hooks.burst?.(a.pos.x - Math.sin(a.heading) * 0.7, a.pos.y + 1.35, a.pos.z - Math.cos(a.heading) * 0.7, 3);
-        this.hooks.shot?.(a.pos);
-        if (Math.random() < 0.5 * (1 - Math.min(0.6, d / 22))) this.hooks.damagePlayer?.(Math.round(rr(5, 10)));
-      }
-    }
-    if (a.flashT > 0) { a.flashT -= dt; if (a.flashT <= 0 && a.flash) a.flash.visible = false; }
+      if (a.drawT <= 0) { this.rage(S, a, true); return; }
+    } else if (a.mode === "brawl" && !a.path.length) { this.rage(S, a); return; }
     if (far) return;
     let turn = a.heading - a.group.rotation.y;
     turn = Math.atan2(Math.sin(turn), Math.cos(turn));
     a.group.rotation.y += turn * (1 - Math.exp(-10 * dt));
-    a.anim.setBase(moving ? (a.speed > 2 ? "run" : "walk") : "idle", 1);
+    const crouched = (a.duckW || 0) > 0.4 && a.duck >= 0.9;
+    a.anim.setBase(moving ? (a.speed > 2 ? "run" : "walk") : crouched ? "crouch" : "idle", 1);
     a.anim.update(dt);
     this.pose(a, dt);
   }
@@ -731,19 +699,16 @@ export class StoreLife {
     const r = a.rig, g = a.group;
     a.duckW = (a.duckW || 0) + (a.duck - (a.duckW || 0)) * (1 - Math.exp(-8 * dt));
     a.handsW = (a.handsW || 0) + (a.hands - (a.handsW || 0)) * (1 - Math.exp(-9 * dt));
-    g.position.y += (a.sink || 0); // undo last frame before applying this one
-    a.sink = a.duckW * 0.45;
-    g.position.y -= a.sink;
+    // a full duck is the crouch animation; a half duck (reaching under the counter) is a bend at the waist
+    if (a.duck < 0.9 && a.duckW > 0.02) r.spine.rotation.x -= a.duckW * 0.9;
     g.updateWorldMatrix(true, false);
     const at = (x, y, z) => g.localToWorld(_b.set(x, y, z));
-    if (a.aim) {
-      reachTo(r.rightArm, r.rElbow, at(0.12, 1.42, -0.55), ARM[0], ARM[1], 1, 1);
-      reachTo(r.leftArm, r.lElbow, at(0.02, 1.38, -0.5), ARM[0], ARM[1], 1, 0.9);
-    } else if (a.handsW > 0.02) {
-      reachTo(r.rightArm, r.rElbow, at(0.36, 1.93, -0.08), ARM[0], ARM[1], 1, a.handsW);
-      reachTo(r.leftArm, r.lElbow, at(-0.36, 1.93, -0.08), ARM[0], ARM[1], 1, a.handsW);
+    if (a.handsW > 0.02) { // up in surrender; crouched and cowering, they go over the head instead
+      const low = a.duck >= 0.9 ? a.duckW : 0, x = 0.36 - 0.24 * low, y = 1.93 - 0.72 * low, z = -0.08 - 0.22 * low;
+      reachTo(r.rightArm, r.rElbow, at(x, y, z), ARM[0], ARM[1], 1, a.handsW);
+      reachTo(r.leftArm, r.lElbow, at(-x, y, z), ARM[0], ARM[1], 1, a.handsW);
     }
-    a.pleadW = (a.pleadW || 0) + ((a.plead && !a.aim ? 1 : 0) - (a.pleadW || 0)) * (1 - Math.exp(-9 * dt));
+    a.pleadW = (a.pleadW || 0) + ((a.plead ? 1 : 0) - (a.pleadW || 0)) * (1 - Math.exp(-9 * dt));
     if (a.pleadW > 0.02) { // palms together
       reachTo(r.rightArm, r.rElbow, at(0.025, 1.3, -0.36), ARM[0], ARM[1], 1, a.pleadW);
       reachTo(r.leftArm, r.lElbow, at(-0.025, 1.3, -0.36), ARM[0], ARM[1], 1, a.pleadW);

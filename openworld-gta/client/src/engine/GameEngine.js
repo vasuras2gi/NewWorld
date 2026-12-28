@@ -399,6 +399,8 @@ export class GameEngine {
       voice: this.voice,
       ragdolls: this.ragdolls,
       playerAttacking: () => this.mode === "foot" && this.player.anim.isActionPlaying(),
+      getNPCs: () => this.npcs,
+      getPickups: () => this.pickups,
       damagePlayer: (d) => this.damagePlayer(d),
       burst: (x, y, z, n) => this.weapons.spawnBurst(x, y, z, n),
       blood: (x, y, z, dir, n) => this.weapons.spawnBlood(x, y, z, dir, n),

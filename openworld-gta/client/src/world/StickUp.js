@@ -5,7 +5,7 @@
 // =====================================================================================
 import * as THREE from "three";
 import { reachTo, ARM } from "../animation/Reach";
-import { textSprite, dropSprite } from "./StoreLife";
+import { textSprite, dropSprite, makeItem } from "./StoreLife";
 import { useBiz } from "../entities/store/useBiz";
 
 const rr = (a, b) => a + Math.random() * (b - a);
@@ -45,7 +45,7 @@ export class StickUp {
   // everyone who can be threatened (police and gangs at war are dealt with elsewhere)
   *people() {
     const H = this.hooks;
-    for (const n of H.npcs?.npcs || []) if (n.mesh && n.mesh.visible && !BUSY.has(n.state) && n.state !== "aggro" && n.age !== "child") yield [n, true];
+    for (const n of H.npcs?.npcs || []) if (n.mesh && n.mesh.visible && !BUSY.has(n.state) && n.state !== "aggro" && n.state !== "cast" && n.age !== "child") yield [n, true];
     for (const h of H.life?.humans || []) if (h.active && !h.dead && !h.hostile && h.mesh.visible) yield [h, false];
   }
 
@@ -91,46 +91,39 @@ export class StickUp {
   }
 
   react(p, npc, calm = false, mood = null) {
+    if (!npc) { // someone from a world scene: make a real NPC of him first
+      const n = this.hooks.life?.promote(p);
+      if (!n) return;
+      p = n; npc = true;
+    }
     if (this.held.has(p) || (this.done.get(p) ?? -99) > this.t - 6) return;
     this.done.set(p, this.t);
     const H = this.hooks, how = mood || this.mood(p, npc, calm);
     if (npc) H.npcs.releaseActivity?.(p);
-    const R = { p, npc, how, t: 0, lost: 0, w: 0, y0: p.mesh.position.y, kneel: how === "plead" && Math.random() < 0.55, bubble: null, bubbleT: 0 };
+    const R = { p, how, t: 0, lost: 0, w: 0, y0: p.mesh.position.y, kneel: how === "plead" && Math.random() < 0.55, bubble: null, bubbleT: 0 };
     this.held.set(p, R);
     this.say(R, pick(LINES[how]));
     if (this.t - this.reported > 8) { this.reported = this.t; H.crime?.(H.getPos(), 22, "minor"); } // one report for one hold-up, however many see it
     if (how === "fight") this.fight(R);
     else if (how === "flee") this.flee(R);
-    else if (npc) p.state = "held";
-    else { p.held = true; p.anim.setBase("idle", 1); }
+    else p.state = "held";
   }
 
   fight(R) {
     const p = R.p;
     R.over = 2.5; // only the words linger
-    if (R.npc) {
-      if (!p.gunMesh && p.gender !== "female" && Math.random() < 0.45) this.hooks.npcs.ensureGun(p, "pistol");
-      if (p.gunMesh) { p.isArmed = true; p.gunMesh.visible = true; }
-      p.isFighter = true;
-      p.state = "aggro"; p.attackCooldown = 0.6; p.shootCooldown = 0.9;
-    } else {
-      p.held = false;
-      p.fighter = true; p.hostile = true; p.hostileTimer = 30;
-      if (p.gun && p.armed) p.gun.visible = true;
-    }
+    this.hooks.npcs.enrage(p, { armed: !!p.gunMesh || (p.gender !== "female" && Math.random() < 0.45) });
   }
 
   flee(R) {
-    const p = R.p;
     R.how = "flee";
-    if (R.npc) { p.state = "flee"; R.over = 2.5; }
-    else { p.held = true; R.over = 6; p.anim.setBase("run", 1.1); }
+    R.p.state = "flee";
+    R.over = 2.5;
   }
 
   release(R) {
     dropSprite(R.bubble);
-    if (!R.npc) R.p.held = false;
-    else if (R.p.state === "held") R.p.state = "walk";
+    if (R.p.state === "held") R.p.state = "walk";
     if (R.kneel) R.p.mesh.position.y = R.y0;
     this.held.delete(R.p);
   }
@@ -141,22 +134,33 @@ export class StickUp {
   }
 
   loot(R) {
-    const H = this.hooks, P = H.player, p = R.p, life = this.biz.life;
-    this.lootable = null;
-    this.robbed.set(p, true);
+    const H = this.hooks, P = H.player, p = R.p, life = this.biz.life, bag = this.biz.bag;
+    if (bag.busy) return;
     const cash = Math.round(rr(40, 320));
-    const from = new THREE.Vector3(p.mesh.position.x, p.mesh.position.y + (R.kneel ? 0.75 : 1.15), p.mesh.position.z);
-    life.fly("cash", from, () => P.rig.rHandSocket.getWorldPosition(_b), 0.45, (m) => {
-      m.parent?.remove(m);
+    const q = p.mesh.position, d = Math.hypot(P.mesh.position.x - q.x, P.mesh.position.z - q.z) || 1;
+    const ux = (P.mesh.position.x - q.x) / d, uz = (P.mesh.position.z - q.z) / d;
+    const from = new THREE.Vector3(q.x + ux * 0.3, q.y + (R.kneel ? 0.8 : 1.1), q.z + uz * 0.3); // held out to the player
+    const stand = new THREE.Vector3(q.x + ux * 0.78, q.y, q.z + uz * 0.78);
+    const run = () => life.later(0.35, () => { if (this.held.get(p) === R) { if (R.kneel) { p.mesh.position.y = R.y0; R.kneel = false; } this.flee(R); } });
+    const wad = makeItem("cash");
+    wad.position.copy(from);
+    const took = bag.stash([{ pos: from, mesh: wad, done: () => {
+      R.given = true;
       const B = useBiz.getState();
       B.addCash(cash);
       if (Math.random() < 0.3) { B.addGoods("stolen", 1); H.toast?.("MOBILE / GHADI bhi mil gayi"); }
       B.persist();
       life.money(_a.set(P.mesh.position.x, P.mesh.position.y + 2.1, P.mesh.position.z), `+$${cash}`);
-    });
+    } }], { stand, face: q, onDone: run, onCancel: () => { wad.parent?.remove(wad); R.busy = false; this.robbed.delete(p); } });
+    if (!took) return;
+    bag.scene(P.rig).add(wad);
+    R.busy = true;
+    R.given = false;
+    R.give = from;
+    this.lootable = null;
+    this.robbed.set(p, true);
     this.say(R, pick(["Bas yahi tha!", "Sab le lo!", "Ab jaane do!"]), 1.6);
     H.crime?.(H.getPos(), 35, "minor");
-    life.later(1.1, () => { if (this.held.get(p) === R) { if (R.kneel) { p.mesh.position.y = R.y0; R.kneel = false; } this.flee(R); } });
   }
 
   pose(R, dt) {
@@ -164,7 +168,6 @@ export class StickUp {
     R.w += (1 - R.w) * (1 - Math.exp(-8 * dt));
     const want = Math.atan2(-(P.x - g.position.x), -(P.z - g.position.z));
     g.rotation.y += Math.atan2(Math.sin(want - g.rotation.y), Math.cos(want - g.rotation.y)) * Math.min(1, dt * 8);
-    if (!R.npc) p.heading = g.rotation.y;
     if (R.kneel) {
       g.position.y = R.y0 - 0.4 * R.w;
       for (const leg of [r.leftLeg, r.rightLeg]) if (leg) leg.rotation.x = 0.12 * R.w;
@@ -173,7 +176,8 @@ export class StickUp {
     g.updateWorldMatrix(true, false);
     const at = (x, y, z) => g.localToWorld(_b.set(x, y, z));
     const up = R.how === "hands", shake = Math.sin(R.t * 9) * 0.015;
-    reachTo(r.rightArm, r.rElbow, up ? at(0.36, 1.93, -0.08) : at(0.025, 1.3 + shake, -0.36), ARM[0], ARM[1], 1, R.w);
+    if (R.busy && !R.given) reachTo(r.rightArm, r.rElbow, R.give, ARM[0], ARM[1], 1, R.w); // the money is held out
+    else reachTo(r.rightArm, r.rElbow, up ? at(0.36, 1.93, -0.08) : at(0.025, 1.3 + shake, -0.36), ARM[0], ARM[1], 1, R.w);
     reachTo(r.leftArm, r.lElbow, up ? at(-0.36, 1.93, -0.08) : at(-0.025, 1.3 + shake, -0.36), ARM[0], ARM[1], 1, R.w);
   }
 
@@ -193,21 +197,15 @@ export class StickUp {
       R.t += dt;
       if (R.bubble && (R.bubbleT -= dt) <= 0) { dropSprite(R.bubble); R.bubble = null; }
       // shot, knocked over, gone: it is out of our hands
-      if (R.npc ? BUSY.has(p.state) : p.dead || !p.active) { this.release(R); continue; }
+      if (p.gone || BUSY.has(p.state)) { this.release(R); continue; }
       if (R.over !== undefined) {
-        if (!R.npc && R.how === "flee" && d > 0.1) {
-          const cmgr = H.chunks, x = q.x + ((q.x - P.mesh.position.x) / d) * 4.6 * dt, z = q.z + ((q.z - P.mesh.position.z) / d) * 4.6 * dt;
-          const c = cmgr?.resolveCollision(x, z, 0.4, q.y);
-          q.x = c?.hit ? c.x : x; q.z = c?.hit ? c.z : z;
-          p.mesh.rotation.y = p.heading = Math.atan2(-(q.x - P.mesh.position.x), -(q.z - P.mesh.position.z));
-        }
         if ((R.over -= dt) <= 0) this.release(R);
         continue;
       }
-      R.lost = hit && hit[0] === p ? 0 : R.lost + dt;
+      R.lost = R.busy || (hit && hit[0] === p) ? 0 : R.lost + dt;
       // left alone for a while, or the player walks off: they run
       if ((R.lost > 5 && d > 3.5) || R.lost > 12 || d > 10) { if (R.kneel) { q.y = R.y0; R.kneel = false; } this.flee(R); continue; }
-      if (R.npc && p.state !== "held") { this.release(R); continue; }
+      if (p.state !== "held") { this.release(R); continue; }
       this.pose(R, dt);
       if (foot && d < nd && !this.robbed.get(p)) { nd = d; this.lootable = R; }
     }
