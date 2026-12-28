@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { getMapArt, drawGroundAndRoads, drawPin } from './mapArt';
 
 export default function Minimap() {
   const canvasRef = useRef(null);
@@ -32,9 +33,17 @@ export default function Minimap() {
       ctx.translate(half, half);
       ctx.rotate(state.heading);
 
-      // Draw nearby buildings from ChunkManager
-      ctx.fillStyle = '#47515e';
-      ctx.strokeStyle = '#2a3038';
+      // the same aerial ground and roads as the big map, under the real outlines of what is loaded nearby
+      const art = getMapArt();
+      if (art) {
+        ctx.save();
+        ctx.scale(scale, scale);
+        ctx.translate(-state.x, -state.z);
+        drawGroundAndRoads(ctx, art, scale);
+        ctx.restore();
+      }
+      ctx.fillStyle = 'rgba(205,198,184,0.85)';
+      ctx.strokeStyle = 'rgba(40,36,30,0.8)';
       ctx.lineWidth = 1;
 
       if (state.colliders) {
@@ -54,28 +63,17 @@ export default function Minimap() {
         }
       }
 
-      // navigation route + waypoint (world space, rotated with the radar)
-      if (state.route && state.route.length > 1) {
-        ctx.strokeStyle = '#f0abfc';
-        ctx.lineWidth = 3;
+      // navigation route (world space, turned with the radar)
+      const route = window.__NAV__?.route, mark = window.__NAV__?.waypoint;
+      if (route && route.length > 1) {
+        ctx.lineJoin = ctx.lineCap = 'round';
         ctx.beginPath();
-        for (let i = 0; i < state.route.length; i++) {
-          const p = state.route[i];
-          const rx = (p.x - state.x) * scale;
-          const rz = (p.z - state.z) * scale;
+        for (let i = 0; i < route.length; i++) {
+          const rx = (route[i].x - state.x) * scale, rz = (route[i].z - state.z) * scale;
           if (i === 0) ctx.moveTo(rx, rz); else ctx.lineTo(rx, rz);
         }
-        ctx.stroke();
-      }
-      if (state.waypoint) {
-        let rx = (state.waypoint.x - state.x) * scale;
-        let rz = (state.waypoint.z - state.z) * scale;
-        const m = Math.hypot(rx, rz), lim = half - 8;
-        if (m > lim) { rx = (rx / m) * lim; rz = (rz / m) * lim; }
-        ctx.fillStyle = '#f43f5e';
-        ctx.beginPath();
-        ctx.arc(rx, rz, 5, 0, 7);
-        ctx.fill();
+        ctx.strokeStyle = '#4a044e'; ctx.lineWidth = 6; ctx.stroke();
+        ctx.strokeStyle = '#e879f9'; ctx.lineWidth = 3.5; ctx.stroke();
       }
 
       // gang crew + turfs
@@ -101,16 +99,31 @@ export default function Minimap() {
 
       ctx.restore();
 
+      // the pin stays upright while the radar turns under it, and keeps to the rim when far away; so does north
+      const cos = Math.cos(state.heading), sin = Math.sin(state.heading);
+      const onRim = (rx, rz, lim) => { const k = Math.min(1, lim / Math.max(Math.abs(rx), Math.abs(rz), 1e-6)); return [half + rx * k, half + rz * k]; };
+      if (mark) {
+        const dx = (mark.x - state.x) * scale, dz = (mark.z - state.z) * scale;
+        const [mx, my] = onRim(dx * cos - dz * sin, dx * sin + dz * cos, half - 10);
+        drawPin(ctx, mx, Math.max(22, my), 7);
+      }
+      const [ax, ay] = onRim(sin * 1000, -cos * 1000, half - 11);
+      ctx.fillStyle = 'rgba(10,12,18,0.75)'; ctx.beginPath(); ctx.arc(ax, ay, 8, 0, 7); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = '800 10px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('N', ax, ay + 0.5);
+
       // Player directional arrow (always pointing UP)
       ctx.save();
       ctx.translate(half, half);
       ctx.fillStyle = '#00ff88';
+      ctx.strokeStyle = '#04210f';
+      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(0, -7);
       ctx.lineTo(5, 6);
       ctx.lineTo(0, 3);
       ctx.lineTo(-5, 6);
       ctx.closePath();
+      ctx.stroke();
       ctx.fill();
       ctx.restore();
     };

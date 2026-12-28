@@ -1,48 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useOnline } from "../entities/store/useOnline";
 import { tagCss } from "../network/tagColor";
-import { getTerrainHeight, getDistrict, DISTRICT_NAMES, MOUNTAIN_TOWNS, TOWNS, WORLD_BOUNDS, ROAD_CONFIG } from "../world/Terrain";
-
-const HALF = WORLD_BOUNDS.halfSize;
-const DIST_COLORS = {
-  downtown: "#4b5563", cyberpunk: "#6d28d9", monument: "#6b7280", mall: "#0e7490", civic: "#475569",
-  park: "#166534", slums: "#7c2d12", hills: "#3f6212", mountains: "#cbd5e1", jungle: "#14532d",
-  forest: "#1f5130", industrial: "#44403c", grove: "#4d7c0f", desert: "#b45309", frost: "#bfdbfe",
-  alptown: "#93c5fd", meerut: "#b08968", coast: "#fde68a",
-};
-const ROAD_STYLE = {
-  highway: ["#fbbf24", 3.2], avenue: ["#e5e7eb", 2.2], neon: ["#f472b6", 2.2],
-  dirt: ["#a16207", 1.6], gully: ["#9ca3af", 1.0],
-};
-
-function buildTerrainImage() {
-  const N = 240;
-  const c = document.createElement("canvas");
-  c.width = c.height = N;
-  const g = c.getContext("2d");
-  const img = g.createImageData(N, N);
-  const cs = ROAD_CONFIG.chunkSize;
-  for (let j = 0; j < N; j++) {
-    for (let i = 0; i < N; i++) {
-      const x = -HALF + ((i + 0.5) / N) * HALF * 2;
-      const z = -HALF + ((j + 0.5) / N) * HALF * 2;
-      const h = getTerrainHeight(x, z);
-      let r, gg, b;
-      if (h < -1.2) { r = 24; gg = 78; b = 140; }
-      else {
-        const d = getDistrict(Math.floor(x / cs), Math.floor(z / cs));
-        const hex = DIST_COLORS[d] || "#374151";
-        r = parseInt(hex.slice(1, 3), 16); gg = parseInt(hex.slice(3, 5), 16); b = parseInt(hex.slice(5, 7), 16);
-        const sh = Math.max(0.78, Math.min(1.18, 0.92 + h * 0.004));
-        r = Math.min(255, r * sh); gg = Math.min(255, gg * sh); b = Math.min(255, b * sh);
-      }
-      const k = (j * N + i) * 4;
-      img.data[k] = r; img.data[k + 1] = gg; img.data[k + 2] = b; img.data[k + 3] = 255;
-    }
-  }
-  g.putImageData(img, 0, 0);
-  return c;
-}
+import { getDistrict, DISTRICT_NAMES, MOUNTAIN_TOWNS, TOWNS, ROAD_CONFIG } from "../world/Terrain";
+import { getMapArt, drawGroundAndRoads, drawPin, HALF } from "./mapArt";
 
 function buildLabels() {
   const acc = new Map();
@@ -92,8 +52,8 @@ export default function WorldMap() {
     if (!open) return;
     const canvas = canvasRef.current;
     const ctx = canvas.getContext("2d");
-    if (!cache.current) cache.current = { terrain: buildTerrainImage(), labels: buildLabels() };
-    const { terrain, labels } = cache.current;
+    if (!cache.current) cache.current = { labels: buildLabels() };
+    const { labels } = cache.current;
     let raf;
     const resize = () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; };
     resize();
@@ -106,44 +66,30 @@ export default function WorldMap() {
       raf = requestAnimationFrame(draw);
       const gs = window.__GAME_STATE__ || { x: 0, z: 0, heading: 0 };
       const nav = window.__NAV__;
-      ctx.fillStyle = "#0b2a4a";
+      ctx.fillStyle = "#14385a";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      const [x0, y0] = toScreen(-HALF, -HALF);
-      const size = HALF * 2 * view.current.s;
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(terrain, x0, y0, size, size);
-
-      // roads
-      const st = nav?.st || [];
-      let prev = null;
-      let curStyle = null;
-      for (let k = 0; k < st.length; k++) {
-        const s = st[k];
-        const sty = ROAD_STYLE[s.variant] || ROAD_STYLE.avenue;
-        const [px, py] = toScreen(s.x, s.z);
-        if (!prev || prev.rid !== s.rid || s.i !== prev.i + 2) {
-          if (curStyle) ctx.stroke();
-          ctx.beginPath();
-          ctx.strokeStyle = sty[0];
-          ctx.lineWidth = Math.max(0.6, sty[1] * Math.min(1.6, view.current.s * 2.2));
-          ctx.moveTo(px, py);
-          curStyle = sty;
-        } else ctx.lineTo(px, py);
-        prev = s;
+      const art = getMapArt(), v = view.current;
+      if (art) {
+        ctx.save();
+        ctx.setTransform(v.s, 0, 0, v.s, canvas.width / 2 - v.cx * v.s, canvas.height / 2 - v.cz * v.s);
+        ctx.imageSmoothingEnabled = true;
+        drawGroundAndRoads(ctx, art, v.s);
+        ctx.restore();
       }
-      if (curStyle) ctx.stroke();
 
       // labels
       ctx.textAlign = "center";
-      ctx.font = `bold ${Math.max(10, Math.min(15, 11 + view.current.s * 6))}px system-ui, sans-serif`;
+      ctx.font = `700 ${Math.max(10, Math.min(15, 11 + view.current.s * 6))}px system-ui, sans-serif`;
+      ctx.letterSpacing = "2px";
       for (const l of labels) {
         const [lx, ly] = toScreen(l.x, l.z);
         ctx.fillStyle = "rgba(255,255,255,0.85)";
         ctx.strokeStyle = "rgba(0,0,0,0.7)";
         ctx.lineWidth = 3;
-        ctx.strokeText(l.text, lx, ly);
-        ctx.fillText(l.text, lx, ly);
+        ctx.strokeText(l.text.toUpperCase(), lx, ly);
+        ctx.fillText(l.text.toUpperCase(), lx, ly);
       }
+      ctx.letterSpacing = "0px";
       ctx.font = "bold 11px system-ui, sans-serif";
       for (const t of MOUNTAIN_TOWNS) {
         const [lx, ly] = toScreen(t.x, t.z);
@@ -222,17 +168,24 @@ export default function WorldMap() {
         }
       }
       // route
-      if (gs.route && gs.route.length > 1) {
-        ctx.strokeStyle = "#f0abfc"; ctx.lineWidth = 4; ctx.lineJoin = "round";
+      const route = nav?.route, mark = nav?.waypoint;
+      if (route && route.length > 1) {
+        ctx.lineJoin = ctx.lineCap = "round";
         ctx.beginPath();
-        gs.route.forEach((p, i) => { const [a, b] = toScreen(p.x, p.z); if (i) ctx.lineTo(a, b); else ctx.moveTo(a, b); });
-        ctx.stroke();
+        route.forEach((p, i) => { const [a, b] = toScreen(p.x, p.z); if (i) ctx.lineTo(a, b); else ctx.moveTo(a, b); });
+        ctx.strokeStyle = "#4a044e"; ctx.lineWidth = 8; ctx.stroke();
+        ctx.strokeStyle = "#e879f9"; ctx.lineWidth = 4.5; ctx.stroke();
       }
-      if (gs.waypoint) {
-        const [wx, wy] = toScreen(gs.waypoint.x, gs.waypoint.z);
-        ctx.fillStyle = "#f43f5e"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(wx, wy - 12, 8, 0, 7); ctx.fill(); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(wx - 5, wy - 7); ctx.lineTo(wx, wy); ctx.lineTo(wx + 5, wy - 7); ctx.fill();
+      if (mark) {
+        const [wx, wy] = toScreen(mark.x, mark.z);
+        const pulse = (performance.now() / 1200) % 1;
+        ctx.strokeStyle = `rgba(244,63,94,${1 - pulse})`; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(wx, wy, 6 + pulse * 22, 0, 7); ctx.stroke();
+        drawPin(ctx, wx, wy, 11);
+        const m = Math.hypot(mark.x - gs.x, mark.z - gs.z), label = m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
+        ctx.font = "700 12px system-ui, sans-serif"; ctx.textAlign = "center";
+        ctx.strokeStyle = "rgba(0,0,0,0.85)"; ctx.lineWidth = 3; ctx.fillStyle = "#fff";
+        ctx.strokeText(label, wx, wy + 18); ctx.fillText(label, wx, wy + 18);
       }
       // player
       const [px, py] = toScreen(gs.x, gs.z);
@@ -240,6 +193,22 @@ export default function WorldMap() {
       ctx.fillStyle = "#22ff99"; ctx.strokeStyle = "#04210f"; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(0, -11); ctx.lineTo(8, 9); ctx.lineTo(0, 5); ctx.lineTo(-8, 9); ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.restore();
+
+      // darkened edges, north arrow and a scale bar, as on a printed map
+      const W = canvas.width, H = canvas.height;
+      const shade = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.hypot(W, H) / 2);
+      shade.addColorStop(0, "rgba(0,0,0,0)"); shade.addColorStop(1, "rgba(0,0,0,0.45)");
+      ctx.fillStyle = shade; ctx.fillRect(0, 0, W, H);
+      const nx = W - 48, ny = H - 70;
+      ctx.fillStyle = "rgba(10,12,18,0.7)"; ctx.beginPath(); ctx.arc(nx, ny, 28, 0, 7); ctx.fill();
+      ctx.fillStyle = "#ef4444"; ctx.beginPath(); ctx.moveTo(nx, ny - 14); ctx.lineTo(nx + 7, ny + 4); ctx.lineTo(nx - 7, ny + 4); ctx.fill();
+      ctx.fillStyle = "#e5e7eb"; ctx.beginPath(); ctx.moveTo(nx, ny + 20); ctx.lineTo(nx + 7, ny + 4); ctx.lineTo(nx - 7, ny + 4); ctx.fill();
+      ctx.font = "800 11px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.fillText("N", nx, ny - 17);
+      const metres = [500, 200, 100, 50, 20].find((d) => d * view.current.s <= 160) || 20, len = metres * view.current.s;
+      ctx.fillStyle = "#fff"; ctx.strokeStyle = "#000"; ctx.lineWidth = 3;
+      const sx = W - 100 - len;
+      ctx.strokeRect(sx, H - 34, len, 4); ctx.fillRect(sx, H - 34, len, 4);
+      ctx.strokeText(`${metres} m`, sx + len / 2, H - 40); ctx.fillText(`${metres} m`, sx + len / 2, H - 40);
     };
     draw();
 
