@@ -57,9 +57,7 @@ export default function BusinessPanel() {
       {robbery && (
         <div style={{ position: "fixed", top: "18%", left: "50%", transform: "translateX(-50%)", zIndex: 25, background: "rgba(0,0,0,0.7)", padding: "10px 18px", borderRadius: 10, color: "#fff", fontFamily: "system-ui", textAlign: "center" }}>
           <div style={{ fontWeight: 700 }}>ROBBING {robbery.name}</div>
-          <div style={{ width: 280, height: 10, background: "#334155", borderRadius: 6, marginTop: 6 }}>
-            <div style={{ width: `${robbery.pct}%`, height: "100%", background: "#ef4444", borderRadius: 6 }} />
-          </div>
+          <div style={{ color: "#4ade80", fontWeight: 800, fontSize: 18, marginTop: 4 }}>{robbery.text}</div>
         </div>
       )}
       {open && (

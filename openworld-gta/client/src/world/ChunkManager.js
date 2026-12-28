@@ -51,7 +51,7 @@ export class ChunkManager {
     this._colVer = 0;
     this._nbCache = new Map();
     this.chunkColliders = new (class extends Map {
-      set(k, v) { owner._colVer++; return super.set(k, v); }
+      set(k, v) { owner._colVer++; owner.clearColliders(v); return super.set(k, v); }
       delete(k) { owner._colVer++; return super.delete(k); }
       clear() { owner._colVer++; return super.clear(); }
     })();
@@ -559,6 +559,24 @@ export class ChunkManager {
     }
   }
 
+  // ground taken by a building raised after the chunk (the walk-in shops): nothing grows or stands inside it
+  addClearing(r) {
+    (this.clearings || (this.clearings = [])).push(r);
+    this.trees.clear(r);
+    this.props.clear(r);
+    for (const boxes of this.chunkColliders.values()) this.clearColliders(boxes);
+    this._colVer++;
+  }
+
+  clearColliders(boxes) { // only the small stuff: trunks, poles, bins - never a wall
+    for (const r of this.clearings || []) for (let i = boxes.length - 1; i >= 0; i--) {
+      const b = boxes[i], x = (b.minX + b.maxX) / 2, z = (b.minZ + b.maxZ) / 2;
+      if (x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ && b.maxX - b.minX < 2.6 && b.maxZ - b.minZ < 2.6) boxes.splice(i, 1);
+    }
+  }
+
+  cleared(t) { return !!this.clearings?.some((r) => t.x > r.minX && t.x < r.maxX && t.z > r.minZ && t.z < r.maxZ); }
+
   /** Takes the trees and green leaf balls out of a part list and grows real plants in their place (Trees.js). */
   plant(key, parts, worldX, worldZ) {
     const out = [], furn = [], hedges = [], c = new THREE.Color(), { bush, leafCluster, box } = this.prims; let w = 0;
@@ -588,8 +606,8 @@ export class ChunkManager {
       for (let i = 0; i < 15; i++) { const y = 1 - ((i + 0.5) / 15) * 1.5, d = Math.sqrt(1 - y * y) * 0.68, a = i * 2.4 + h * 6; at(Math.cos(a) * d * R, y * H * 0.6, Math.sin(a) * d * R, r * (0.32 + ((h * (i + 3) * 7.7) % 1) * 0.1)); }
     }
     parts.length = w;
-    if (out.length) this.trees.add(key, out);
-    if (furn.length) this.props.add(key, furn);
+    if (out.length) this.trees.add(key, this.clearings ? out.filter((t) => !this.cleared(t)) : out);
+    if (furn.length) this.props.add(key, this.clearings ? furn.filter((t) => !this.cleared(t)) : furn);
   }
 
   // seamless procedural detail (grass blades, soil specks, pebbles) multiplied over the district colours

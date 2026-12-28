@@ -1,19 +1,13 @@
 import * as THREE from 'three';
 import { useBiz } from '../entities/store/useBiz';
-import { getTerrainHeight, MOUNTAIN_TOWNS } from './Terrain';
+import { getTerrainHeight, getDistrict, MOUNTAIN_TOWNS } from './Terrain';
 import { BUSINESS_SPOTS as BAY_SPOTS } from './maps/BayMap';
 import { WEAPON_DEFS } from '../entities/WeaponDefs';
 import { VEHICLE_SPECS } from '../entities/VehicleFactory';
-import { CharacterFactory } from '../entities/CharacterFactory';
-import { AnimationController } from '../animation/AnimationController';
+import { StoreLife } from './StoreLife';
 import { InteriorBuilder } from './InteriorBuilder';
 
 const KEEPER_KINDS = new Set(['shop', 'bank', 'gunshop', 'hotel', 'club', 'buyer', 'dealer', 'fence', 'chop']);
-const KEEPER_STYLE = {
-  shop: [0x16a34a, 0x1f2937], bank: [0x1e3a8a, 0x111827], gunshop: [0x78350f, 0x1f2937], hotel: [0x7c3aed, 0x111827],
-  club: [0xdb2777, 0x0f172a], buyer: [0x57534e, 0x1c1917], dealer: [0x991b1b, 0x111827], fence: [0x44403c, 0x1c1917], chop: [0x0369a1, 0x1f2937],
-};
-
 // kind -> look
 const KIND = {
   house: { color: 0x38bdf8, label: 'HOUSE', buyable: true },
@@ -71,8 +65,8 @@ export class BusinessSystem {
     this.scanT = 0;
     this.prompt = '';
     this.near = null;
-    this.rob = null;
     this.cool = {}; // robbery cooldowns
+    this.life = new StoreLife(scene, hooks, this); // the people inside and everything they do
     this.mats = {};
     const beamGeo = new THREE.CylinderGeometry(0.10, 0.10, 16, 8, 1, true);
     const ringGeo = new THREE.RingGeometry(1.4, 1.9, 28);
@@ -134,6 +128,22 @@ export class BusinessSystem {
     sprite.position.set(m.x, m.y + 5.2, m.z);
   }
 
+  // is there room for a building here? undefined while the ground under it has not loaded
+  roomFree(cmgr, cs, cx, cz, bw, bd, y) {
+    const r = { minX: cx - bw / 2 - 0.4, maxX: cx + bw / 2 + 0.4, minZ: cz - bd / 2 - 0.4, maxZ: cz + bd / 2 + 0.4 };
+    for (let u = -1; u <= 1; u++) for (let v = -1; v <= 1; v++) {
+      const px = cx + u * bw / 2, pz = cz + v * bd / 2;
+      const lx = px - (Math.floor(px / cs) + 0.5) * cs, lz = pz - (Math.floor(pz / cs) + 0.5) * cs;
+      // towns have streets along the block edges that the road network does not know about
+      if ((Math.abs(lx) > 26 || Math.abs(lz) > 26) && ['town', 'alptown'].includes(getDistrict(Math.floor(px / cs), Math.floor(pz / cs)))) return false;
+      if (cmgr.roadNetwork?.isNearCurvedRoad(px, pz, -0.5)) return false;
+      if (!cmgr.chunkColliders.has(`${Math.floor(px / cs)},${Math.floor(pz / cs)}`)) return undefined;
+    }
+    const hits = (b) => b.maxX > r.minX && b.minX < r.maxX && b.maxZ > r.minZ && b.minZ < r.maxZ && (b.maxY === undefined || b.maxY > y + 0.5) && (b.maxX - b.minX >= 2.6 || b.maxZ - b.minZ >= 2.6);
+    for (const boxes of cmgr.chunkColliders.values()) if (boxes.some(hits)) return false;
+    return !cmgr.extraColliders.some(hits);
+  }
+
   makeStoreBuilding(m) {
     const cmgr = this.hooks.chunks;
     if (!cmgr) return false;
@@ -143,26 +153,25 @@ export class BusinessSystem {
     const H = 4.3;
     const dirs = [[0, -1, 'S'], [0, 1, 'N'], [1, 0, 'W'], [-1, 0, 'E']]; // [dx,dz] marker->building, door side facing the marker
     let pick = null;
-    for (const [dx, dz, side] of dirs) {
+    // a full-size room if there is one, otherwise a smaller one in a tight spot
+    search: for (const [long, short] of [[11, 9], [9, 8]]) for (const gap of [2.6, 6.5, 11]) for (const slide of [0, -6, 6, -12, 12]) for (const [dx, dz, side] of dirs) {
       const E = side === 'E' || side === 'W';
-      const bw = E ? 9 : 11, bd = E ? 11 : 9;
+      const bw = E ? short : long, bd = E ? long : short;
       const half = E ? bw / 2 : bd / 2;
-      const cx = m.x + dx * (2.6 + half), cz = m.z + dz * (2.6 + half);
-      let free = true;
-      for (let u = -1; u <= 1 && free; u++) for (let v = -1; v <= 1 && free; v++) {
-        const px = cx + u * bw / 2, pz = cz + v * bd / 2;
-        if (cmgr.roadNetwork?.isNearCurvedRoad(px, pz, -0.5)) free = false;
-        else if (cmgr.resolveCollision(px, pz, 0.8, m.y + 0.5).hit) free = false;
-      }
-      if (free) { pick = { dx, dz, side, bw, bd, cx, cz, half }; break; }
+      const cx = m.x + dx * (gap + half) + (dz ? slide : 0), cz = m.z + dz * (gap + half) + (dx ? slide : 0);
+      const loaded = this.roomFree(cmgr, cs, cx, cz, bw, bd, m.y);
+      if (loaded === undefined) return undefined; // a neighbouring chunk is still on its way
+      if (loaded) { pick = { dx, dz, side, bw, bd, cx, cz, half }; break search; }
     }
     if (!pick) return false;
     const kc = KIND[m.kind].color;
     const built = InteriorBuilder.buildEnterableBuilding({
       type: 'store', worldX: 0, worldZ: 0, lx: pick.cx, lz: pick.cz, baseY: m.y, w: pick.bw, h: H, d: pick.bd,
-      doorSide: pick.side, palette: { accent: kc, wall: { gunshop: 0xb8b0a0, bank: 0xe5e0d5, hotel: 0xf0e2c8, club: 0x40344f, dealer: 0xb0a89a, fence: 0xaaa090, buyer: 0xb5a58f, chop: 0xc4c8cc }[m.kind] || 0xeee6d6 },
+      doorSide: pick.side, variant: m.kind === 'bank' ? 'bank' : null, palette: { accent: kc, wall: { gunshop: 0xb8b0a0, bank: 0xe5e0d5, hotel: 0xf0e2c8, club: 0x40344f, dealer: 0xb0a89a, fence: 0xaaa090, buyer: 0xb5a58f, chop: 0xc4c8cc }[m.kind] || 0xeee6d6 },
     });
     this.scene.add(built.group);
+    // whatever grew or stood where the room now is goes (palms, benches, bins)
+    cmgr.addClearing({ minX: pick.cx - pick.bw / 2 - 0.7, maxX: pick.cx + pick.bw / 2 + 0.7, minZ: pick.cz - pick.bd / 2 - 0.7, maxZ: pick.cz + pick.bd / 2 + 0.7 });
     cmgr.extraColliders.push(...built.colliders);
     cmgr.chunkInteriors.set(`biz_${m.id}`, [built.meta]); // so the roof hides and the interior culls like any other
     m.store = built.meta;
@@ -177,26 +186,22 @@ export class BusinessSystem {
     const [beam, ring, sprite] = m.group.children;
     beam.position.set(m.x, m.y + 8, m.z);
     ring.position.set(m.x, m.y + 0.2, m.z);
-    sprite.position.set(m.x, m.y + 3.3, m.z);
-    // the seller
-    const [shirt, pants] = KEEPER_STYLE[m.kind] || [0x16a34a, 0x1f2937];
-    const i = parseInt(m.id.slice(1), 10) || 0;
-    const rig = CharacterFactory.createHumanoid({
-      role: 'npc', gender: i % 4 === 0 ? 'female' : 'male', age: 'adult', job: 'citizen',
-      shirtColor: shirt, pantsColor: pants, skinColor: [0xf1c29b, 0xe0ac82, 0xc6865c, 0x8d5524][i % 4],
-      hairColor: [0x2b1b12, 0x111111, 0x6b4423, 0x8a8a8a][i % 4], hasGlasses: i % 3 === 0,
-    });
+    sprite.position.set(m.x, m.y + H + 2.2, m.z); // above the roof
+    // the room's shape, for the people in it (x across, z towards the door)
     const kp = built.meta.keeper;
+    const hw = pick.bw / 2, hd = pick.bd / 2, counter = [Math.min(hw - 1.5, 3.2), hd * 0.35];
+    m.frame = { cx: pick.cx, cz: pick.cz, y: m.y + 0.14, r: { S: 0, E: Math.PI / 2, N: Math.PI, W: -Math.PI / 2 }[pick.side], hw, hd, counter, keeper: [counter[0], counter[1] - 1.0], interior: true };
+    cmgr.extraColliders.push({ minX: kp.counter.cx - kp.counter.hx, maxX: kp.counter.cx + kp.counter.hx, minZ: kp.counter.cz - kp.counter.hz, maxZ: kp.counter.cz + kp.counter.hz, maxY: m.y + 1.2 });
     const g = new THREE.Group();
     g.position.set(kp.x, m.y + 0.14, kp.z);
-    g.rotation.y = Math.atan2(nx, nz); // local +z = toward the door
-    g.add(rig.group);
     this.scene.add(g);
-    cmgr.extraColliders.push({ minX: kp.counter.cx - kp.counter.hx, maxX: kp.counter.cx + kp.counter.hx, minZ: kp.counter.cz - kp.counter.hz, maxZ: kp.counter.cz + kp.counter.hz, maxY: m.y + 3 });
-    const k = { m, g, rig, anim: new AnimationController(rig), hands: 0, yaw: Math.PI, baseYaw: g.rotation.y, interior: true };
-    k.anim.setBase('idle', 1.0);
-    m.keeper = k;
-    this.keepers.push(k);
+    m.keeper = { m, g, interior: true };
+    this.keepers.push(m.keeper);
+    if (m.kind === 'bank') { // the cash machines on the left wall are solid
+      const f = m.frame, x = -hw + 0.63, z = 0.7, c = Math.cos(f.r), s = Math.sin(f.r);
+      const wx = f.cx + x * c + z * s, wz = f.cz - x * s + z * c, side = Math.abs(s) > 0.5;
+      cmgr.extraColliders.push({ minX: wx - (side ? 1 : 0.22), maxX: wx + (side ? 1 : 0.22), minZ: wz - (side ? 0.22 : 1), maxZ: wz + (side ? 0.22 : 1), maxY: m.y + 1.9 });
+    }
     return true;
   }
 
@@ -208,13 +213,6 @@ export class BusinessSystem {
       if (built === undefined) return;           // chunk not loaded yet -> retry later
       if (built) return;
     }
-    const [shirt, pants] = KEEPER_STYLE[m.kind] || [0x16a34a, 0x1f2937];
-    const i = parseInt(m.id.slice(1), 10) || 0;
-    const rig = CharacterFactory.createHumanoid({
-      role: 'npc', gender: i % 4 === 0 ? 'female' : 'male', age: 'adult', job: 'citizen',
-      shirtColor: shirt, pantsColor: pants, skinColor: [0xf1c29b, 0xe0ac82, 0xc6865c, 0x8d5524][i % 4],
-      hairColor: [0x2b1b12, 0x111111, 0x6b4423, 0x8a8a8a][i % 4], hasGlasses: i % 3 === 0,
-    });
     const W = 7, D = 5, T = 3.5;
     // choose a free side: dir = unit vector from marker toward the shop centre
     const dirs = [[0, -1], [0, 1], [1, 0], [-1, 0]];
@@ -238,8 +236,6 @@ export class BusinessSystem {
     // front is +z in local space
     const shop = InteriorBuilder.buildKiosk({ w: W, d: D, h: T, wall: wallCol, accent: kc, kind: m.kind });
     g.add(shop.group);
-    rig.group.position.set(0, 0.12, D / 2 - 1.9);
-    g.add(rig.group);
 
     if (pick) {
       g.position.set(pick.cx, m.y, pick.cz);
@@ -263,10 +259,10 @@ export class BusinessSystem {
       g.rotation.y = 0;
     }
     this.scene.add(g);
-    const k = { m, g, rig, stock: shop.stock, anim: new AnimationController(rig), hands: 0, yaw: 0, baseYaw: g.rotation.y };
-    k.anim.setBase('idle', 1.0);
-    m.keeper = k;
-    this.keepers.push(k);
+    cmgr?.addClearing({ minX: g.position.x - 4, maxX: g.position.x + 4, minZ: g.position.z - 4, maxZ: g.position.z + 4 });
+    m.frame = { cx: g.position.x, cz: g.position.z, y: m.y + 0.12, r: g.rotation.y, hw: W / 2, hd: D / 2, counter: [0, D / 2 - 0.9], keeper: [0, D / 2 - 1.9], interior: false };
+    m.keeper = { m, g, stock: shop.stock };
+    this.keepers.push(m.keeper);
   }
 
   updateKeepers(dt, pos) {
@@ -274,29 +270,10 @@ export class BusinessSystem {
       if (!KEEPER_KINDS.has(m.kind)) continue;
       const d2 = (m.x - pos.x) ** 2 + (m.z - pos.z) ** 2;
       if (!m.keeper && d2 < 90 * 90) this.makeKeeper(m);
-      const k = m.keeper; if (k?.stock) k.stock.visible = d2 < 65 * 65;
+      const k = m.keeper;
       if (!k) continue;
-      const near = d2 < (k.interior ? 60 * 60 : 140 * 140);
-      k.g.visible = near;
-      if (!near) continue;
-      const robbing = this.rob && this.rob.m === m;
-      // face the customer (model forward is -z; keeper stands behind the counter facing local +z)
-      const wx = pos.x - k.g.position.x, wz = pos.z - k.g.position.z;
-      const world = Math.atan2(-wx, -wz);
-      let rel = Math.atan2(Math.sin(world - k.baseYaw - Math.PI), Math.cos(world - k.baseYaw - Math.PI));
-      rel = Math.max(-1.0, Math.min(1.0, rel));
-      const want = Math.PI + rel;
-      k.yaw += Math.atan2(Math.sin(want - k.yaw), Math.cos(want - k.yaw)) * (1 - Math.exp(-4 * dt));
-      k.rig.group.rotation.y = k.yaw;
-      if (d2 < 45 * 45) {
-        k.anim.update(dt);
-        const up = robbing ? 1 : 0;
-        k.hands += (up - k.hands) * (1 - Math.exp(-8 * dt));
-        if (k.hands > 0.02) {
-          k.rig.rightArm.rotation.set(-2.7 * k.hands, 0, -0.25 * k.hands);
-          k.rig.leftArm.rotation.set(-2.7 * k.hands, 0, 0.25 * k.hands);
-        }
-      }
+      if (k.stock) k.stock.visible = d2 < 65 * 65;
+      k.g.visible = d2 < (k.interior ? 60 * 60 : 140 * 140);
     }
   }
 
@@ -354,62 +331,66 @@ export class BusinessSystem {
     const out = [];
     const H = this.hooks;
     const kind = this.effKind(m);
-    const add = (label, run, disabled = false, note = '') => out.push({ label, run, disabled, note });
+    const add = (label, run, disabled = false, note = '', deal = null) => out.push({ label, run, disabled, note, deal });
     if (KIND[m.kind].buyable) {
-      if (!s) add(`BUY ${m.name}`, () => this.buy(m, m.price), B.cash < m.price, `$${m.price.toLocaleString()}`);
-      else if (s.owner === 'npc') { const p = Math.round(m.price * 1.3); add('BUY BACK FROM NPC OWNER', () => this.buy(m, p), B.cash < p, `$${p.toLocaleString()}`); }
+      if (!s) add(`BUY ${m.name}`, () => this.buy(m, m.price), B.cash < m.price, `$${m.price.toLocaleString()}`, ['cash', 'papers']);
+      else if (s.owner === 'npc') { const p = Math.round(m.price * 1.3); add('BUY BACK FROM NPC OWNER', () => this.buy(m, p), B.cash < p, `$${p.toLocaleString()}`, ['cash', 'papers']); }
       else {
         USES[m.kind].forEach((u) => add(`SET USE: ${u}`, () => this.setUse(m, u), s.use === u, u === 'IDLE' ? '' : `~$${Math.round(m.price * RATE[u])}/min`));
-        add('COLLECT EARNINGS', () => this.collect(m), !(s.earned > 1), `$${Math.floor(s.earned || 0)}`);
+        add('COLLECT EARNINGS', () => this.collect(m), !(s.earned > 1), `$${Math.floor(s.earned || 0)}`, [null, 'cash']);
         const sp = Math.round(m.price * 0.85);
-        add('SELL TO NPC BUYER', () => this.sellToNpc(m, sp), false, `$${sp.toLocaleString()}`);
+        add('SELL TO NPC BUYER', () => this.sellToNpc(m, sp), false, `$${sp.toLocaleString()}`, ['papers', 'cash']);
       }
     }
     if (kind === 'shop') {
       const w = H.player.activeWeapon;
       const def = WEAPON_DEFS[w];
-      if (def?.isGun) add(`BUY AMMO (${def.name})`, () => this.spend(Math.round(GUN_PRICE[w] * 0.15 + 20), () => H.player.addWeapon(w, def.ammoPerPickup)), B.cash < GUN_PRICE[w] * 0.15 + 20, `$${Math.round(GUN_PRICE[w] * 0.15 + 20)}`);
-      add('BUY FIRST-AID KIT (+health)', () => this.spend(120, () => H.heal(60)), B.cash < 120, '$120');
-      add('ROB THE STORE (hold gun, press Y)', () => this.toast('Hold a gun near the counter and press & hold Y'), false, 'cash + goods');
+      if (def?.isGun) add(`BUY AMMO (${def.name})`, () => this.spend(Math.round(GUN_PRICE[w] * 0.15 + 20), () => H.player.addWeapon(w, def.ammoPerPickup)), B.cash < GUN_PRICE[w] * 0.15 + 20, `$${Math.round(GUN_PRICE[w] * 0.15 + 20)}`, ['cash', 'parcel']);
+      add('BUY FIRST-AID KIT (+health)', () => this.spend(120, () => H.heal(60)), B.cash < 120, '$120', ['cash', 'parcel']);
+      add('ROB THE STORE', () => this.toast('Bandook nikalo aur right mouse se cashier par nishana lagao'), false, 'aim at cashier');
     }
-    if (kind === 'bank') add('ROB THE BANK (hold gun, press Y)', () => this.toast('Hold a gun and press & hold Y to crack the vault'), false, '$$$$');
+    if (kind === 'bank') add('ROB THE BANK', () => this.toast('Bandook nikalo aur right mouse se cashier par nishana lagao'), false, 'aim at cashier');
     if (kind === 'dealer') {
       const p = this.drugBuy();
-      add('BUY 1 DRUG PACK', () => this.spend(p, () => B.addGoods('drugs', 1)), B.cash < p, `$${p}`);
-      add('BUY 10 DRUG PACKS', () => this.spend(p * 10, () => B.addGoods('drugs', 10)), B.cash < p * 10, `$${p * 10}`);
+      add('BUY 1 DRUG PACK', () => this.spend(p, () => B.addGoods('drugs', 1)), B.cash < p, `$${p}`, ['cash', 'parcel']);
+      add('BUY 10 DRUG PACKS', () => this.spend(p * 10, () => B.addGoods('drugs', 10)), B.cash < p * 10, `$${p * 10}`, ['cash', 'parcel']);
     }
     if (kind === 'buyer') {
       const p = this.drugSell();
-      add(`SELL ALL DRUGS (${B.goods.drugs})`, () => this.sellGoods('drugs', p, 8), B.goods.drugs <= 0, `$${p} each`);
+      add(`SELL ALL DRUGS (${B.goods.drugs})`, () => this.sellGoods('drugs', p, 8), B.goods.drugs <= 0, `$${p} each`, ['parcel', 'cash']);
     }
     if (kind === 'fence') {
-      add(`SELL STOLEN GOODS (${B.goods.stolen})`, () => this.sellGoods('stolen', 320, 4), B.goods.stolen <= 0, '$320 each');
-      add(`SELL DRUGS (${B.goods.drugs}) - low price`, () => this.sellGoods('drugs', 70, 6), B.goods.drugs <= 0, '$70 each');
+      add(`SELL STOLEN GOODS (${B.goods.stolen})`, () => this.sellGoods('stolen', 320, 4), B.goods.stolen <= 0, '$320 each', ['parcel', 'cash']);
+      add(`SELL DRUGS (${B.goods.drugs}) - low price`, () => this.sellGoods('drugs', 70, 6), B.goods.drugs <= 0, '$70 each', ['parcel', 'cash']);
     }
     if (kind === 'gunshop') {
       Object.keys(GUN_PRICE).forEach((w) => {
         const price = Math.round(GUN_PRICE[w] * 1.25);
-        add(`BUY ${WEAPON_DEFS[w]?.name || w}`, () => this.spend(price, () => H.player.addWeapon(w, WEAPON_DEFS[w].ammoPerPickup)), B.cash < price, `$${price.toLocaleString()}`);
+        add(`BUY ${WEAPON_DEFS[w]?.name || w}`, () => this.spend(price, () => H.player.addWeapon(w, WEAPON_DEFS[w].ammoPerPickup)), B.cash < price, `$${price.toLocaleString()}`, ['cash', 'gun']);
       });
       Object.keys(H.player.inventory).forEach((w) => {
         const n = H.player.inventory[w];
         if (!GUN_PRICE[w] || !(n > 0) || !Number.isFinite(n)) return;
         const price = Math.round(GUN_PRICE[w] * 0.4 + n * 1.5);
-        add(`SELL YOUR ${WEAPON_DEFS[w].name} (${n} rds)`, () => this.sellWeapon(w, price), false, `$${price.toLocaleString()}`);
+        add(`SELL YOUR ${WEAPON_DEFS[w].name} (${n} rds)`, () => this.sellWeapon(w, price), false, `$${price.toLocaleString()}`, ['gun', 'cash']);
       });
     }
     if (kind === 'chop') {
       const cur = H.car.vehicleType;
       const val = Math.round((CAR_PRICE[cur] || 10000) * 0.55 * (H.car.hp / H.car.maxHp));
-      add(`SELL YOUR ${VEHICLE_SPECS[cur].name} (hp ${Math.round(H.car.hp)}/${H.car.maxHp})`, () => this.sellCar(val), false, `$${val.toLocaleString()}`);
-      Object.keys(CAR_PRICE).forEach((t) => add(`BUY ${VEHICLE_SPECS[t].name}`, () => this.buyCar(t, CAR_PRICE[t]), B.cash < CAR_PRICE[t], `$${CAR_PRICE[t].toLocaleString()}`));
+      add(`SELL YOUR ${VEHICLE_SPECS[cur].name} (hp ${Math.round(H.car.hp)}/${H.car.maxHp})`, () => this.sellCar(val), false, `$${val.toLocaleString()}`, ['keys', 'cash']);
+      Object.keys(CAR_PRICE).forEach((t) => add(`BUY ${VEHICLE_SPECS[t].name}`, () => this.buyCar(t, CAR_PRICE[t]), B.cash < CAR_PRICE[t], `$${CAR_PRICE[t].toLocaleString()}`, ['cash', 'keys']));
     }
     return out;
   }
 
   act(id, idx) {
     const a = this.getActions(id)[idx];
-    if (a && !a.disabled) { a.run(); this.refreshLabels(); useBiz.getState().persist(); }
+    if (!a || a.disabled) return;
+    const m = this.marker(id), apply = () => { a.run(); this.refreshLabels(); useBiz.getState().persist(); };
+    // at the counter it is acted out first (the panel closes, since the game stands still behind it)
+    if (a.deal && this.life.startDeal(m, a.deal, apply)) { useBiz.getState().setOpen(false); window.__MAP__?.setOpen(false); return; }
+    apply();
   }
 
   toast(t) { this.hooks.toast(t); }
@@ -485,7 +466,7 @@ export class BusinessSystem {
     // property income
     for (const id in B.props) {
       const s = B.props[id];
-      if (s.owner !== 'player') continue;
+      if (s.owner !== 'player' || this.life.serving(id)) continue; // while it is in view, customers are the income
       const m = this.marker(id);
       if (!m) continue; // saved on the other map: ignore it here
       const inc = this.income(m) / 60 * dt;
@@ -501,7 +482,7 @@ export class BusinessSystem {
       let best = null, bd = 49;
       for (const m of this.markers) {
         const d2 = (m.x - pos.x) ** 2 + (m.z - pos.z) ** 2;
-        m.group.visible = d2 < 260 * 260;
+        m.group.visible = d2 < 260 * 260 && !(m.frame && Math.abs(pos.x - m.frame.cx) < 7 && Math.abs(pos.z - m.frame.cz) < 7); // not in your face once you are there
         if (d2 < bd) { bd = d2; best = m; }
       }
       this.near = best;
@@ -511,53 +492,12 @@ export class BusinessSystem {
     }
     // spin rings
     for (const m of this.markers) if (m.group.visible) m.ring.rotation.y += dt * 0.8;
-    this.updateRobbery(dt, pos);
     this.updateKeepers(dt, pos);
-    this.prompt = this.rob
-      ? `ROBBING ${Math.round(this.rob.t / this.rob.dur * 100)}% - HOLD Y (keep your gun out & stay close)`
+    this.life.update(dt, pos);
+    this.prompt = this.life.prompt
+      ? this.life.prompt
       : this.near
         ? `[J] ${this.displayName(this.near)}${KIND[this.near.kind].buyable && !this.state(this.near.id) ? ` - $${this.near.price.toLocaleString()}` : ''} | [P] Empire`
         : '';
-  }
-
-  updateRobbery(dt, pos) {
-    const H = this.hooks;
-    const m = this.near;
-    const kind = m ? this.effKind(m) : null;
-    const gun = H.player.getActiveWeaponDef().isGun;
-    const robbable = m && (kind === 'shop' || kind === 'bank');
-    const holding = H.input.isPressed('KeyY') && H.getMode() === 'foot' && gun;
-    if (this.rob) {
-      const ok = robbable && holding && this.rob.m === m;
-      if (!ok) {
-        this.toast('ROBBERY ABORTED');
-        this.rob = null;
-        useBiz.getState().setRobbery(null);
-        return;
-      }
-      this.rob.t += dt;
-      this.rob.alarm -= dt;
-      if (this.rob.alarm <= 0) { this.rob.alarm = 2.2; H.police.reportCrime(pos, kind === 'bank' ? 60 : 35, 'kill'); }
-      useBiz.getState().setRobbery({ name: m.name, pct: Math.round(this.rob.t / this.rob.dur * 100) });
-      if (this.rob.t >= this.rob.dur) {
-        const B = useBiz.getState();
-        const cash = kind === 'bank' ? 14000 + Math.floor(Math.random() * 22000) : 900 + Math.floor(Math.random() * 1900);
-        B.addCash(cash);
-        if (kind === 'shop') B.addGoods('stolen', 1 + Math.floor(Math.random() * 3));
-        else B.addGoods('stolen', 4 + Math.floor(Math.random() * 4));
-        this.toast(`ROBBERY SUCCESS: $${cash.toLocaleString()}${kind === 'bank' ? ' + gold bars' : ' + goods'}`);
-        H.police.reportCrime(pos, kind === 'bank' ? 160 : 90, 'kill');
-        this.cool[m.id] = this.t + (kind === 'bank' ? 420 : 200);
-        this.rob = null;
-        B.setRobbery(null);
-        B.persist();
-      }
-      return;
-    }
-    if (robbable && holding && (this.cool[m.id] || 0) < this.t) {
-      this.rob = { m, t: 0, dur: kind === 'bank' ? 18 : 7, alarm: 0.3 };
-      this.toast(kind === 'bank' ? 'BANK ROBBERY STARTED - HOLD Y' : 'ROBBERY STARTED - HOLD Y');
-      H.police.reportCrime(pos, 45, 'kill');
-    }
   }
 }

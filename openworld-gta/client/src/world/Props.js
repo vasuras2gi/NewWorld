@@ -367,6 +367,15 @@ export class PropBatch {
   drop(it) { if (it.id < 0) return; this.mesh.deleteInstance(it.id); it.id = -1; const last = this.items.pop(); if (last !== it) { this.items[it.n] = last; last.n = it.n; } }
   add(key, list) { let L = this.byKey.get(key); if (!L) this.byKey.set(key, (L = [])); for (const p of list) L.push(this.one(p.kind, p.x, p.y, p.z, p)); }
   remove(key) { const L = this.byKey.get(key); if (!L) return; this.byKey.delete(key); for (const it of L) this.drop(it); }
+  /** Takes away whatever stands inside a rectangle. */
+  clear(r) {
+    for (const L of this.byKey.values()) for (let i = L.length - 1; i >= 0; i--) {
+      const it = L[i];
+      if (it.x < r.minX || it.x > r.maxX || it.z < r.minZ || it.z > r.maxZ) continue;
+      this.drop(it);
+      L.splice(i, 1);
+    }
+  }
   update(cam) {
     const I = this.items, n = Math.ceil(I.length / 5), k = (GFX.quality >= 2 ? 1 : GFX.quality === 1 ? 0.7 : 0.45) * GFX.detail;
     for (let j = 0; j < n; j++) {

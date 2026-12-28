@@ -270,6 +270,15 @@ export class TreeBatch {
     for (const it of L) { this.mesh.deleteInstance(it.id); const last = this.items.pop(); if (last !== it) { this.items[it.n] = last; last.n = it.n; } }
   }
   /** A quarter of the trees per frame choose their level of detail. */
+  /** Takes away whatever stands inside a rectangle. */
+  clear(r) {
+    for (const L of this.byKey.values()) for (let i = L.length - 1; i >= 0; i--) {
+      const it = L[i];
+      if (it.x < r.minX || it.x > r.maxX || it.z < r.minZ || it.z > r.maxZ) continue;
+      this.mesh.deleteInstance(it.id); const last = this.items.pop(); if (last !== it) { this.items[it.n] = last; last.n = it.n; }
+      L.splice(i, 1);
+    }
+  }
   update(cam) {
     const I = this.items, n = Math.ceil(I.length / 4), k = (GFX.quality >= 2 ? 1 : GFX.quality === 1 ? 0.7 : 0.45) * GFX.detail;
     for (let j = 0; j < n; j++) {

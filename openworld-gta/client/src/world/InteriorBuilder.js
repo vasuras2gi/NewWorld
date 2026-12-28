@@ -142,14 +142,15 @@ export class InteriorBuilder {
     fitD = null,
     foundation = 0, // solid plinth under the floor so the shell never floats on slopes
     tint = null,
+    variant = null, // "bank": the shop shell without its goods
   }) {
-    const key = `${type}|${w}|${h}|${d}|${foundation}`;
+    const key = `${type}|${w}|${h}|${d}|${foundation}|${variant || ""}`;
     let tpl = TEMPLATES.get(key);
     if (tpl) {
       InteriorBuilder.templateStats.hits++;
     } else {
       InteriorBuilder.templateStats.misses++;
-      const raw = InteriorBuilder._generateTemplate({ type, worldX: 0, worldZ: 0, lx: 0, lz: 0, baseY: 0, w, h, d, doorSide: "S", foundation });
+      const raw = InteriorBuilder._generateTemplate({ type, worldX: 0, worldZ: 0, lx: 0, lz: 0, baseY: 0, w, h, d, doorSide: "S", foundation, variant });
       tpl = {
         type,
         shell: raw.group.children[0].geometry,
@@ -249,6 +250,7 @@ export class InteriorBuilder {
     doorSide = "S",
     palette = null,
     foundation = 0,
+    variant = null,
   }) {
     const pal = palette ? { ...(PALETTES[type] || PALETTES.house), ...palette } : (PALETTES[type] || PALETTES.house);
     const group = new THREE.Group();
@@ -405,15 +407,16 @@ export class InteriorBuilder {
     const nWin = Math.max(1, Math.floor((w - 2) / 4.3)), gaps = [0, 1, -1, 2, -2].map((i) => i * 4.3 + (nWin % 2 ? 2.15 : 0)).filter((x) => Math.abs(x) < inX0 - 0.85);
     const plant = (x, z, s = 1) => { put("plant", x, z, { s, ry: x * 3 + z, tint: 0x9a5a3c }); solid(x, z, 0.44 * s, 0.44 * s, 0.9); };
     if (type === "store") { // the shop: door on +z, goods along the back wall, aisles, drinks on the left, the till on the right
-      const n = Math.max(1, Math.floor((w - 1.8) / 2.42));
+      const goods = variant !== "bank";
+      const n = goods ? Math.max(1, Math.floor((w - 1.8) / 2.42)) : 0;
       for (let i = 0; i < n; i++) put("wallshelf", (i - (n - 1) / 2) * 2.42, -inZ0 + 0.24);
-      solid(0, -inZ0 + 0.22, n * 2.42, 0.44, 2.2);
+      if (goods) solid(0, -inZ0 + 0.22, n * 2.42, 0.44, 2.2);
       const gx = -hw * 0.3, gn = Math.max(1, Math.floor((w * 0.46) / 2.42));
-      for (const gz of [-hd * 0.3, hd * 0.1]) { for (let i = 0; i < gn; i++) put("gondola", gx + (i - (gn - 1) / 2) * 2.42, gz); solid(gx, gz, gn * 2.42, 0.68, 1.35); }
-      for (let i = 0; i < 3; i++) put("cooler", -inX0 + 0.36, hd * 0.02 + 0.2 + i * 1.07, { ry: Math.PI / 2, tint: [0x9c2c26, 0x23508c, 0x9c2c26][i] });
-      solid(-inX0 + 0.36, hd * 0.02 + 1.27, 0.68, 3.2, 2.0);
+      if (goods) for (const gz of [-hd * 0.3, hd * 0.1]) { for (let i = 0; i < gn; i++) put("gondola", gx + (i - (gn - 1) / 2) * 2.42, gz); solid(gx, gz, gn * 2.42, 0.68, 1.35); }
+      if (goods) for (let i = 0; i < 3; i++) put("cooler", -inX0 + 0.36, hd * 0.02 + 0.2 + i * 1.07, { ry: Math.PI / 2, tint: [0x9c2c26, 0x23508c, 0x9c2c26][i] });
+      if (goods) solid(-inX0 + 0.36, hd * 0.02 + 1.27, 0.68, 3.2, 2.0);
       const cx0 = Math.min(hw - 1.5, 3.2), cz0 = hd * 0.35;
-      put("counter", cx0, cz0);
+      if (goods) put("counter", cx0, cz0); // the bank builds its own
       put("nameboard", cx0, -inZ0 + 0.05, { y: 2.75, tint: pal.accent });
       for (let i = 0; i < 3; i++) put("panel", (i - 1) * w * 0.28, 0, { y: h - 0.04 });
       storeKeeper = { x: wx + cx0, z: wz + cz0 - 1.0, counter: { cx: wx + cx0, cz: wz + cz0, hx: 1.45, hz: 0.5 } };

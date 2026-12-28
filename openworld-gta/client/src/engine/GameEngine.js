@@ -292,6 +292,14 @@ export class GameEngine {
       get car() { return eng.car; },
       get police() { return eng.police; },
       get input() { return eng.input; },
+      get ragdolls() { return eng.ragdolls; },
+      get pickups() { return eng.pickups; },
+      getCamera: () => this.camera,
+      damagePlayer: (d) => this.damagePlayer(d),
+      blood: (x, y, z, dir, n) => this.weapons?.spawnBlood(x, y, z, dir, n),
+      burst: (x, y, z, n) => this.weapons?.spawnBurst(x, y, z, n),
+      crime: (pos, sev, type) => this.police?.reportCrime(pos, sev, type),
+      shot: (p) => this.audio?.gunshot("pistol", p),
       toast: (m) => this.showToast(m),
       getMode: () => this.mode,
       getPos: () => (this.mode === "car" ? this.car.mesh.position : this.player.mesh.position),
@@ -1320,12 +1328,13 @@ export class GameEngine {
 
   getLifeTargets() {
     const a = this.life.getTargets();
-    const b = this.gang ? this.gang.targets : null;
-    if (!b || !b.length) return a;
+    const b = this.gang ? this.gang.targets : null, c = this.biz?.life.targets;
+    if (!b?.length && !c?.length) return a;
     const out = this._lifeBuf || (this._lifeBuf = []);
     out.length = 0;
     for (let i = 0; i < a.length; i++) out.push(a[i]);
-    for (let i = 0; i < b.length; i++) out.push(b[i]);
+    if (b) for (let i = 0; i < b.length; i++) out.push(b[i]);
+    if (c) for (let i = 0; i < c.length; i++) out.push(c[i]);
     return out;
   }
 
@@ -4436,6 +4445,7 @@ export class GameEngine {
   }
 
   destroy() {
+    this.biz?.life.destroy();
     this._hitchEl?.remove();
     this._hitchEl = null;
     this.fpView?.dispose();
