@@ -21,7 +21,17 @@ function mkTex(kind) {
       g.stroke();
     }
   };
-  if (kind === 'glass') {
+  if (kind === 'blood') { // splatter on a window: a thick middle, thrown drops and runs hanging down from it
+    const red = (a) => `rgba(${92 + Math.random() * 50 | 0},${2 + Math.random() * 8 | 0},${4 + Math.random() * 8 | 0},${a})`;
+    const dot = (x, y, r, a) => { g.fillStyle = red(a); g.beginPath(); g.arc(x, y, r, 0, 6.283); g.fill(); };
+    for (let i = 0; i < 26; i++) { const a = Math.random() * 6.283, r = Math.pow(Math.random(), 1.6) * 13; dot(cx + Math.cos(a) * r, cy - 6 + Math.sin(a) * r, 2 + Math.random() * 4.5, 0.8); }
+    for (let i = 0; i < 90; i++) { const a = Math.random() * 6.283, r = 9 + Math.pow(Math.random(), 1.4) * 21; dot(cx + Math.cos(a) * r, cy - 6 + Math.sin(a) * r, 0.4 + Math.random() * 1.5, 0.9); }
+    for (let i = 0; i < 6; i++) {
+      const x = cx - 13 + Math.random() * 26, y = cy - 4 + Math.random() * 6, len = 8 + Math.random() * 24, w = 1 + Math.random() * 1.6;
+      g.strokeStyle = red(0.85); g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 2, Math.min(S - 3, y + len)); g.stroke();
+      dot(x, Math.min(S - 3, y + len), w * 0.9, 0.9);
+    }
+  } else if (kind === 'glass') {
     jag(26, 9, 'rgba(235,245,255,0.95)', 1.4);
     g.strokeStyle = 'rgba(235,245,255,0.8)'; g.lineWidth = 1;
     for (let r = 8; r < 24; r += 8) { g.beginPath(); for (let i = 0; i <= 10; i++) { const a = (i / 10) * 6.283, rr = r + (Math.random() - 0.5) * 3; i ? g.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr) : g.moveTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); } g.stroke(); }
@@ -50,10 +60,10 @@ export class BulletHoles {
     this.scene = scene;
     this.geo = new THREE.PlaneGeometry(1, 1);
     this.mats = {};
-    for (const k of ['glass', 'concrete', 'metal', 'ground']) {
+    for (const k of ['glass', 'concrete', 'metal', 'ground', 'blood']) {
       this.mats[k] = new THREE.MeshBasicMaterial({ map: mkTex(k), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: true });
     }
-    this.sizes = { glass: 0.2, concrete: 0.3, metal: 0.1, ground: 0.26 }; // flat marks: on curved bodywork a big one would stand off the surface
+    this.sizes = { glass: 0.2, concrete: 0.3, metal: 0.1, ground: 0.26, blood: 0.42 }; // flat marks: on curved bodywork a big one would stand off the surface
     this.pool = [];
     for (let i = 0; i < POOL; i++) {
       const m = new THREE.Mesh(this.geo, this.mats.concrete);
@@ -79,12 +89,19 @@ export class BulletHoles {
     if (m.parent !== this.scene) { m.parent?.remove(m); this.scene.add(m); }
     m.material = this.mats[kind] || this.mats.concrete;
     const n = this._v.copy(normal).normalize();
-    this._q.setFromUnitVectors(Z, n);
-    const roll = new THREE.Quaternion().setFromAxisAngle(Z, Math.random() * 6.283);
-    this._q.multiply(roll);
+    if (kind === 'blood') { // no random turn: the runs hang downwards
+      const x = new THREE.Vector3(0, 1, 0).cross(n);
+      if (x.lengthSq() < 1e-4) x.set(1, 0, 0);
+      x.normalize();
+      this._q.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, n.clone().cross(x), n));
+    } else {
+      this._q.setFromUnitVectors(Z, n);
+      this._q.multiply(new THREE.Quaternion().setFromAxisAngle(Z, Math.random() * 6.283));
+    }
     const s = (this.sizes[kind] || 0.25) * (0.8 + Math.random() * 0.5);
     m.scale.set(s, s, 1);
-    const wp = new THREE.Vector3().copy(point).addScaledVector(n, parent ? 0.006 : 0.012);
+    const wp = new THREE.Vector3().copy(point).addScaledVector(n, kind === 'blood' ? 0.004 : parent ? 0.006 : 0.012);
+    m.renderOrder = kind === 'blood' ? 4 : 5; // the cracks show on top of the blood
     if (parent) {
       parent.updateWorldMatrix(true, false);
       parent.add(m);
@@ -96,7 +113,7 @@ export class BulletHoles {
       m.position.copy(wp);
       m.quaternion.copy(this._q);
     }
-    m.userData.age = 0; m.userData.car = carMesh; m.userData.veh = veh; m.userData.hp = veh ? veh.repairs : undefined; m.userData.glass = kind === 'glass';
+    m.userData.age = 0; m.userData.car = carMesh; m.userData.veh = veh; m.userData.hp = veh ? veh.repairs : undefined; m.userData.glass = kind === 'glass' || kind === 'blood';
     m.visible = true;
   }
 
@@ -113,7 +130,7 @@ export class BulletHoles {
   }
 
   hideGlassOn(car) {
-    for (const m of this.pool) if (m.userData.car === car && m.material === this.mats.glass) m.visible = false;
+    for (const m of this.pool) if (m.userData.car === car && (m.material === this.mats.glass || m.material === this.mats.blood)) m.visible = false;
   }
 
   update(dt, playerPos) {

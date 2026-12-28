@@ -710,7 +710,7 @@ export class WeaponSystem {
         this.spawnBurst(this.hitPoint.x, this.hitPoint.y, this.hitPoint.z, isSniper ? 14 : (p === 0 ? 8 : 3));
         if (holeNormal && this.onBulletHole) this.onBulletHole(this.hitPoint, holeNormal, holeKind, coverHit.type === 'car' ? coverHit.hitCar : null, this.rayDir);
         if (coverHit.type === 'car' && coverHit.hitCar && onCarHit) {
-          onCarHit(coverHit.hitCar, def.damage * (isSniper ? 0.75 : 0.45), this.hitPoint, glassHit);
+          onCarHit(coverHit.hitCar, def.damage * (isSniper ? 0.75 : 0.45), this.hitPoint, glassHit, this.rayDir, holeNormal);
         }
       }
     }

@@ -1082,7 +1082,19 @@ export class GameEngine {
     this.police.reportCrime(pos, 45, "kill");
   }
 
-  damageCarByMesh(carMesh, amount, hitPoint = null, glass = undefined) {
+  // the man in the driving seat of this car, if the bullet that came through at `point` goes on into his head or chest
+  bulletReachesOccupant(carMesh, point, dir) {
+    const rig = carMesh.userData?.driver?.visible && carMesh.userData.driver.userData.rig;
+    if (!rig) return false;
+    const h = rig.head.getWorldPosition(this._occ || (this._occ = new THREE.Vector3()));
+    for (const drop of [0, 0.3]) {
+      const x = h.x - point.x, y = h.y - drop - point.y, z = h.z - point.z, t = x * dir.x + y * dir.y + z * dir.z;
+      if (t > -0.25 && t < 2.2 && Math.hypot(x - dir.x * t, y - dir.y * t, z - dir.z * t) < 0.42) return true;
+    }
+    return false;
+  }
+
+  damageCarByMesh(carMesh, amount, hitPoint = null, glass = undefined, dir = null, normal = null) {
     if (hitPoint && glass !== false) {
       const gh = VehicleFactory.glassHit(carMesh, hitPoint, glass === true);
       if (gh === 2) this.holes?.hideGlassOn(carMesh);
@@ -1096,6 +1108,7 @@ export class GameEngine {
       return;
     }
     const tCar = this.traffic.findByMesh(carMesh);
+    let killed = false;
     if (tCar && hitPoint && !tCar.driverDead && !tCar.destroyed) {
       // window-height hit near the driver's seat -> driver is shot, car loses control
       const h = carMesh.rotation.y;
@@ -1104,11 +1117,17 @@ export class GameEngine {
       const ly = hitPoint.y - carMesh.position.y;
       if (ly > 0.7 && ly < 1.9 && Math.abs(lx) < 1.25) {
         if (this.traffic.shootDriver(tCar)) {
+          killed = true;
           this.weapons.spawnBlood(hitPoint.x, hitPoint.y, hitPoint.z, { x: 0, y: 0, z: 0 }, 10);
           this.police.reportCrime(carMesh.position, 38, "kill");
           this.showToast("DRIVER SHOT - CAR OUT OF CONTROL");
         }
       }
+    }
+    // somebody behind that window: the glass he was shot through is splashed with his blood
+    if (glass && hitPoint && dir && normal && carMesh.userData?.driver?.visible && (killed || this.bulletReachesOccupant(carMesh, hitPoint, dir))) {
+      this.holes?.add(hitPoint, normal, "blood", carMesh);
+      this.weapons.spawnBlood(hitPoint.x, hitPoint.y, hitPoint.z, dir, 8);
     }
     if (tCar) {
       this.traffic.damageCar(tCar, amount, (p) =>
@@ -1342,6 +1361,11 @@ export class GameEngine {
       } else if (n.corpse) {
         pushTarget("corpse", n, n.mesh.position); // dead bodies can be punched / kicked around
       }
+    }
+
+    // somebody riding a motorbike in traffic can be knocked off it
+    for (const c of this.traffic.cars) {
+      if (c.type === "bike" && !c.fallen && !c.destroyed && !c.driverDead && c.mesh.visible) pushTarget("biker", c, c.mesh.position);
     }
 
     // bodies of police / gang / crime-scene NPCs / bike riders lying on the ground can be punched and kicked too
@@ -1759,6 +1783,16 @@ export class GameEngine {
       if (this.npcs.hitCorpse(target.ref, dir, kb, hitZone === "head" ? "head" : "torso", meleeGore, dmg)) {
         this.weapons.spawnBlood(target.pos.x, target.pos.y + 0.3, target.pos.z, dir, isHeavy ? 10 : 6);
         this.camShake = Math.max(this.camShake, isHeavy ? 0.16 : 0.08);
+      }
+      return;
+    }
+
+    if (target.type === "biker") {
+      if (this.traffic.knockOffBike(target.ref, dir, isHeavy)) {
+        this.weapons.spawnBlood(target.pos.x, target.pos.y + 1.25, target.pos.z, dir, isHeavy ? 12 : 7);
+        this.hitStopTimer = Math.max(this.hitStopTimer, isHeavy ? 0.085 : 0.05);
+        this.camShake = Math.max(this.camShake, isHeavy ? 0.3 : 0.16);
+        this.addRage(5);
       }
       return;
     }
@@ -4119,7 +4153,7 @@ export class GameEngine {
       chunkManager: this.chunkManager,
       carMeshes: allCarMeshes,
       pickupManager: this.pickups,
-      onCarHit: (carMesh, dmg, hp, gl) => this.damageCarByMesh(carMesh, dmg, hp, gl),
+      onCarHit: (carMesh, dmg, hp, gl, dir, n) => this.damageCarByMesh(carMesh, dmg, hp, gl, dir, n),
       onExplosion: (pos, isRocket) => this.triggerExplosion(pos, isRocket),
     });
     this.police.update(

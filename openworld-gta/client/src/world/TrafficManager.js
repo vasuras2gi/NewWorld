@@ -139,10 +139,17 @@ export class TrafficManager {
     return true;
   }
 
+  // punched or kicked off the saddle: he comes off the side away from the blow, the machine goes down with the rest of its speed
+  knockOffBike(c, dir, heavy) {
+    const y = c.mesh.rotation.y, sx = Math.cos(y), sz = -Math.sin(y), v = (c.currentSpeed || 0) * 0.6, k = heavy ? 4.5 : 3;
+    const side = dir.x * sx + dir.z * sz > 0 ? -1 : 1; // the rider is flung out towards -side
+    return this.dropBike(c, -Math.sin(y) * v + dir.x * k, -Math.cos(y) * v + dir.z * k, false, side);
+  }
+
   // a traffic bike goes down: rider is handed to the engine as a ragdoll, the bike slides on its side
-  dropBike(c, vx, vz, killed = false) {
+  dropBike(c, vx, vz, killed = false, side = 0) {
     if (!c || c.fallen || c.destroyed) return false;
-    c.fallen = { t: 0, side: Math.random() < 0.5 ? -1 : 1, vx, vz, smoke: 0 };
+    c.fallen = { t: 0, side: side || (Math.random() < 0.5 ? -1 : 1), vx, vz, smoke: 0 };
     c.isHijackFrozen = false;
     c.currentSpeed = 0;
     if (c.driver) c.driver.visible = false;

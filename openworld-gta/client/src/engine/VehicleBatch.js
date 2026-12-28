@@ -54,12 +54,15 @@ export async function loadVehicles({ base = "/vehicles/", decalSize = 2048, onPr
 
 // Closed low-detail shell of a type on the CPU: what bullets hit.
 function hull(t, V, I, mats) {
-  const L = t.lods[Math.min(1, t.lods.length - 1)].o.filter((r) => r[2] === 0), n = L.reduce((a, r) => a + r[1], 0), P = new Float32Array(n * 3), glass = new Uint8Array(n / 3);
+  // the windows are drawn in their own pass, so they are listed apart: without them no bullet ever met glass.
+  // They come first, so a pane wins over bodywork at the very same distance.
+  const lod = t.lods[Math.min(1, t.lods.length - 1)], panes = lod.g || [];
+  const L = [...panes, ...lod.o.filter((r) => r[2] === 0)], n = L.reduce((a, r) => a + r[1], 0), P = new Float32Array(n * 3), glass = new Uint8Array(n / 3);
   let o = 0;
-  for (const [s, c] of L) for (let i = s; i < s + c; i++) {
+  for (let k = 0; k < L.length; k++) for (let i = L[k][0]; i < L[k][0] + L[k][1]; i++) {
     const v = I[i] * 8;
     P[o * 3] = V[v] * t.k; P[o * 3 + 1] = V[v + 1] * t.k; P[o * 3 + 2] = V[v + 2] * t.k;
-    if (o % 3 === 0) { const kind = mats[V[v + 3] >> 8][6]; glass[o / 3] = kind === 16 || kind === 8 ? 1 : 0; }
+    if (o % 3 === 0) { const kind = mats[V[v + 3] >> 8][6]; glass[o / 3] = k < panes.length || kind === 16 || kind === 8 ? 1 : 0; }
     o++;
   }
   return { P, glass };
