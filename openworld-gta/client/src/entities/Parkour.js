@@ -459,12 +459,20 @@ export class Parkour {
   }
 
   // ------------------------------------------ MANTLE (ledge pull-up) ------------------------------------------
+  /** How far behind this edge a taller wall goes on up (Infinity: the top is open). */
+  setback(cm, hit, fx, fz) {
+    const pos = this.p.mesh.position, up = cm.rayBox(pos.x, pos.z, fx, fz, hit.dist + 1.2, hit.top);
+    return up && (up.nx || up.nz) && !up.box.sheet && up.top - hit.top > 1.2 ? up.dist - hit.dist : Infinity; // (tin sheets are not walls)
+  }
+
   startMantle(hit, fx, fz) {
     const p = this.p, pos = p.mesh.position;
+    const back = this.setback(p._cm, hit, fx, fz);
+    if (back < 0.9 && (hit.nx || hit.nz)) return this.startClimb(hit); // no room to stand up there: on up the next wall
     // the search ray is short: measure the real depth. A thin wall is stood ON, not stepped past
     const far = p._cm.rayBox(pos.x, pos.z, fx, fz, 4, pos.y);
     const depth = (far && far.box === hit.box ? far.out : hit.out) - hit.dist;
-    const inside = depth < 0.7 ? depth * 0.5 : Math.min(0.9, depth * 0.5 + 0.35);
+    const inside = Math.min(back - 0.45, depth < 0.7 ? depth * 0.5 : Math.min(0.9, depth * 0.5 + 0.35));
     const hang = hit.top - 1.68;
     this.m = {
       x0: pos.x, z0: pos.z, y0: pos.y, yh: Math.max(pos.y, hang),
@@ -649,6 +657,7 @@ export class Parkour {
   }
 
   runMantle(delta) {
+    if (this.state !== "mantle") return true; // startMantle chose to climb on instead
     const p = this.p, m = this.m, pos = p.mesh.position;
     this.t += delta;
     if (m.kind) {
@@ -751,7 +760,7 @@ export class Parkour {
       return false;
     }
     // reached the top? pull up
-    if (hit.top - pos.y < 1.75) {
+    if (hit.top - pos.y < 1.75 && !(this.setback(cm, hit, dirx, dirz) < 0.9)) {
       this.startMantle(hit, dirx, dirz);
       return this.runMantle(delta);
     }
