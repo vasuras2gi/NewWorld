@@ -1,4 +1,5 @@
 import { worldFlash } from "../entities/MuzzleFX";
+import { canClimb, climbFloor, stepClimber } from "./Climbers";
 import * as THREE from "three";
 import { CharacterFactory } from "../entities/CharacterFactory";
 import { AnimationController } from "../animation/AnimationController";
@@ -612,7 +613,7 @@ export class GangSystem {
       }
       nx = c.x; nz = c.z;
     }
-    g.x = nx; g.z = nz; g.y = surfaceY(nx, nz, g.y);
+    g.x = nx; g.z = nz; g.y = climbFloor(p, g, this.hooks.chunks, surfaceY(nx, nz, g.y));
     p.speedNow = step / Math.max(dt, 1e-4);
     return d;
   }
@@ -786,6 +787,12 @@ export class GangSystem {
         for (const t of this.turfs) if (t.owner === "rival") { const d = (t.x - g.x) ** 2 + (t.z - g.z) ** 2; if (d < bd) { bd = d; bt = t; } }
         if (bt) p.task = { type: "raid", x: bt.x, z: bt.z };
       }
+    }
+
+    // the crew goes wherever the boss goes: up walls, over roofs
+    if (playerFoot && !p.perch && (ord === "FOLLOW" || ord === "KILL") && canClimb(p, true)) {
+      const to = p.target && !p.target.ref?.dead ? this.targetPos(p.target) : pp;
+      if (stepClimber(p, g, p.group, to, this.hooks.chunks, dt, p.anim, p.gun)) { p.anim.update(dt); return; }
     }
 
     let moving = false, running = false, aiming = false;
@@ -1019,6 +1026,8 @@ export class GangSystem {
     }
     if (t && t.alert > 0) t.alert -= dt / Math.max(1, t.defenders.length);
     if (p.state === "fight" && p.alert <= 0 && !p.raid) p.state = "guard";
+
+    if (p.state === "fight" && playerFoot && !p.perch && p.target?.kind === "player" && canClimb(p) && stepClimber(p, g, p.group, pp, this.hooks.chunks, dt, p.anim, p.gun)) { p.anim.update(dt); return; }
 
     let moving = false, running = false, aiming = false;
     const w = GUNS[p.weapon] || GUNS.fists;

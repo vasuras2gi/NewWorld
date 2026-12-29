@@ -1,6 +1,7 @@
 import { Navigation } from "../world/Navigation";
 import { BusinessSystem } from "../world/BusinessSystem";
 import { GangSystem } from "../world/GangSystem";
+import { Birds } from "../world/Birds";
 import { executeMonster, canExecute } from "../world/MonsterBrain";
 import * as THREE from "three";
 import { FarShadow } from "./ShaderPatch.js"; // must come before anything that compiles a material
@@ -356,6 +357,7 @@ export class GameEngine {
       for (const h of hs) if (h.active && !h.dead && h.gang === gang) { h.hostile = true; h.hostileTimer = 60; }
     };
     this.police = new PoliceManager(this.scene, this.ragdolls);
+    this.birds = new Birds(this.scene);
     this.skidMarks = new SkidMarkManager(this.scene);
     this.weapons = new WeaponSystem(this.scene, this.camera);
     {
@@ -372,6 +374,9 @@ export class GameEngine {
       const shot = (pos, kind) => this.audio?.gunshot(kind || "pistol", pos);
       this.npcs.onGunshot = shot;
       this.police.onGunshot = shot;
+      // every shot, whoever fires it, puts the birds up
+      const bang = this.audio.gunshot.bind(this.audio);
+      this.audio.gunshot = (kind, pos) => { this.birds?.scare(pos, 28); return bang(kind, pos); };
       w.onSurfaceHit = (pt, big) => this.audio?.impact(big ? 1.3 : 0.8, { x: pt.x, y: pt.y, z: pt.z });
       this.holes = new BulletHoles(this.scene);
     this.holes.world = this.chunkManager;
@@ -4365,6 +4370,7 @@ export class GameEngine {
     if (this.nav.update(delta, activePos)) this.showToast("WAYPOINT REACHED");
     this._safe("business", () => this.biz.update(delta, activePos));
     this._safe("gang", () => this.gang.update(delta, activePos));
+    this._safe("birds", () => this.birds.update(delta, activePos, this.chunkManager));
     this.applyHitFlinch(delta);
     if (this.gang.prompt && !this.currentPrompt) this.currentPrompt = this.gang.prompt;
     if (this.biz.prompt && !this.currentPrompt) this.currentPrompt = this.biz.prompt;

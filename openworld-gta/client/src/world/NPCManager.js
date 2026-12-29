@@ -13,6 +13,7 @@ import { findPerch, perchHolds } from "./Perch";
 import { FIGHT_STYLES, NPC_STYLES } from "../animation/FightStyles";
 import { animLibrary } from "../animation/AnimationClips";
 import { probeVault, startVault, stepVault } from "./Vault";
+import { canClimb, climbFloor, stepClimber } from "./Climbers";
 import { setPartHidden } from "../engine/RigidBatcher";
 
 const ENEMY_MELEE_MOVES = [
@@ -938,12 +939,12 @@ export class NPCManager {
         }
       }
     }
-    npc.mesh.position.y = getWalkY(
+    npc.mesh.position.y = climbFloor(npc, npc.mesh.position, chunkManager, getWalkY(
       npc.mesh.position.x,
       npc.mesh.position.z,
       npc.mesh.position.y
-    );
-    const fy = npc.floorAt?.(npc.mesh.position.x, npc.mesh.position.z);
+    ));
+    const fy = npc.high ? null : npc.floorAt?.(npc.mesh.position.x, npc.mesh.position.z);
     if (fy != null) npc.mesh.position.y = fy; // a shop floor sits a little above the ground the road code knows
     if (npc.perch && npc.war) {
       // rooftop gunmen stay on their roof, unless it collapsed or they were knocked off the edge
@@ -2808,6 +2809,12 @@ export class NPCManager {
         n.mesh.visible = true;
         this.setShadow(n, distToPlayer < 34);
         n.mesh.rotation.y = Math.atan2(-toPx, -toPz);
+
+        // some of them can come up after him: over walls and roofs
+        if (playerOnFoot && !n.perch && !n.legInjured && !n.lArmDisabled && !n.rArmDisabled && canClimb(n) && stepClimber(n, n.mesh.position, n.mesh, playerPos, chunkManager, delta, n.anim, n.gunMesh)) {
+          n.anim.update(delta);
+          continue;
+        }
 
         const gunUp = n.isArmed && !n.rArmDisabled && distToPlayer > (n.quickDraw ? 1.5 : 3.6) && !!policeManager;
         if (n.gunMesh) n.gunMesh.visible = gunUp; // holstered for a fist fight: punches with a pistol in hand pointed it anywhere

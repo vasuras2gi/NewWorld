@@ -14,6 +14,7 @@ import {
 import { getTerrainHeight, getTerrainSlope, ROAD_CONFIG } from './Terrain';
 const groundAt = (x, z, refY = 0) => (window.__SURFACE_HEIGHT__ ? window.__SURFACE_HEIGHT__(x, z, refY) : getTerrainHeight(x, z)); // the road, kerb or floor, not the bare soil
 import { probeVault, startVault, stepVault } from './Vault';
+import { canClimb, climbFloor, stepClimber } from './Climbers';
 
 const COP_MELEE_MOVES = ['punch_cross', 'kick_front', 'punch_hook'];
 const SHOOT_DOWNED_POSES = ['downed_back_shoot', 'downed_side_shoot', 'downed_kneel_shoot'];
@@ -215,6 +216,7 @@ export class PoliceManager {
         isPatrolUnit: isPatrol,
         carState: isPatrol ? 'patrol' : 'chase',
         officerState: 'in_car',
+        gunMesh: weaponSocket, // put away while he climbs
         patrolAxis: i === 0 ? 'z' : 'x',
         patrolDir: i === 0 ? 1 : -1,
         speed: 22 + i * 1.6,
@@ -1341,7 +1343,7 @@ export class PoliceManager {
           u.vx *= drag;
           u.vz *= drag;
         }
-        u.officer.position.y = groundAt(u.officer.position.x, u.officer.position.z, u.officer.position.y);
+        u.officer.position.y = climbFloor(u, u.officer.position, chunkManager, groundAt(u.officer.position.x, u.officer.position.z, u.officer.position.y));
 
         if (u.rig.shadowMeshes) {
           const odxP = u.officer.position.x - playerPos.x;
@@ -1532,6 +1534,11 @@ export class PoliceManager {
           continue;
         }
         u.vault = null;
+      }
+
+      if (u.officerState === 'combat' && playerMode === 'foot' && !chasingNpc && !u.legInjured && !u.lArmDisabled && !u.rArmDisabled && canClimb(u) && stepClimber(u, u.officer.position, u.officer, targetPos, chunkManager, delta, u.anim, u.gunMesh)) {
+        u.anim.update(delta);
+        continue;
       }
 
       if (u.officerState === 'combat' || u.officerState === 'downed') {
@@ -1798,7 +1805,7 @@ export class PoliceManager {
               }
             }
           }
-          u.officer.position.y = groundAt(u.officer.position.x, u.officer.position.z, u.officer.position.y);
+          u.officer.position.y = climbFloor(u, u.officer.position, chunkManager, groundAt(u.officer.position.x, u.officer.position.z, u.officer.position.y));
 
           u.anim.setBase(moveBaseClip, moveSpeedAnim);
           u.anim.update(delta);
