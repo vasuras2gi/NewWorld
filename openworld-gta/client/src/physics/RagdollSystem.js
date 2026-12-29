@@ -1266,6 +1266,8 @@ export class RagdollSystem {
       if (i >= 15 && i < 21 && !r.gutRuptured) continue;
       const n = nodes[i];
       n.fy = bodyFloor(n.x, n.z, Math.max(n.y, n.py)) + n.radius;
+      // a body dropping on a tin sheet bends it or goes through
+      if (i < 2 && n.vy < -9 && n.y <= n.fy && this._tins?.land(n.x, n.z, n.fy - n.radius, -n.vy) === 2) n.fy = bodyFloor(n.x, n.z, n.y) + n.radius;
     }
 
     // 8-Iteration Hard Rigid PBD Constraints
@@ -1755,6 +1757,7 @@ export class RagdollSystem {
   }
 
   update(delta, chunkManager = null) {
+    this._tins = chunkManager?.tins;
     this.accum = Math.min(0.08, this.accum + delta);
     let steps = 0;
     while (this.accum >= FIXED_DT && steps < 4) {

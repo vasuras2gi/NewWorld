@@ -1040,6 +1040,7 @@ export class GameEngine {
     this.npcs.applyExplosion(pos, blastRad, this.pickups);
     this.police.applyExplosion(pos, blastRad, this.pickups);
     this.life?.applyExplosion(pos, blastRad);
+    this.chunkManager.tins.blast(pos.x, pos.y, pos.z, blastRad * 0.55);
     this.chunkManager.destruction.damageBuildings(pos.x, pos.z, pos.y, blastRad + 2, isRocketShockwave ? 520 : 220);
     if (this.traffic) this.traffic.threat = { x: pos.x, z: pos.z, t: this.traffic.time };
 
@@ -1751,6 +1752,7 @@ export class GameEngine {
     this.hitFov = Math.max(this.hitFov, 9);
     this.hitStopTimer = Math.max(this.hitStopTimer, 0.09);
     const ds = this.chunkManager.destruction;
+    this.chunkManager.tins.blast(cx, y, cz, radius * 0.7);
     ds.spawnDust(cx, y + 0.3, cz, 12, radius * 0.7, 2);
     ds.spawnDebris(cx, y + 0.2, cz, 26, [0.5, 0.48, 0.45], 9, 0, 0, 0.35);
     ds.damageBuildings(cx, cz, y, radius * 0.8, bldg);
@@ -4306,6 +4308,8 @@ export class GameEngine {
     this.updateBoostPads(delta);
     this.ragdolls.update(delta, this.chunkManager);
     this.chunkManager.destruction.update(delta);
+    if (!this.chunkManager.tins.onSound) this.chunkManager.tins.onSound = (k, p) => this.audio?.tin(k, p);
+    this.chunkManager.tins.update(delta);
     // street rubbish: smashed by punches / kicks (on foot) and by driving through it (any ground vehicle)
     {
       const sm = this.chunkManager.smash;

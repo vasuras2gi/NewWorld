@@ -95,7 +95,7 @@ export function slumBlock(ctx, lx, lz, seed) {
     let top = y + h;
     let tw = w;
     let td = d;
-    let upper = false;
+    let upper = false, ox = x, oz = z; // where the roof sits
 
     if (rnd() > 0.45) {
       const h2 = 2.2 + rnd() * 2.0;
@@ -104,6 +104,8 @@ export function slumBlock(ctx, lx, lz, seed) {
       const uw = pick(rnd, pal);
       const ux = x + (rnd() - 0.5) * (w - tw), uz = z + (rnd() - 0.5) * (d - td);
       B(uw, ux, top + h2 / 2, uz, tw, h2, td);
+      ox = ux; oz = uz;
+      solid(ux, uz, tw / 2, td / 2, top + h2 + 0.2);
       B(shadeC(uw, 0.72), ux, top + h2 - 0.1, uz - td / 2 - 0.03, tw + 0.1, 0.2, 0.1);
       // upper-storey window + a slab balcony with a pipe railing
       const bz = uz - td / 2;
@@ -120,11 +122,11 @@ export function slumBlock(ctx, lx, lz, seed) {
     // roof: corrugated tin sheets with ribs, overhang and a rusty patch
     const rc = pick(rnd, roofs);
     const rrot = [0.06, 0, (rnd() - 0.5) * 0.18];
-    B(rc, x, top + 0.16, z, tw + 0.8, 0.2, td + 0.8, rrot);
-    P('tinroof', x, top + 0.24, z, { rx: rrot[0], rz: rrot[2], tint: rc, fit: [tw + 0.95, 0, td + 0.95] });
-    if (rnd() > 0.5) B(0x8a4b2a, x + (rnd() - 0.5) * tw * 0.5, top + 0.275, z + (rnd() - 0.5) * td * 0.4, 1.1, 0.03, 1.0, rrot); // rust patch
+    B(rc, ox, top + 0.16, oz, tw + 0.8, 0.2, td + 0.8, rrot);
+    P('tinroof', ox, top + 0.24, oz, { rx: rrot[0], rz: rrot[2], tint: rc, fit: [tw + 0.95, 0, td + 0.95], tin: 'roof' });
+    if (rnd() > 0.5) B(0x8a4b2a, ox + (rnd() - 0.5) * tw * 0.5, top + 0.275, oz + (rnd() - 0.5) * td * 0.4, 1.1, 0.03, 1.0, rrot); // rust patch
     // stones / tyres holding the sheets down
-    for (let k = 0; k < 3; k++) P(k ? 'tyre' : 'boulder', x + (rnd() - 0.5) * tw * 0.8, top + 0.27, z + (rnd() - 0.5) * td * 0.8, { tint: k ? 0x1c1b1b : 0x857d74, ry: k * 2, fit: k ? [0.6, 0.2, 0.6] : [0.5, 0.36, 0.45] });
+    for (let k = 0; k < 3; k++) P(k ? 'tyre' : 'boulder', ox + (rnd() - 0.5) * tw * 0.8, top + 0.27, oz + (rnd() - 0.5) * td * 0.8, { tint: k ? 0x1c1b1b : 0x857d74, ry: k * 2, fit: k ? [0.6, 0.2, 0.6] : [0.5, 0.36, 0.45] });
 
     // door: frame, leaf, step and a small awning
     const dx = x + (rnd() - 0.5) * w * 0.3;
@@ -132,7 +134,11 @@ export function slumBlock(ctx, lx, lz, seed) {
     D(ac, dx, y + 1.0, fz - 0.05, 0.9, 2.0, 0.06);
     P('hdoor', dx, y + 0.02, fz - 0.07, { tint: ac, fit: [1.17, 2.14, 0] });
     B(0x78716c, dx, y + 0.08, fz - 0.38, 1.5, 0.16, 0.7);
-    if (rnd() > 0.5) B(pick(rnd, roofs), dx, y + 2.35, fz - 0.45, 1.7, 0.08, 1.0, [0.22, 0, 0]);
+    if (rnd() > 0.5) { // tin over the door on two brackets
+      P('tinroof', dx, y + 2.4, fz - 0.47, { rx: -0.22, tint: pick(rnd, roofs), fit: [1.7, 0, 1.0] });
+      for (const e of [-1, 1]) B(0x3a3d40, dx + e * 0.74, y + 2.07, fz - 0.44, 0.045, 0.045, 1.02, [0.53, 0, 0]);
+      B(0x3a3d40, dx, y + 2.3, fz - 0.88, 1.55, 0.045, 0.045);
+    }
 
     // windows: frame + sill + glass + (often) shutters and a grille
     const wxs = w > 4.8 ? [-0.3, 0.3] : [dx > x ? -0.3 : 0.3];
@@ -205,18 +211,18 @@ export function slumBlock(ctx, lx, lz, seed) {
     // rooftop clutter
     const rr = rnd();
     if (rr < 0.35) {
-      P('sintex', x + tw * 0.22, top + 0.7, z, { tint: rnd() > 0.5 ? 0x15181c : 0x2b5288, soft: true });
-      B(0x44403c, x + tw * 0.25, top + 0.45, z, 1.6, 0.5, 1.6);
+      P('sintex', ox + tw * 0.22, top + 0.7, oz, { tint: rnd() > 0.5 ? 0x15181c : 0x2b5288, soft: true });
+      B(0x44403c, ox + tw * 0.25, top + 0.45, oz, 1.6, 0.5, 1.6);
     } else if (rr < 0.6) {
-      P('dish', x - tw * 0.2, top + 0.27, z + td * 0.15, { ry: rnd() * 0.8 - 0.4, soft: true });
+      P('dish', ox - tw * 0.2, top + 0.27, oz + td * 0.15, { ry: rnd() * 0.8 - 0.4, soft: true });
     } else if (rr < 0.8) {
-      B(0x78350f, x, top + 0.9, z, 0.2, 1.8, 0.2);
-      B(0x78350f, x, top + 1.6, z, 1.8, 0.12, 0.12);
-      P('shirt', x + 0.5, top + 0.85, z, { tint: pick(rnd, cloth), fit: [0.6, 0.72, 0] }); P('sari', x - 0.4, top + 0.55, z, { tint: pick(rnd, cloth), fit: [0.55, 1.02, 0] });
+      B(0x78350f, ox, top + 0.9, oz, 0.2, 1.8, 0.2);
+      B(0x78350f, ox, top + 1.6, oz, 1.8, 0.12, 0.12);
+      P('shirt', ox + 0.5, top + 0.85, oz, { tint: pick(rnd, cloth), fit: [0.6, 0.72, 0] }); P('sari', ox - 0.4, top + 0.55, oz, { tint: pick(rnd, cloth), fit: [0.55, 1.02, 0] });
     } else {
-      G(0xff7a1a, x + w * 0.3, top + 0.3, z + td * 0.3, 0.5, 0.5, 0.5); // roof barrel fire
+      G(0xff7a1a, ox + tw * 0.3, top + 0.3, oz + td * 0.3, 0.5, 0.5, 0.5); // roof barrel fire
     }
-    solid(x, z, w / 2, d / 2, top + 0.9);
+    solid(x, z, w / 2, d / 2, y + h + (upper ? 0 : 0.2));
     placed[placed.length - 1].top = top;
   }
 

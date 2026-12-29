@@ -3,7 +3,8 @@ import { animLibrary } from "../animation/AnimationClips";
 if (import.meta.env?.DEV) window.__ANIMLIB__ = animLibrary;
 
 // =====================================================================================
-//  PARKOUR — vault, ledge mantle, free wall-climb, wall-run + wall-jump, air flips.
+//  PARKOUR — vaults (hurdle, one-hand, kong, dash, reverse, step), precision jump, two ways up a ledge,
+//  run up a wall, free wall-climb, wall-run + wall-jump, flips (tuck, layout, side, full twist), long jump, long fall.
 //  Works on the walkable-top colliders ("top" / "minY") produced by the chunk builders:
 //  rooftops, crates, scaffolds, walls, rock ledges ...
 //  The module either drives the player for a frame (vault / mantle / climb / wall-run)
@@ -43,6 +44,10 @@ const smooth = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
+const COM = 0.95; // centre of mass above the feet: whole-body turns go round it
+const FLIPS = { tuck: "pk_flip", layout: "pk_layout", side: "pk_sideflip", twist: "pk_twist" };
+const bump = (a, b, c, d, u) => smooth(a, b, u) * (1 - smooth(c, d, u));
+
 export class Parkour {
   constructor(player) {
     this.p = player;
@@ -53,6 +58,10 @@ export class Parkour {
     this.flipUsed = false;
     this.flipT = 0;
     this.flipDir = 1;
+    this.flipKind = "tuck";
+    this.turn = {}; // which variation came last, per kind of move
+    this.leapT = 0;
+    this.fallT = 0;
     this.prompt = "";
     this.m = null; // active move data
     this.cphase = 0;
@@ -73,14 +82,24 @@ export class Parkour {
   reset() {
     this.state = "none";
     this.m = null;
-    this.flipT = 0;
+    this.flipT = this.leapT = this.fallT = 0;
     this.p.rigGroup.position.set(0, 0, 0);
+    this.p.rigGroup.rotation.y = 0;
+  }
+
+  /** Same situation, another way over it each time. */
+  next(kind, list) {
+    const i = (this.turn[kind] ?? Math.floor(Math.random() * list.length) - 1) + 1;
+    this.turn[kind] = i;
+    return list[i % list.length];
   }
 
   onLand() {
     this.flipUsed = false;
+    this.leapT = this.fallT = 0;
     if (this.flipT > 0) {
       this.flipT = 0;
+      this.p.rigGroup.rotation.y = 0;
       this.p.rigGroup.position.set(0, 0, 0);
     }
   }
@@ -119,6 +138,7 @@ export class Parkour {
       case "vault": return this.runVault(delta);
       case "mantle": return this.runMantle(delta);
       case "climb": return this.runClimb(delta, input, cm, W, S, A, D, spaceJust);
+      case "wallup": return this.runWallup(delta, input, cm, W, S, A, D);
       case "wallrun": return this.runWallrun(delta, input, cm, W, spaceJust);
       default: break;
     }
@@ -146,9 +166,13 @@ export class Parkour {
       this.flipUsed = true;
       this.flipT = 0.72;
       this.flipDir = S && !W ? -1 : 1;
+      this.flipKind = S && !W ? this.next("back", ["tuck", "layout", "twist"]) : A || D ? this.next("sideways", ["side", "twist"]) : this.next("front", ["tuck", "twist", "side", "layout"]);
+      this.flipSide = A ? -1 : D ? 1 : Math.random() < 0.5 ? -1 : 1;
       p.vy = Math.max(p.vy, 6.8);
       p.anim.setBase("jump", 1.0);
     }
+
+    if (!p.isGrounded && p.airTime < 0.1 && p.vy > 5 && hs > 7 && this.flipT <= 0) this.leapT = 0.75; // a jump out of a sprint
 
     if (this.cool > 0) return false;
 
@@ -162,6 +186,10 @@ export class Parkour {
         if (H > 0.5 && H <= 1.45 && hit.dist < 0.95 && (hs > 2.8 || this.pushT > 0.28)) {
           if (this.startVault(hit, fx, fz, H, hs)) return this.runVault(delta);
           return false;
+        }
+        if (W && H > 1.9 && hit.dist < 1.0 && p.sprintingNow && hs > 6.5 && -(fx * hit.nx + fz * hit.nz) > 0.8) { // full speed at a wall: two steps up it
+          this.startWallup(hit);
+          return this.runWallup(delta, input, cm, W, S, A, D);
         }
         if (W && H > 1.45 && hit.dist < 0.85) {
           this.pushT += delta;
@@ -209,6 +237,7 @@ export class Parkour {
     this.state = "none";
     this.m = null;
     this.t = 0;
+    p.rigGroup.rotation.y = 0;
     p.isGrounded = false;
     p.airTime = 0.01;
     if (applyFall) p.vy = Math.min(p.vy, 0);
@@ -220,21 +249,26 @@ export class Parkour {
     const far = p._cm.rayBox(pos.x, pos.z, fx, fz, 3.4, pos.y); // the search ray is short: measure the real depth
     const depth = (far && far.box === hit.box ? far.out : hit.out) - hit.dist, sp = Math.max(hs, 3.6);
     // low and thin at a run: hurdle it; fast: one hand and the legs swing past; slow: both hands and climb through
-    const kind = depth > 1.7 ? "onto" : H < 0.95 && depth < 1.3 && hs > 4.6 && animLibrary.getClip("hurdle")?.dense ? "hurdle" : hs > 4.6 && depth < 1.6 ? "speed" : "both";
+    const fast = hs > 4.6, hop = depth < 1.3 && animLibrary.getClip("hurdle")?.dense;
+    const kind = depth > 1.7 ? (fast && H < 1.2 ? this.next("onto", ["precision", "onto"]) : "onto")
+      : !fast || depth >= 1.6 ? this.next("slow", ["step", "both"])
+      : H < 0.72 && hop ? "hurdle"
+      : this.next("vault", H < 0.95 && hop ? ["speed", "hurdle", "kong", "dash"] : ["kong", "speed", "dash", "reverse"]);
+    const onto = kind === "onto" || kind === "precision";
     this.vside = -(this.vside || 1);
-    const reach = kind === "onto" ? hit.dist + 0.8 : hit.dist + depth + (kind === "hurdle" ? 1.1 : 0.85);
+    const reach = onto ? hit.dist + 0.8 : hit.dist + depth + (kind === "hurdle" ? 1.1 : 0.85);
     let x1 = pos.x + fx * reach, z1 = pos.z + fz * reach;
-    if (kind !== "onto") { // something else stands right behind it: land in front of that
+    if (!onto) { // something else stands right behind it: land in front of that
       const w = p._cm.resolveCollision(x1, z1, 0.45, pos.y);
       if (w.hit) { x1 = w.x; z1 = w.z; }
     }
     // the roof edge: only a sprint takes him over it, and then he goes over at this height and falls
-    const under = kind === "onto" ? hit.top : this.ground(x1, z1, pos.y + 0.6);
-    const drop = kind !== "onto" && under < pos.y - 1.2;
+    const under = onto ? hit.top : this.ground(x1, z1, pos.y + 0.6);
+    const drop = !onto && under < pos.y - 1.2;
     if (drop && !(p.sprintingNow && hs > 7)) return false; // an ordinary run (5.8) is stopped by the parapet
     this.m = {
       x0: pos.x, z0: pos.z, y0: pos.y, x1, z1,
-      y1: drop ? pos.y : under, drop, H, dur: THREE.MathUtils.clamp(reach / (sp * (kind === "onto" ? 0.5 : kind === "both" ? 0.72 : 0.9)), 0.42, 1), fx, fz,
+      y1: drop ? pos.y : under, drop, H, dur: THREE.MathUtils.clamp(reach / (sp * (kind === "onto" ? 0.5 : kind === "precision" ? 0.62 : kind === "both" || kind === "step" ? 0.72 : kind === "reverse" ? 0.78 : 0.9)), 0.42, 1), fx, fz,
       spd: sp, edge: hit.dist, depth, kind, side: this.vside,
     };
     this.state = "vault";
@@ -260,6 +294,28 @@ export class Parkour {
     if (m.kind === "hurdle") {
       pos.y = base + arc * Math.max(0.1, m.H - 0.42);
       this.drive(delta, { clip: "hurdle", time: u * 0.8, speed: 0, ik: [] });
+    } else if (m.kind === "precision") {
+      pos.y = base + (smooth(0.04, 0.55, u) - u) * m.H + 0.22 * Math.sin(Math.PI * Math.min(1, u / 0.6));
+      this.drive(delta, { clip: "pk_precision", time: u * 0.8, speed: 0, ik: [] });
+    } else if (m.kind === "kong" || m.kind === "dash" || m.kind === "reverse" || m.kind === "step") {
+      const kd = m.kind, sd = m.side, rx = Math.cos(p.heading), rz = -Math.sin(p.heading);
+      pos.y = base + arc * Math.max(0.14, m.H - { kong: 0.08, dash: 0.08, reverse: 0.12, step: 0.26 }[kd]);
+      const inn = m.edge + Math.min(kd === "dash" ? 0.45 : 0.35, m.depth * 0.5), hx = m.x0 + m.fx * inn, hz = m.z0 + m.fz * inn, top = m.y0 + m.H;
+      const put = (arm, s, o, y, w) => ({ arm, side: s, x: hx + rx * o * s, y: top + y, z: hz + rz * o * s, w });
+      if (kd === "kong") {
+        const w = bump(0.12, 0.24, 0.5, 0.62, u);
+        this.drive(delta, { clip: "pk_kong", time: u * 0.56, speed: 0, rotX: -0.95 * bump(0.02, 0.24, 0.38, 0.72, u), com: true, ik: [put(true, -1, 0.21, 0.03, w), put(true, 1, 0.21, 0.03, w)] });
+      } else if (kd === "dash") {
+        const w = bump(0.4, 0.5, 0.64, 0.74, u);
+        this.drive(delta, { clip: "pk_dash", time: u * 0.56, speed: 0, rotX: 0.42 * bump(0.05, 0.3, 0.5, 0.8, u), com: true, ik: [put(true, -1, 0.26, 0.03, w), put(true, 1, 0.26, 0.03, w)] });
+      } else if (kd === "reverse") {
+        const yaw = -sd * Math.PI * 2 * smooth(0.1, 0.92, u), w = bump(0.2, 0.32, 0.5, 0.62, u) * 0.9;
+        // the hand that faces the obstacle changes as he turns: the leading one plants
+        this.drive(delta, { clip: "pk_reverse", time: u * 0.62, speed: 0, rotY: yaw, rotX: 0.1 * bump(0.1, 0.3, 0.6, 0.85, u), com: true, ik: [{ arm: true, side: sd, x: hx, y: top + 0.03, z: hz, w }] });
+      } else {
+        const foot = put(false, -sd, 0.13, 0.09, bump(0.16, 0.3, 0.56, 0.7, u)), hand = put(true, sd, 0.3, 0.03, bump(0.1, 0.22, 0.5, 0.64, u));
+        this.drive(delta, { clip: sd > 0 ? "pk_step_r" : "pk_step_l", time: u * 0.7, speed: 0, rotZ: -sd * 0.1 * Math.sin(Math.PI * u), ik: [foot, hand] });
+      }
     } else {
       const one = m.kind === "speed", sd = m.side;
       pos.y = base + (m.kind === "onto" ? (smooth(0.05, 0.7, u) - u) * m.H + 0.12 * Math.sin(Math.PI * u) : arc * Math.max(0.12, m.H - (one ? 0.58 : 0.36))); // hips just clear the top, so the arm really carries them
@@ -282,6 +338,7 @@ export class Parkour {
       p.vz = m.fz * m.spd;
       this.endMove(true);
       if (m.kind === "onto") { p.vx *= 0.6; p.vz *= 0.6; }
+      if (m.kind === "precision") { p.vx *= 0.8; p.vz *= 0.8; }
       if (m.drop) p.vy = 0;
       p.anim.setBase(m.drop ? "jump" : m.spd > 6 ? "run" : "jog", 1);
       this.cool = 0.18;
@@ -328,8 +385,9 @@ export class Parkour {
       x0: pos.x, z0: pos.z, y0: pos.y, yh: Math.max(pos.y, hang),
       x1: pos.x + fx * (hit.dist + inside), z1: pos.z + fz * (hit.dist + inside), y1: hit.top,
       ex: pos.x + fx * hit.dist, ez: pos.z + fz * hit.dist,
-      dur: 1.0, fx, fz,
+      dur: 1.0, fx, fz, clip: this.next("mantle", ["pk_mantle2", "pk_mantle"]),
     };
+    if (this.m.clip === "pk_mantle2") this.m.dur = 0.88;
     this.state = "mantle";
     this.t = 0;
     p.heading = Math.atan2(-fx, -fz);
@@ -355,7 +413,7 @@ export class Parkour {
       ik.push({ arm: true, side: s, x: m.ex + m.fx * 0.3 * onTop + rx * 0.24 * s, y: m.y1 + 0.02, z: m.ez + m.fz * 0.3 * onTop + rz * 0.24 * s, w });
     }
     const body = 1 - smooth(0.55, 1, u);
-    this.drive(delta, { clip: "pk_mantle", time: u, speed: 0, rigZ: -0.3 * body, ik });
+    this.drive(delta, { clip: m.clip, time: u, speed: 0, rigZ: -0.3 * body, ik });
     if (u >= 1) {
       pos.y = m.y1;
       p.vx = m.fx * 2.5;
@@ -363,6 +421,39 @@ export class Parkour {
       this.endMove(true);
       this.cool = 0.25;
     }
+    return true;
+  }
+
+  // ------------------------------------------ TWO STEPS UP A WALL ------------------------------------------
+  startWallup(hit) {
+    const p = this.p, pos = p.mesh.position;
+    this.m = { nx: hit.nx, nz: hit.nz, y0: pos.y, side: (this.vside = -(this.vside || 1)) };
+    this.state = "wallup";
+    this.t = 0;
+    p.heading = Math.atan2(hit.nx, hit.nz);
+    p.vx = p.vz = p.vy = 0;
+    p.isCrouching = false;
+  }
+
+  runWallup(delta, input, cm, W, S, A, D) {
+    const p = this.p, m = this.m, pos = p.mesh.position, dur = 0.46;
+    this.t += delta;
+    const u = Math.min(1, this.t / dur), dx = -m.nx, dz = -m.nz;
+    const hit = cm.rayBox(pos.x, pos.z, dx, dz, 1.6, pos.y);
+    if (!hit || (!hit.nx && !hit.nz)) { p.vy = 2; this.endMove(false); this.cool = 0.2; return false; }
+    if (hit.top - pos.y < 1.7) { this.startMantle(hit, dx, dz); return this.runMantle(delta); }
+    if (u >= 1) { this.startClimb(hit); return this.runClimb(delta, input, cm, W, S, A, D, false); }
+    const k = 1 - Math.exp(-16 * delta), gap = hit.dist - 0.66;
+    pos.x += dx * gap * k; pos.z += dz * gap * k;
+    pos.y += 5.7 * (1 - 0.75 * u) * delta;
+    const wall = hit.dist - gap * k, rx = m.nz, rz = -m.nx, s = m.side;
+    const at = (arm, side, o, y, w) => ({ arm, side, x: pos.x + dx * (wall - 0.08) + rx * o * side, y, z: pos.z + dz * (wall - 0.08) + rz * o * side, w });
+    this.drive(delta, { clip: "pk_wallup", time: u * dur, speed: 0, rotX: 0.2 * (1 - u), rigZ: -0.1 * u, ik: [
+      at(false, s, 0.12, m.y0 + 0.55, bump(-0.1, 0.06, 0.36, 0.5, u)),
+      at(false, -s, 0.12, m.y0 + 1.22, bump(0.34, 0.48, 0.92, 1.1, u)),
+      at(true, -1, 0.24, pos.y + 1.78, smooth(0.6, 0.95, u)),
+      at(true, 1, 0.24, pos.y + 1.8, smooth(0.7, 1, u)),
+    ] });
     return true;
   }
 
@@ -416,6 +507,8 @@ export class Parkour {
       this.flipUsed = false;
       this.flipT = 0.72;
       this.flipDir = -1;
+      this.flipKind = this.next("kick", ["tuck", "layout", "twist"]);
+      this.flipSide = 1;
       this.cool = 0.45;
       return false;
     }
@@ -558,6 +651,8 @@ export class Parkour {
     if (o.time !== undefined) base.time = o.time;
     a.update(delta);
     const k = 1 - Math.exp(-14 * delta);
+    if (o.com) { const c = COM * (1 - Math.cos(o.rotX || 0)); o.rigY = c; o.rigZ = -COM * Math.sin(o.rotX || 0); } // pitch round the middle, not the soles
+    rg.rotation.y = o.rotY || 0;
     rg.position.x += ((o.rigX || 0) - rg.position.x) * k;
     rg.position.y += ((o.rigY || 0) - rg.position.y) * k;
     rg.position.z += ((o.rigZ || 0) - rg.position.z) * k;
@@ -588,33 +683,43 @@ export class Parkour {
       this.ikTailW = Math.max(0, this.ikTailW - delta / 0.16);
       this.applyIK(this.ikTail, this.ikTailW * this.ikTailW);
     }
+    if (p.isGrounded) this.leapT = this.fallT = p.fellThrough = 0;
     if (this.flipT <= 0 || p.isGrounded) {
       if (this.flipT > 0 && p.isGrounded) this.onLand();
       const k = 1 - Math.exp(-12 * delta);
       rg.position.x *= 1 - k; rg.position.y *= 1 - k; rg.position.z *= 1 - k;
       rg.rotation.z *= 1 - k;
       if (this.flipT <= 0) rg.rotation.x *= 1 - k;
+      if (!p.isGrounded && !p.flyMode && !p.airMove && !p.activeStrike && !p.anim.isActionPlaying()) {
+        // out of a sprint he leaps; a long drop makes him fight for balance
+        this.fallT = Math.max(0, Math.min(1, this.fallT + (p.vy < -11 || p.fellThrough > 0 ? 5 : -6) * delta));
+        if (this.leapT > 0) {
+          this.leapT = Math.max(0, this.leapT - delta);
+          const u = 1 - this.leapT / 0.75;
+          this.overlay("pk_leap", u, 0.9 * bump(0, 0.16, 0.72, 1, u) * (1 - this.fallT));
+        }
+        if (this.fallT > 0) this.overlay("pk_fall", (performance.now() / 700) % 1, 0.9 * this.fallT);
+      }
       return;
     }
     this.flipT = Math.max(0, this.flipT - delta);
-    const u = 1 - this.flipT / 0.72;
-    const th = -this.flipDir * Math.PI * 2 * smooth(0, 1, u);
-    const c = 0.95;
-    rg.rotation.x = th;
-    rg.position.set(0, c * (1 - Math.cos(th)), -c * Math.sin(th));
-    // tuck pose from the flip clip, layered over the airborne animation
-    const clip = animLibrary.getClip("pk_flip");
-    const pose = p.anim.layerPose;
-    p.anim.sampleClip(clip, Math.min(1, u), pose);
-    const wgt = 0.92;
-    const r = p.rig;
-    const J = (j, v) => { j.rotation.x = L(j.rotation.x, v[0], wgt); j.rotation.y = L(j.rotation.y, v[1], wgt); j.rotation.z = L(j.rotation.z, v[2], wgt); };
-    J(r.leftArm, pose.leftArm); J(r.rightArm, pose.rightArm);
-    r.lElbow.rotation.x = L(r.lElbow.rotation.x, pose.lElbow[0], wgt); r.rElbow.rotation.x = L(r.rElbow.rotation.x, pose.rElbow[0], wgt);
-    J(r.leftLeg, pose.leftLeg); J(r.rightLeg, pose.rightLeg);
-    r.lKnee.rotation.x = L(r.lKnee.rotation.x, pose.lKnee[0], wgt); r.rKnee.rotation.x = L(r.rKnee.rotation.x, pose.rKnee[0], wgt);
-    J(r.spine, pose.spine); J(r.head, pose.head);
+    const u = 1 - this.flipT / 0.72, kd = this.flipKind, e = smooth(0, 1, u) * Math.PI * 2;
+    rg.rotation.set(kd === "side" ? 0 : -this.flipDir * e, kd === "twist" ? this.flipSide * Math.PI * 2 * smooth(0.12, 0.9, u) : 0, kd === "side" ? -this.flipSide * e : 0);
+    rg.position.copy(_d.set(0, -COM, 0).applyEuler(rg.rotation)); rg.position.y += COM;
+    // the shape in the air from the flip clip, layered over the airborne animation
+    this.overlay(FLIPS[kd], Math.min(1, u), 0.92, true);
     p.gunSocket.visible = false;
-    if (this.flipT <= 0) { rg.position.set(0, 0, 0); rg.rotation.x = 0; }
+    if (this.flipT <= 0) { rg.position.set(0, 0, 0); rg.rotation.set(0, 0, 0); }
+  }
+
+  /** Lays a parkour clip over the airborne pose (with a gun in hand only the legs move). */
+  overlay(id, u, wgt, all = false) {
+    if (wgt <= 0.01) return;
+    const p = this.p, r = p.rig, pose = p.anim.layerPose, gun = !all && p.getActiveWeaponDef().isGun;
+    p.anim.sampleClip(animLibrary.getClip(id), u, pose);
+    const J = (j, v) => { j.rotation.x = L(j.rotation.x, v[0], wgt); j.rotation.y = L(j.rotation.y, v[1], wgt); j.rotation.z = L(j.rotation.z, v[2], wgt); };
+    const E = (j, v) => { j.rotation.x = L(j.rotation.x, v[0], wgt); };
+    if (!gun) { J(r.leftArm, pose.leftArm); J(r.rightArm, pose.rightArm); E(r.lElbow, pose.lElbow); E(r.rElbow, pose.rElbow); J(r.spine, pose.spine); J(r.head, pose.head); }
+    J(r.leftLeg, pose.leftLeg); J(r.rightLeg, pose.rightLeg); E(r.lKnee, pose.lKnee); E(r.rKnee, pose.rKnee);
   }
 }

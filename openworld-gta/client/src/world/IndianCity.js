@@ -122,6 +122,15 @@ function house(ctx, q, lx, lz, rnd) {
   const dt = (col, u, yy, o, su, sy, so, tilt = 0) => D(col, X(u, o), yy, Z(u, o), along ? su : so, sy, along ? so : su, tilt ? (along ? [0, 0, tilt * c] : [tilt * -s, 0, 0]) : undefined);
   const gl = (col, u, yy, o, su, sy, so) => G(col, X(u, o), yy, Z(u, o), along ? su : so, sy, along ? so : su);
   const p = (kind, u, yy, o, opt = {}) => P(kind, X(u, o), yy, Z(u, o), { ...opt, ry: ry + (opt.ry || 0) });
+  const strut = (col, u, y0, o0, y1, o1, th = 0.045) => { // a bar in the plane that stands out of the wall
+    const L = Math.hypot(y1 - y0, o1 - o0), a = Math.atan2(y1 - y0, o1 - o0), m = (o0 + o1) / 2;
+    arch.push({ geo: box, color: col, pos: [X(u, m), (y0 + y1) / 2, Z(u, m)], scale: along ? [th, th, L] : [L, th, th], rot: along ? [c * a, 0, 0] : [0, 0, -s * a] });
+  };
+  const brackets = (cu, half, yy, oc, dp, rx) => { // two iron brackets and a front rail carry an awning
+    const f = oc + dp / 2 - 0.08, yf = yy + (f - oc) * Math.tan(rx) - 0.02;
+    for (const e of [-1, 1]) { strut(0x3a3d40, cu + e * half, yy - 0.62, 0.02, yf, f); strut(0x3a3d40, cu + e * half, yy - oc * Math.tan(rx) - 0.02, 0.02, yf, f); }
+    b(0x3a3d40, cu, yf, f, half * 2 + 0.06, 0.045, 0.045);
+  };
   const fh = 3.05, floors = row ? (q.main ? 2 + Math.floor(rnd() * 3.4) : 1 + Math.floor(rnd() * 3.6)) : 1 + Math.floor(rnd() * 2.8), h = floors * fh + rnd() * 0.3, top = y + h;
   const t = rnd(), raw = t < 0.13, wall = raw ? pick(rnd, RAW) : t < 0.3 ? pick(rnd, CEMENT) : pick(rnd, WALL), trim = pick(rnd, [0x8d877c, 0xa39a8a, 0x77736b, 0xb0a48e]);
   const ov = row && floors > 1 && rnd() < 0.36 ? (q.main ? 0.95 : 0.5) : 0, foot = q.y - q.lo + 0.8;
@@ -141,7 +150,16 @@ function house(ctx, q, lx, lz, rnd) {
   if (rnd() < 0.62) { b(0x6f6b64, -mu, top + 0.35, -d * 0.6, 1.5, 0.7, 1.5); p("sintex", -mu, top + 0.7, -d * 0.6, { tint: rnd() < 0.8 ? 0x15181c : 0x2b5288, soft: true }); }
   if (rnd() < 0.3) p("dish", (rnd() - 0.5) * (w - 2), top, -1.4, { ry: rnd() - 0.5, soft: true });
   if (rnd() < 0.13) laundryLine(ctx, rnd, along ? "x" : "z", X(0, -d * 0.35), top + 1.9, Z(0, -d * 0.35), w - 1.6, 4, top);
-  if (rnd() < 0.16) p("tinroof", 0, top + 2.1, -d * 0.3, { rx: 0.08, tint: pick(rnd, TIN), fit: [w * 0.8, 0, d * 0.4] });
+  if (rnd() < 0.16) { // a tin shed over part of the roof: four posts, two rails, two rafters
+    const sw = w * 0.8, sd = d * 0.4, so = -d * 0.3, k = Math.tan(0.08), pc = 0x4a4038;
+    p("tinroof", 0, top + 2.1, so, { rx: 0.08, tint: pick(rnd, TIN), fit: [sw, 0, sd], tin: "shed" });
+    for (const e of [-1, 1]) {
+      const o = so + e * (sd / 2 - 0.12), hh = 2.1 + (o - so) * k;
+      for (const u of [-1, 1]) b(pc, u * (sw / 2 - 0.1), top + hh / 2, o, 0.055, hh, 0.055);
+      b(pc, 0, top + hh - 0.02, o, sw - 0.06, 0.055, 0.045);
+      strut(pc, e * (sw / 2 - 0.1), top + 2.06 - (sd / 2) * k, so - sd / 2, top + 2.06 + (sd / 2) * k, so + sd / 2);
+    }
+  }
 
   // ---- windows. dark panes and slabs belong to the far picture, frames and grilles only to the near one
   const nw = w > 7.4 ? 3 : 2, step = w / nw;
@@ -186,13 +204,13 @@ function house(ctx, q, lx, lz, rnd) {
     else if (k < 0.44) p("channel", u, y + 0.12, 0.08, { fit: [sw, 2.2, 0] });
     else { p("shutter", u, y + 0.12, 0.08, { tint: shut, fit: [sw + 0.1, 2.2, 0] }); if (rnd() < 0.22) p("posters", u + (rnd() - 0.5) * 0.6, y + 0.6, 0.17, { fit: [1.5, 1.2, 0] }); else if (art() < 0.02) ctx.poster?.(X(u, 0.21), y + 1.4, Z(u, 0.21), ry + Math.PI, 1.7, 0.96, pic()); }
     if (rnd() < 0.86) { b(sign, u, y + 2.67, ov + 0.07, bw - 0.12, 0.62, 0.12); p((rnd() < 0.62 ? "signboard" : "signplain") + ["", 2, 3, 4][Math.floor(rnd() * 4)], u, y + 2.35, ov + 0.12, { tint: sign, fit: [bw - 0.1, 0.64, 0] }); }
-    if (!ov && rnd() < 0.42) { p("tinroof", u, y + 2.24, 0.62, { rx: 0.24, tint: pick(rnd, TIN), fit: [bw - 0.1, 0, 1.25] }); if (rnd() < 0.6) gl(0xdaf0ff, u, y + 2.06, 0.3, 1.15, 0.05, 0.05); }
+    if (!ov && rnd() < 0.42) { p("tinroof", u, y + 2.24, 0.62, { rx: -0.24, tint: pick(rnd, TIN), fit: [bw - 0.1, 0, 1.25] }); brackets(u, bw / 2 - 0.16, y + 2.24, 0.62, 1.21, -0.24); if (rnd() < 0.6) gl(0xdaf0ff, u, y + 2.06, 0.3, 1.15, 0.05, 0.05); }
   } else {
     const du = (rnd() - 0.5) * (w - 2.4), wu = du > 0 ? du - 1.9 : du + 1.9;
     b(0x35291f, du, y + 1.15, 0.02, 1.0, 2.1, 0.06); if (rnd() < 0.25) p("channel", du, y + 0.12, 0.05, { fit: [1.4, 2.25, 0] }); else p("hdoor", du, y + 0.12, 0.05, { tint: pick(rnd, SHUT) });
     b(0x77736b, du, y + 0.1, 0.32, 1.5, 0.2, 0.6);
     if (Math.abs(wu) < w / 2 - 0.6) { b(0x23282d, wu, y + 1.75, 0.02, 0.95, 1.05, 0.05); p("hwin", wu, y + 1.18, 0.05, { fit: [0, 1.15, 0] }); }
-    if (rnd() < 0.5) { p("tinroof", du, y + 2.62, 0.5, { rx: 0.26, tint: pick(rnd, TIN), fit: [1.9, 0, 1.0] }); gl(0xdaf0ff, du, y + 2.4, 0.1, 1.0, 0.05, 0.05); }
+    if (rnd() < 0.5) { p("tinroof", du, y + 2.62, 0.5, { rx: -0.26, tint: pick(rnd, TIN), fit: [1.9, 0, 1.0] }); brackets(du, 0.85, y + 2.62, 0.5, 0.97, -0.26); gl(0xdaf0ff, du, y + 2.4, 0.1, 1.0, 0.05, 0.05); }
     if (rnd() < 0.55) p("posters" + (rnd() < 0.5 ? "" : 2), du > 0 ? -w / 2 + 1.1 : w / 2 - 1.1, y + 0.65, 0.02, { fit: [1.9, 1.5, 0] });
   }
   if (rnd() < 0.085) { const nu = (rnd() < 0.5 ? -1 : 1) * (w / 2 - 0.3), nc = pick(rnd, [0xff2a20, 0xff2a20, 0xff8a1e, 0x2ad0ff]); p("neon", nu, y + 3.3, ov, { tint: nc }); gl(nc, nu, y + 4.2, ov + 0.55, 0.05, 1.5, 0.08); }

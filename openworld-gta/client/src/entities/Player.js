@@ -1997,6 +1997,16 @@ export class Player {
       this.vy -= grav * delta;
       if (this.activeStrike && !am && this.vy < -2.5) this.vy = -2.5;
       this.mesh.position.y += this.vy * delta;
+      const tins = chunkManager?.tins, at = this.mesh.position;
+      if (tins && this.vy > 1) { // head against the underside of a tin sheet
+        const t = tins.over(at.x, at.z, at.y + 1.5 - this.vy * delta, at.y + 1.78);
+        if (t) { if (this.vy > 11) tins._break(t, at.x, at.z, 12); else tins.onSound?.(0.35, at); this.vy = Math.min(this.vy * 0.3, -0.5); }
+      }
+      if (at.y <= groundY && this.vy < -3 && tins && tins.land(at.x, at.z, groundY, -this.vy) === 2) { // straight through it
+        this.vy *= 0.35;
+        groundY = -Infinity;
+        this.fellThrough = 0.9;
+      }
       if (this.mesh.position.y <= groundY) {
         this.mesh.position.y = groundY;
         this.lastLandImpact = Math.max(0, -this.vy);

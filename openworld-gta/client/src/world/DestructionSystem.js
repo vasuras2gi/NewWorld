@@ -228,6 +228,7 @@ export class DestructionSystem {
   }
 
   dropRoofThings(box) {
+    this.cm.tins?.clear(box, true);
     for (const boxes of this.cm.chunkColliders.values()) for (const b of boxes) {
       if (!b.roof) continue;
       const x = (b.minX + b.maxX) / 2, z = (b.minZ + b.maxZ) / 2;

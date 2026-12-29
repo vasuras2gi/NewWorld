@@ -884,6 +884,18 @@ export class AudioManager {
     if (strength > 0.8 && Math.random() < 0.6) this.glass(pos, t + 0.03);
   }
 
+  // a corrugated sheet: 0.2 a step on it, 0.6 it buckles, 1 it tears and the halves clatter down
+  tin(k = 0.5, pos = null) {
+    if (!this.ctx) return;
+    const v = this._voice(pos, { vol: 0.35 + k * 1.3, wet: 0.35, maxDist: 160 });
+    if (!v) return;
+    const t = v.when, p = 0.9 + Math.random() * 0.2;
+    this._noise(v, t, 0.05 + k * 0.1, 0.6, { type: "lowpass", f: 420, q: 0.8, attack: 0.001, pink: true });
+    for (const [f, d, g] of [[310, 0.5, 0.5], [780, 0.35, 0.45], [1460, 0.28, 0.35], [2900, 0.16, 0.25]]) this._noise(v, t + Math.random() * 0.012, d * (0.4 + k), g, { type: "bandpass", f: f * p, f2: f * p * 0.93, q: 12, attack: 0.001 });
+    if (k > 0.5) this._noise(v, t + 0.03, 0.3 * k, 0.5, { type: "bandpass", f: 2600, f2: 900, q: 1.2, attack: 0.004 }); // the crumple
+    if (k >= 1) for (let i = 0; i < 4; i++) this._noise(v, t + 0.12 + Math.random() * 0.45, 0.12, 0.35, { type: "bandpass", f: 900 + Math.random() * 2600, q: 9, attack: 0.001 });
+  }
+
   glass(pos = null, at = null) {
     if (!this.ctx) return;
     const v = this._voice(pos, { vol: 0.5, wet: 0.3 });

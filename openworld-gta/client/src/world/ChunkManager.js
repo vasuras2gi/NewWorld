@@ -1,6 +1,7 @@
 import { GroundMap } from './GroundMap';
 import { DestructionSystem } from "./DestructionSystem";
 import { SmashProps } from "./SmashProps";
+import { TinRoofs, sheetTop } from "./TinRoofs";
 import * as THREE from "three";
 import { TextureFactory } from "./TextureFactory";
 import { mergeColoredParts } from "../utils/GeometryMerger";
@@ -75,6 +76,7 @@ export class ChunkManager {
     this.ground = this.roadNetwork.ground = new GroundMap(this.chunkSize);
     this.destruction = new DestructionSystem(scene, this);
     this.smash.destruction = this.destruction;
+    this.tins = new TinRoofs(scene, this);
     this.parkingSpots = new Map(); // chunk key -> [{id,x,y,z,yaw,h,collider}]
     this.stolenSpots = new Set();
     if (import.meta.env?.DEV) window.__mkStall = (kind, x, y, z, r = 0) => bazaarStall({ smash: (o) => this.smash.add('dev', o), activity: () => {} }, makeRng((x * 31 + z) | 0), x, y, z, r, kind, false);
@@ -531,7 +533,7 @@ export class ChunkManager {
         }
       });
       this.smash.removeKey(chunkKey);
-      this.trees.remove(chunkKey); this.props.remove(chunkKey);
+      this.trees.remove(chunkKey); this.tins.remove(chunkKey); this.props.remove(chunkKey);
       this.parkingSpots.delete(chunkKey);
       this.activeChunks.delete(chunkKey);
       this.ground.remove(...chunkKey.split(',').map(Number));
@@ -581,6 +583,7 @@ export class ChunkManager {
   addClearing(r) {
     (this.clearings || (this.clearings = [])).push(r);
     this.trees.clear(r);
+    this.tins.clear(r);
     this.props.clear(r);
     for (const boxes of this.chunkColliders.values()) this.clearColliders(boxes);
     this._colVer++;
@@ -1143,9 +1146,15 @@ export class ChunkManager {
     };
 
     // modelled street furniture (Props.js): the box it stands for only carries the collider, plant() swaps it for the model
-    const prop = (kind, lx, y, lz, { ry = 0, rx = 0, rz = 0, tint, s = 1, fit, soft = false } = {}) => { // fit: [w, h, d] it is stretched to
+    const tins = [];
+    const prop = (kind, lx, y, lz, { ry = 0, rx = 0, rz = 0, tint, s = 1, fit, soft = false, tin = "awning" } = {}) => { // fit: [w, h, d] it is stretched to
       const [w, h, d] = PROPS[kind].size;
-      if (fit) { detailParts.push({ geo: null, color: 0, pos: [lx, y, lz], prop: { kind, y, ry, rx, rz, tint, s: fit.map((v, i) => (v ? v / PROPS[kind].size[i] : 1)) } }); return; }
+      if (fit) {
+        const q = { kind, y, ry, rx, rz, tint, s: fit.map((v, i) => (v ? v / PROPS[kind].size[i] : 1)) };
+        if (kind === "tinroof") tins.push((q.tin = { ...q, type: tin, x: worldX + lx, z: worldZ + lz, w: 4 * q.s[0], d: 4 * q.s[2] }));
+        detailParts.push({ geo: null, color: 0, pos: [lx, y, lz], prop: q });
+        return;
+      }
       detailParts.push({ geo: soft ? null : p.box, color: 0, pos: [lx, y + (h * s) / 2, lz], rot: [0, ry, 0], scale: [w * s, h * s, d * s], prop: { kind, y, ry, tint, s: [s, s, s] } });
     };
     const addBench = (lx, lz, rotY) => {
@@ -2127,9 +2136,11 @@ export class ChunkManager {
     yield;
     autoSolidify([archParts, detailParts], colliders, worldX, worldZ, p, getTerrainHeight);
     solidifyRoofs([archParts, detailParts], colliders, worldX, worldZ, p, getTerrainHeight, PROPS);
+    this.tins.place(key, tins, colliders);
     yield;
     this.plant(key, archParts, worldX, worldZ);
     this.plant(key, detailParts, worldX, worldZ);
+    this.tins.ready(key);
     yield;
 
     // grass tufts scattered over the open ground of green districts
@@ -2302,6 +2313,7 @@ export class ChunkManager {
       let t = b.top;
       if (t === undefined) return;
       if (b.roofH) t += b.roofH * Math.max(0, 1 - Math.max(Math.abs(x - (b.minX + b.maxX) / 2) / b.roofHx, Math.abs(z - (b.minZ + b.maxZ) / 2) / b.roofHz)); // pyramid roof: stand ON the slope, not inside it
+      if (b.sheet) t = sheetTop(b, x, z);
       if (t > lim || t <= best) return;
       if (b.minY !== undefined && b.minY > refY + 1.8) return;
       if (x < b.minX - r || x > b.maxX + r || z < b.minZ - r || z > b.maxZ + r) return;
@@ -2346,7 +2358,7 @@ export class ChunkManager {
         if (t2 < tmax) tmax = t2;
         if (tmin > tmax) return;
       }
-      if (tmin > maxD) return;
+      if (tmin > maxD || (b.sheet && !nx && !nz)) return; // under a tin sheet: nothing ahead
       if (!best || tmin < best.dist) best = { dist: tmin, out: tmax, nx, nz, top: b.top, box: b };
     };
     for (let ddx = -1; ddx <= 1; ddx++) {
@@ -2406,6 +2418,7 @@ export class ChunkManager {
     const boxes = this._cellBoxes(x, z);
     for (let i = 0; i < boxes.length; i++) {
       const b = boxes[i];
+      if (b.sheet) continue;
       if (b.maxY !== undefined && refY > (b.top !== undefined ? b.top - 0.12 : b.maxY - 0.2)) continue;
       if (b.minY !== undefined && refY + 1.8 < b.minY) continue;
       if (x < b.minX - pad || x > b.maxX + pad || z < b.minZ - pad || z > b.maxZ + pad) continue;
@@ -2505,6 +2518,7 @@ export class ChunkManager {
         const boxes = lists[li];
         for (let i = 0; i < boxes.length; i++) {
           const b = boxes[i];
+          if (b.sheet) continue; // stood on or jumped against, never a wall
           if (b.maxY !== undefined && refY > (b.top !== undefined ? b.top - (b.low ? 0.5 : 0.12) : b.maxY - 0.2)) continue;
           if (b.minY !== undefined && refY + 1.8 < b.minY) continue;
           if (b.thin && this.camProbe) continue;
@@ -2579,7 +2593,7 @@ export class ChunkManager {
         if (!boxes) continue;
         for (let i = 0; i < boxes.length; i++) {
           const b = boxes[i];
-          if (b.maxY === undefined) continue;
+          if (b.maxY === undefined || b.sheet) continue;
           if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) continue;
           const top = b.maxY - 0.1;
           if (refY >= top - 2.5 && top > best) best = top;
