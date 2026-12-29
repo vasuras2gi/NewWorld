@@ -78,6 +78,7 @@ export class StickUp {
     R.bubble.position.set(0, 2.25, 0);
     R.p.mesh.add(R.bubble);
     R.bubbleT = time;
+    this.hooks.voice?.speak(R.p, text);
   }
 
   mood(p, npc, calm) {

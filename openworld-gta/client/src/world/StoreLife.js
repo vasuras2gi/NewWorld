@@ -165,6 +165,7 @@ export class StoreLife {
     a.bubble.position.set(0, 2.25, 0);
     a.group.add(a.bubble);
     a.bubbleT = time;
+    this.hooks.voice?.speak(a.npc || { mesh: a.group }, text);
   }
 
   money(at, text, color = "#4ade80") {

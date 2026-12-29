@@ -295,6 +295,7 @@ export class GameEngine {
       get input() { return eng.input; },
       get ragdolls() { return eng.ragdolls; },
       get pickups() { return eng.pickups; },
+      get voice() { return eng.voice; },
       get npcs() { return eng.npcs; },
       get life() { return eng.life; },
       getCamera: () => this.camera,
