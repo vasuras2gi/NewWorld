@@ -255,8 +255,21 @@ export function buildParkourClips(C) {
   const AIR1 = { pelvisY: 0.8, spine: [-0.18, 0, 0], leftArm: [0.6, 0, -0.7], lElbow: [0.4, 0, 0], rightArm: [0.6, 0, 0.7], rElbow: [0.4, 0, 0], leftLeg: [0.55, 0, -0.1], lKnee: [-0.8, 0, 0], rightLeg: [0.25, 0, 0.1], rKnee: [-0.6, 0, 0] };
   const air = (id, name, mid) => PK(id, name, 0.72, [K(0, P(AIR0)), K(0.24, P(mid)), K(0.68, P(mid)), K(1, P(AIR1))]);
   air("pk_layout", "Layout Flip", { pelvisY: 0.86, spine: [0.24, 0, 0], head: [-0.3, 0, 0], leftArm: [0.5, 0, -1.35], lElbow: [0.15, 0, 0], rightArm: [0.5, 0, 1.35], rElbow: [0.15, 0, 0], leftLeg: [-0.22, 0, -0.04], lKnee: [-0.12, 0, 0], rightLeg: [-0.22, 0, 0.04], rKnee: [-0.12, 0, 0] });
-  air("pk_sideflip", "Side Flip", { pelvisY: 0.87, spine: [-0.35, 0, 0.1], head: [0.1, 0, 0], leftArm: [0.9, 0, -0.3], lElbow: [1.5, 0, 0], rightArm: [0.9, 0, 0.3], rElbow: [1.5, 0, 0], leftLeg: [1.55, 0, -0.5], lKnee: [-1.7, 0, 0], rightLeg: [1.45, 0, 0.5], rKnee: [-1.6, 0, 0] });
-  air("pk_twist", "Full Twist", { pelvisY: 0.86, spine: [0.08, 0, 0], head: [-0.05, 0.2, 0], leftArm: [0.95, 0, 0.12], lElbow: [2.0, 0, 0], rightArm: [0.95, 0, -0.12], rElbow: [2.0, 0, 0], leftLeg: [0.02, 0, 0.03], lKnee: [-0.1, 0, 0], rightLeg: [0.02, 0, -0.03], rKnee: [-0.1, 0, 0] });
+  // a langur's bound: gathers, throws itself out flat with the arms ahead, then hands down and feet up under the chest
+  PK("pk_monkey", "Monkey Leap", 1, [
+    K(0.0, P({ spine: [-0.3, 0, 0], head: [-0.1, 0, 0], leftArm: [-0.8, 0, -0.35], lElbow: [0.5, 0, 0], rightArm: [-0.8, 0, 0.35], rElbow: [0.5, 0, 0], leftLeg: [1.35, 0, -0.25], lKnee: [-1.9, 0, 0], rightLeg: [1.2, 0, 0.25], rKnee: [-1.8, 0, 0] })),
+    K(0.3, P({ spine: [0.2, 0, 0], head: [0.5, 0, 0], leftArm: [2.75, 0, -0.32], lElbow: [0.15, 0, 0], rightArm: [2.6, 0, 0.32], rElbow: [0.25, 0, 0], leftLeg: [-0.4, 0, -0.22], lKnee: [-0.45, 0, 0], rightLeg: [-0.15, 0, 0.26], rKnee: [-0.8, 0, 0] })),
+    K(0.55, P({ spine: [0.1, 0, 0], head: [0.5, 0, 0], leftArm: [2.45, 0, -0.3], lElbow: [0.3, 0, 0], rightArm: [2.55, 0, 0.3], rElbow: [0.2, 0, 0], leftLeg: [0.1, 0, -0.35], lKnee: [-1.0, 0, 0], rightLeg: [0.25, 0, 0.35], rKnee: [-1.25, 0, 0] })),
+    K(0.85, P({ spine: [-0.35, 0, 0], head: [0.45, 0, 0], leftArm: [1.7, 0, -0.18], lElbow: [0.25, 0, 0], rightArm: [1.55, 0, 0.18], rElbow: [0.25, 0, 0], leftLeg: [1.75, 0, -0.45], lKnee: [-2.0, 0, 0], rightLeg: [1.65, 0, 0.45], rKnee: [-2.0, 0, 0] })),
+    K(1.0, P({ spine: [-0.4, 0, 0], head: [0.45, 0, 0], leftArm: [1.4, 0, -0.16], lElbow: [0.2, 0, 0], rightArm: [1.3, 0, 0.16], rElbow: [0.2, 0, 0], leftLeg: [1.9, 0, -0.45], lKnee: [-2.1, 0, 0], rightLeg: [1.8, 0, 0.45], rKnee: [-2.1, 0, 0] })),
+  ]);
+  // down on the hands, the feet swing through outside them and he is running again
+  PK("pk_monkeyland", "Monkey Landing", 0.46, [
+    K(0.0, P({ spine: [-0.4, 0, 0], head: [0.45, 0, 0], leftArm: [1.4, 0, -0.16], lElbow: [0.2, 0, 0], rightArm: [1.3, 0, 0.16], rElbow: [0.2, 0, 0], leftLeg: [1.9, 0, -0.45], lKnee: [-2.1, 0, 0], rightLeg: [1.8, 0, 0.45], rKnee: [-2.1, 0, 0] })),
+    K(0.38, P({ spine: [-0.55, 0, 0], head: [0.4, 0, 0], leftArm: [0.5, 0, -0.2], lElbow: [0.3, 0, 0], rightArm: [0.4, 0, 0.2], rElbow: [0.3, 0, 0], leftLeg: [2.05, 0, -0.35], lKnee: [-1.7, 0, 0], rightLeg: [1.9, 0, 0.35], rKnee: [-1.75, 0, 0] })),
+    K(0.7, P({ spine: [-0.45, 0, 0], head: [0.2, 0, 0], leftArm: [-0.5, 0, -0.2], lElbow: [0.7, 0, 0], rightArm: [0.3, 0, 0.2], rElbow: [0.9, 0, 0], leftLeg: [1.2, 0, -0.12], lKnee: [-1.5, 0, 0], rightLeg: [0.5, 0, 0.12], rKnee: [-1.1, 0, 0] })),
+    K(1.0, P(RUN0)),
+  ]);
 
   // ---------------------------------------------------------------- WALL RUN (loop) ----
   // wall on the RIGHT: torso leans into the wall, inner arm reaches it, strides are long and light

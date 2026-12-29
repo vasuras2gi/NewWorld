@@ -1039,7 +1039,7 @@ export class WorldLifeManager {
         const sp = sc.actors.filter((a) => a.role === "sparrer" && !a.dead);
         if (sc.alerted) {
           sp.forEach((a) => {
-            a.fs.spar = false;
+            if (a.fs) a.fs.spar = false; // no fighter state yet: it is made when he comes at the player
             a.hostile = true;
             a.hostileTimer = Math.max(a.hostileTimer, 25);
           });

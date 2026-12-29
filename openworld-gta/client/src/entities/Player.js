@@ -2013,7 +2013,7 @@ export class Player {
         this.vy = 0;
         this.isGrounded = true;
         this.airDashUsed = false;
-        this.parkour.onLand();
+        this.parkour.onLand(true);
         if (this.airMove && this.airMove.type === "slam") {
           // the engine turns this into a shockwave (GameEngine reads slamImpact)
           const p = this.mesh.position;
