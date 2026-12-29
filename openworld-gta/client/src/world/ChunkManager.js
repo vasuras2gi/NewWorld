@@ -19,6 +19,7 @@ import { autoSolidify, clearRoadProps, solidifyRoofs } from "./AutoCollide";
 import { airportChunk } from "./AirportBuilder";
 import { landmarkChunk } from "./Landmarks";
 import { rangpurChunk, cityPlan } from "./IndianCity";
+import { isCourseRoof, roofCourse } from "./RoofCourse";
 import { bazaarStall, makeRng, lotFiller, miniLot, slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutLandmarks, cityClutter, realismDetails, boundaryWalls, parkourExtras } from "./DistrictBuilders";
 import { RoadNetwork } from "./RoadNetwork";
 import { compoundKind, buildCompound } from "./Compounds";
@@ -1838,6 +1839,15 @@ export class ChunkManager {
     }
 
     yield;
+    for (const s of buildingSlots) if (isCourseRoof(s, worldX, worldZ)) { // not where a hoarding or a tower already stands
+      const top = s.baseY + s.h; let y = top, free = true;
+      for (const l of [archParts, detailParts, emissiveParts]) for (const q of l) {
+        if (!q.pos || q.pos[1] < top + 0.3 || Math.abs(q.pos[0] - s.lx) > s.w / 2 || Math.abs(q.pos[2] - s.lz) > s.d / 2) continue;
+        if (q.pos[1] < top + 0.6 && q.scale && q.scale[0] > s.w && q.scale[2] > s.d) y = Math.max(y, q.pos[1] + q.scale[1] / 2); // the cap on top of the building is what he stands on
+        else free = false;
+      }
+      if (free) { s.course = true; s.roofY = y; }
+    }
     parkourExtras(lifeCtx, district, cx, cz, buildingSlots);
 
     // ---- every solid building gets a walk-in GROUND FLOOR (cached interior template; the upper mass stays the
@@ -1974,6 +1984,7 @@ export class ChunkManager {
         }
         // mid-height setback ledge on tall towers
         if (tall) archParts.push({ geo: p.box, color: light, pos: [lx, baseY + h * 0.55, lz], scale: [w + 0.45, 0.35, d + 0.45] });
+        if (b.course) { roofCourse(p.box, archParts, detailParts, lx, b.roofY, lz, w, d, rr); continue; } // a parkour roof stays free of the rest
         // rooftop clutter (kept clear of the edges so it reads from the street too)
         const mx = Math.max(1.2, w / 2 - 1.8), mz = Math.max(1.2, d / 2 - 1.8);
         const nAC = 1 + Math.floor(rr() * 3);

@@ -1242,8 +1242,8 @@ export function boundaryWalls(ctx, lx, lz, seed, district) {
       }
       // pillar at the start of each segment
       const px = alongX ? x - SEG / 2 : x, pz = alongX ? z : z - SEG / 2;
-      B(st.pillar, px, y + st.h / 2 + 0.1, pz, 0.42, st.h + 0.2, 0.42);
-      solid(x, z, hw, hd, y + st.h);
+      B(st.pillar, px, y + st.h / 2 + 0.07, pz, 0.42, st.h + 0.14, 0.42);
+      solid(x, z, hw, hd, y + st.h + (st.mesh ? 0.05 : st.hedge || st.picket ? 0 : 0.12)); // he stands on the coping, not in it
     }
   }
 }
@@ -1270,6 +1270,7 @@ export function parkourExtras(ctx, district, cx, cz, slots) {
     for (const s of roofs) {
       const y = s.baseY + s.h;
       const n = rnd() < 0.55 ? 1 + Math.floor(rnd() * 2) : 0;
+      if (s.course) continue;
       for (let i = 0; i < n; i++) {
         const x = s.lx + (rnd() - 0.5) * (s.w - 3.4), z = s.lz + (rnd() - 0.5) * (s.d - 3.4);
         const k = rnd();

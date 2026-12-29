@@ -6,6 +6,8 @@
 // ------------------------------------------------------------------------------------
 import { RANGPUR, BUSINESS_SPOTS, GANG_TURFS, TELEPORTS, MEERUT_BOX } from "./maps/BayMap";
 import { getTerrainHeight, getDistrict, riverInfluence } from "./Terrain";
+import { roofPiece, PIECE_SIZE } from "./RoofCourse";
+import { PROPS } from "./Props";
 import { helpers, makeRng, bazaarStall, meerutBlock, laundryLine, MEERUT_SITES } from "./DistrictBuilders";
 
 const pick = (r, a) => a[Math.floor(r() * a.length) % a.length];
@@ -88,6 +90,26 @@ export function cityPlan(rn) {
     const c = Math.round(Math.cos(q.ry)), n = -Math.round(Math.sin(q.ry)), px = q.x + s * c * (q.w / 2 + 0.7), pz = q.z + s * n * (q.w / 2 + 0.7);
     return !taken({ x0: px - 0.4, x1: px + 0.4, z0: pz - 0.4, z1: pz + 0.4 }, 0);
   });
+  // beams and planks from roof to roof, where two houses end at about the same height
+  const plain = (q) => q.kind === "row" || q.kind === "fill", dice = makeRng(0x6265616d);
+  for (const q of lots) if (plain(q)) { const s = storeys(q, makeRng(q.seed)); q.top = q.y + s.h; }
+  lots.forEach((q, i) => {
+    if (!plain(q)) return;
+    for (const [ax, sg] of [["x", 1], ["z", 1]]) {
+      const face = ax === "x" ? q.x1 : q.z1; let best = null;
+      const reach = ax === "x" ? { x0: q.x1 + 0.1, x1: q.x1 + 9.5, z0: q.z0, z1: q.z1 } : { x0: q.x0, x1: q.x1, z0: q.z1 + 0.1, z1: q.z1 + 9.5 }, seen = new Set();
+      cells(reach, (k) => { for (const o of grid.get(k) || []) {
+        if (o === q || seen.has(o) || !hit(reach, o)) continue; seen.add(o);
+        const gap = (ax === "x" ? o.x0 : o.z0) - face, lo = ax === "x" ? Math.max(q.z0, o.z0) : Math.max(q.x0, o.x0), hi = ax === "x" ? Math.min(q.z1, o.z1) : Math.min(q.x1, o.x1);
+        if (hi - lo > 2.6 && (!best || gap < best.gap)) best = { o, gap, lo, hi };
+      } });
+      if (!best || !plain(best.o) || best.gap < 0.9 || Math.abs(best.o.top - q.top) > 0.5 || dice() > 0.62) continue;
+      const mid = best.lo + 1.1 + dice() * (best.hi - best.lo - 2.2), end = face + best.gap;
+      if (seen.size > 1 && [...seen].some((o) => o !== best.o && (ax === "x" ? o.x0 < end - 0.1 && o.z0 < mid + 0.6 && o.z1 > mid - 0.6 : o.z0 < end - 0.1 && o.x0 < mid + 0.6 && o.x1 > mid - 0.6))) continue;
+      (q.beams ||= []).push({ ax, a: face, b: end, mid, ta: q.top, tb: best.o.top, wide: dice() < 0.4 });
+      (best.o.land ||= []).push({ ax, sg: -1, mid }); (q.land ||= []).push({ ax, sg: 1, mid });
+    }
+  });
   const byChunk = new Map();
   for (const q of lots) { const k = Math.floor(q.x / CS) + "," + Math.floor(q.z / CS); let l = byChunk.get(k); if (!l) byChunk.set(k, (l = [])); l.push(q); }
   return (rn._rangpur = { lots, byChunk });
@@ -101,6 +123,13 @@ export function rangpurChunk(ctx, cx, cz, rn, enter) {
     else if (q.kind === "shrine") meerutBlock(ctx, lx, lz, q.seed, q.r);
     else house(ctx, q, lx, lz, rnd);
   }
+}
+
+// how high a house is (the first two throws of its dice)
+const FH = 3.05;
+function storeys(q, rnd) {
+  const row = q.kind === "row", floors = row ? (q.main ? 2 + Math.floor(rnd() * 3.4) : 1 + Math.floor(rnd() * 3.6)) : 1 + Math.floor(rnd() * 2.8);
+  return { floors, h: floors * FH + rnd() * 0.3 };
 }
 
 function tower(ctx, q, lx, lz, rnd) {
@@ -118,10 +147,12 @@ function house(ctx, q, lx, lz, rnd) {
   const ry = q.ry, c = Math.round(Math.cos(ry)), s = Math.round(Math.sin(ry)), { w, d, y } = q, row = q.kind === "row", along = c !== 0;
   // local frame: u along the front (from the middle), o out of the front wall towards the street
   const X = (u, o) => lx + u * c - (o + d / 2) * s, Z = (u, o) => lz - u * s - (o + d / 2) * c;
-  const b = (col, u, yy, o, su, sy, so) => arch.push({ geo: box, color: col, pos: [X(u, o), yy, Z(u, o)], scale: along ? [su, sy, so] : [so, sy, su] });
+  const occ = []; // what already stands on the roof: [u0, u1, o0, o1]
+  const note = (u, yy, o, su, so) => { if (yy > top - 0.05 && yy < top + 2.7) occ.push([u - su / 2, u + su / 2, o - so / 2, o + so / 2]); };
+  const b = (col, u, yy, o, su, sy, so) => note(u, yy, o, su, so) || arch.push({ geo: box, color: col, pos: [X(u, o), yy, Z(u, o)], scale: along ? [su, sy, so] : [so, sy, su] });
   const dt = (col, u, yy, o, su, sy, so, tilt = 0) => D(col, X(u, o), yy, Z(u, o), along ? su : so, sy, along ? so : su, tilt ? (along ? [0, 0, tilt * c] : [tilt * -s, 0, 0]) : undefined);
   const gl = (col, u, yy, o, su, sy, so) => G(col, X(u, o), yy, Z(u, o), along ? su : so, sy, along ? so : su);
-  const p = (kind, u, yy, o, opt = {}) => P(kind, X(u, o), yy, Z(u, o), { ...opt, ry: ry + (opt.ry || 0) });
+  const p = (kind, u, yy, o, opt = {}) => note(u, yy, o, opt.fit?.[0] || PROPS[kind].size[0], opt.fit?.[2] || PROPS[kind].size[2]) || P(kind, X(u, o), yy, Z(u, o), { ...opt, ry: ry + (opt.ry || 0) });
   const strut = (col, u, y0, o0, y1, o1, th = 0.045) => { // a bar in the plane that stands out of the wall
     const L = Math.hypot(y1 - y0, o1 - o0), a = Math.atan2(y1 - y0, o1 - o0), m = (o0 + o1) / 2;
     arch.push({ geo: box, color: col, pos: [X(u, m), (y0 + y1) / 2, Z(u, m)], scale: along ? [th, th, L] : [L, th, th], rot: along ? [c * a, 0, 0] : [0, 0, -s * a] });
@@ -131,7 +162,7 @@ function house(ctx, q, lx, lz, rnd) {
     for (const e of [-1, 1]) { strut(0x3a3d40, cu + e * half, yy - 0.62, 0.02, yf, f); strut(0x3a3d40, cu + e * half, yy - oc * Math.tan(rx) - 0.02, 0.02, yf, f); }
     b(0x3a3d40, cu, yf, f, half * 2 + 0.06, 0.045, 0.045);
   };
-  const fh = 3.05, floors = row ? (q.main ? 2 + Math.floor(rnd() * 3.4) : 1 + Math.floor(rnd() * 3.6)) : 1 + Math.floor(rnd() * 2.8), h = floors * fh + rnd() * 0.3, top = y + h;
+  const fh = FH, { floors, h } = storeys(q, rnd), top = y + h;
   const t = rnd(), raw = t < 0.13, wall = raw ? pick(rnd, RAW) : t < 0.3 ? pick(rnd, CEMENT) : pick(rnd, WALL), trim = pick(rnd, [0x8d877c, 0xa39a8a, 0x77736b, 0xb0a48e]);
   const ov = row && floors > 1 && rnd() < 0.36 ? (q.main ? 0.95 : 0.5) : 0, foot = q.y - q.lo + 0.8;
   const late = floors > 1 && !raw && rnd() < 0.16; // the top floor was added later and never plastered
@@ -154,7 +185,7 @@ function house(ctx, q, lx, lz, rnd) {
   if (floors > 1 && rnd() < 0.45) { b(wall, mu, top + 1.15, -d * 0.68, 2.3, 2.3, 2.4); dt(0x3b2f26, mu, top + 0.95, -d * 0.68 + 1.23, 0.8, 1.9, 0.05); }
   if (rnd() < 0.62) { b(0x6f6b64, -mu, top + 0.35, -d * 0.6, 1.5, 0.7, 1.5); p("sintex", -mu, top + 0.7, -d * 0.6, { tint: rnd() < 0.8 ? 0x15181c : 0x2b5288, soft: true }); }
   if (rnd() < 0.3) p("dish", (rnd() - 0.5) * (w - 2), top, -1.4, { ry: rnd() - 0.5, soft: true });
-  if (rnd() < 0.13) laundryLine(ctx, rnd, along ? "x" : "z", X(0, -d * 0.35), top + 1.9, Z(0, -d * 0.35), w - 1.6, 4, top);
+  if (rnd() < 0.13) note(0, top, -d * 0.35, w - 1.4, 0.5) || laundryLine(ctx, rnd, along ? "x" : "z", X(0, -d * 0.35), top + 1.9, Z(0, -d * 0.35), w - 1.6, 4, top);
   if (rnd() < 0.16) { // a tin shed over part of the roof: four posts, two rails, two rafters
     const sw = w * 0.8, sd = d * 0.4, so = -d * 0.3, k = Math.tan(0.08), pc = 0x4a4038;
     p("tinroof", 0, top + 2.1, so, { rx: 0.08, tint: pick(rnd, TIN), fit: [sw, 0, sd], tin: "shed" });
@@ -164,6 +195,31 @@ function house(ctx, q, lx, lz, rnd) {
       b(pc, 0, top + hh - 0.02, o, sw - 0.06, 0.055, 0.045);
       strut(pc, e * (sw / 2 - 0.1), top + 2.06 - (sd / 2) * k, so - sd / 2, top + 2.06 + (sd / 2) * k, so + sd / 2);
     }
+  }
+
+  // ---- something to climb, vault or balance on, where the roof is free
+  for (const g of q.land || []) { // keep the ends of the beams clear
+    const wx = g.ax === "x" ? (g.sg > 0 ? q.x1 : q.x0) - q.x : g.mid - q.x, wz = g.ax === "x" ? g.mid - q.z : (g.sg > 0 ? q.z1 : q.z0) - q.z;
+    const u = wx * c - wz * s, o = -(wx * s + wz * c) - d / 2; // back into the frame of the house
+    occ.push([u - 1.3, u + 1.3, o - 1.3, o + 1.3]);
+  }
+  const play = makeRng(q.seed ^ 0x2c91a), kinds = ["wall", "high", "steps", "rail", "posts", "wall", "rail"];
+  if (play() < 0.72) for (let i = 0, put = 0; i < 9 && put < 2; i++) {
+    const kind = pick(play, kinds), turn = play() < 0.5, [l, t0] = PIECE_SIZE[kind], su = turn ? t0 : l, so = turn ? l : t0;
+    const ru = w - su - 0.9, ro = d + ov - so - 0.9; if (ru < 0 || ro < 0) continue;
+    const u = (play() - 0.5) * ru, o = ov - 0.45 - so / 2 - play() * ro, m = 0.7;
+    if (occ.some((r) => u - su / 2 - m < r[1] && u + su / 2 + m > r[0] && o - so / 2 - m < r[3] && o + so / 2 + m > r[2] && !(r[1] - r[0] < 0.2 || r[3] - r[2] < 0.2))) continue;
+    roofPiece(kind, (col, a, yy, v, sa, sy, sv) => (turn ? b(col, u + v, yy, o + a, sv, sy, sa) : b(col, u + a, yy, o + v, sa, sy, sv)), top, play);
+    put++;
+  }
+  for (const g of q.beams || []) { // from this roof to the next one, resting on a pier at either end
+    const th = 0.16, bt = Math.max(g.ta, g.tb) + 1.04, bw = g.wide ? 0.95 : 0.3, x0 = g.a - 0.75, x1 = g.b + 0.75, len = x1 - x0, X1 = g.ax === "x";
+    const lay = (col, m, v, yy, sa, sy, sv) => arch.push({ geo: box, color: col, pos: X1 ? [m - ctx.worldX, yy, v - ctx.worldZ] : [v - ctx.worldX, yy, m - ctx.worldZ], scale: X1 ? [sa, sy, sv] : [sv, sy, sa] });
+    if (g.wide) for (const k of [-1, 0, 1]) lay([0x7a5a36, 0x6b4f2f, 0x85653f][k + 1], (x0 + x1) / 2, g.mid + k * 0.32, bt - 0.05, len, 0.1, 0.3);
+    else { lay(0x5a3a2c, (x0 + x1) / 2, g.mid, bt - th / 2, len, th, bw); }
+    for (const [m, t1] of [[g.a - 0.45, g.ta], [g.b + 0.45, g.tb]]) lay(RAW[0], m, g.mid, (t1 + bt - th) / 2, 0.45, bt - th - t1, Math.max(0.45, bw - 0.1));
+    const mx = X1 ? (x0 + x1) / 2 : g.mid, mz = X1 ? g.mid : (x0 + x1) / 2, hx = (X1 ? len : bw) / 2, hz = (X1 ? bw : len) / 2;
+    ctx.colliders.push({ minX: mx - hx, maxX: mx + hx, minZ: mz - hz, maxZ: mz + hz, top: bt, maxY: bt, minY: bt - th, thin: true });
   }
 
   // ---- windows. dark panes and slabs belong to the far picture, frames and grilles only to the near one
