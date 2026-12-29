@@ -160,8 +160,8 @@ export class Parkour {
       const H = hit.top - pos.y;
       if (p.isGrounded) {
         if (H > 0.5 && H <= 1.45 && hit.dist < 0.95 && (hs > 2.8 || this.pushT > 0.28)) {
-          this.startVault(hit, fx, fz, H, hs);
-          return this.runVault(delta);
+          if (this.startVault(hit, fx, fz, H, hs)) return this.runVault(delta);
+          return false;
         }
         if (W && H > 1.45 && hit.dist < 0.85) {
           this.pushT += delta;
@@ -228,9 +228,13 @@ export class Parkour {
       const w = p._cm.resolveCollision(x1, z1, 0.45, pos.y);
       if (w.hit) { x1 = w.x; z1 = w.z; }
     }
+    // the roof edge: only a sprint takes him over it, and then he goes over at this height and falls
+    const under = kind === "onto" ? hit.top : this.ground(x1, z1, pos.y + 0.6);
+    const drop = kind !== "onto" && under < pos.y - 1.2;
+    if (drop && !(p.sprintingNow && hs > 7)) return false; // an ordinary run (5.8) is stopped by the parapet
     this.m = {
       x0: pos.x, z0: pos.z, y0: pos.y, x1, z1,
-      y1: kind === "onto" ? hit.top : this.ground(x1, z1, pos.y + 0.6), H, dur: THREE.MathUtils.clamp(reach / (sp * (kind === "onto" ? 0.5 : kind === "both" ? 0.72 : 0.9)), 0.42, 1), fx, fz,
+      y1: drop ? pos.y : under, drop, H, dur: THREE.MathUtils.clamp(reach / (sp * (kind === "onto" ? 0.5 : kind === "both" ? 0.72 : 0.9)), 0.42, 1), fx, fz,
       spd: sp, edge: hit.dist, depth, kind, side: this.vside,
     };
     this.state = "vault";
@@ -238,6 +242,7 @@ export class Parkour {
     p.heading = Math.atan2(-fx, -fz);
     p.inCover = false;
     p.isCrouching = false;
+    return true;
   }
 
   runVault(delta) {
@@ -277,7 +282,8 @@ export class Parkour {
       p.vz = m.fz * m.spd;
       this.endMove(true);
       if (m.kind === "onto") { p.vx *= 0.6; p.vz *= 0.6; }
-      p.anim.setBase(m.spd > 6 ? "run" : "jog", 1);
+      if (m.drop) p.vy = 0;
+      p.anim.setBase(m.drop ? "jump" : m.spd > 6 ? "run" : "jog", 1);
       this.cool = 0.18;
     }
     return true;
@@ -313,7 +319,10 @@ export class Parkour {
   // ------------------------------------------ MANTLE (ledge pull-up) ------------------------------------------
   startMantle(hit, fx, fz) {
     const p = this.p, pos = p.mesh.position;
-    const inside = Math.min(0.9, (hit.out - hit.dist) * 0.5 + 0.35);
+    // the search ray is short: measure the real depth. A thin wall is stood ON, not stepped past
+    const far = p._cm.rayBox(pos.x, pos.z, fx, fz, 4, pos.y);
+    const depth = (far && far.box === hit.box ? far.out : hit.out) - hit.dist;
+    const inside = depth < 0.7 ? depth * 0.5 : Math.min(0.9, depth * 0.5 + 0.35);
     const hang = hit.top - 1.68;
     this.m = {
       x0: pos.x, z0: pos.z, y0: pos.y, yh: Math.max(pos.y, hang),

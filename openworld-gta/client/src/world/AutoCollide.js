@@ -81,6 +81,77 @@ export function autoSolidify(partLists, colliders, worldX, worldZ, prims, ground
   return added;
 }
 
+// Rooftops: parapets, AC units, stair heads, water tanks, vents, chimneys. The builders only draw them, so a player
+// doing parkour went straight through. Everything that stands on a roof (or on another such thing) gets a collider.
+export function solidifyRoofs(partLists, colliders, worldX, worldZ, prims, groundAt, propSizes, cap = 900) {
+  const CELL = 8;
+  const idx = new Map();
+  const add = (b) => {
+    if (b.top === undefined) return;
+    const x0 = Math.floor(b.minX / CELL), x1 = Math.floor(b.maxX / CELL), z0 = Math.floor(b.minZ / CELL), z1 = Math.floor(b.maxZ / CELL);
+    for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) {
+      const k = gx * 7919 + gz;
+      let l = idx.get(k);
+      if (!l) idx.set(k, (l = []));
+      l.push(b);
+    }
+  };
+  for (let i = 0; i < colliders.length; i++) add(colliders[i]);
+  const { box, cyl, trunk, pole, roofPyramid } = prims;
+  const found = [];
+  for (let li = 0; li < partLists.length; li++) {
+    for (const pt of partLists[li]) {
+      const g = pt.geo;
+      let w, d, h, pyr = false;
+      if (g === null && pt.prop && pt.scale && /^(sintex|dish|acunit)$/.test(pt.prop.kind)) { // a model with no carrier box
+        const s = propSizes[pt.prop.kind].size;
+        w = pt.scale[0] || s[0]; h = pt.scale[1] || s[1]; d = pt.scale[2] || s[2];
+      } else if (g === box || g === cyl || g === trunk || g === pole) {
+        const sc = pt.scale || [1, 1, 1];
+        if (g === trunk) { w = 0.44 * sc[0]; h = 2.6 * sc[1]; d = 0.44 * sc[2]; }
+        else if (g === pole) { w = 0.2 * sc[0]; h = 6.8 * sc[1]; d = 0.2 * sc[2]; }
+        else { w = sc[0]; h = sc[1]; d = sc[2]; }
+      } else if (g === roofPyramid && pt.scale) { // pointed caps (tank lids, little roofs): a slope one stands on
+        w = 1.06 * pt.scale[0]; h = pt.scale[1]; d = 1.06 * pt.scale[2]; pyr = true;
+      } else continue;
+      if (pt.rot && (Math.abs(pt.rot[0]) > 0.3 || Math.abs(pt.rot[2]) > 0.3)) continue;
+      if (h < 0.2 || Math.min(w, d) < 0.06 || Math.max(w, d) > 60) continue;
+      const yaw = pt.rot && g !== cyl ? pt.rot[1] : 0;
+      const c = Math.abs(Math.cos(yaw)), s = Math.abs(Math.sin(yaw));
+      const hx = Math.max((c * w + s * d) / 2, 0.1), hz = Math.max((s * w + c * d) / 2, 0.1);
+      const x = worldX + pt.pos[0], z = worldZ + pt.pos[2], y = pt.pos[1];
+      found.push({ x, z, hx, hz, bottom: y - h / 2, top: y + h / 2, pyr });
+    }
+  }
+  found.sort((a, b) => a.bottom - b.bottom); // legs before the tank that stands on them
+  let added = 0;
+  for (const f of found) {
+    if (added >= cap) break;
+    if (f.bottom < groundAt(f.x, f.z) + 2.3) continue; // street level is autoSolidify's job
+    const l = idx.get(Math.floor(f.x / CELL) * 7919 + Math.floor(f.z / CELL));
+    if (!l) continue;
+    let under = -Infinity, covered = false;
+    for (let i = 0; i < l.length; i++) {
+      const b = l[i];
+      if (f.x + f.hx < b.minX - 0.15 || f.x - f.hx > b.maxX + 0.15 || f.z + f.hz < b.minZ - 0.15 || f.z - f.hz > b.maxZ + 0.15) continue;
+      let t = b.top;
+      if (b.roofH) t += b.roofH * Math.max(0, 1 - Math.max(Math.abs(f.x - (b.minX + b.maxX) / 2) / b.roofHx, Math.abs(f.z - (b.minZ + b.maxZ) / 2) / b.roofHz));
+      if (t >= f.bottom - 0.5 && t <= f.bottom + 0.5 && t > under) under = t;
+      if (f.pyr && b.roofH && f.hx * 2 > (b.maxX - b.minX) * 0.7) covered = true; // that building already has its slope
+      if (b.top >= f.top - 0.15 && (b.minY === undefined || b.minY <= f.bottom + 0.3) && f.x >= b.minX && f.x <= b.maxX && f.z >= b.minZ && f.z <= b.maxZ) covered = true;
+    }
+    if (covered || under === -Infinity || f.top < under + 0.2) continue;
+    const b = { minX: f.x - f.hx, maxX: f.x + f.hx, minZ: f.z - f.hz, maxZ: f.z + f.hz, top: f.top, maxY: f.top + 0.1, minY: f.bottom - 0.1, roof: true };
+    if (f.top - under < 0.45) b.low = true; // a step, not a wall: he walks up onto it
+    if (Math.min(f.hx, f.hz) < 0.25) b.thin = true; // poles and parapets do not pull the camera in
+    if (f.pyr) Object.assign(b, { top: f.bottom, maxY: f.top, roofH: f.top - f.bottom, roofHx: f.hx, roofHz: f.hz, low: false });
+    colliders.push(b);
+    add(b);
+    added++;
+  }
+  return added;
+}
+
 // Nothing but traffic belongs on the carriageway: any prop a district builder dropped on a road (stone blocks, crates, planters,
 // container stacks, fences...) is removed together with its collider. Sidewalk furniture is smaller than the size gate and
 // sits outside the tight carriageway test, so lamps, hydrants and benches stay.

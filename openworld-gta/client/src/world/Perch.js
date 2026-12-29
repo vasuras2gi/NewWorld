@@ -113,7 +113,7 @@ export function findPerch(cm, chunkSize, cx, cz, tx, tz, minD = 14, maxD = 36) {
     if (!boxes) continue;
     for (let i = 0; i < boxes.length; i++) {
       const b = boxes[i];
-      if (b.top === undefined || b.collapsed) continue;
+      if (b.top === undefined || b.collapsed || b.roof) continue; // not on top of a stair head or tank
       const w = b.maxX - b.minX, d = b.maxZ - b.minZ;
       if (w < 2.2 || d < 2.2 || w > 60 || d > 60) continue;
       const mx = (b.minX + b.maxX) / 2, mz = (b.minZ + b.maxZ) / 2;

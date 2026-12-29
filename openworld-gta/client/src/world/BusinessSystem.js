@@ -116,7 +116,7 @@ export class BusinessSystem {
       if (cmgr.roadNetwork?.isNearCurvedRoad(px, pz, -0.5)) return false;
       if (!cmgr.chunkColliders.has(`${Math.floor(px / cs)},${Math.floor(pz / cs)}`)) return undefined;
     }
-    const hits = (b) => b.maxX > r.minX && b.minX < r.maxX && b.maxZ > r.minZ && b.minZ < r.maxZ && (b.maxY === undefined || b.maxY > y + 0.5) && (b.maxX - b.minX >= 2.6 || b.maxZ - b.minZ >= 2.6);
+    const hits = (b) => !b.roof && b.maxX > r.minX && b.minX < r.maxX && b.maxZ > r.minZ && b.minZ < r.maxZ && (b.maxY === undefined || b.maxY > y + 0.5) && (b.maxX - b.minX >= 2.6 || b.maxZ - b.minZ >= 2.6);
     for (const boxes of cmgr.chunkColliders.values()) if (boxes.some(hits)) return false;
     return !cmgr.extraColliders.some(hits);
   }

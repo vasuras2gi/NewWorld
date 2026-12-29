@@ -219,10 +219,19 @@ export class DestructionSystem {
     // collider shrinks to a jumpable rubble heap right away (so nobody is trapped inside)
     box.maxY = baseY + RUBBLE_H;
     box.rubble = true;
+    this.dropRoofThings(box);
     if (instant) this.stepCollapse(job, 1);
     else {
       this.spawnDust(mx, baseY + 2, mz, 8, Math.max(w, d) * 0.7, 2);
       if (this.shakeCb) this.shakeCb(0.8);
+    }
+  }
+
+  dropRoofThings(box) {
+    for (const boxes of this.cm.chunkColliders.values()) for (const b of boxes) {
+      if (!b.roof) continue;
+      const x = (b.minX + b.maxX) / 2, z = (b.minZ + b.maxZ) / 2;
+      if (x > box.minX - 0.6 && x < box.maxX + 0.6 && z > box.minZ - 0.6 && z < box.maxZ + 0.6) { b.top = b.maxY = -1e4; b.minY = -1e4 - 1; }
     }
   }
 

@@ -1240,7 +1240,7 @@ export class PoliceManager {
           const info = this.ragdollSystem.getRagdollPoseInfo(u.liveRagdoll);
 
           if (info) {
-            const gy = groundAt(info.x, info.z, info.y || 0);
+            const gy = (window.__BODY_FLOOR__ || groundAt)(info.x, info.z, info.y || 0);
             u.officer.position.set(info.x, gy, info.z);
             u.officer.rotation.set(0, u.ragdollRootYaw, 0);
             u.officer.visible = true;
@@ -1270,7 +1270,7 @@ export class PoliceManager {
           }
 
           if (settled && info) {
-            const gy = groundAt(info.x, info.z, info.y || 0);
+            const gy = (window.__BODY_FLOOR__ || groundAt)(info.x, info.z, info.y || 0);
             const finalYaw = info.yaw;
             const isFaceDown = info.isFaceDown;
 

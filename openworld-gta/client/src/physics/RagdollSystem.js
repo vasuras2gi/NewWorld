@@ -12,6 +12,11 @@ const groundY = (x, z, refY) => {
   return f ? f(x, z, refY) : getTerrainHeight(x, z);
 };
 
+// a body also rests on roofs, crates, parapets and walls
+const bodyFloor = (x, z, refY) => (typeof window !== 'undefined' && window.__BODY_FLOOR__ ? window.__BODY_FLOOR__(x, z, refY) : groundY(x, z, refY + 0.6));
+// the long parts between two joints, with their thickness: only the joints used to collide, so an edge went through a thigh
+const SEGMENTS = [[0, 1, 0.15], [1, 2, 0.06], [3, 4, 0.06], [4, 5, 0.05], [6, 7, 0.06], [7, 8, 0.05], [9, 10, 0.08], [10, 11, 0.065], [12, 13, 0.08], [13, 14, 0.065]];
+
 // a lump of flesh: noisy, flattened, colour varied per vertex
 function lump(r, flat, seed) {
   const g = new THREE.IcosahedronGeometry(r, 3), P = g.attributes.position, C = new Float32Array(P.count * 3);
@@ -316,7 +321,7 @@ export class RagdollSystem {
     p.z = z + (Math.random() - 0.5) * 0.4;
     p.scale = 0.22;
     p.targetScale = size + Math.random() * 0.7;
-    const floor = refY === null ? getTerrainHeight(p.x, p.z) : groundY(p.x, p.z, refY + 0.6);
+    const floor = refY === null ? getTerrainHeight(p.x, p.z) : bodyFloor(p.x, p.z, refY);
     BloodFX.layFlat(p.x, floor, p.z, p.targetScale * 0.6, Math.random() * Math.PI * 2, p, p.q);
     p.y += 0.025;
     p.life = 22;
@@ -1260,7 +1265,7 @@ export class RagdollSystem {
     for (let i = 0; i < nEnd; i++) {
       if (i >= 15 && i < 21 && !r.gutRuptured) continue;
       const n = nodes[i];
-      n.fy = groundY(n.x, n.z, Math.max(n.y, n.py) + 0.6) + n.radius;
+      n.fy = bodyFloor(n.x, n.z, Math.max(n.y, n.py)) + n.radius;
     }
 
     // 8-Iteration Hard Rigid PBD Constraints
@@ -1360,6 +1365,18 @@ export class RagdollSystem {
         }
       };
       collideRange(0, 15, true);
+      // twice per substep: the middle of each limb and of the trunk stays out of walls and on top of edges
+      if (chunkManager && (lastIter || iter === 3)) {
+        for (let s = 0; s < SEGMENTS.length; s++) {
+          const [ia, ib, rad] = SEGMENTS[s], a = nodes[ia], b = nodes[ib];
+          if (Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) > 0.75) continue; // torn off
+          const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, mz = (a.z + b.z) / 2;
+          const up = bodyFloor(mx, mz, Math.max(my, (a.py + b.py) / 2)) + rad - my;
+          if (up > 0.002) { a.y += up; b.y += up; continue; }
+          const col = chunkManager.resolveCollision(mx, mz, rad, my);
+          if (col.hit) { const dx = col.x - mx, dz = col.z - mz; a.x += dx; b.x += dx; a.z += dz; b.z += dz; }
+        }
+      }
       if (r.gutRuptured) collideRange(15, 21, false);
       if (hasVeins) collideRange(21, 25, false);
     }
@@ -1628,7 +1645,7 @@ export class RagdollSystem {
     if (r.sleeping && r.driveRest) return;
     const info = this.getRagdollPoseInfo(r);
     if (!info) return;
-    const gy = groundY(info.x, info.z, info.y);
+    const gy = bodyFloor(info.x, info.z, info.y);
     mesh.position.set(info.x, gy, info.z);
     mesh.rotation.set(0, r.driveYaw || 0, 0);
     this.extractRigPose(r, info.x, gy, info.z, r.driveYaw || 0, this._driveBuf);
@@ -1832,7 +1849,7 @@ export class RagdollSystem {
       const p = this.pools[i];
       if (!p.active) continue;
       // a pool whose floor has streamed away (bridge / platform / pavement chunk) must not hang in the air
-      if (i === this._poolChk && typeof window !== 'undefined' && window.__SURFACE_HEIGHT__ && p.y - window.__SURFACE_HEIGHT__(p.x, p.z, p.y + 0.6) > 0.3) p.life = 0;
+      if (i === this._poolChk && typeof window !== 'undefined' && window.__SURFACE_HEIGHT__ && p.y - bodyFloor(p.x, p.z, p.y) > 0.3) p.life = 0;
       poolsDirty = true;
       p.life -= delta;
       if (p.life <= 0) {

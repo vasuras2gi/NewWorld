@@ -62,6 +62,9 @@ const getSurfaceY = (x, z, refY = 0) =>
     ? window.__SURFACE_HEIGHT__(x, z, refY)
     : getTerrainHeight(x, z);
 
+// the same, but a body may lie on a roof or a crate
+const getBodyY = (x, z, refY = 0) => (window.__BODY_FLOOR__ ? window.__BODY_FLOOR__(x, z, refY) : getSurfaceY(x, z, refY));
+
 // each world keeps its own save (a position from one map is meaningless on the other)
 const SAVE_KEY = "openworld_save_bay_v1";
 
@@ -769,7 +772,7 @@ export class GameEngine {
       if (info) {
         vMesh.position.set(
           info.x,
-          getSurfaceY(info.x, info.z, pMesh.position.y),
+          getBodyY(info.x, info.z, info.y),
           info.z
         );
         vMesh.rotation.set(0, info.yaw, 0);
@@ -2292,7 +2295,7 @@ export class GameEngine {
       this.carjackSeq = null;
       return false;
     }
-    const gy = getSurfaceY(info.x, info.z, P.mesh.position.y);
+    const gy = getBodyY(info.x, info.z, info.y);
     P.mesh.position.set(info.x, gy, info.z);
     P.mesh.rotation.set(0, seq.yaw, 0);
     this.ragdolls.extractRigPose(seq.r, info.x, gy, info.z, seq.yaw, this._pRagBuf);
@@ -2648,7 +2651,7 @@ export class GameEngine {
         if (!info || this.isWasted) { this.ragdolls.release(V.r); done = true; }
         else {
           this._vBuf = this._vBuf || createEmptyPose();
-          const gy = getSurfaceY(info.x, info.z, g.position.y);
+          const gy = getBodyY(info.x, info.z, info.y);
           g.position.set(info.x, gy, info.z);
           g.rotation.set(0, V.yaw, 0);
           this.ragdolls.extractRigPose(V.r, info.x, gy, info.z, V.yaw, this._vBuf);
@@ -3278,7 +3281,10 @@ export class GameEngine {
     for (let i = 1; i <= steps; i++) {
       const f = i / steps;
       const x = px + dx * f, y = py + dy * f, z = pz + dz * f;
-      if (cm.resolveCollision(x, z, 0.4, y - 0.9).hit) break;
+      cm.camProbe = true;
+      const blocked = cm.resolveCollision(x, z, 0.4, y - 0.9).hit;
+      cm.camProbe = false;
+      if (blocked) break;
       last = f;
     }
     if (last < 1) {

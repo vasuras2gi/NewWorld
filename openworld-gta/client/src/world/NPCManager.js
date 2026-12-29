@@ -1688,7 +1688,7 @@ export class NPCManager {
     if (r.sleeping && n._corpseRest) return true; // body at rest: pose is final, nothing to do
     const info = this.ragdollSystem.getRagdollPoseInfo(r);
     if (!info) return false;
-    const gy = getWalkY(info.x, info.z, info.y);
+    const gy = (window.__BODY_FLOOR__ || getWalkY)(info.x, info.z, info.y);
     n.mesh.position.set(info.x, gy, info.z);
     n.mesh.rotation.set(0, n.ragdollRootYaw, 0);
     this.ragdollSystem.extractRigPose(r, info.x, gy, info.z, n.ragdollRootYaw, this._ragdollPoseBuf);
@@ -1921,6 +1921,7 @@ export class NPCManager {
           const big = Math.max(sx, sz);
           if (big < 1.1 || big > 14) continue;
           if (b.maxY !== undefined && b.maxY - p.y < 1.2) continue;
+          if (b.minY !== undefined && b.minY > p.y + 1.8) continue; // up on a roof: no cover from here
           const bx = (b.minX + b.maxX) / 2, bz = (b.minZ + b.maxZ) / 2;
           let ux = bx - pp.x, uz = bz - pp.z;
           const ul = Math.hypot(ux, uz) || 1;
@@ -2311,7 +2312,7 @@ export class NPCManager {
           const info = this.ragdollSystem.getRagdollPoseInfo(n.liveRagdoll);
 
           if (info) {
-            const gy = getWalkY(info.x, info.z, n.mesh.position.y);
+            const gy = (window.__BODY_FLOOR__ || getWalkY)(info.x, info.z, info.y);
             n.mesh.position.set(info.x, gy, info.z);
             n.mesh.rotation.set(0, n.ragdollRootYaw, 0);
             n.mesh.visible = true;
@@ -2341,7 +2342,7 @@ export class NPCManager {
           }
 
           if (settled && info) {
-            const gy = getWalkY(info.x, info.z, n.mesh.position.y);
+            const gy = (window.__BODY_FLOOR__ || getWalkY)(info.x, info.z, info.y);
             const finalYaw = info.yaw;
             const isFaceDown = info.isFaceDown;
 

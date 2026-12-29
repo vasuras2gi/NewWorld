@@ -13,7 +13,7 @@ import { createFoliageMaterials, tuftGeometry } from "./Foliage";
 import { isBeachAt, getDistrict, getTown, getTerrainHeight, ROAD_CONFIG, WORLD_BOUNDS, riverInfluence, getMountainTown, MOUNTAIN_TOWNS, TEMPLE_CHUNK } from "./Terrain";
 import { createWaterMaterial } from "./WaterSurface";
 import { chainCompile, addWorldPos } from "../engine/GfxShared";
-import { autoSolidify, clearRoadProps } from "./AutoCollide";
+import { autoSolidify, clearRoadProps, solidifyRoofs } from "./AutoCollide";
 import { airportChunk } from "./AirportBuilder";
 import { landmarkChunk } from "./Landmarks";
 import { rangpurChunk, cityPlan } from "./IndianCity";
@@ -82,6 +82,8 @@ export class ChunkManager {
     window.__SURFACE_HEIGHT__ = (x, z, refY = 0) =>
       this.roadNetwork.getSurfaceHeight(x, z, refY);
     window.__ROAD_NETWORK__ = this.roadNetwork;
+    // where a body comes to rest: the road or ground, or the roof / crate / wall under it
+    window.__BODY_FLOOR__ = (x, z, y = 0) => Math.max(this.roadNetwork.getSurfaceHeight(x, z, y + 0.6), this.getSupportY(x, z, y, 0.15, 0.02));
 
     // Wide ocean plane matching the 2200m x 2200m Mega Island horizon
     this.oceanGeo = new THREE.PlaneGeometry(4200, 4200);
@@ -2124,6 +2126,7 @@ export class ChunkManager {
     this.roadPropsRemoved = (this.roadPropsRemoved || 0) + clearRoadProps([archParts, detailParts], colliders, worldX, worldZ, p, getTerrainHeight, this.roadNetwork);
     yield;
     autoSolidify([archParts, detailParts], colliders, worldX, worldZ, p, getTerrainHeight);
+    solidifyRoofs([archParts, detailParts], colliders, worldX, worldZ, p, getTerrainHeight, PROPS);
     yield;
     this.plant(key, archParts, worldX, worldZ);
     this.plant(key, detailParts, worldX, worldZ);
@@ -2304,7 +2307,10 @@ export class ChunkManager {
       if (x < b.minX - r || x > b.maxX + r || z < b.minZ - r || z > b.maxZ + r) return;
       best = t;
     };
-    for (let dx = -1; dx <= 1; dx++) {
+    if (r <= 1.9) {
+      const boxes = this._cellBoxes(x, z);
+      for (let i = 0; i < boxes.length; i++) test(boxes[i]);
+    } else for (let dx = -1; dx <= 1; dx++) {
       for (let dz = -1; dz <= 1; dz++) {
         const boxes = this.chunkColliders.get(`${cx + dx},${cz + dz}`);
         if (boxes) for (let i = 0; i < boxes.length; i++) test(boxes[i]);
@@ -2499,8 +2505,9 @@ export class ChunkManager {
         const boxes = lists[li];
         for (let i = 0; i < boxes.length; i++) {
           const b = boxes[i];
-          if (b.maxY !== undefined && refY > (b.top !== undefined ? b.top - 0.12 : b.maxY - 0.2)) continue;
+          if (b.maxY !== undefined && refY > (b.top !== undefined ? b.top - (b.low ? 0.5 : 0.12) : b.maxY - 0.2)) continue;
           if (b.minY !== undefined && refY + 1.8 < b.minY) continue;
+          if (b.thin && this.camProbe) continue;
           const closestX = Math.max(b.minX, Math.min(newX, b.maxX));
           const closestZ = Math.max(b.minZ, Math.min(newZ, b.maxZ));
           const distX = newX - closestX;
@@ -2590,6 +2597,7 @@ export class ChunkManager {
     this.destruction?.destroy();
     this.roadNetwork?.destroy();
     delete window.__SURFACE_HEIGHT__;
+    delete window.__BODY_FLOOR__;
     delete window.__DRAWN_TOP__;
     delete window.__ROAD_NETWORK__;
     this.scene.remove(this.interiorLight, this.oceanMesh);
