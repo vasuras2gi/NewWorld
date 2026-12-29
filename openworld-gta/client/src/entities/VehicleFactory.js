@@ -1802,6 +1802,16 @@ export class VehicleFX {
     });
   }
 
+  // the cloud off a sliding tyre; on a wet or snowy road it is pale spray
+  emitTyreSmoke(x, y, z, wet = false) {
+    this.smoke.spawn({
+      x: x + (Math.random() - 0.5) * 0.3, y: y + 0.18, z: z + (Math.random() - 0.5) * 0.3,
+      vx: (Math.random() - 0.5) * 1.1, vy: 0.5 + Math.random() * 0.6, vz: (Math.random() - 0.5) * 1.1,
+      life: 0.9 + Math.random() * 0.6, s0: 0.6, s1: 2.6 + Math.random() * 1.2, spin: 0.8, drag: 0.7, rise: 0.5,
+      c0: wet ? [0.85, 0.88, 0.93] : [0.72, 0.72, 0.72], c1: [0.9, 0.9, 0.9], alpha: wet ? 0.4 : 0.55,
+    });
+  }
+
   spawnExplosion(pos) {
     this.flashLight.position.set(pos.x, pos.y + 2.4, pos.z);
     this.flashLight.intensity = 95;

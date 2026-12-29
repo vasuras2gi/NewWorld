@@ -1289,6 +1289,20 @@ export class GameEngine {
     }
   }
 
+  // smoke off sliding tyres, how slippery the road is for the next frame, and a bike sliding out from under
+  tyreEffects(delta) {
+    const c = this.car, snow = this.snowFX?.k || 0, wet = this.rainFX?.wet || 0;
+    c.surfaceGrip = Math.max(0.42, 1 - 0.3 * wet - 0.5 * snow);
+    if (this.mode !== "car" || c.bikeDown > 0) return;
+    if (c.isDrifting && (this._tyreSmoke = (this._tyreSmoke || 0) - delta) <= 0) {
+      this._tyreSmoke = 0.03;
+      const p = c.mesh.position, back = c.isBike() ? 0.7 : 1.35, half = c.isBike() ? 0 : 0.85;
+      const s = Math.sin(c.heading), k = Math.cos(c.heading);
+      for (const side of half ? [-1, 1] : [0]) this.vehicleFX.emitTyreSmoke(p.x + s * back + k * half * side, p.y, p.z + k * back - s * half * side, wet > 0.3 || snow > 0.3);
+    }
+    if (c.slidOut) { c.slidOut = false; this.crashPlayerBike(c.vx, c.vz, Math.hypot(c.vx, c.vz) * 0.6); }
+  }
+
   damagePlayer(amount, shot) {
     if (this.mode === "foot" && this.player.isRolling() && !this.isWasted && !this.finisherSeq) {
       // perfect dodge: rolled right into an incoming hit -> brief bullet-time
@@ -3560,9 +3574,9 @@ export class GameEngine {
         this.currentPrompt =
           "CHOPPER: [Space] Up | [C] Down | [W/S] Pitch | [Q/E] Strafe | [Tab] View";
       } else if (this.car.isBike()) {
-        this.currentPrompt = `${gTag} | [Shift/Space] Wheelie | [M] Auto/Man | [Q/E] Shift | [Tab] ${isCarFirstPerson ? "3rd" : "1st"} Person`;
+        this.currentPrompt = `${gTag} | [Space] Slide | [Shift] Wheelie | [M] Auto/Man | [Q/E] Shift | [Tab] ${isCarFirstPerson ? "3rd" : "1st"} Person`;
       } else {
-        this.currentPrompt = `${gTag} | [M] Auto/Man | [Q/E] Shift | [Tab] ${isCarFirstPerson ? "3rd" : "1st"} Person Cockpit`;
+        this.currentPrompt = `${gTag} | [Space] Drift | [Shift] Power slide | [Q/E] Shift | [Tab] ${isCarFirstPerson ? "3rd" : "1st"} Person Cockpit`;
       }
 
       if (isCarFirstPerson) {
@@ -3609,9 +3623,14 @@ export class GameEngine {
           (Math.abs(this.car.speed) > 1 || this.car.isAirVehicle()) &&
           performance.now() - this.input.lastMouseMove > autoAlignDelay
         ) {
+          let follow = activeHeading;
+          if (!this.car.isAirVehicle() && this.car.speed > 6) { // in a drift it looks down the road, the car turns under it
+            const way = Math.atan2(-this.car.vx, -this.car.vz);
+            follow += Math.atan2(Math.sin(way - follow), Math.cos(way - follow)) * 0.65;
+          }
           const diff = Math.atan2(
-            Math.sin(activeHeading - this.camYaw),
-            Math.cos(activeHeading - this.camYaw)
+            Math.sin(follow - this.camYaw),
+            Math.cos(follow - this.camYaw)
           );
           this.camYaw += diff * (1 - Math.exp(-(this.camCine ? 2.2 + spdR * 2.4 : 2.8 + spdR * 3.2) * rawDelta));
           const restPitch = this.car.isAirVehicle() ? 0.22 : this.camCine ? 0.2 : 0.3;
@@ -4265,6 +4284,7 @@ export class GameEngine {
     this.pickups.update(delta);
     if (!this.car.isAirVehicle() && !this.car.isAirborne) {
       this.skidMarks.update(this.car);
+      this.tyreEffects(delta);
     }
     this.weapons.update(delta, {
       npcManager: this.npcs,

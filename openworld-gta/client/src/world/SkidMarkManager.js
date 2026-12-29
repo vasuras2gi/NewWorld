@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 export class SkidMarkManager {
-  constructor(scene, maxMarks = 200) {
+  constructor(scene, maxMarks = 600) {
     this.scene = scene;
     this.maxMarks = maxMarks;
     this.index = 0;
@@ -29,9 +29,12 @@ export class SkidMarkManager {
     this.scene.add(this.mesh);
   }
 
-  addMark(x, z, heading) {
-    this.dummy.position.set(x, 0.03, z);
-    this.dummy.rotation.set(0, heading, 0);
+  // one strip of rubber from where the wheel was to where it is now, so the line has no gaps
+  addMark(from, x, y, z) {
+    const dx = x - from.x, dz = z - from.z, len = Math.hypot(dx, dz);
+    this.dummy.position.set((x + from.x) / 2, (y + from.y) / 2, (z + from.z) / 2);
+    this.dummy.rotation.set(Math.atan2(y - from.y, len), Math.atan2(-dx, -dz), 0, 'YXZ');
+    this.dummy.scale.set(1, 1, len / 0.9 + 0.04);
     this.dummy.updateMatrix();
 
     this.mesh.setMatrixAt(this.index, this.dummy.matrix);
@@ -40,15 +43,18 @@ export class SkidMarkManager {
   }
 
   update(car) {
-    if (!car.isDrifting) return;
+    if (!car.isDrifting || car.bikeDown > 0) { this.last = null; return; }
     const cos = Math.cos(car.heading);
     const sin = Math.sin(car.heading);
-    const px = car.mesh.position.x;
-    const pz = car.mesh.position.z;
+    const { x: px, y: py, z: pz } = car.mesh.position;
+    const bike = car.isBike(), back = bike ? 0.7 : 1.35, half = bike ? 0 : 0.85;
 
-    // Rear left & rear right wheel world positions
-    this.addMark(px - cos * 1.05 + sin * 1.35, pz + sin * 1.05 + cos * 1.35, car.heading);
-    this.addMark(px + cos * 1.05 + sin * 1.35, pz - sin * 1.05 + cos * 1.35, car.heading);
+    const now = (bike ? [0] : [-1, 1]).map((side) => ({ x: px + sin * back + cos * half * side, y: py + 0.03, z: pz + cos * back - sin * half * side }));
+    if (!this.last || this.last.length !== now.length) { this.last = now; return; }
+    const moved = Math.hypot(now[0].x - this.last[0].x, now[0].z - this.last[0].z);
+    if (moved < 0.25) return; // lay the next strip once the wheel has gone somewhere
+    if (moved < 4) now.forEach((w, i) => this.addMark(this.last[i], w.x, w.y, w.z)); // further than that it was put there, not driven
+    this.last = now;
   }
 
   destroy() {

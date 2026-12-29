@@ -7,7 +7,7 @@ import { useGang } from '../entities/store/useGang';
 
 export const CHEAT_LIST = [
   // Vehicles & Stunts
-  { code: 'BIKE',       label: 'Superbike',      desc: 'Spawn Superbike (Shift/Space: Wheelie)', category: 'Vehicles' },
+  { code: 'BIKE',       label: 'Superbike',      desc: 'Spawn Superbike (Shift: Wheelie, Space: Slide)', category: 'Vehicles' },
   { code: 'PLANE',      label: 'Stunt Plane',    desc: 'Spawn Stunt Plane (W + Space to Fly)',   category: 'Vehicles' },
   { code: 'HELI',       label: 'City Chopper',   desc: 'Spawn Helicopter (Space Up / C Down)',   category: 'Vehicles' },
   { code: 'MONSTER',    label: 'Monster Truck',  desc: 'Spawn Heavy Monster Truck',              category: 'Vehicles' },
@@ -187,7 +187,7 @@ export class CheatManager {
       // ==================== VEHICLES ====================
       case 'BIKE':
       case 'MOTO':
-        this.spawnVehicleInFront('bike', 0x0ea5e9, 'SUPERBIKE (Shift/Space: Wheelie)');
+        this.spawnVehicleInFront('bike', 0x0ea5e9, 'SUPERBIKE (Shift: Wheelie, Space: Slide)');
         return true;
 
       case 'PLANE':
