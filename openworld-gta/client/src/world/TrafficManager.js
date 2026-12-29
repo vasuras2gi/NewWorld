@@ -755,10 +755,24 @@ export class TrafficManager {
       const fwdZ = -Math.cos(c.mesh.rotation.y);
       const aheadDot = (dxP / distP) * fwdX + (dzP / distP) * fwdZ;
 
+      // how far ahead a driver reacts: the nose of the vehicle, thinking distance and what the brakes need
+      const brakeAt = (c.type === 'truck' ? 5.3 : c.type === 'bike' ? 2.4 : 3.7) + c.currentSpeed * 0.25 + (c.currentSpeed * c.currentSpeed) / 22;
+      const inPath = (x, z) => {
+        const dx = x - c.mesh.position.x, dz = z - c.mesh.position.z, ahead = dx * fwdX + dz * fwdZ;
+        return ahead > 0 && ahead < brakeAt && Math.abs(dz * fwdX - dx * fwdZ) < 1.6;
+      };
+      // someone who steps out too close, or runs into its side, is hit
       const blockedByPlayer =
         sameLevelAsPlayer &&
         !playerCar &&
-        ((distP < 9.5 && aheadDot > 0.35) || distP < 4.4);
+        (inPath(playerPos.x, playerPos.z) || (distP < 4.4 && (c.currentSpeed < 3 || aheadDot > 0.35)));
+      let blockedByPeople = false;
+      if (this.people) for (let p = 0; p < this.people.length; p++) {
+        const q = this.people[p];
+        if (Math.abs(q.y - c.mesh.position.y) < 2.1 && inPath(q.x, q.z)) { blockedByPeople = true; break; }
+      }
+      c.personT = blockedByPeople ? (c.personT || 0) + delta : 0;
+      const creep = c.personT > 5; // they will not move: edge past at walking pace
 
       if (c.ghostT > 0) c.ghostT -= delta;
       const aheadInfo = c.ghostT > 0 ? null : this.findCarAhead(c, i, fwdX, fwdZ);
@@ -782,11 +796,11 @@ export class TrafficManager {
       }
 
       const signalStop = this.signalsBuilt && this.mustStopForSignal(c, fwdX, fwdZ);
-      const shouldStop = c.isHijackFrozen || blockedByPlayer || blockedByCar || signalStop;
+      const shouldStop = c.isHijackFrozen || blockedByPlayer || (blockedByPeople && !creep) || blockedByCar || signalStop;
 
       // anti-jam: a car that has been stuck bumper-to-bumper for a while phases through the car ahead,
       // and one that stays stuck for long is simply re-spawned somewhere free
-      if (c.currentSpeed < 0.5 && !c.isHijackFrozen && !blockedByPlayer && !signalStop) {
+      if (c.currentSpeed < 0.5 && !c.isHijackFrozen && !blockedByPlayer && !blockedByPeople && !signalStop) {
         c.stuckT = (c.stuckT || 0) + delta;
         if (c.stuckT > 3.2 && !(c.ghostT > 0) && distP > 70) c.ghostT = 4.5;
         if (c.stuckT > 11 && distP > 45) {
@@ -798,14 +812,20 @@ export class TrafficManager {
 
       const targetSpd = shouldStop
         ? 0
-        : c.route?.isServiceRoad
-          ? c.baseSpeed * 0.76
-          : c.baseSpeed;
-      c.currentSpeed = THREE.MathUtils.lerp(
-        c.currentSpeed,
-        targetSpd,
-        1 - Math.exp(-(shouldStop ? 9 : 3) * delta)
-      );
+        : creep
+          ? 1.8
+          : c.route?.isServiceRoad
+            ? c.baseSpeed * 0.76
+            : c.baseSpeed;
+      if (shouldStop && !c.isHijackFrozen && !blockedByCar && !signalStop) {
+        c.currentSpeed = Math.max(0, c.currentSpeed - 11 * delta); // braking for a person takes road
+      } else {
+        c.currentSpeed = THREE.MathUtils.lerp(
+          c.currentSpeed,
+          targetSpd,
+          1 - Math.exp(-(shouldStop ? 9 : 3) * delta)
+        );
+      }
 
       if (ud?.brakeLightMat && ud.brakeLightMat.emissiveIntensity !== undefined) {
         ud.brakeLightMat.emissiveIntensity = shouldStop ? 2.4 : 0.35;

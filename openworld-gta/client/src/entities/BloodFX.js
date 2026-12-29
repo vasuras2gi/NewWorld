@@ -212,7 +212,11 @@ export const BloodFX = {
     const reach = count > 14 ? 4.4 : 3.4;
     _o.set(x, y, z);
     const bx = dir && dir.x ? dir.x : 0, bz = dir && dir.z ? dir.z : 0;
-    for (let i = 0; i < rays; i++) {
+    const close = cars.filter((c) => c.visible && (c.position.x - x) ** 2 + (c.position.z - z) ** 2 < (reach + 2.6) ** 2 && Math.abs(c.position.y - y) < 3);
+    // one drop is always thrown at a car that stands right there
+    let at = null, ad = 3.4 * 3.4;
+    for (const c of close) { const d = (c.position.x - x) ** 2 + (c.position.z - z) ** 2; if (d < ad) { ad = d; at = c; } }
+    for (let i = at ? -1 : 0; i < rays; i++) {
       // half of the rays follow the hit direction, the rest fan out around the victim
       const along = i % 2 === 0;
       const a = Math.random() * Math.PI * 2;
@@ -221,28 +225,17 @@ export const BloodFX = {
         (Math.random() - 0.35) * 0.7,
         along ? bz + (Math.random() - 0.5) * 1.1 : Math.sin(a)
       ).normalize();
-      const hit = CoverSystem.raycastCover(_o, _d, reach, w.chunkManager, cars);
+      if (i < 0) _d.set(at.position.x - x + (Math.random() - 0.5) * 0.8, at.position.y + 0.75 - y, at.position.z - z + (Math.random() - 0.5) * 0.8).normalize();
+      const hit = CoverSystem.raycastCover(_o, _d, reach, w.chunkManager, []);
+      const wall = hit.hit && hit.type !== "ground" ? hit.dist : reach;
+      let onCar = null, car = null, cd = wall;
+      for (const c of close) {
+        const h = w.carHit?.(c, _o, _d, cd);
+        if (h) { onCar = h; car = c; cd = h.point.distanceTo(_o); }
+      }
+      if (onCar) { w.carMark(onCar, car, 0.2 + (1 - cd / reach) * (0.2 + Math.random() * 0.2)); continue; }
       if (!hit.hit || hit.type === "ground") continue;
       let px = _o.x + _d.x * hit.dist, py = _o.y + _d.y * hit.dist, pz = _o.z + _d.z * hit.dist;
-      if (hit.type === "car" && hit.hitCar) {
-        // the cover box is a rough bounding box: find where the ray really meets the bodywork, or put nothing there
-        const rc = this._rc || (this._rc = new THREE.Raycaster());
-        rc.set(_o, _d);
-        rc.far = reach;
-        const hits = rc.intersectObject(hit.hitCar, true);
-        let h = null;
-        for (let k = 0; k < hits.length; k++) {
-          const o = hits[k].object;
-          if (o.isMesh && o.visible && hits[k].face && !(o.material && o.material.transparent)) { h = hits[k]; break; }
-        }
-        if (!h) continue;
-        px = h.point.x; py = h.point.y; pz = h.point.z;
-        _n.copy(h.face.normal).transformDirection(h.object.matrixWorld);
-        if (_n.dot(_d) > 0) _n.negate();
-        const near = 1 - h.distance / reach;
-        this._placeWall(px, py, pz, _n, hit, 0.3 + near * (0.5 + Math.random() * 0.4));
-        continue;
-      }
       if (!this._wallNormal(px, py, pz, hit, _n)) continue;
       const near = 1 - hit.dist / reach;                      // closer wall -> heavier spray
       this._placeWall(px, py, pz, _n, hit, 0.35 + near * (0.55 + Math.random() * 0.5));

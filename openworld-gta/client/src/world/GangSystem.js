@@ -739,7 +739,7 @@ export class GangSystem {
         if ((p.order || this.order) === "KILL") this.hooks.crime?.(tp, 40, "kill");
       }
     } else if (tgt.kind === "player") {
-      this.hooks.damagePlayer?.(Math.round(dmg));
+      this.hooks.damagePlayer?.(Math.round(dmg), melee ? undefined : { dir, zone });
     } else {
       this.hitPerson(tgt.ref, dmg, dir, zone, melee);
       if (tgt.ref.dead && p.side === "crew") p.kills++;

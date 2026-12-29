@@ -1329,6 +1329,12 @@ export class RagdollSystem {
       }
 
       const lastIter = iter === 7;
+      const near = this._nearCars || (this._nearCars = []);
+      near.length = 0;
+      if (this.cars) for (let k = 0; k < this.cars.length; k++) {
+        const b = this.cars[k];
+        if (Math.abs(b.x - nodes[0].x) < 7 && Math.abs(b.z - nodes[0].z) < 7) near.push(b);
+      }
       const collideRange = (start, end, checkWall) => {
         for (let i = start; i < end; i++) {
           const n = nodes[i];
@@ -1337,6 +1343,19 @@ export class RagdollSystem {
           if (checkWall && chunkManager && (lastIter || iter === 3)) {
             const col = chunkManager.resolveCollision(n.x, n.z, n.radius + 0.05, n.y);
             if (col.hit) { n.x = col.x; n.z = col.z; }
+          }
+          if (checkWall && (lastIter || iter === 3)) {
+            for (let k = 0; k < near.length; k++) {
+              const b = near[k], dx = n.x - b.x, dz = n.z - b.z;
+              if (n.y > b.y + 1.15 || n.y < b.y - 0.8) continue; // over the top of it
+              const lx = dx * b.cos - dz * b.sin, lz = dx * b.sin + dz * b.cos;
+              const px = b.hw + n.radius - Math.abs(lx), pz = b.hl + n.radius - Math.abs(lz);
+              if (px <= 0 || pz <= 0) continue;
+              if (n.py >= b.y + 1.1) { n.y = b.y + 1.15; continue; } // came down on it: it holds them up
+              const mx = px < pz ? (lx >= 0 ? px : -px) : 0, mz = px < pz ? 0 : lz >= 0 ? pz : -pz;
+              n.x += mx * b.cos + mz * b.sin;
+              n.z += -mx * b.sin + mz * b.cos;
+            }
           }
         }
       };

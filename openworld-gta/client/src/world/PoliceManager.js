@@ -1080,7 +1080,7 @@ export class PoliceManager {
       if (dx * dx + dy * dy + dz * dz < hitRadSq) {
         b.active = false;
         this.hideBullet(i);
-        if (b.onPlayerHit) b.onPlayerHit(playerMode === 'car' ? 4 : 9);
+        if (b.onPlayerHit) b.onPlayerHit(playerMode === 'car' ? 4 : 9, undefined, playerMode === 'car' ? undefined : { point: b.pos.clone(), dir: b.vel.clone().normalize() });
         continue;
       }
 

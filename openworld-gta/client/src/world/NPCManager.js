@@ -2971,30 +2971,6 @@ export class NPCManager {
           this.applyProceduralJointPhysics(n, delta);
         }
 
-        if (
-          playerCar &&
-          Math.abs(playerCar.speed) > 3 &&
-          distToPlayer < 2.3 &&
-          Math.abs(playerCar.mesh.position.y - n.mesh.position.y) < 2.4
-        ) {
-          const sign = Math.sign(playerCar.speed) || 1;
-          this.damageNPC(
-            n,
-            100,
-            {
-              x: -Math.sin(playerCar.heading) * sign,
-              z: -Math.cos(playerCar.heading) * sign,
-            },
-            Math.max(12, Math.abs(playerCar.speed) * 1.1),
-            pickupManager,
-            "car",
-            null,
-            0,
-            false,
-            { sourceType: "car", byPlayer: true }
-          );
-          if (onCrime) onCrime(25);
-        }
         continue;
       }
 
@@ -3096,31 +3072,6 @@ export class NPCManager {
           }
         }
 
-        // Height-aware vehicle strike check if player drives into an outdoor gathering!
-        if (
-          playerCar &&
-          Math.abs(playerCar.speed) > 3 &&
-          distToPlayer < 2.2 &&
-          Math.abs(playerCar.mesh.position.y - n.mesh.position.y) < 2.4
-        ) {
-          const sign = Math.sign(playerCar.speed) || 1;
-          this.damageNPC(
-            n,
-            100,
-            {
-              x: -Math.sin(playerCar.heading) * sign,
-              z: -Math.cos(playerCar.heading) * sign,
-            },
-            Math.max(12, Math.abs(playerCar.speed) * 1.1),
-            pickupManager,
-            "car",
-            null,
-            0,
-            false,
-            { sourceType: "car", byPlayer: true }
-          );
-          if (onCrime) onCrime(25);
-        }
         continue;
       }
 
@@ -3128,35 +3079,6 @@ export class NPCManager {
       const activeSpeed = n.legInjured ? n.baseSpeed * 0.4 : n.baseSpeed;
       if (n.axis === "z") n.mesh.position.z += n.dir * activeSpeed * delta;
       else n.mesh.position.x += n.dir * activeSpeed * delta;
-
-      if (
-        playerCar &&
-        Math.abs(playerCar.speed) > 3 &&
-        Math.abs(playerCar.mesh.position.y - n.mesh.position.y) < 2.4
-      ) {
-        const dx = playerCar.mesh.position.x - n.mesh.position.x;
-        const dz = playerCar.mesh.position.z - n.mesh.position.z;
-        if (dx * dx + dz * dz < 4.5) {
-          const sign = Math.sign(playerCar.speed) || 1;
-          this.damageNPC(
-            n,
-            100,
-            {
-              x: -Math.sin(playerCar.heading) * sign,
-              z: -Math.cos(playerCar.heading) * sign,
-            },
-            Math.max(12, Math.abs(playerCar.speed) * 1.1),
-            pickupManager,
-            "car",
-            null,
-            0,
-            false,
-            { sourceType: "car", byPlayer: true }
-          );
-          if (onCrime) onCrime(25);
-          continue;
-        }
-      }
 
       if (distToPlayer > this.maxDist) {
         this.placeNearPlayer(n, playerPos.x, playerPos.z, false, chunkManager);

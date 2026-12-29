@@ -64,7 +64,8 @@ export class BulletHoles {
     for (const k of ['glass', 'concrete', 'metal', 'ground', 'blood']) {
       this.mats[k] = new THREE.MeshBasicMaterial({ map: mkTex(k), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: true, side: k === 'glass' || k === 'blood' ? THREE.DoubleSide : THREE.FrontSide }); // a window is seen from inside too
     }
-    this.sizes = { glass: 0.26, concrete: 0.3, metal: 0.1, ground: 0.26, blood: 0.5 }; // flat marks: on curved bodywork a big one would stand off the surface
+    this.mats.gore = this.mats.blood; // the same spatter on paintwork (stays when the windows go)
+    this.sizes = { gore: 0.4, glass: 0.26, concrete: 0.3, metal: 0.1, ground: 0.26, blood: 0.5 }; // flat marks: on curved bodywork a big one would stand off the surface
     this.pool = [];
     for (let i = 0; i < POOL; i++) {
       const m = new THREE.Mesh(this.geo, this.mats.concrete);
@@ -81,7 +82,7 @@ export class BulletHoles {
   }
 
   // point/normal in world space; parent = a car mesh to ride along with (or null)
-  add(point, normal, kind, parent = null) {
+  add(point, normal, kind, parent = null, size = 0) {
     if (!point || !normal) return;
     const veh = parent ? vehicleOf(parent) : null, carMesh = parent;
     if (veh) parent = veh.body; // rides on the sprung body, not on the player's car group (which outlives the car)
@@ -90,7 +91,8 @@ export class BulletHoles {
     if (m.parent !== this.scene) { m.parent?.remove(m); this.scene.add(m); }
     m.material = this.mats[kind] || this.mats.concrete;
     const n = this._v.copy(normal).normalize();
-    if (kind === 'blood') { // no random turn: the runs hang downwards
+    const wet = kind === 'blood' || kind === 'gore';
+    if (wet) { // no random turn: the runs hang downwards
       const x = new THREE.Vector3(0, 1, 0).cross(n);
       if (x.lengthSq() < 1e-4) x.set(1, 0, 0);
       x.normalize();
@@ -99,10 +101,10 @@ export class BulletHoles {
       this._q.setFromUnitVectors(Z, n);
       this._q.multiply(new THREE.Quaternion().setFromAxisAngle(Z, Math.random() * 6.283));
     }
-    const s = (this.sizes[kind] || 0.25) * (0.8 + Math.random() * 0.5);
+    const s = (size || this.sizes[kind] || 0.25) * (0.8 + Math.random() * 0.5);
     m.scale.set(s, s, 1);
-    const wp = new THREE.Vector3().copy(point).addScaledVector(n, kind === 'blood' ? 0.004 : parent ? 0.006 : 0.012);
-    m.renderOrder = kind === 'blood' ? 4 : 5; // the cracks show on top of the blood
+    const wp = new THREE.Vector3().copy(point).addScaledVector(n, wet ? 0.008 : parent ? 0.006 : 0.012);
+    m.renderOrder = wet ? 4 : 5; // the cracks show on top of the blood
     if (parent) {
       parent.updateWorldMatrix(true, false);
       parent.add(m);

@@ -8,6 +8,7 @@ import { RigidBatcher, updateSceneMatrices } from "./RigidBatcher";
 import { HumanBatch } from "./HumanBatch";
 import { BloodFX } from "../entities/BloodFX";
 import { BulletHoles } from "../entities/BulletHoles";
+import { VehicleStrikes } from "../world/VehicleStrikes";
 import { useGameStore } from "../entities/store/useGameStore";
 import { beginCull, cullGroups, endCull, showGroups } from "./DrawCull";
 import { ChunkManager } from "../world/ChunkManager";
@@ -1223,7 +1224,72 @@ export class GameEngine {
     }
   }
 
-  damagePlayer(amount) {
+  // falling bodies cannot pass through cars either
+  ragdollCars(allCarMeshes) {
+    const list = this.ragdolls.cars || (this.ragdolls.cars = []);
+    let n = 0;
+    for (let i = 0; i < allCarMeshes.length; i++) {
+      const c = allCarMeshes[i];
+      if (!c || !c.visible || (c === this.car.mesh && this.car.isAirVehicle())) continue;
+      const P = this.player.mesh.position;
+      if (Math.abs(c.position.x - P.x) > 70 || Math.abs(c.position.z - P.z) > 70) continue;
+      const [hw, hl] = carHalf(c, c === this.car.mesh && this.car.isBike());
+      const b = list[n] || (list[n] = {});
+      b.x = c.position.x; b.y = c.position.y; b.z = c.position.z; b.cos = Math.cos(c.rotation.y); b.sin = Math.sin(c.rotation.y); b.hw = hw; b.hl = hl;
+      n++;
+    }
+    list.length = n;
+  }
+
+  // Which part of the player the bullet's line goes through, and the point on that part facing the shooter.
+  bulletWound(shot) {
+    const P = this.player, p = P.mesh.position, rig = P.rig, d = shot.dir;
+    const h = P.heading, fx = -Math.sin(h), fz = -Math.cos(h), rx = -fz, rz = fx;
+    let zone = shot.zone, side = Math.random() < 0.5 ? -1 : 1, height = 1.15;
+    if (shot.point) {
+      const l2 = d.x * d.x + d.z * d.z || 1, t = ((p.x - shot.point.x) * d.x + (p.z - shot.point.z) * d.z) / l2;
+      const x = shot.point.x + d.x * t - p.x, z = shot.point.z + d.z * t - p.z;
+      const off = THREE.MathUtils.clamp((x * rx + z * rz) * 0.5, -0.3, 0.3);
+      height = THREE.MathUtils.clamp(1.1 + (shot.point.y + d.y * t - p.y - 1.1) * 1.6, 0.25, 1.75);
+      side = off < 0 ? -1 : 1;
+      zone = height > 1.5 && Math.abs(off) < 0.16 ? "head" : height < 0.86 ? "leg" : Math.abs(off) > 0.19 ? "arm" : "torso";
+    } else zone = zone === "head" ? "head" : ["torso", "torso", "arm", "leg"][Math.floor(Math.random() * 4)];
+    const front = d.x * fx + d.z * fz < 0 ? 1 : -1;
+    const part = zone === "head" ? rig.head : zone === "arm" ? (side > 0 ? rig.rightArm : rig.leftArm) : zone === "leg" ? (side > 0 ? rig.rightLeg : rig.leftLeg) : height < 1.1 ? rig.pelvis : rig.spine;
+    const off = zone === "head" ? [0, 0.12, 0] : zone === "arm" ? [0, -0.14, 0] : zone === "leg" ? [0, -0.2, 0] : height < 1.1 ? [side * 0.05, 0.06, 0] : [side * 0.07, 0.24, 0];
+    part.updateWorldMatrix(true, false);
+    const at = part.localToWorld(new THREE.Vector3(off[0], off[1], off[2]));
+    const r = zone === "torso" ? 0.14 : zone === "head" ? 0.1 : 0.06;
+    at.x -= d.x * r; at.y -= d.y * r; at.z -= d.z * r;
+    return { zone, side, front, at, gut: height < 1.15 };
+  }
+
+  // the part that was struck jerks back, and the body follows it
+  applyHitFlinch(delta) {
+    const F = this.hitFlinch;
+    if (!F) return;
+    F.t += delta;
+    const rig = this.player.rig;
+    if (F.t > 0.55 || this.mode !== "foot" || this.isWasted || this.carjackSeq || !rig) { this.hitFlinch = null; return; }
+    const w = F.t < 0.07 ? Math.sin((F.t / 0.07) * Math.PI / 2) : Math.exp(-(F.t - 0.07) * 7);
+    const f = F.front, s = F.side;
+    if (F.zone === "head") {
+      rig.head.rotation.x += 0.7 * w * f; rig.spine.rotation.x += 0.18 * w * f; rig.head.rotation.z += 0.25 * w * s;
+    } else if (F.zone === "torso") {
+      rig.spine.rotation.x += (F.gut ? -0.55 : 0.4) * w * (F.gut ? 1 : f);
+      rig.spine.rotation.y += 0.35 * w * s; rig.head.rotation.x += (F.gut ? -0.3 : -0.2) * w;
+    } else if (F.zone === "arm") {
+      const arm = s > 0 ? rig.rightArm : rig.leftArm, el = s > 0 ? rig.rElbow : rig.lElbow;
+      arm.rotation.x -= 0.95 * w * f; arm.rotation.z += 0.55 * w * s; if (el) el.rotation.x += 0.8 * w;
+      rig.spine.rotation.y += 0.45 * w * s; rig.spine.rotation.x += 0.1 * w * f;
+    } else {
+      const leg = s > 0 ? rig.rightLeg : rig.leftLeg, knee = s > 0 ? rig.rKnee : rig.lKnee;
+      leg.rotation.x += 0.55 * w; if (knee) knee.rotation.x -= 1.15 * w;
+      rig.spine.rotation.z += 0.28 * w * s; rig.spine.rotation.x -= 0.25 * w;
+    }
+  }
+
+  damagePlayer(amount, shot) {
     if (this.mode === "foot" && this.player.isRolling() && !this.isWasted && !this.finisherSeq) {
       // perfect dodge: rolled right into an incoming hit -> brief bullet-time
       if (performance.now() / 1000 - (this._lastPerfectDodge || -9) > 2.5 && amount >= 5) {
@@ -1276,14 +1342,22 @@ export class GameEngine {
     }
     this.playerHealth = Math.max(0, this.playerHealth - amount);
     this.gang?.playerHurt();
-    if (amount > 2) {
+    const hole = shot && this.mode === "foot" && this.player.rig?.spine && !this.carjackSeq ? this.bulletWound(shot) : null;
+    if (hole) { // the wound, the spurt and the jerk are all at the place the bullet went in
+      BloodFX.woundAt(this.player.rig, hole.at, shot.dir, amount * 1.4, "pistol");
+      this.weapons.spawnBlood(hole.at.x, hole.at.y, hole.at.z, shot.dir, 7);
+      this.hitFlinch = { t: 0, zone: hole.zone, side: hole.side, front: hole.front, gut: hole.gut };
+      this.player.vx += shot.dir.x * 1.4;
+      this.player.vz += shot.dir.z * 1.4;
+      if (hole.zone === "head") this.camShake = Math.max(this.camShake, 0.32);
+    } else if (amount > 2) {
       BloodFX.wound(this.player.rig, ["torso", "torso", "arm", "leg", "head"][Math.floor(Math.random() * 5)], amount);
-      if (this.mode === "foot") BloodFX.groundBlood(this.player.mesh.position.x, this.player.mesh.position.y, this.player.mesh.position.z, { x: 0, z: 0 }, amount > 20 ? 2 : 1, 0.9);
     }
+    if (amount > 2 && this.mode === "foot") BloodFX.groundBlood(this.player.mesh.position.x, this.player.mesh.position.y, this.player.mesh.position.z, shot?.dir || { x: 0, z: 0 }, amount > 20 ? 2 : 1, 0.9);
     this.damageFlash = 1.0;
     this.audio?.impact(1.2);
     this.camShake = Math.max(this.camShake, 0.14);
-    if (this.mode === "foot") { this.player.cancelGesture?.(true); this.player.anim.playImpact("impact_head_snap"); }
+    if (this.mode === "foot") { this.player.cancelGesture?.(true); if (!hole) this.player.anim.playImpact("impact_head_snap"); }
 
     if (this.playerHealth <= 0) {
       this.isWasted = true;
@@ -1429,6 +1503,7 @@ export class GameEngine {
       slot.height = height;
       slot.fixed = fixed;
       slot.busy = busy; // vaulting, getting in or out of a car
+      slot.berth = 0.34;
       slot.x0 = pos.x; slot.z0 = pos.z;
       actors.push(slot);
       count++;
@@ -1446,6 +1521,7 @@ export class GameEngine {
         continue;
       const isLow = n.state === "downed" || n.state === "knockdown";
       pushActor(n.mesh.position, isLow ? 0.85 : 1.75, isLow, !!(n.vault || n.perch));
+      if (n.state === "stagger" || n.state === "blocking" || n.state === "aggro" || n.state === "getup") actors[actors.length - 1].berth = 0.55;
     }
 
     const units = this.police.units;
@@ -1578,7 +1654,7 @@ export class GameEngine {
         const dx = a.pos.x - car.position.x, dz = a.pos.z - car.position.z;
         if (dx * dx + dz * dz > 49 || Math.abs(a.pos.y - car.position.y) >= 2.1) continue;
         if (!hw) { [hw, hl] = carHalf(car, false); cos = Math.cos(car.rotation.y); sin = Math.sin(car.rotation.y); }
-        const lx = dx * cos - dz * sin, lz = dx * sin + dz * cos, r = 0.34;
+        const lx = dx * cos - dz * sin, lz = dx * sin + dz * cos, r = a.berth;
         const px = hw + r - Math.abs(lx), pz = hl + r - Math.abs(lz);
         if (px <= 0 || pz <= 0) continue;
         const mx = px < pz ? (lx >= 0 ? px : -px) : 0, mz = px < pz ? 0 : lz >= 0 ? pz : -pz;
@@ -2141,12 +2217,12 @@ export class GameEngine {
   // NPC fists / kicks on the player: the blow pushes you back, heavy finishers (and a beating of
   // 4 hits in quick succession) knock you off your feet for a moment - never more than once per 7 s,
   // and nothing lands on you while you're down, so a brawl stays playable
-  onNpcMeleeHit(dmg, info) {
+  onNpcMeleeHit(dmg, info, shot) {
     const P = this.player;
     const down = this.carjackSeq && (this.carjackSeq.kind === "fall" || this.carjackSeq.kind === "getup");
     if (down && info) return;
     const before = this.playerHealth;
-    this.damagePlayer(dmg);
+    this.damagePlayer(dmg, shot);
     if (!info || this.mode !== "foot" || this.isWasted || this.carjackSeq || this.finisherSeq) return;
     if (this.playerHealth >= before) return; // parried / rolled / god mode: no reaction
     const now = performance.now() / 1000;
@@ -2911,7 +2987,12 @@ export class GameEngine {
       m.instanceColor.needsUpdate = true;
     }
     BloodFX.init(this.scene);
-    BloodFX.world = { chunkManager: this.chunkManager, cars: () => this.getAllCarMeshes() };
+    BloodFX.world = {
+      chunkManager: this.chunkManager, cars: () => this.getAllCarMeshes(),
+      // cars are drawn in one batch, so their bodywork is asked directly where a drop would land
+      carHit: (car, o, d, max) => this.weapons.exactCarHit(car, o, d, max),
+      carMark: (h, car, size) => this.holes?.add(h.point, h.normal, h.glass ? "blood" : "gore", car, size),
+    };
     BloodFX.prewarm();
     // every gun model is otherwise built (and its shaders compiled) the first time you switch to it
     if (this.player?.ensureWeaponMesh) for (const id in WEAPON_DEFS) this.player.ensureWeaponMesh(id);
@@ -4113,6 +4194,8 @@ export class GameEngine {
 
     this.parked.update(delta, activePos);
     this.traffic.obstacles = allCarMeshes;
+    this.strikes = this.strikes || new VehicleStrikes(this, carHalf);
+    this.traffic.people = this.strikes.onRoad();
     this.traffic.update(
       delta,
       activePos,
@@ -4151,7 +4234,7 @@ export class GameEngine {
       this.police,
       this.pickups,
       (sev) => this.police.reportCrime(activePos, sev, "kill"),
-      (dmg, info) => this.onNpcMeleeHit(dmg, info),
+      (dmg, info, shot) => this.onNpcMeleeHit(dmg, info, shot),
       this.chunkManager
     );
     this.runTimers(delta);
@@ -4202,17 +4285,20 @@ export class GameEngine {
       allCarMeshes,
       this.weapons,
       this.pickups,
-      (dmg) => this.damagePlayer(dmg),
+      (dmg, info, shot) => this.damagePlayer(dmg, shot),
       this.npcs,
       this.vehicleFX,
       (p) => this.triggerExplosion(p, false)
     );
 
+    this.strikes.update(delta);
+    this.ragdollCars(allCarMeshes);
     this.resolveEntityCollisions(allCarMeshes);
 
     if (this.nav.update(delta, activePos)) this.showToast("WAYPOINT REACHED");
     this.biz.update(delta, activePos);
     this.gang.update(delta, activePos);
+    this.applyHitFlinch(delta);
     if (this.gang.prompt && !this.currentPrompt) this.currentPrompt = this.gang.prompt;
     if (this.biz.prompt && !this.currentPrompt) this.currentPrompt = this.biz.prompt;
     const gs = window.__GAME_STATE__;
