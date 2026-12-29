@@ -150,7 +150,7 @@ export class StoreLife {
     npc.floorAt = (x, z) => (S.f.interior && this.inside(S, { x, y: S.f.y, z }, 0.35) ? S.f.y : null);
     const a = {
       role, npc, rig: npc.rig, group: g, anim: npc.anim, pos: g.position, mesh: g, heading, path: [], speed: 1.35, mode: "stand", hands: 0, duck: 0,
-      plead: 0, reach: null, reachW: 0, bubble: null, bubbleT: 0, store: S, lastHp: npc.hp, dead: false,
+      plead: 0, reach: null, reachW: 0, talkT: 0, store: S, lastHp: npc.hp, dead: false,
     };
     a.anim.setBase("idle", 1);
     S.cast.push(a);
@@ -159,12 +159,9 @@ export class StoreLife {
 
   arm(a) { this.hooks.npcs.ensureGun(a.npc, "pistol"); }
 
+  // heard only, nothing is written over the head; talkT stops the same person starting again mid-line
   say(a, text, time = 2.4) {
-    dropSprite(a.bubble);
-    a.bubble = textSprite(text);
-    a.bubble.position.set(0, 2.25, 0);
-    a.group.add(a.bubble);
-    a.bubbleT = time;
+    a.talkT = time;
     this.hooks.voice?.speak(a.npc || { mesh: a.group }, text);
   }
 
@@ -205,8 +202,6 @@ export class StoreLife {
       if (WITH_MANAGER.has(kind)) this.actor(S, "manager", this.world(S, f.hw - 1.0, -f.hd + 1.4), f.r + Math.PI + 0.6, { shirt: 0xe5e7eb, pants: 0x1f2937 });
     }
     if (f.interior && kind === "bank") this.furnishBank(S);
-    // the board by the door
-    S.sign = null; S.signText = "";
     this.stores.set(m.id, S);
     return S;
   }
@@ -223,7 +218,6 @@ export class StoreLife {
     S.cast.length = 0;
     for (const b of S.bundles) this.scene.remove(b.m);
     S.bundles.length = 0;
-    dropSprite(S.sign);
     if (S.deco) this.scene.remove(S.deco);
     if (S.alarm) this.scene.remove(S.alarm);
     this.stores.delete(S.m.id);
@@ -266,7 +260,6 @@ export class StoreLife {
   }
 
   remove(a) {
-    dropSprite(a.bubble); a.bubble = null;
     // someone out in the street, fighting or running, is left to get on with it
     if (a.gone || a.dead || a.npc.state === "cast") this.hooks.npcs?.removeCast(a.npc);
     a.dead = true;
@@ -275,19 +268,6 @@ export class StoreLife {
   owned(S) { const s = this.biz.state(S.m.id); return s?.owner === "player" ? s : null; }
   isOpen(S) { const s = this.owned(S); return !s || s.use !== "IDLE"; }
   serving(id) { const S = this.stores.get(id); return !!S && S.mode === "calm" && this.isOpen(S); }
-
-  updateSign(S) {
-    if (S.m.site) return; // those carry their own boards
-    if (S.sign) S.sign.visible = S.sign.position.distanceTo(this.hooks.player.mesh.position) > 7; // read from the street, not from inside
-    const s = this.owned(S);
-    const text = S.mode !== "calm" ? "CLOSED - POLICE" : s ? (s.use === "IDLE" ? "CLOSED" : "OPEN - AAPKI DUKAAN") : "OPEN";
-    if (text === S.signText || !S.f.interior) return;
-    S.signText = text;
-    dropSprite(S.sign);
-    S.sign = textSprite(text, { color: text.startsWith("OPEN") ? "#4ade80" : "#f87171", w: 2.2 });
-    this.world(S, -1.9, S.f.hd + 0.35, 2.55, S.sign.position);
-    this.scene.add(S.sign);
-  }
 
   // ---------- ordinary business ----------
   spawnCustomer(S) {
@@ -537,14 +517,13 @@ export class StoreLife {
 
     this.targets.length = 0;
     for (const S of this.stores.values()) {
-      this.updateSign(S);
       const near = this.inside(S, P.mesh.position, 3.5);
       // hold-up starts when a gun stays on someone for a moment
       if (S.mode === "calm" && near && S.cast.some(aimedAt)) {
         S.aimT += dt;
         if (S.aimT > 0.3) {
           if (!this.owned(S)) this.startHoldup(S);
-          else if (!S.cashier.bubble) this.say(S.cashier, "Maalik, ye aapki hi dukaan hai!");
+          else if (!(S.cashier.talkT > 0)) this.say(S.cashier, "Maalik, ye aapki hi dukaan hai!");
         }
       } else S.aimT = 0;
       if (S.mode === "holdup") this.updateHoldup(S, dt, aimedAt(S.cashier));
@@ -645,13 +624,13 @@ export class StoreLife {
   updateActor(S, a, dt, pos) {
     const far = Math.abs(a.pos.x - pos.x) + Math.abs(a.pos.z - pos.z) > 70;
     const P = this.hooks.player.mesh.position;
-    if (a.bubble) { a.bubbleT -= dt; if (a.bubbleT <= 0) { dropSprite(a.bubble); a.bubble = null; } }
+    if (a.talkT > 0) a.talkT -= dt;
     if (a.dead) return;
     // the NPC system deals with blows, bullets, falls and death; the room only reacts to them
     const n = a.npc;
     if (n.gone) { a.gone = true; return; }
     if (n.state === "dying" || n.state === "respawning" || n.state === "finisher_locked") {
-      a.dead = true; a.path = []; dropSprite(a.bubble); a.bubble = null;
+      a.dead = true; a.path = [];
       if (a.role === "cashier") S.till = "open";
       this.startHoldup(S, true);
       return;

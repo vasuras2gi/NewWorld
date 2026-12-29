@@ -475,7 +475,7 @@ export class GangSystem {
       useBiz.getState().setProp(m.id, { owner: "player", use: "IDLE", earned: 0, npcUse: null });
       n++;
     }
-    if (n) { useBiz.getState().persist(); biz.refreshLabels?.(); if (!silent) this.hooks.toast?.(`${n} BUSINESS${n > 1 ? "ES" : ""} NOW UNDER YOUR PROTECTION`); }
+    if (n) { useBiz.getState().persist(); if (!silent) this.hooks.toast?.(`${n} BUSINESS${n > 1 ? "ES" : ""} NOW UNDER YOUR PROTECTION`); }
   }
 
   checkCapture(t) {

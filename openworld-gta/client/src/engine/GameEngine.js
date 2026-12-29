@@ -4325,14 +4325,6 @@ export class GameEngine {
     const gs = window.__GAME_STATE__;
     gs.route = this.nav.route;
     gs.waypoint = this.nav.waypoint;
-    gs.wp = null; // where the marked place falls on screen, for the pin over the game
-    if (this.nav.waypoint) {
-      const w = this.nav.waypoint, v = this._wpV || (this._wpV = new THREE.Vector3());
-      v.set(w.x, getTerrainHeight(w.x, w.z) + 3, w.z).applyMatrix4(this.camera.matrixWorldInverse);
-      const behind = v.z > 0;
-      v.applyMatrix4(this.camera.projectionMatrix);
-      gs.wp = { x: behind ? -v.x : v.x, y: behind ? -v.y : v.y, behind, dist: Math.hypot(w.x - activePos.x, w.z - activePos.z) };
-    }
     gs.mode = this.mode;
     gs.fp = this.mode === "car" ? this.cameraMode === "first" : this.cameraMode === "first";
     gs.vehicle = this.mode === "car" ? (this.car.isAirVehicle() ? "air" : this.car.isBike() ? "bike" : "car") : "foot";

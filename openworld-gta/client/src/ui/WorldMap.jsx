@@ -117,8 +117,7 @@ export default function WorldMap() {
         ctx.font = "bold 10px system-ui, sans-serif";
         for (const m of bz.markers) {
           const [bx, by] = toScreen(m.x, m.z);
-          const st = bz.state(m.id);
-          ctx.fillStyle = st?.owner === "player" ? "#4ade80" : st?.owner === "npc" ? "#fb923c" : "#" + ({ house: "38bdf8", shop: "facc15", hotel: "a855f7", club: "f472b6", warehouse: "94a3b8", bank: "fbbf24", dealer: "ef4444", buyer: "fb923c", fence: "9ca3af", gunshop: "f87171", chop: "22d3ee" }[m.kind] || "ffffff");
+          ctx.fillStyle = bz.colorOf(m);
           ctx.strokeStyle = "#000"; ctx.lineWidth = 2;
           ctx.fillRect(bx - 4, by - 4, 8, 8); ctx.strokeRect(bx - 4, by - 4, 8, 8);
           if (view.current.s > 0.9) { ctx.fillStyle = "#fff"; ctx.strokeText(m.name, bx, by - 8); ctx.fillText(m.name, bx, by - 8); }

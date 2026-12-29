@@ -5,7 +5,7 @@
 // =====================================================================================
 import * as THREE from "three";
 import { reachTo, ARM } from "../animation/Reach";
-import { textSprite, dropSprite, makeItem } from "./StoreLife";
+import { makeItem } from "./StoreLife";
 import { useBiz } from "../entities/store/useBiz";
 
 const rr = (a, b) => a + Math.random() * (b - a);
@@ -72,12 +72,7 @@ export class StickUp {
     return best && this.clearShot(P, best[0].mesh.position) ? best : null;
   }
 
-  say(R, text, time = 2.4) {
-    dropSprite(R.bubble);
-    R.bubble = textSprite(text);
-    R.bubble.position.set(0, 2.25, 0);
-    R.p.mesh.add(R.bubble);
-    R.bubbleT = time;
+  say(R, text) { // heard only, nothing written over the head
     this.hooks.voice?.speak(R.p, text);
   }
 
@@ -101,7 +96,7 @@ export class StickUp {
     this.done.set(p, this.t);
     const H = this.hooks, how = mood || this.mood(p, npc, calm);
     if (npc) H.npcs.releaseActivity?.(p);
-    const R = { p, how, t: 0, lost: 0, w: 0, y0: p.mesh.position.y, kneel: how === "plead" && Math.random() < 0.55, bubble: null, bubbleT: 0 };
+    const R = { p, how, t: 0, lost: 0, w: 0, y0: p.mesh.position.y, kneel: how === "plead" && Math.random() < 0.55 };
     this.held.set(p, R);
     this.say(R, pick(LINES[how]));
     if (this.t - this.reported > 8) { this.reported = this.t; H.crime?.(H.getPos(), 22, "minor"); } // one report for one hold-up, however many see it
@@ -123,7 +118,6 @@ export class StickUp {
   }
 
   release(R) {
-    dropSprite(R.bubble);
     if (R.p.state === "held") R.p.state = "walk";
     if (R.kneel) R.p.mesh.position.y = R.y0;
     this.held.delete(R.p);
@@ -196,7 +190,6 @@ export class StickUp {
     for (const R of this.held.values()) {
       const p = R.p, q = p.mesh.position, d = Math.hypot(q.x - P.mesh.position.x, q.z - P.mesh.position.z);
       R.t += dt;
-      if (R.bubble && (R.bubbleT -= dt) <= 0) { dropSprite(R.bubble); R.bubble = null; }
       // shot, knocked over, gone: it is out of our hands
       if (p.gone || BUSY.has(p.state)) { this.release(R); continue; }
       if (R.over !== undefined) {

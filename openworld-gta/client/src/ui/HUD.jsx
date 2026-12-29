@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { useGameStore } from "../entities/store/useGameStore";
 import { CHEAT_LIST } from "../engine/CheatManager";
 import Minimap from "./Minimap.jsx";
-import WaypointMarker from "./WaypointMarker.jsx";
 import WorldMap from "./WorldMap.jsx";
 import BusinessPanel from "./BusinessPanel.jsx";
 import GangPanel from "./GangPanel";
@@ -376,7 +375,6 @@ export default function HUD() {
         </Suspense>
       )}
       <Minimap />
-      <WaypointMarker />
       <WorldMap />
       <BusinessPanel />
       <GangPanel />

@@ -61,8 +61,6 @@ export class BusinessSystem {
   constructor(scene, hooks) {
     this.scene = scene;
     this.hooks = hooks; // { player, car, police, toast, input, getMode }
-    this.group = new THREE.Group();
-    scene.add(this.group);
     this.markers = BIZ_MARKERS;
     this.t = 0;
     this.scanT = 0;
@@ -74,29 +72,6 @@ export class BusinessSystem {
     this.bag = new LootBag(hooks); // the side bag the takings go into
     this.stick = new StickUp(hooks, this); // anyone, anywhere, at gunpoint (after StoreLife: the till comes first)
     this.mats = {};
-    const beamGeo = new THREE.CylinderGeometry(0.10, 0.10, 16, 8, 1, true);
-    const ringGeo = new THREE.RingGeometry(1.4, 1.9, 28);
-    ringGeo.rotateX(-Math.PI / 2);
-    for (const m of this.markers) {
-      const k = KIND[m.kind];
-      const mat = new THREE.MeshBasicMaterial({ color: k.color, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-      m.mat = mat;
-      const beam = new THREE.Mesh(beamGeo, mat);
-      beam.position.set(m.x, m.y + 8, m.z);
-      const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: k.color, transparent: true, opacity: 0.4, toneMapped: false, side: THREE.DoubleSide }));
-      ring.position.set(m.x, m.y + 0.2, m.z);
-      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeLabel(m.name, k.label, '#' + k.color.toString(16).padStart(6, '0')), transparent: true, depthWrite: false }));
-      sprite.scale.set(4.2, 1.05, 1);
-      sprite.position.set(m.x, m.y + 5.2, m.z);
-      m.group = new THREE.Group();
-      m.group.add(beam, ring, sprite);
-      m.sprite = sprite;
-      m.ring = ring;
-      m.group.visible = false;
-      this.group.add(m.group);
-      m.labelKey = '';
-    }
-    this.refreshLabels();
     this.keepers = [];
     window.__BIZ__ = this;
     if (import.meta.env?.DEV) window.__BIZSTORE__ = useBiz;
@@ -108,7 +83,7 @@ export class BusinessSystem {
   // around the marker on the first free side; the marker moves just inside its door and the seller stands behind the counter.
   // returns false when no free side exists (the plain kiosk is used then); undefined while terrain/chunks are not ready.
   // hand-placed marker coordinates sometimes land on a street: slide the marker to the nearest spot that is clear of
-  // roads (curved + chunk-grid) and solid colliders, then re-seat its beam / ring / label
+  // roads (curved + chunk-grid) and solid colliders
   snapOffRoad(m, cmgr, cs) {
     if (m._roadChecked) return;
     m._roadChecked = true;
@@ -128,10 +103,6 @@ export class BusinessSystem {
     }
     if (!best) return;
     m.x = best[0]; m.z = best[1]; m.y = getTerrainHeight(m.x, m.z);
-    const [beam, ring, sprite] = m.group.children;
-    beam.position.set(m.x, m.y + 8, m.z);
-    ring.position.set(m.x, m.y + 0.2, m.z);
-    sprite.position.set(m.x, m.y + 5.2, m.z);
   }
 
   // is there room for a building here? undefined while the ground under it has not loaded
@@ -189,10 +160,6 @@ export class BusinessSystem {
     this.scene.add(sign);
     // move the marker just inside the doorway
     m.x = pick.cx + nx * (pick.half - 1.9); m.z = pick.cz + nz * (pick.half - 1.9);
-    const [beam, ring, sprite] = m.group.children;
-    beam.position.set(m.x, m.y + 8, m.z);
-    ring.position.set(m.x, m.y + 0.2, m.z);
-    sprite.position.set(m.x, m.y + H + 2.2, m.z); // above the roof
     // the room's shape, for the people in it (x across, z towards the door)
     const kp = built.meta.keeper;
     const hw = pick.bw / 2, hd = pick.bd / 2, counter = [Math.min(hw - 1.5, 3.2), hd * 0.35];
@@ -303,23 +270,10 @@ export class BusinessSystem {
     return m.name;
   }
 
-  refreshLabels() {
-    for (const m of this.markers) {
-      const s = this.state(m.id);
-      const col = s?.owner === 'player' ? '#4ade80' : s?.owner === 'npc' ? '#fb923c' : '#' + KIND[m.kind].color.toString(16).padStart(6, '0');
-      const sub = KIND[m.kind].buyable
-        ? (s?.owner === 'player' ? `${s.use} | $${Math.round(this.income(m))}/min` : s?.owner === 'npc' ? `BUY BACK $${Math.round(m.price * 1.3).toLocaleString()}` : `FOR SALE $${m.price.toLocaleString()}`)
-        : KIND[m.kind].label;
-      const key = `${this.displayName(m)}|${sub}|${col}`;
-      if (key === m.labelKey) continue;
-      m.labelKey = key;
-      m.sprite.material.map?.dispose();
-      m.sprite.material.map = makeLabel(this.displayName(m), sub, col);
-      m.sprite.material.needsUpdate = true;
-      const c = new THREE.Color(col);
-      m.mat.color.copy(c);
-      m.ring.material.color.copy(c);
-    }
+  // the colour of a place on the maps (the 3D world has no markers): green yours, orange an NPC's, else by kind
+  colorOf(m) {
+    const s = this.state(m.id);
+    return s?.owner === 'player' ? '#4ade80' : s?.owner === 'npc' ? '#fb923c' : '#' + KIND[m.kind].color.toString(16).padStart(6, '0');
   }
 
   income(m) {
@@ -399,7 +353,7 @@ export class BusinessSystem {
   act(id, idx) {
     const a = this.getActions(id)[idx];
     if (!a || a.disabled) return;
-    const m = this.marker(id), apply = () => { a.run(); this.refreshLabels(); useBiz.getState().persist(); };
+    const m = this.marker(id), apply = () => { a.run(); useBiz.getState().persist(); };
     // at the counter it is acted out first (the panel closes, since the game stands still behind it)
     if (a.deal && this.life.startDeal(m, a.deal, apply)) { useBiz.getState().setOpen(false); window.__MAP__?.setOpen(false); return; }
     apply();
@@ -494,7 +448,6 @@ export class BusinessSystem {
       let best = null, bd = 49;
       for (const m of this.markers) {
         const d2 = (m.x - pos.x) ** 2 + (m.z - pos.z) ** 2;
-        m.group.visible = d2 < 260 * 260 && !(m.frame && Math.abs(pos.x - m.frame.cx) < 7 && Math.abs(pos.z - m.frame.cz) < 7); // not in your face once you are there
         if (d2 < bd) { bd = d2; best = m; }
       }
       for (const v of this.ventures.list) {
@@ -504,11 +457,8 @@ export class BusinessSystem {
       for (const v of this.ventures.active.values()) if (v.kind === 'plot' && (v.x - pos.x) ** 2 + (v.z - pos.z) ** 2 < Math.min(bd, 20)) { bd = (v.x - pos.x) ** 2 + (v.z - pos.z) ** 2; best = v; }
       this.near = best;
       B.setNear(best ? best.id : null);
-      this.refreshLabels();
       if (this.t % 20 < 0.5) useBiz.getState().persist();
     }
-    // spin rings
-    for (const m of this.markers) if (m.group.visible) m.ring.rotation.y += dt * 0.8;
     this.updateKeepers(dt, pos);
     this.ventures.update(dt, pos);
     this.life.update(dt, pos);

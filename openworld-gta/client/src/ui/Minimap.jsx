@@ -102,6 +102,18 @@ export default function Minimap() {
       // the pin stays upright while the radar turns under it, and keeps to the rim when far away; so does north
       const cos = Math.cos(state.heading), sin = Math.sin(state.heading);
       const onRim = (rx, rz, lim) => { const k = Math.min(1, lim / Math.max(Math.abs(rx), Math.abs(rz), 1e-6)); return [half + rx * k, half + rz * k]; };
+      // businesses close by: the maps are the only place they are marked
+      const bz = window.__BIZ__;
+      if (bz) {
+        ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
+        for (const m of bz.markers) {
+          const dx = (m.x - state.x) * scale, dz = (m.z - state.z) * scale;
+          const rx = dx * cos - dz * sin, ry = dx * sin + dz * cos;
+          if (Math.abs(rx) > half - 6 || Math.abs(ry) > half - 6) continue;
+          ctx.fillStyle = bz.colorOf(m);
+          ctx.fillRect(half + rx - 4, half + ry - 4, 8, 8); ctx.strokeRect(half + rx - 4, half + ry - 4, 8, 8);
+        }
+      }
       if (mark) {
         const dx = (mark.x - state.x) * scale, dz = (mark.z - state.z) * scale;
         const [mx, my] = onRim(dx * cos - dz * sin, dx * sin + dz * cos, half - 10);
