@@ -1,3 +1,4 @@
+import { COP_UNIFORM } from './HumanLooks';
 import * as THREE from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -1065,8 +1066,8 @@ export class VehicleFactory {
       gender: Math.random() < 0.25 ? 'female' : 'male',
       age: 'adult',
       job: isCop ? 'police' : 'driver',
-      shirtColor: isCop ? 0x1e3a8a : pick([0x2563eb, 0x16a34a, 0xdc2626, 0xf59e0b, 0x7c3aed, 0x0f766e, 0xf1f5f9]),
-      pantsColor: pick([0x1f2937, 0x374151, 0x1e3a8a, 0x44403c]),
+      shirtColor: isCop ? COP_UNIFORM.shirt : pick([0x2563eb, 0x16a34a, 0xdc2626, 0xf59e0b, 0x7c3aed, 0x0f766e, 0xf1f5f9]),
+      pantsColor: isCop ? COP_UNIFORM.pants : pick([0x1f2937, 0x374151, 0x1e3a8a, 0x44403c]),
       skinColor: pick([0xf1c29b, 0xe0ac82, 0xc6865c, 0x8d5524]),
       hairColor: pick([0x1c1614, 0x4a3222, 0x222222, 0x7c5030]),
       hasGlasses: Math.random() < 0.2,

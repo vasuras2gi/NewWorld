@@ -649,11 +649,11 @@ export class CharacterFactory {
       }
 
       if (isPolice) {
-        if (y > 0.40) return front > 0.72 && absX < 0.14 ? 0x090d16 : finalShirt;
+        if (y > 0.40) return front > 0.72 && absX < 0.14 ? 0x1c100a : finalShirt;
         if (y >= 0.05 && y <= 0.39) {
           if (front > 0.68 && sx < -0.18 && sx > -0.52 && y > 0.29 && y < 0.37) return goldColor;
           if (front < -0.65 && absX < 0.55 && y > 0.27 && y < 0.35) return 0xe2e8f0;
-          return 0x0c1322;
+          return 0x2a180d;
         }
         return finalShirt;
       }
@@ -780,7 +780,7 @@ export class CharacterFactory {
 
     if (outfit === 'none' || outfit === 'tee' || outfit === 'blouse' || outfit === 'henley') {
       // everyday-wear detail: folded collar, button placket, chest pocket with flap, hem band
-      const collarCol = isPolice ? 0x0a0f1a : isDoctor ? 0xffffff : tintHex(finalShirt, isWorker ? 0.9 : 1.12);
+      const collarCol = isPolice ? 0x1c100a : isDoctor ? 0xffffff : tintHex(finalShirt, isWorker ? 0.9 : 1.12);
       const lineCol = tintHex(finalShirt, 0.72);
       torsoParts.push(
         { geo: g.box, color: collarCol, pos: [-0.046, 0.455, -0.050], rot: [0.26, 0.36, -0.22], scale: [0.060, 0.040, 0.070] },
@@ -906,8 +906,8 @@ export class CharacterFactory {
     if (isPolice) {
       headParts.push(
         { geo: g.hairShellGeo, color: finalHair, pos: [0, 0.01, 0.008], scale: [0.96, 0.92, 0.96] },
-        { geo: g.prism, color: 0x0f1b38, pos: [0, 0.275, 0.006], rot: [-0.08, 0, 0], scale: [0.242, 0.082, 0.260] },
-        { geo: g.prism, color: 0x090f1f, pos: [0, 0.236, 0.004], scale: [0.216, 0.034, 0.230] },
+        { geo: g.prism, color: 0x3b2314, pos: [0, 0.275, 0.006], rot: [-0.08, 0, 0], scale: [0.242, 0.082, 0.260] },
+        { geo: g.prism, color: 0x24150b, pos: [0, 0.236, 0.004], scale: [0.216, 0.034, 0.230] },
         { geo: g.box, color: 0x0b0f17, pos: [0, 0.230, -0.128], rot: [0.16, 0, 0], scale: [0.192, 0.018, 0.106] },
         { geo: g.box, color: goldColor, pos: [0, 0.266, -0.126], scale: [0.038, 0.040, 0.014] }
       );

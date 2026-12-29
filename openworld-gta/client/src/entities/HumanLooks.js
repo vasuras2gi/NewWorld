@@ -31,6 +31,9 @@ function rng(seed) {
   return () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
+// police uniform: dark brown (patrol officers and the ones in cruisers)
+export const COP_UNIFORM = { shirt: 0x4a2c1a, pants: 0x3b2314 };
+
 const WHITE = 0xe9e6df, KHAKI = 0x8b7a58, DENIM = null;
 const M_HAIR = ["hair_short04", "hair_short01", "hair_short02", "hair_mhair02", "hair_short03", "hair_short04", "hair_afro"];
 const F_HAIR = ["hair_long01", "hair_pony", "hair_braid", "hair_bun", "hair_fhair01", "hair_long01", "hair_bob01"];

@@ -1,6 +1,7 @@
 import { worldFlash } from "../entities/MuzzleFX";
 import * as THREE from 'three';
 import { animLibrary } from '../animation/AnimationClips';
+import { COP_UNIFORM } from '../entities/HumanLooks';
 import { CharacterFactory } from '../entities/CharacterFactory';
 import { VehicleFactory, VEHICLE_SPECS } from '../entities/VehicleFactory';
 import { buildWeaponMesh } from '../entities/WeaponDefs';
@@ -20,8 +21,8 @@ const SHOOT_DOWNED_POSES = ['downed_back_shoot', 'downed_side_shoot', 'downed_kn
 const nearestRoadCenter = (v, size) => Math.floor(v / size) * size + size * 0.5;
 
 const COP_APPEARANCE = {
-  shirt: 0x162447,
-  pants: 0x0f172a,
+  shirt: COP_UNIFORM.shirt,
+  pants: COP_UNIFORM.pants,
   skin: 0xf1c29b,
   hair: 0x1c1614,
   gender: 'male',
@@ -118,8 +119,8 @@ export class PoliceManager {
       const weaponId = weaponLoadouts[i];
       const rig = CharacterFactory.createHumanoid({
         role: 'police',
-        shirtColor: 0x162447,
-        pantsColor: 0x0f172a,
+        shirtColor: COP_UNIFORM.shirt,
+        pantsColor: COP_UNIFORM.pants,
         skinColor: 0xf1c29b,
       });
       const officer = rig.group;
