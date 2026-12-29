@@ -23,7 +23,7 @@ const HELP = [
   ["ON FOOT", [["W A S D", "Move"], ["Shift", "Sprint"], ["Space", "Jump"], ["C", "Crouch / slide"], ["X", "Roll"], ["Q / E", "Peek left / right (Q next to cover = take cover)"], ["E", "Pick up (near item)"], ["F", "Enter / steal car"]]],
   ["COMBAT", [["LMB", "Shoot / punch"], ["RMB", "Aim / kick"], ["Y", "Next fighting style"], ["W/S/A D + click", "Cross, uppercut, hook / straight, spinning, side kick"], ["Shift or Jump + RMB", "Flying kick"], ["V", "Melee"], ["Z", "Guard"], ["1 - 0", "Weapons (press again for more)"], ["H", "Sword"], ["I", "Scope on / off"], ["L", "Red dot on / off"], [";", "Silencer on / off"], ["R", "Reload"]]],
   ["PARKOUR", [["Run at wall", "Vault / climb"], ["Jump at ledge", "Grab"], ["Jump x2", "Flip"], ["Sprint + C", "Slide"], ["Sprint-jump by wall", "Wall-run"], ["Jump + Back", "Wall kick"]]],
-  ["WORLD", [["M", "Map"], ["J", "Business"], ["\\", "Bag on / off"], ["P", "Empire"], ["Y", "Rob"], ["U", "Crew"], ["Tab", "1st / 3rd person"], ["`", "Online (gang world)"], ["/", "Cheats"], ["F9", "Mute / unmute ALL sound"], ["F10", "Hindi dialogues on / off (other sounds stay)"]]],
+  ["WORLD", [["M", "Map"], ["J", "Business"], ["F2", "Bag on / off"], ["P", "Empire"], ["Y", "Rob"], ["U", "Crew"], ["Tab", "1st / 3rd person"], ["`", "Online (gang world)"], ["/", "Cheats"], ["F9", "Mute / unmute ALL sound"], ["F10", "Hindi dialogues on / off (other sounds stay)"]]],
 ];
 
 export default function HUD() {
@@ -145,7 +145,7 @@ export default function HUD() {
         {showStats && <div style={{ color: "#86efac", fontFamily: "monospace", fontSize: 11, marginTop: 2, textShadow: "0 1px 2px #000" }}>FPS {fps} · draw calls {drawCalls}</div>}
         <div style={{ display: "flex", gap: 5, marginTop: 6, flexWrap: "wrap" }}>
           <button onClick={() => setShowHelp((v) => !v)} style={BTN}>Controls [F1]</button>
-          <button onClick={(e) => { window.__BAG__?.toggle(); e.currentTarget.blur(); }} style={BTN} title="Wear or put away the side bag">Bag [\]</button>
+          <button onClick={(e) => { window.__BAG__?.toggle(); e.currentTarget.blur(); }} style={BTN} title="Wear or put away the side bag">Bag [F2]</button>
           {!IS_TOUCH && <button onClick={() => toggleStudio()} style={BTN}>{studioOpen ? "Close Studio [B]" : "Anim Studio [B]"}</button>}
           {!IS_TOUCH && <button onClick={cycleGfx} title="Graphics: AUTO adapts to your FPS; LOW / MED / HIGH are fixed; HD keeps full resolution (sharpest, lower FPS)" style={BTN}>
             GFX {gfxMode === "auto" ? "AUTO" : gfxMode === "hd" ? "HD" : ["LOW", "MED", "HIGH"][gfxMode]}{gfxMode === "auto" ? ` · ${["LOW", "MED", "HIGH"][gfxNow]}` : ""}

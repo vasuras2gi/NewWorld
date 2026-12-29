@@ -1,6 +1,6 @@
 // =====================================================================================
 //  LootBag - the side bag the player wears and everything that goes into it.
-//  [\] puts it on or takes it off. stash() acts out picking money up with the left hand
+//  [F2] puts it on or takes it off. stash() acts out picking money up with the left hand
 //  (the right keeps the gun) and pushing it into the bag, one wad at a time.
 // =====================================================================================
 import * as THREE from "three";
@@ -8,7 +8,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { reachTo, ARM } from "../animation/Reach";
 import { leftHand, makeItem } from "./StoreLife";
 
-export const BAG_KEY = "Backslash";
+export const BAG_KEY = "F2";
 const REACH = 0.3, CARRY = 0.36, DROP = 0.14, TOGGLE = 0.7;
 const BAG_AT = new THREE.Vector3(-0.14, -0.015, 0.128), BAG_YAW = -0.85; // back of the left hip, in the spine's frame
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
@@ -150,7 +150,7 @@ export class LootBag {
     this.worn = !this.worn;
     localStorage.setItem("lootBag", this.worn ? "1" : "0");
     this.act = { t: 0 };
-    this.hooks.toast?.(this.worn ? "BAG PEHAN LIYA  [ \\ ]" : "BAG RAKH DIYA  [ \\ ]");
+    this.hooks.toast?.(this.worn ? "BAG PEHAN LIYA  [ F2 ]" : "BAG RAKH DIYA  [ F2 ]");
   }
 
   /**
