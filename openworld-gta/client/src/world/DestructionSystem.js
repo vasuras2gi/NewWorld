@@ -230,7 +230,7 @@ export class DestructionSystem {
   dropRoofThings(box) {
     this.cm.tins?.clear(box, true);
     for (const boxes of this.cm.chunkColliders.values()) for (const b of boxes) {
-      if (!b.roof) continue;
+      if (!b.roof && !b.over) continue;
       const x = (b.minX + b.maxX) / 2, z = (b.minZ + b.maxZ) / 2;
       if (x > box.minX - 0.6 && x < box.maxX + 0.6 && z > box.minZ - 0.6 && z < box.maxZ + 0.6) { b.top = b.maxY = -1e4; b.minY = -1e4 - 1; }
     }

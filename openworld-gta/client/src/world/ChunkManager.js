@@ -2,6 +2,7 @@ import { GroundMap } from './GroundMap';
 import { DestructionSystem } from "./DestructionSystem";
 import { SmashProps } from "./SmashProps";
 import { TinRoofs, sheetTop } from "./TinRoofs";
+import { ClimbHolds } from "./ClimbHolds";
 import * as THREE from "three";
 import { TextureFactory } from "./TextureFactory";
 import { mergeColoredParts } from "../utils/GeometryMerger";
@@ -77,6 +78,7 @@ export class ChunkManager {
     this.destruction = new DestructionSystem(scene, this);
     this.smash.destruction = this.destruction;
     this.tins = new TinRoofs(scene, this);
+    this.holds = new ClimbHolds();
     this.parkingSpots = new Map(); // chunk key -> [{id,x,y,z,yaw,h,collider}]
     this.stolenSpots = new Set();
     if (import.meta.env?.DEV) window.__mkStall = (kind, x, y, z, r = 0) => bazaarStall({ smash: (o) => this.smash.add('dev', o), activity: () => {} }, makeRng((x * 31 + z) | 0), x, y, z, r, kind, false);
@@ -533,7 +535,7 @@ export class ChunkManager {
         }
       });
       this.smash.removeKey(chunkKey);
-      this.trees.remove(chunkKey); this.tins.remove(chunkKey); this.props.remove(chunkKey);
+      this.trees.remove(chunkKey); this.tins.remove(chunkKey); this.holds.remove(chunkKey); this.props.remove(chunkKey);
       this.parkingSpots.delete(chunkKey);
       this.activeChunks.delete(chunkKey);
       this.ground.remove(...chunkKey.split(',').map(Number));
@@ -1886,7 +1888,12 @@ export class ChunkManager {
           tint: (tc(b.r) << 16) | (tc(b.g) << 8) | tc(b.b),
         });
         group.add(built.group);
-        for (let k = 0; k < built.colliders.length; k++) colliders.push(built.colliders[k]);
+        for (let k = 0; k < built.colliders.length; k++) {
+          const c = built.colliders[k];
+          colliders.push(c);
+          // an outer wall: seen from outside it goes on up into the facade, so he can climb it
+          if (c.maxY > b.baseY + 3.4 && c.top === undefined && (Math.abs(c.minX - solid.minX) < 0.5 || Math.abs(c.maxX - solid.maxX) < 0.5 || Math.abs(c.minZ - solid.minZ) < 0.5 || Math.abs(c.maxZ - solid.maxZ) < 0.5)) c.up = solid;
+        }
         for (let k = 0; k < built.activitySpots.length; k++) activitySpots.push(built.activitySpots[k]);
         interiors.push(built.meta);
         solid.minY = b.baseY + GROUND_FLOOR_H - 0.05; // walkable below, solid above
@@ -2138,6 +2145,8 @@ export class ChunkManager {
     solidifyRoofs([archParts, detailParts], colliders, worldX, worldZ, p, getTerrainHeight, PROPS);
     this.tins.place(key, tins, colliders);
     yield;
+    this.holds.build(key, [archParts, detailParts], colliders, tins, worldX, worldZ, p.box, getTerrainHeight, PROPS); // before plant() empties the lists
+    yield;
     this.plant(key, archParts, worldX, worldZ);
     this.plant(key, detailParts, worldX, worldZ);
     this.tins.ready(key);
@@ -2338,7 +2347,9 @@ export class ChunkManager {
     const cz = Math.floor(z / this.chunkSize);
     let best = null;
     const test = (b) => {
-      if (b.top === undefined || b.top <= feetY + 0.35) return;
+      const up = b.up, top = up ? up.top : b.top;
+      if (top === undefined || top <= feetY + 0.35) return;
+      if (up && (feetY > b.maxY || (x > up.minX && x < up.maxX && z > up.minZ && z < up.maxZ))) return; // indoors it is only a wall
       if (b.minY !== undefined && b.minY > feetY + 1.9) return;
       let tmin = 0, tmax = maxD, nx = 0, nz = 0;
       // X slab
@@ -2359,7 +2370,7 @@ export class ChunkManager {
         if (tmin > tmax) return;
       }
       if (tmin > maxD || (b.sheet && !nx && !nz)) return; // under a tin sheet: nothing ahead
-      if (!best || tmin < best.dist) best = { dist: tmin, out: tmax, nx, nz, top: b.top, box: b };
+      if (!best || tmin < best.dist) best = { dist: tmin, out: tmax, nx, nz, top, box: up || b };
     };
     for (let ddx = -1; ddx <= 1; ddx++) {
       for (let ddz = -1; ddz <= 1; ddz++) {

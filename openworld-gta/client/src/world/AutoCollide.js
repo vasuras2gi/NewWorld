@@ -23,6 +23,7 @@ export function autoSolidify(partLists, colliders, worldX, worldZ, prims, ground
   const enter = []; // footprints of walk-in buildings
   for (let i = 0; i < colliders.length; i++) {
     const b = colliders[i];
+    if (b.over) continue; // an upper floor that juts out: things stand under it
     add(b);
     if (b.minY !== undefined) enter.push(b);
   }

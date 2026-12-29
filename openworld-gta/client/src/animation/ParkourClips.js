@@ -183,6 +183,58 @@ export function buildParkourClips(C) {
     K(1.0, P({ pelvisY: 0.84, spine: [0.06, 0, 0], head: [-0.34, 0, 0], leftArm: [3.0, 0, -0.2], lElbow: [0.2, 0, 0], rightArm: [3.0, 0, 0.2], rElbow: [0.2, 0, 0], leftLeg: [0.5, 0, 0], lKnee: [-0.8, 0, 0], rightLeg: [0.15, 0, 0], rKnee: [-0.35, 0, 0] })),
   ]);
 
+  // ---------------------------------------------------------------- ON LEDGES AND PIPES ----
+  // hands are planted by the controller; these give the trunk, the head and the legs their life
+  const UP = { leftArm: [2.9, 0, -0.2], lElbow: [0.35, 0, 0], rightArm: [2.9, 0, 0.2], rElbow: [0.35, 0, 0] };
+  const brace = (s) => P({ ...UP, pelvisY: 0.82, pelvisZ: 0.05, pelvis: [0.06, 0.03 * s, 0.02 * s], spine: [0.02, -0.03 * s, 0], head: [-0.3, 0.12 * s, 0], leftLeg: [1.15 + 0.03 * s, 0, -0.14], lKnee: [-1.15, 0, 0], rightLeg: [0.8 - 0.03 * s, 0, 0.14], rKnee: [-0.95, 0, 0] });
+  PK("pk_brace", "Ledge Hang, feet on the wall", 2.6, [K(0, brace(1)), K(0.5, brace(-1)), K(1, brace(1))], true);
+  const dangle = (s) => P({ ...UP, pelvisY: 0.84, pelvis: [0.03 * s, 0.05 * s, 0.02 * s], spine: [0.08, 0, 0], head: [-0.32, 0.06 * s, 0], leftLeg: [0.1 + 0.16 * s, 0, -0.06], lKnee: [-0.3 - 0.12 * s, 0, 0], rightLeg: [0.08 - 0.18 * s, 0, 0.06], rKnee: [-0.34 + 0.14 * s, 0, 0] });
+  PK("pk_dangle", "Ledge Hang, legs free", 1.9, [K(0, dangle(1)), K(0.5, dangle(-1)), K(1, dangle(1))], true);
+  // waiting: one hand lets go and is shaken out, he opens up and looks over the street
+  const restKeys = [0, 0.2, 0.35, 0.5, 0.65, 0.8, 1].map((t, i) => K(t, P({
+    ...UP, pelvisY: 0.82, pelvis: [0.05, -0.55, 0.06], spine: [0.02, -0.4, 0.05], head: [0.08 - 0.05 * (i % 2), -0.75 + 0.35 * Math.sin(t * Math.PI * 2), 0],
+    rightArm: [-0.15 + (i % 2) * 0.16, 0, 0.35 + (i % 2) * 0.12], rElbow: [0.35 + (i % 2) * 0.35, 0, 0], leftLeg: [1.05, 0, -0.1], lKnee: [-1.1, 0, 0], rightLeg: [0.35, 0, 0.3], rKnee: [-0.6, 0, 0],
+  })));
+  PK("pk_rest_r", "Ledge Rest (R hand free)", 2.4, restKeys, true);
+  PK("pk_rest_l", "Ledge Rest (L hand free)", 2.4, restKeys.map((k) => ({ ...k, pose: mirror(k.pose) })), true);
+  // one hand up to the next edge: the hip opens, a knee drives, then he pulls himself after it
+  const reachKeys = [
+    K(0.0, brace(1)),
+    K(0.3, P({ ...UP, pelvisY: 0.84, pelvis: [0.05, 0.28, 0.12], spine: [0.1, 0.22, 0.14], head: [-0.5, 0.1, 0], leftLeg: [0.55, 0, -0.1], lKnee: [-0.55, 0, 0], rightLeg: [1.55, 0, 0.18], rKnee: [-1.75, 0, 0] })),
+    K(0.62, P({ ...UP, pelvisY: 0.86, pelvis: [0.02, 0.1, 0.04], spine: [-0.08, 0.1, 0.05], head: [-0.4, 0, 0], leftLeg: [1.5, 0, -0.16], lKnee: [-1.7, 0, 0], rightLeg: [0.45, 0, 0.1], rKnee: [-0.5, 0, 0] })),
+    K(1.0, brace(-1)),
+  ];
+  PK("pk_reach_r", "Ledge Reach (R)", 0.55, reachKeys);
+  PK("pk_reach_l", "Ledge Reach (L)", 0.55, reachKeys.map((k) => ({ ...k, pose: mirror(k.pose) })));
+  // a jump from edge to edge: sink, spring with the legs stretched, catch, the legs swing in under him
+  PK("pk_leapup", "Ledge Leap Up", 0.62, [
+    K(0.0, brace(1)),
+    K(0.2, P({ ...UP, pelvisY: 0.74, pelvisZ: 0.12, pelvis: [0.12, 0, 0], spine: [-0.18, 0, 0], head: [-0.55, 0, 0], leftLeg: [1.75, 0, -0.18], lKnee: [-2.05, 0, 0], rightLeg: [1.6, 0, 0.18], rKnee: [-1.95, 0, 0] })),
+    K(0.48, P({ ...UP, pelvisY: 0.88, spine: [0.16, 0, 0], head: [-0.45, 0, 0], leftArm: [3.05, 0, -0.12], rightArm: [2.9, 0, 0.16], lElbow: [0.08, 0, 0], rElbow: [0.15, 0, 0], leftLeg: [-0.15, 0, -0.06], lKnee: [-0.15, 0, 0], rightLeg: [0.55, 0, 0.06], rKnee: [-1.1, 0, 0] })),
+    K(0.78, P({ ...UP, pelvisY: 0.86, pelvis: [-0.14, 0, 0], spine: [0.12, 0, 0], head: [-0.35, 0, 0], leftLeg: [0.55, 0, -0.08], lKnee: [-0.3, 0, 0], rightLeg: [0.75, 0, 0.08], rKnee: [-0.45, 0, 0] })),
+    K(1.0, brace(1)),
+  ]);
+  const sideKeys = [
+    K(0.0, brace(1)),
+    K(0.2, P({ ...UP, pelvisY: 0.76, pelvisX: -0.06, pelvis: [0.08, -0.15, -0.12], spine: [-0.06, -0.1, 0.1], head: [-0.2, -0.65, 0], leftLeg: [1.35, 0, -0.25], lKnee: [-1.75, 0, 0], rightLeg: [1.2, 0, 0.1], rKnee: [-1.7, 0, 0] })),
+    K(0.48, P({ ...UP, pelvisY: 0.86, pelvis: [0, -0.2, -0.3], spine: [0.1, -0.2, -0.1], head: [-0.15, -0.6, 0], leftArm: [2.2, 0, -0.5], rightArm: [2.7, 0, 0.75], lElbow: [0.4, 0, 0], rElbow: [0.1, 0, 0], leftLeg: [-0.1, 0, -0.5], lKnee: [-0.25, 0, 0], rightLeg: [0.75, 0, 0.25], rKnee: [-1.15, 0, 0] })),
+    K(0.78, P({ ...UP, pelvisY: 0.85, pelvis: [0, -0.05, 0.22], spine: [0.08, 0, 0.08], head: [-0.25, -0.1, 0], leftLeg: [0.3, 0, 0.12], lKnee: [-0.4, 0, 0], rightLeg: [0.45, 0, 0.32], rKnee: [-0.6, 0, 0] })),
+    K(1.0, brace(1)),
+  ];
+  PK("pk_leapside_r", "Ledge Leap Across (R)", 0.62, sideKeys);
+  PK("pk_leapside_l", "Ledge Leap Across (L)", 0.62, sideKeys.map((k) => ({ ...k, pose: mirror(k.pose) })));
+  // let go, drop, catch the edge below
+  PK("pk_dropgrab", "Ledge Drop and Catch", 0.55, [
+    K(0.0, brace(1)),
+    K(0.3, P({ ...UP, pelvisY: 0.84, spine: [-0.2, 0, 0], head: [0.35, 0, 0], leftArm: [2.2, 0, -0.35], rightArm: [2.2, 0, 0.35], lElbow: [0.9, 0, 0], rElbow: [0.9, 0, 0], leftLeg: [0.35, 0, -0.1], lKnee: [-0.6, 0, 0], rightLeg: [0.15, 0, 0.1], rKnee: [-0.4, 0, 0] })),
+    K(0.72, P({ ...UP, pelvisY: 0.86, pelvis: [-0.12, 0, 0], spine: [0.14, 0, 0], head: [-0.3, 0, 0], leftLeg: [0.35, 0, -0.08], lKnee: [-0.25, 0, 0], rightLeg: [0.5, 0, 0.08], rKnee: [-0.4, 0, 0] })),
+    K(1.0, brace(1)),
+  ]);
+  // up a drain pipe: hand over hand, the soles pressed flat on both sides of it
+  const pipe = (s) => P({ pelvisY: 0.8, pelvisZ: 0.14, pelvis: [0.12, 0.08 * s, 0.06 * s], spine: [-0.1, -0.08 * s, -0.04 * s], head: [-0.35, 0, 0], leftArm: [2.3 + 0.35 * s, 0, 0.1], lElbow: [0.7 - 0.3 * s, 0, 0], rightArm: [2.3 - 0.35 * s, 0, -0.1], rElbow: [0.7 + 0.3 * s, 0, 0], leftLeg: [1.25 - 0.28 * s, 0, -0.22], lKnee: [-1.45 + 0.3 * s, 0, 0], rightLeg: [1.25 + 0.28 * s, 0, 0.22], rKnee: [-1.45 - 0.3 * s, 0, 0] });
+  PK("pk_pipe", "Pipe Climb", 1, [K(0, pipe(1)), K(0.5, pipe(-1)), K(1, pipe(1))], true);
+  PK("pk_pipeslide", "Pipe Slide", 1, [K(0, P({ pelvisY: 0.8, pelvisZ: 0.05, pelvis: [0.05, 0, 0], spine: [-0.12, 0.1, 0], head: [0.3, 0.45, 0], leftArm: [2.1, 0, 0.12], lElbow: [1.0, 0, 0], rightArm: [2.5, 0, -0.12], rElbow: [0.6, 0, 0], leftLeg: [0.95, 0, -0.12], lKnee: [-1.3, 0, 0], rightLeg: [0.6, 0, 0.12], rKnee: [-1.0, 0, 0] })), K(1, P({ pelvisY: 0.8, pelvisZ: 0.05, pelvis: [0.05, 0, 0], spine: [-0.12, 0.1, 0], head: [0.3, 0.35, 0], leftArm: [2.1, 0, 0.12], lElbow: [1.0, 0, 0], rightArm: [2.5, 0, -0.12], rElbow: [0.6, 0, 0], leftLeg: [0.95, 0, -0.12], lKnee: [-1.3, 0, 0], rightLeg: [0.6, 0, 0.12], rKnee: [-1.0, 0, 0] }))], true);
+
   // ---------------------------------------------------------------- IN THE AIR ----
   // long jump: one knee driven up in front, the other leg stretched behind
   PK("pk_leap", "Long Jump", 0.75, [

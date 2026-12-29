@@ -4376,7 +4376,7 @@ export class GameEngine {
     gs.vehicle = this.mode === "car" ? (this.car.isAirVehicle() ? "air" : this.car.isBike() ? "bike" : "car") : "foot";
     gs.weapon = this.player.activeWeapon;
     gs.inv = this.player.inventory;
-    if (!this.currentPrompt && this.player.parkour?.prompt) this.currentPrompt = this.player.parkour.prompt;
+    if (this.player.parkour?.prompt && (!this.currentPrompt || this.player.parkour.state === "climb")) this.currentPrompt = this.player.parkour.prompt;
     gs.prompt = this.currentPrompt || "";
     gs.cine = this.camCine;
     this._enemyT = (this._enemyT || 0) - delta;

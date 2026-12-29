@@ -141,6 +141,11 @@ function house(ctx, q, lx, lz, rnd) {
   if (late) b(pick(rnd, RAW), 0, y + lower + (h - lower) / 2, (ov - d) / 2, w - 0.02, h - lower, d + ov);
   solid(lx, lz, along ? w / 2 : d / 2, along ? d / 2 : w / 2, top);
 
+  if (ov) { // the upper floors stand out over the street and are as solid as they look
+    const wx = ctx.worldX + X(0, ov / 2), wz = ctx.worldZ + Z(0, ov / 2), hx = (along ? w : ov) / 2, hz = (along ? ov : w) / 2;
+    ctx.colliders.push({ minX: wx - hx, maxX: wx + hx, minZ: wz - hz, maxZ: wz + hz, top, maxY: top, minY: y + fh, over: true });
+  }
+
   // ---- roof
   const bare = raw || late || rnd() < 0.12;
   if (bare) { for (const su of [-1, 1]) { p("rebar", su * (w / 2 - 0.3), top, ov - 0.3, { soft: true }); if (rnd() < 0.6) p("rebar", su * (w / 2 - 0.3), top, 0.3 - d, { soft: true }); } if (rnd() < 0.4) b(RAW[0], w * 0.2, top + 0.35, ov - 0.12, w * 0.5, 0.7, 0.2); }
