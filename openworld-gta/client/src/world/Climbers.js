@@ -19,8 +19,13 @@ function land(a, pos, cm) {
 export function climbFloor(a, pos, cm, fallback) {
   if (a.pkm && performance.now() - a.pkAt < 600) return pos.y; // in the middle of a climb or a leap: leave him
   if (!a.high || !cm) return fallback;
-  // somebody else moved him (thrown, respawned), or the roof under him is gone
-  if (Math.hypot(pos.x - a.hx, pos.z - a.hz) > 2.5 || Math.abs(pos.y - a.hy) > 1.4 || floorAt(cm, a.hx, a.hz, a.hy) < a.hy - 0.7) { a.high = false; return fallback; }
+  // somebody else moved him (thrown, respawned)
+  if (Math.hypot(pos.x - a.hx, pos.z - a.hz) > 2.5 || Math.abs(pos.y - a.hy) > 1.4) { a.high = false; return fallback; }
+  const under = floorAt(cm, a.hx, a.hz, a.hy);
+  if (under < a.hy - 0.7) { // came up on a thin parapet (or the roof went): down onto whatever roof is under him, else the street
+    if (under - street(a.hx, a.hz, under) < 1) { a.high = false; return fallback; }
+    a.hy = under;
+  }
   const f = floorAt(cm, pos.x, pos.z, a.hy);
   if (f < a.hy - 0.7) { pos.x = a.hx; pos.z = a.hz; return a.hy; } // he does not walk off the edge
   a.hx = pos.x; a.hz = pos.z; a.hy = f;
@@ -97,7 +102,7 @@ export function stepClimber(a, pos, turn, target, cm, dt, anim, gun = null) {
   const dx0 = target.x - pos.x, dz0 = target.z - pos.z, d = Math.hypot(dx0, dz0) || 0.01, dy = target.y - pos.y;
   a.upT = dy > 1.7 ? (a.upT || 0) + dt : 0; // a jump of his is not a climb
   const up = a.upT > 0.5, down = a.high && dy < -2 && d > 7, over = a.high && Math.abs(dy) <= 1.7 && d > 9;
-  if (d > 45 || !(up || down || over)) return false;
+  if (d > 95 || !(up || down || over)) return false;
 
   let dx = dx0 / d, dz = dz0 / d;
   if (a.side > 0) { a.side -= dt; [dx, dz] = [-dz * a.sgn, dx * a.sgn]; } // round whatever stopped him

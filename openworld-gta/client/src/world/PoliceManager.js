@@ -217,6 +217,7 @@ export class PoliceManager {
         carState: isPatrol ? 'patrol' : 'chase',
         officerState: 'in_car',
         gunMesh: weaponSocket, // put away while he climbs
+        pk: i % 5 === 1 || i % 5 === 3, // two in five can follow up walls and over roofs
         patrolAxis: i === 0 ? 'z' : 'x',
         patrolDir: i === 0 ? 1 : -1,
         speed: 22 + i * 1.6,
@@ -1495,7 +1496,11 @@ export class PoliceManager {
 
       if (u.carState === 'chase' && !u.carDestroyed) {
         const stopDist = chasingNpc || playerMode === 'foot' ? 16 : 12;
-        if (carDist > stopDist) {
+        // a car that cannot get through (narrow lanes), or a man up on a roof: the officer gets out and runs
+        const onFoot = playerMode === 'foot' && !chasingNpc;
+        if (carDist < (u.carBest ?? 1e9) - 1) { u.carBest = carDist; u.stallT = 0; } else u.stallT = (u.stallT || 0) + delta;
+        const bail = onFoot && carDist < 90 && (u.stallT > 2 || (targetPos.y - u.car.position.y > 2 && carDist < 40));
+        if (carDist > stopDist && !bail) {
           const desiredYaw = Math.atan2(-cdx, -cdz);
           const yawDiff = Math.atan2(Math.sin(desiredYaw - u.car.rotation.y), Math.cos(desiredYaw - u.car.rotation.y));
           u.car.rotation.y += yawDiff * (1 - Math.exp(-8 * delta));
@@ -1507,6 +1512,7 @@ export class PoliceManager {
           }
           this.snapCarToTerrain(u.car, delta, step);
         } else {
+          u.carBest = undefined; u.stallT = 0;
           u.carState = 'parked';
           u.parkTargetYaw = u.car.rotation.y + (i % 2 === 0 ? 0.82 : -0.82);
           u.doorTarget = -1.18;
@@ -1516,10 +1522,12 @@ export class PoliceManager {
           u.officer.rotation.set(0, 0, 0);
           const ox = u.car.position.x - Math.cos(u.car.rotation.y) * 2.3;
           const oz = u.car.position.z + Math.sin(u.car.rotation.y) * 2.3;
-          u.officer.position.set(ox, groundAt(ox, oz, u.car.position.y), oz);
+          const door = chunkManager?.resolveCollision(ox, oz, 0.5, u.car.position.y).hit ? chunkManager.freeNear(ox, oz, 0.5, u.car.position.y) : null;
+          u.officer.position.set(door?.x ?? ox, groundAt(door?.x ?? ox, door?.z ?? oz, u.car.position.y), door?.z ?? oz);
+          u.high = false; u.pkm = null;
           u.shootCooldown = 0.55;
 
-          if (i % 3 === 0 && carDist > 11) {
+          if (i % 3 === 0 && carDist > 11 && !bail) {
             this.enterLockedCover(u, targetPos);
           } else {
             u.tactic = 'flank';
@@ -1601,7 +1609,7 @@ export class PoliceManager {
             u.rig.rightArm.rotation.x = (fp.rightArm[0] || 0) + u.groundRecoil;
           }
         } else {
-          if (oDist > 46) {
+          if (oDist > (playerMode === 'foot' && !chasingNpc ? 95 : 46)) { // after a man on foot they stay on foot
             u.officerState = 'in_car';
             u.officer.visible = false;
             u.hpBar.group.visible = false;

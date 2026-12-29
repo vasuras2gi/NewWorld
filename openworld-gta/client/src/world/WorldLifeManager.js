@@ -93,6 +93,8 @@ export class WorldLifeManager {
     this.fireballs = [];
     this.spawnTimer = 6;
     this.monsterTimer = 10;
+    this.ambientMonsters = localStorage.getItem("monsters") === "1"; // they only walk in by themselves if asked for (F1); cheats always work
+    window.__LIFE__ = this;
     this.maxScenes = 3;
     this.maxMonsters = 7;
     this.enabled = true;
@@ -207,7 +209,7 @@ export class WorldLifeManager {
 
     // ----- monsters -----
     this.monsterTimer -= dt;
-    if (this.monsterTimer <= 0) {
+    if (this.ambientMonsters && this.monsterTimer <= 0) {
       this.monsterTimer = 7 + Math.random() * 9;
       this.maybeSpawnAmbientMonster(playerPos, chunkManager, nightFactor);
     }
@@ -1167,6 +1169,13 @@ export class WorldLifeManager {
     const roll = Math.random();
     const type = roll < 0.3 ? "imp" : roll < 0.48 ? "demon" : roll < 0.62 ? "brute" : roll < 0.76 ? "reaper" : roll < 0.9 ? "warlord" : "warlock";
     this.spawnMonster(type, x, z, chunkManager);
+  }
+
+  setAmbientMonsters(on) {
+    this.ambientMonsters = on;
+    localStorage.setItem("monsters", on ? "1" : "0");
+    this.monsterTimer = 5;
+    if (!on) for (let i = this.monsters.length - 1; i >= 0; i--) if (this.monsters[i].active) this.freeMonster(this.monsters[i]); // and the ones about go home
   }
 
   summon(kind, playerPos, heading, chunkManager) {

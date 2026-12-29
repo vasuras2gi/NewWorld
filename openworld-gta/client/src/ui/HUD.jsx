@@ -95,6 +95,12 @@ export default function HUD() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const cheatInputRef = useRef(null);
+  const [monstersOn, setMonstersOn] = useState(() => localStorage.getItem("monsters") === "1");
+  const toggleMonsters = () => {
+    const on = !monstersOn;
+    if (window.__LIFE__) window.__LIFE__.setAmbientMonsters(on); else localStorage.setItem("monsters", on ? "1" : "0");
+    setMonstersOn(on);
+  };
 
   const toggleStudio = (nextState) => {
     if (IS_TOUCH) return;
@@ -163,6 +169,7 @@ export default function HUD() {
               <div style={{ fontSize: 12, color: "#94a3b8" }}>F1 / click outside to close · F3 shows FPS</div>
             </div>
             <button onClick={toggleHindi} style={{ ...BTN, marginBottom: 12 }}>NPC Hindi dialogues: {hindiOn ? "ON" : "OFF"} (click to toggle)</button>
+            <button onClick={toggleMonsters} style={{ ...BTN, marginBottom: 12, marginLeft: 8 }} title="Cheat codes (DEMON, HORDE...) call them either way">Monsters on their own: {monstersOn ? "ON" : "OFF"} (click to toggle)</button>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))", gap: "14px 22px" }}>
               {HELP.map(([title, rows]) => (
                 <div key={title}>
