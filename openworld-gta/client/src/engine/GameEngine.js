@@ -2517,7 +2517,7 @@ export class GameEngine {
         rig, grp: seq.drvGrp, anim: new AnimationController(rig), state: "pull",
         s0: rig.group.scale.x, start: rig.group.position.clone(), r: null, t: 0, yaw: h,
         pelvisY0: rig.pelvis.position.y, car: cm, brave: Math.random() < 0.45,
-        voiceNpc: { gender: cm.userData?.driverGender || (Math.random() < 0.25 ? "female" : "male"), mesh: rig.group, hp: 100 },
+        voiceNpc: { gender: rig.gender, rig, mesh: rig.group, hp: 100 },
       };
       this.voice?.carjack(seq.victim.voiceNpc, false);
       const T = seq.doorPos.clone().addScaledVector(out, 0.75).addScaledVector(fwd, 0.85);

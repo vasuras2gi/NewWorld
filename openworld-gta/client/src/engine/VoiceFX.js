@@ -142,11 +142,12 @@ export class VoiceFX {
   // ---- per-NPC persona: gender bank + a stable personal pitch, so one person always sounds like one person
   _persona(n) {
     if (n._vp) return n._vp;
-    const female = (n.gender ?? n.look?.gender) === "female";
+    const female = (n.rig?.gender ?? n.gender ?? n.look?.gender) === "female"; // the body on screen decides the voice
     const elder = n.age === "elder", child = n.age === "child" || n.age === "kid";
     n._vp = {
       g: female ? "f" : "m",
       gender: female ? "female" : "male",
+      child,
       rate: (child ? 1.28 : elder ? 0.9 : 1) * (0.9 + Math.random() * 0.2),
       vt: 0, st: 0,
       pitch: (female ? 1.12 : 0.92) * (child ? 1.25 : elder ? 0.9 : 1) * (0.9 + Math.random() * 0.22), // TTS only
@@ -188,12 +189,15 @@ export class VoiceFX {
     const clip = this._pick(g, cats);
     if (!clip) return;
     const pos = this._pos(n);
-    const v = A._voice(pos, { vol: 1.15 * vol * (1 + Math.max(0, tone) * 0.35) * (1 + Math.min(0, tone) * 0.4), wet: 0.18, maxDist: 85 });
+    const spoken = g[0] === "h" || g[0] === "l", woman = g.endsWith("f"); // words, as against grunts and screams
+    const v = A._voice(pos, { vol: 1.15 * vol * (1 + Math.max(0, tone) * 0.35) * (1 + Math.min(0, tone) * 0.4), wet: spoken ? 0.07 : 0.18, maxDist: 85 });
     if (!v) return;
     const ctx = A.ctx;
     const src = ctx.createBufferSource();
     src.buffer = buf;
-    src.playbackRate.value = P.rate * rate * (1 + tone * 0.1) * (0.97 + Math.random() * 0.06);
+    // playing faster also raises the voice, so each sex keeps inside its own range or a man turns into a woman
+    const [slow, fast] = spoken ? (woman ? [0.98, 1.06] : [0.94, 1.02]) : woman ? [0.95, 1.18] : [0.84, 1.03];
+    src.playbackRate.value = Math.min(fast + (P.child ? 0.14 : 0), Math.max(slow, P.rate * rate * (1 + tone * 0.1) * (0.97 + Math.random() * 0.06)));
     let out = src;
     if (tone < 0) { // defeated / dying: warmer and dull
       const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 3200 + 4200 * (1 + tone); src.connect(lp); out = lp;
@@ -238,8 +242,8 @@ export class VoiceFX {
     if (!key) return;
     this._hLast = now; P.ht = now;
     if (cats[0] === "fear") this._clipT.fear = now;
-    // every line gets its own random pitch/speed (0.82x - 1.28x) so one recording sounds like many different people
-    const r = 0.82 + Math.random() * 0.46;
+    // only a touch of difference between speakers: more and the words blur and the voice changes sex
+    const r = 0.96 + Math.random() * 0.08;
     this._play(n, [cat], { vol: 1.15 * vol, tone: 0.3, delay, rate: r, onlyBank: key });
   }
 

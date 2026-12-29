@@ -453,6 +453,7 @@ export class CharacterFactory {
     }
     rig.rHandSocket = joint(rig.rElbow, 0, -0.295, -0.025);
     const human = (rig.human = pelvis._human = new Human(this.humans, rig, look));
+    rig.gender = f ? 'female' : 'male';
     // callers switch these two meshes' castShadow by distance
     rig.shadowMeshes = [{ get castShadow() { return human.cast; }, set castShadow(v) { human.cast = v; } }, { castShadow: true }];
     return rig;
@@ -1206,6 +1207,7 @@ export class CharacterFactory {
     if (batch && role !== 'player') this.batch?.addTree(group);
 
     return {
+      gender: isFemale ? 'female' : 'male',
       group,
       pelvis,
       spine,

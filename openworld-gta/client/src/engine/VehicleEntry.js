@@ -204,7 +204,7 @@ function drag(E, dt, seq, f, go, face) {
       seq.victim = {
         rig, grp: seq.drvGrp, anim: new AnimationController(rig), state: "pull",
         s0: g.scale.x, start: g.position.clone(), r: null, t: 0, yaw: f.h, car: seq.carMesh, brave: Math.random() < 0.45,
-        voiceNpc: { gender: seq.carMesh.userData?.driverGender || (Math.random() < 0.25 ? "female" : "male"), mesh: g, hp: 100 },
+        voiceNpc: { gender: rig.gender, rig, mesh: g, hp: 100 },
       };
       E.voice?.carjack(seq.victim.voiceNpc, false);
       E.victims.push(seq.victim);
@@ -469,7 +469,7 @@ function dragBike(E, dt, seq, f, go) {
       const V = {
         rig, grp: seq.drvGrp, anim: new AnimationController(rig), state: "pull", s0: g.scale.x, start: g.position.clone(), r: null, t: 0, yaw: f.h,
         car: cm, brave: Math.random() < 0.4,
-        voiceNpc: { gender: cm.userData?.driverGender || (Math.random() < 0.25 ? "female" : "male"), mesh: g, hp: 100 },
+        voiceNpc: { gender: rig.gender, rig, mesh: g, hp: 100 },
         restore: () => {
           E.ragdolls.release(V.r);
           g.parent?.remove(g); saved.parent?.add(g);

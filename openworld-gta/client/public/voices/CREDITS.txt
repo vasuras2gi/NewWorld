@@ -9,3 +9,5 @@ NPC voice clips (non-verbal pain / hurt / scream / death sounds) are recordings 
 - "Female Scream 1" by mightydinosaurcol, "Female high-pitched scream SFX" by bitetti, "Girly Scream" by KasunL (CC0 selection)
 
 Hindi lines: user-recorded (Gemini TTS) NPC dialogue clips, hindi_f.mp3 / hindi_m.mp3 + hindi.json.
+
+Male recordings above 210 Hz were brought down in pitch and formant for this game (Praat "Change gender").
