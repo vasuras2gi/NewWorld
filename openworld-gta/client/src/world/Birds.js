@@ -6,7 +6,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
-const SITTERS = 36, FLOCKS = 3, PER_FLOCK = 9, N = SITTERS + FLOCKS * PER_FLOCK;
+const SITTERS = 16, FLOCKS = 3, PER_FLOCK = 9, N = SITTERS + FLOCKS * PER_FLOCK;
 const rr = (a, b) => a + Math.random() * (b - a);
 const COLORS = [0x7d8494, 0x6b7280, 0x8a8f9c, 0x17181c, 0x23242a, 0xb7b2a8, 0x6d5a4a];
 const street = (x, z, y) => window.__SURFACE_HEIGHT__?.(x, z, y) ?? 0;
@@ -72,8 +72,8 @@ export class Birds {
     b.state = "fly"; b.t = rr(5, 10); b.spot = null;
   }
 
-  // a place to sit 14-60 m away: mostly the ground, often a roof or a wall top
-  spot(around, cm, near = 9) {
+  // a place to sit, never close enough to be walked into at once: mostly the ground, often a roof or a wall top
+  spot(around, cm, near = 22) {
     for (let k = 0; k < 6; k++) {
       const a = rr(0, 6.28), r = rr(near, 55), x = around.x + Math.cos(a) * r, z = around.z + Math.sin(a) * r;
       const g = street(x, z, 0), top = cm?.getSupportY ? cm.getSupportY(x, z, 80, 0, 0) : -Infinity;
@@ -90,7 +90,7 @@ export class Birds {
     this.clock += dt;
     const speed = dt > 0 ? Math.hypot(pp.x - this.last.x, pp.z - this.last.z) / dt : 0;
     this.last.copy(pp);
-    const scareR = speed > 8 ? 11 : speed > 2 ? 7 : 4.5;
+    const scareR = speed > 8 ? 20 : speed > 2 ? 15 : 11; // up and away long before he is near
     for (let i = 0; i < N; i++) {
       const b = this.birds[i];
       let flap = 0, pitch = 0, roll = 0, peck = 0;
@@ -127,7 +127,8 @@ export class Birds {
         }
       } else { // fly, then come down somewhere
         b.t -= dt;
-        if (b.t <= 0 && !b.spot) b.spot = this.spot(pp, cm, 16);
+        if (b.spot && Math.hypot(b.spot.x - pp.x, b.spot.z - pp.z) < scareR + 4) b.spot = null; // he has walked over there: somewhere else
+        if (b.t <= 0 && !b.spot) b.spot = this.spot(pp, cm, scareR + 8);
         if (b.spot) {
           const dx = b.spot.x - b.pos.x, dy = b.spot.y - b.pos.y, dz = b.spot.z - b.pos.z, d = Math.hypot(dx, dz);
           const k = 1 - Math.exp(-2.2 * dt), s = Math.min(7, 1.2 + d);
