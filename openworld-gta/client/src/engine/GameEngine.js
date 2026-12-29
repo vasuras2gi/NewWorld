@@ -2774,6 +2774,7 @@ export class GameEngine {
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.info.autoReset = false;
     this.container.appendChild(this.renderer.domElement);
+    this.renderer.domElement.addEventListener("webglcontextlost", this._onGpuReset);
 
     this.envRT = buildCityEnvironmentMap(this.renderer);
     this.scene.environment = this.envRT.texture;
@@ -3078,6 +3079,41 @@ export class GameEngine {
     setTimeout(() => this.isRunning && this.life?.prepareMonsters?.(), 1500); // modelled in a worker while the game runs
   }
 
+  // An error inside one part must not leave the screen standing still for good: say it once and carry on.
+  _safe(name, fn) {
+    try { fn(); } catch (err) {
+      const seen = this._broken || (this._broken = new Set());
+      if (!seen.has(name)) { seen.add(name); console.error(`${name} failed`, err); }
+    }
+  }
+
+  // A graphics driver reset empties the graphics card, and the bodies' textures are not kept in memory to send again
+  // (people came back black). So: save, say what happened, and load the game afresh.
+  _onGpuReset = () => {
+    this._saveGame();
+    this.isRunning = false; // nobody gets shot behind a dead screen
+    cancelAnimationFrame(this.animationFrameId);
+    const again = () => window.location.reload();
+    let last = 0;
+    try { last = Number(sessionStorage.getItem("gpuReset") || 0); sessionStorage.setItem("gpuReset", String(Date.now())); } catch { /* storage blocked */ }
+    const box = document.createElement("div");
+    box.id = "gpu-reset";
+    box.style.cssText = "position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;padding:24px;text-align:center;background:rgba(7,11,18,.93);color:#e5e7eb;font:600 16px system-ui,sans-serif";
+    document.body.appendChild(box);
+    if (Date.now() - last < 90000) { // twice in a row: no reload loop, the player decides
+      box.textContent = "Graphics baar baar reset ho raha hai. Doosre tabs aur programs band karke dobara load karo.";
+      const b = document.createElement("button");
+      b.textContent = "DOBARA LOAD KARO";
+      b.style.cssText = "padding:10px 18px;border:0;border-radius:8px;background:#e11d48;color:#fff;font:700 14px system-ui;cursor:pointer";
+      b.onclick = again;
+      box.appendChild(b);
+      return;
+    }
+    box.textContent = "Graphics reset ho gaya. Game save ho gaya hai, dobara load ho raha hai...";
+    this.renderer.domElement.addEventListener("webglcontextrestored", () => setTimeout(again, 300), { once: true });
+    setTimeout(again, 6000); // a card that never comes back: a fresh page is still the way
+  };
+
   loop = () => {
     if (!this.isRunning) return;
     this.animationFrameId = requestAnimationFrame(this.loop);
@@ -3109,7 +3145,7 @@ export class GameEngine {
     const _hGap = _hT0 - (this._hLastEnd || _hT0); // time spent OUTSIDE the game loop since last frame (GC, React, browser)
     const _hInfo = this.renderer.info;
     const _hP0 = _hInfo.programs ? _hInfo.programs.length : 0, _hG0 = _hInfo.memory.geometries, _hX0 = _hInfo.memory.textures;
-    this.update(scaledDelta, rawDelta);
+    this._safe("update", () => this.update(scaledDelta, rawDelta)); // the frame is drawn whatever happens in here
     const _hT1 = performance.now();
 
     this.renderer.info.reset();
@@ -4216,7 +4252,7 @@ export class GameEngine {
     this.traffic.obstacles = allCarMeshes;
     this.strikes = this.strikes || new VehicleStrikes(this, carHalf);
     this.traffic.people = this.strikes.onRoad();
-    this.traffic.update(
+    this._safe("traffic", () => this.traffic.update(
       delta,
       activePos,
       groundCarRef,
@@ -4243,11 +4279,11 @@ export class GameEngine {
           );
         }
       }
-    );
+    ));
 
     this.npcs.nightFactor = this.dayNight.nightFactor || 0;
     this.npcs.playerAttacking = this.mode === "foot" && this.player.anim.isActionPlaying();
-    this.npcs.update(
+    this._safe("npcs", () => this.npcs.update(
       delta,
       activePos,
       groundCarRef,
@@ -4256,9 +4292,9 @@ export class GameEngine {
       (sev) => this.police.reportCrime(activePos, sev, "kill"),
       (dmg, info, shot) => this.onNpcMeleeHit(dmg, info, shot),
       this.chunkManager
-    );
+    ));
     this.runTimers(delta);
-    this.life.update(delta, activePos, this.chunkManager, this.dayNight.nightFactor);
+    this._safe("life", () => this.life.update(delta, activePos, this.chunkManager, this.dayNight.nightFactor));
     this.water.update(delta);
     this.updateWaterPhysics(delta, activePos);
     this.updateBoostPads(delta);
@@ -4296,7 +4332,7 @@ export class GameEngine {
       onCarHit: (carMesh, dmg, hp, gl, dir, n) => this.damageCarByMesh(carMesh, dmg, hp, gl, dir, n),
       onExplosion: (pos, isRocket) => this.triggerExplosion(pos, isRocket),
     });
-    this.police.update(
+    this._safe("police", () => this.police.update(
       delta,
       activePos,
       groundCarRef,
@@ -4310,15 +4346,15 @@ export class GameEngine {
       this.npcs,
       this.vehicleFX,
       (p) => this.triggerExplosion(p, false)
-    );
+    ));
 
-    this.strikes.update(delta);
+    this._safe("strikes", () => this.strikes.update(delta));
     this.ragdollCars(allCarMeshes);
     this.resolveEntityCollisions(allCarMeshes);
 
     if (this.nav.update(delta, activePos)) this.showToast("WAYPOINT REACHED");
-    this.biz.update(delta, activePos);
-    this.gang.update(delta, activePos);
+    this._safe("business", () => this.biz.update(delta, activePos));
+    this._safe("gang", () => this.gang.update(delta, activePos));
     this.applyHitFlinch(delta);
     if (this.gang.prompt && !this.currentPrompt) this.currentPrompt = this.gang.prompt;
     if (this.biz.prompt && !this.currentPrompt) this.currentPrompt = this.biz.prompt;
@@ -4560,6 +4596,7 @@ export class GameEngine {
     window.removeEventListener("resize", this.onResize);
     window.removeEventListener("keydown", this.onKeyDown);
     this.renderer.domElement.removeEventListener("click", this.onCanvasClick);
+    this.renderer.domElement.removeEventListener("webglcontextlost", this._onGpuReset);
     delete window.__ANIM_STUDIO__;
     delete window.__CHEATS__;
     delete window.__SETQUALITY__;

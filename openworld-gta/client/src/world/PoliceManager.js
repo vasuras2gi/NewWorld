@@ -1,5 +1,6 @@
 import { worldFlash } from "../entities/MuzzleFX";
 import * as THREE from 'three';
+import { animLibrary } from '../animation/AnimationClips';
 import { CharacterFactory } from '../entities/CharacterFactory';
 import { VehicleFactory, VEHICLE_SPECS } from '../entities/VehicleFactory';
 import { buildWeaponMesh } from '../entities/WeaponDefs';
