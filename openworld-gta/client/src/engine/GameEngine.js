@@ -3576,7 +3576,7 @@ export class GameEngine {
       } else if (this.car.isBike()) {
         this.currentPrompt = `${gTag} | [Space] Slide | [Shift] Wheelie | [M] Auto/Man | [Q/E] Shift | [Tab] ${isCarFirstPerson ? "3rd" : "1st"} Person`;
       } else {
-        this.currentPrompt = `${gTag} | [Space] Drift | [Shift] Power slide | [Q/E] Shift | [Tab] ${isCarFirstPerson ? "3rd" : "1st"} Person Cockpit`;
+        this.currentPrompt = `${gTag} | [Space] Drift | [Q/E] Shift | [Tab] ${isCarFirstPerson ? "3rd" : "1st"} Person Cockpit`;
       }
 
       if (isCarFirstPerson) {
