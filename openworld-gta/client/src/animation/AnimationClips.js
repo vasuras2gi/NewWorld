@@ -8,6 +8,7 @@ import { buildAirMoveClips } from "./AirMoveClips";
 import { buildStyleClips } from "./StyleClips";
 import { groundClip } from "./PoseGround";
 import { buildGestureClips } from "./GestureClips";
+import { buildSceneClips } from "./SceneClips";
 import { loadMocap } from "./Mocap";
 import { addMocapMoves } from "./MocapMoves";
 export const CURVE_PRESETS = {
@@ -2137,6 +2138,7 @@ Object.assign(DEFAULT_CLIPS, buildParkourClips(CURVE_PRESETS));
 Object.assign(DEFAULT_CLIPS, buildAirMoveClips(CURVE_PRESETS));
 Object.assign(DEFAULT_CLIPS, buildStyleClips(CURVE_PRESETS));
 Object.assign(DEFAULT_CLIPS, buildGestureClips(CURVE_PRESETS, GUARD_POSE));
+Object.assign(DEFAULT_CLIPS, buildSceneClips(CURVE_PRESETS));
 addMocapMoves(DEFAULT_CLIPS);
 // no strike or stance may sink a foot into the floor (bent knees need a higher pelvis)
 for (const id in DEFAULT_CLIPS) {
@@ -2239,6 +2241,19 @@ class AnimationLibrary {
     } catch {
       /* ignore */
     }
+  }
+
+  /** Takes a home-made clip away, or gives a changed built-in one its original back. */
+  removeClip(id) {
+    try {
+      for (const k of [STORAGE_KEY, ...LEGACY_KEYS]) {
+        const s = JSON.parse(localStorage.getItem(k) || "null");
+        if (s?.[id]) { delete s[id]; localStorage.setItem(k, JSON.stringify(s)); }
+      }
+    } catch { /* ignore */ }
+    if (DEFAULT_CLIPS[id]) this.clips[id] = structuredClone(DEFAULT_CLIPS[id]); else delete this.clips[id];
+    for (const k in this.bindings.keys) if (this.bindings.keys[k] === id && !this.clips[id]) delete this.bindings.keys[k];
+    this.persistBindings();
   }
 
   createClip(name, category = "combat") {

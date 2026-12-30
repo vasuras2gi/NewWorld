@@ -6,6 +6,7 @@ export class InputManager {
     this.mouseDY = 0;
     this.isPointerLocked = false;
     this.lastMouseMove = 0;
+    this.blocked = false; // a cutscene has the stage: the player's keys do nothing
 
     this.onKeyDown = (e) => { this.keys[e.code] = true; };
     this.onKeyUp = (e) => { this.keys[e.code] = false; };
@@ -70,15 +71,15 @@ export class InputManager {
     const dy = this.mouseDY;
     this.mouseDX = 0;
     this.mouseDY = 0;
-    return { dx, dy };
+    return this.blocked ? { dx: 0, dy: 0 } : { dx, dy };
   }
 
   isPressed(code) {
-    return !!this.keys[code];
+    return !this.blocked && !!this.keys[code];
   }
 
   isMouseDown(button) {
-    return !!this.mouseButtons[button];
+    return !this.blocked && !!this.mouseButtons[button];
   }
   
 

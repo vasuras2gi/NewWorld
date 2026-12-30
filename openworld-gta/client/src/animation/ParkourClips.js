@@ -399,7 +399,7 @@ export function buildParkourClips(C) {
 }
 
 /** Resamples [time, pose] keys along a curve through all of them that never overshoots: no halt at the keys. */
-function flow(keys, n) {
+export function flow(keys, n) {
   const N = keys.length, T = keys.map((k) => k[0]), end = T[N - 1];
   const track = (get) => {
     const v = keys.map((k) => get(k[1])), d = v.slice(1).map((x, i) => (x - v[i]) / (T[i + 1] - T[i]));

@@ -21,6 +21,9 @@ import { Player } from "../entities/Player";
 import { FPViewModel } from "../entities/FPViewModel";
 import { DayNightCycle } from "../world/DayNightCycle";
 import { TrafficManager } from "../world/TrafficManager";
+import { MissionSystem } from "../missions/MissionSystem";
+import { MissionEditor } from "../missions/MissionEditor";
+import { combos } from "../animation/Combos";
 import { ParkedCars } from "../world/ParkedCars";
 import { MetroTrains } from "../world/Metro";
 import { AirTraffic } from "../world/AirTraffic";
@@ -635,6 +638,8 @@ export class GameEngine {
       },
     };
 
+    this.missions = new MissionSystem(this);
+    this.editor = new MissionEditor(this);
     this.bindEvents();
   }
 
@@ -1042,6 +1047,7 @@ export class GameEngine {
     this.triggerSlowMo(0.26, 0.70);
 
     const blastRad = isRocketShockwave ? 13.5 : 11;
+    if (this.missions) for (const c of this.missions.actors.cars) { const d = c.v.mesh.position.distanceTo(pos); if (!c.mine && !c.dead && d > 0.5 && d < blastRad) this.missions.actors.damageCar(c, 130 * (1 - d / blastRad)); }
     this.npcs.applyExplosion(pos, blastRad, this.pickups);
     this.police.applyExplosion(pos, blastRad, this.pickups);
     this.life?.applyExplosion(pos, blastRad);
@@ -1134,6 +1140,7 @@ export class GameEngine {
       this.car.damage(amount, (p) => this.triggerExplosion(p, false));
       return;
     }
+    if (this.missions?.actors.hitCar(carMesh, amount)) return;
     const tCar = this.traffic.findByMesh(carMesh);
     let killed = false;
     if (tCar && hitPoint && !tCar.driverDead && !tCar.destroyed) {
@@ -1327,6 +1334,7 @@ export class GameEngine {
     if (
       this.isWasted ||
       this.cheats?.godMode ||
+      this.missions?.cut ||
       this.finisherSeq
     ) {
       return;
@@ -1425,6 +1433,7 @@ export class GameEngine {
       if (trafficCars[i].mesh.visible) list.push(trafficCars[i].mesh);
     }
     this.parked?.meshes(list);
+    if (this.missions) for (const c of this.missions.actors.cars) if (!c.mine && c.v.mesh.visible) list.push(c.v.mesh);
     return list;
   }
 
@@ -1462,6 +1471,7 @@ export class GameEngine {
     const npcs = this.npcs.npcs;
     for (let i = 0; i < npcs.length; i++) {
       const n = npcs[i];
+      if (n.friend || n.inCar) continue; // his own men in a mission, or somebody behind a wheel
       if (
         (n.mesh.visible || n.liveRagdoll) &&
         n.state !== "respawning" &&
@@ -1538,6 +1548,7 @@ export class GameEngine {
       const n = npcs[i];
       if (
         !n.mesh.visible ||
+        n.inCar ||
         n.state === "respawning" ||
         n.state === "dying" ||
         n.state === "finisher_locked"
@@ -2091,7 +2102,7 @@ export class GameEngine {
         {
           let bd = 4.6 * 4.6;
           for (const v of this.life.vehicles) {
-            if (!v.active || !v.mesh.visible) continue;
+            if (!v.active || !v.mesh.visible || v.locked) continue;
             const ddx = v.mesh.position.x - pPos.x, ddz = v.mesh.position.z - pPos.z, dd = ddx * ddx + ddz * ddz;
             if (dd < bd && Math.abs(v.mesh.position.y - pPos.y) < 2.6) { bd = dd; nearProp = v; }
           }
@@ -2414,6 +2425,7 @@ export class GameEngine {
   }
 
   completeCarjack(seq) {
+    if (seq.kind !== "own") this.missions?.actors.left();
     if (seq.kind === "traffic") {
       const info = this.traffic.completeHijack(seq.ref);
       this.car.mesh.position.copy(info.pos);
@@ -2442,7 +2454,8 @@ export class GameEngine {
       this.car.mesh.rotation.y = v.mesh.rotation.y;
       this.car.swapVehicle(v.type, v.color ?? 0xe63946);
       v.active = false; v.driving = false; v.stolen = true; v.mesh.visible = false;
-      this.police.reportCrime(v.mesh.position, 25, "minor");
+      if (v.mission) this.missions.actors.taken(v);
+      else this.police.reportCrime(v.mesh.position, 25, "minor");
     }
     this.car.setDoorOpen(false);
     if (seq.kind === "own" && this.car.bikeDown) this.car.standBike();
@@ -2884,7 +2897,7 @@ export class GameEngine {
 
     // [Tab] toggles First-Person Cockpit / FPS View <-> Third-Person View cleanly!
     this.onKeyDown = (e) => {
-      if (this.studioOpen) return;
+      if (this.studioOpen || this.editor.active) return;
       const tag = document.activeElement?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA") return;
       if (e.code === "Tab") {
@@ -2926,7 +2939,7 @@ export class GameEngine {
     };
     window.addEventListener("keydown", this.onKeyDown);
     this.onWheelZoom = (e) => {
-      if (this.studioOpen || this.mapOpen || document.pointerLockElement !== this.renderer.domElement) return;
+      if (this.studioOpen || this.editor.active || this.mapOpen || document.pointerLockElement !== this.renderer.domElement) return;
       this.adjustCamZoom(THREE.MathUtils.clamp(e.deltaY / 100, -2, 2) * 0.13); // a notch is ~13 %, a touchpad moves it in small steps
     };
     window.addEventListener("wheel", this.onWheelZoom, { passive: true });
@@ -2936,7 +2949,7 @@ export class GameEngine {
     };
 
     this.onCanvasClick = () => {
-      if (this.studioOpen) return;
+      if (this.studioOpen || this.editor.active) return;
       if (document.pointerLockElement !== this.renderer.domElement) {
         this.renderer.domElement.requestPointerLock?.();
       }
@@ -2947,7 +2960,7 @@ export class GameEngine {
   // progress save: position, time of day, health and weapons (cash / businesses are saved by their own store)
   _saveGame() {
     try {
-      if (this.isWasted || this.currentInterior || this.studioOpen) return;
+      if (this.isWasted || this.currentInterior || this.studioOpen || this.editor.active || this.missions.run) return;
       const car = this.mode === "car";
       const p = car ? this.car.mesh.position : this.player.mesh.position;
       if (!Number.isFinite(p.x) || !Number.isFinite(p.z)) return;
@@ -3303,6 +3316,11 @@ export class GameEngine {
   update(delta, rawDelta = delta) {
     if (this.mapOpen) {
       this.input.consumeMouseDelta();
+      return;
+    }
+    if (this.editor.active) { // the world stands still while a mission is being built
+      this.input.consumeMouseDelta();
+      this.editor.update(rawDelta);
       return;
     }
     if (this.studioOpen) {
@@ -3997,6 +4015,14 @@ export class GameEngine {
           }
           this.prevCustomKeys[keyCode] = down;
         }
+        for (const c of combos.byKey()) { // a home-made combo: every press throws its next move
+          const down = this.input.isPressed(c.key), id = c.id;
+          if (down && !this.prevCustomKeys[id]) {
+            const move = combos.peek(c);
+            if (this.player.triggerCustomClip(move, this.camYaw, () => this.getMeleeTargets(), onMeleeHit)) combos.thrown(c, move);
+          }
+          this.prevCustomKeys[id] = down;
+        }
 
         if (this.input.isPointerLocked && !this.player.isRolling()) {
           if (isGun && lmb) {
@@ -4246,7 +4272,8 @@ export class GameEngine {
     );
     this.vehicleFX.update(delta);
     this.chunkManager.calm = this.governor.calm > 0;
-    this.chunkManager.update(activePos.x, activePos.z);
+    const stage = this.missions.focus() || activePos;
+    this.chunkManager.update(stage.x, stage.z);
     this.metro?.update(delta);
     this.air?.update(delta);
     // Proximity interior culling + auto-hide roof in 3rd-person + warm pooled interior light!
@@ -4367,11 +4394,13 @@ export class GameEngine {
     this.ragdollCars(allCarMeshes);
     this.resolveEntityCollisions(allCarMeshes);
 
-    if (this.nav.update(delta, activePos)) this.showToast("WAYPOINT REACHED");
+    if (this.nav.update(delta, activePos) && !this.missions.mine) this.showToast("WAYPOINT REACHED");
     this._safe("business", () => this.biz.update(delta, activePos));
     this._safe("gang", () => this.gang.update(delta, activePos));
+    this._safe("missions", () => this.missions.update(delta));
     this._safe("birds", () => this.birds.update(delta, activePos, this.chunkManager));
     this.applyHitFlinch(delta);
+    if (this.missions.prompt) this.currentPrompt = this.missions.prompt;
     if (this.gang.prompt && !this.currentPrompt) this.currentPrompt = this.gang.prompt;
     if (this.biz.prompt && !this.currentPrompt) this.currentPrompt = this.biz.prompt;
     const gs = window.__GAME_STATE__;
@@ -4408,6 +4437,7 @@ export class GameEngine {
     gs.x = activePos.x;
     gs.z = activePos.z;
     gs.heading = activeHeading;
+    this.missions.camera(delta);
   }
 
   // ---- GPU clock: how long the graphics card really needs per frame (browser timer query, every 3rd frame).
@@ -4602,6 +4632,8 @@ export class GameEngine {
   }
 
   destroy() {
+    this.missions?.destroy();
+    this.editor?.destroy();
     this.biz?.destroy();
     this._hitchEl?.remove();
     this._hitchEl = null;

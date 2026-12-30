@@ -1,0 +1,99 @@
+/* Mission Maker and Anim Studio: tools laid over the game. Dark workshop, marigold for whatever the next click does. */
+.stu { --ink: #171513; --panel: rgba(27, 24, 21, 0.965); --raise: #2a2622; --line: #403932; --text: #f1eadf; --soft: #b3a797; --mark: #f2a516; --bad: #f0564a; --good: #7bd88f; --ally: #35c2dd;
+  font: 400 13px/1.45 Bahnschrift, "Segoe UI", system-ui, sans-serif; color: var(--text); }
+.stu *, .stu *::before { box-sizing: border-box; }
+.stu ::selection { background: var(--mark); color: #000; }
+.stu .panel { position: fixed; z-index: 55; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45); display: flex; flex-direction: column; min-height: 0; }
+.stu .scroll { overflow-y: auto; overscroll-behavior: contain; padding: 12px; flex: 1; min-height: 0; scrollbar-width: thin; scrollbar-color: #5a5047 transparent; }
+.stu h2 { font: 700 19px/1.2 Bahnschrift, "Segoe UI", sans-serif; margin: 0; letter-spacing: 0.2px; }
+.stu h3 { font: 700 14px/1.3 Bahnschrift, "Segoe UI", sans-serif; margin: 16px 0 7px; }
+.stu h3:first-child { margin-top: 0; }
+.stu p { margin: 0 0 9px; color: var(--soft); }
+.stu .row { display: flex; gap: 6px; align-items: center; }
+.stu .wrap { display: flex; flex-wrap: wrap; gap: 5px; }
+.stu .grow { flex: 1; min-width: 0; }
+.stu button { font: 600 12.5px/1.2 Bahnschrift, "Segoe UI", sans-serif; color: var(--text); background: var(--raise); border: 1px solid var(--line); border-radius: 5px; padding: 7px 10px; cursor: pointer; }
+.stu button:hover { background: #38322c; }
+.stu button:disabled { opacity: 0.4; cursor: default; }
+.stu button.on { background: var(--mark); border-color: var(--mark); color: #1b1200; }
+.stu button.go { background: var(--mark); border-color: var(--mark); color: #1b1200; }
+.stu button.go:hover { background: #ffb732; }
+.stu button.quiet { background: none; border-color: transparent; color: var(--soft); padding: 5px 7px; }
+.stu button.quiet:hover { color: var(--text); background: var(--raise); }
+.stu button.danger:hover { color: var(--bad); }
+.stu :is(button, input, select, textarea, summary):focus-visible { outline: 2px solid var(--mark); outline-offset: 1px; }
+.stu :is(input[type="text"], input[type="number"], input[type="search"], select, textarea) { font: 400 13px/1.35 Bahnschrift, "Segoe UI", sans-serif; width: 100%; color: var(--text); background: #100e0d; border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; }
+.stu select { cursor: pointer; }
+.stu textarea { resize: vertical; min-height: 44px; }
+.stu input[type="color"] { width: 34px; height: 28px; padding: 1px; background: #100e0d; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; }
+.stu input[type="range"], .stu input[type="checkbox"] { accent-color: var(--mark); }
+.stu input[type="range"] { width: 100%; }
+.stu label.f { display: block; margin-bottom: 8px; }
+.stu label.f > span { display: block; color: var(--soft); font-size: 12px; margin-bottom: 3px; }
+.stu label.c { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; cursor: pointer; }
+.stu .tabs { display: flex; border-bottom: 1px solid var(--line); }
+.stu .tabs button { flex: 1; background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: 10px 4px 8px; color: var(--soft); }
+.stu .tabs button.on { color: var(--text); border-bottom-color: var(--mark); }
+.stu .card { border: 1px solid var(--line); border-radius: 6px; background: #201d1a; margin-bottom: 7px; }
+.stu .card > .head { display: flex; align-items: center; gap: 8px; padding: 8px 9px; cursor: pointer; }
+.stu .card.on { border-color: var(--mark); }
+.stu .card > .body { padding: 4px 10px 10px; border-top: 1px solid var(--line); }
+.stu .num { min-width: 22px; height: 22px; border-radius: 4px; background: #3a332c; color: var(--text); font-weight: 700; font-size: 12px; display: grid; place-items: center; }
+.stu .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.stu .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stu .soft { color: var(--soft); }
+.stu .chip { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); border-radius: 4px; padding: 3px 4px 3px 8px; background: var(--raise); font-size: 12px; }
+.stu .chip button { border: 0; background: none; padding: 0 4px; color: var(--soft); }
+.stu .act { border-left: 3px solid var(--line); padding: 4px 0 4px 9px; margin-bottom: 9px; }
+.stu .bar { position: fixed; z-index: 54; left: 50%; bottom: 14px; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: flex; gap: 6px; align-items: center; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4); }
+.stu .hint { position: fixed; z-index: 54; left: 50%; transform: translateX(-50%); bottom: 72px; background: rgba(16, 14, 13, 0.85); padding: 6px 12px; border-radius: 5px; color: var(--text); pointer-events: none; white-space: nowrap; }
+.stu .warn { border: 1px solid #7a4a18; background: #33220d; border-radius: 6px; padding: 8px 10px; margin-bottom: 10px; }
+.stu .warn button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 4px 0; color: #ffcf7a; font-weight: 400; }
+.stu .modal { position: fixed; inset: 0; z-index: 70; background: rgba(8, 7, 6, 0.72); display: grid; place-items: center; }
+.stu .modal > div { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 18px; max-width: min(920px, 94vw); max-height: 90vh; overflow: auto; }
+.stu .kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 7px; }
+.stu .kinds button { text-align: left; padding: 10px 11px; }
+.stu .kinds button span { display: block; font-weight: 400; color: var(--soft); margin-top: 3px; line-height: 1.35; }
+.stu .kinds button.on span { color: #4a3000; }
+.stu .toast { position: fixed; z-index: 80; top: 14px; left: 50%; transform: translateX(-50%); background: var(--text); color: #171513; font-weight: 600; padding: 8px 14px; border-radius: 5px; }
+
+/* the timeline of the Anim Studio */
+.stu .track { position: relative; height: 58px; background: #100e0d; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; touch-action: none; user-select: none; }
+.stu .track .tick { position: absolute; top: 0; bottom: 0; width: 1px; background: #2c2722; }
+.stu .track .tick span { position: absolute; left: 4px; top: 2px; font-size: 10.5px; color: #8b7f70; }
+.stu .track .k { position: absolute; top: 30px; width: 16px; height: 16px; margin-left: -8px; background: #cbbfae; border: 2px solid #100e0d; transform: rotate(45deg); cursor: grab; padding: 0; border-radius: 2px; }
+.stu .track .k.on { background: var(--mark); }
+.stu .track .hit { position: absolute; top: 0; bottom: 0; width: 12px; margin-left: -6px; cursor: ew-resize; }
+.stu .track .hit::before { content: ""; position: absolute; left: 5px; top: 0; bottom: 0; width: 2px; background: var(--bad); }
+.stu .track .hit::after { content: "HIT"; position: absolute; left: 9px; bottom: 2px; font-size: 9.5px; font-weight: 700; color: var(--bad); }
+.stu .track .head { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; pointer-events: none; }
+
+/* while a mission is being built, the game's own displays step aside; so they do in a cutscene */
+body:is(.making, .scene) :is(.hud-info, .hud-wanted, .hud-weapon, .hud-health, .hud-minimap, .hud-prompt, .hud-move, #hud-crosshair) { display: none !important; }
+
+/* ---------- in the game ---------- */
+.mis { font-family: Bahnschrift, "Segoe UI", system-ui, sans-serif; color: #fff; pointer-events: none; }
+.mis .bars::before, .mis .bars::after { content: ""; position: fixed; left: 0; right: 0; height: 11vh; background: #000; z-index: 41; animation: misbar 0.35s ease-out; }
+.mis .bars::before { top: 0; } .mis .bars::after { bottom: 0; }
+@keyframes misbar { from { height: 0; } }
+.mis .goal { position: fixed; z-index: 30; bottom: 24px; left: 200px; max-width: min(420px, 34vw); text-shadow: 0 1px 4px #000, 0 0 2px #000; }
+.mis .goal b { display: block; font-size: 19px; line-height: 1.25; font-weight: 600; }
+.mis .goal .n { font-size: 24px; font-weight: 700; color: #ffd23f; font-variant-numeric: tabular-nums; margin-right: 12px; }
+.mis .goal .n.hot { color: #ff6a5c; }
+.mis .line { position: fixed; z-index: 42; left: 50%; bottom: 12.5vh; transform: translateX(-50%); max-width: min(860px, 80vw); text-align: center; font-size: 21px; line-height: 1.35; text-shadow: 0 2px 5px #000, 0 0 3px #000; }
+.mis .line b { margin-right: 8px; }
+.mis .skip { position: fixed; z-index: 43; right: 24px; bottom: 4vh; font-size: 13px; color: #cfc6b8; }
+.mis .card { position: fixed; z-index: 44; left: 50%; top: 21%; transform: translateX(-50%); text-align: center; text-shadow: 0 3px 14px #000; min-width: 320px; animation: miscard 0.4s ease-out; }
+@keyframes miscard { from { opacity: 0; transform: translate(-50%, 14px); } }
+.mis .card h1 { font: 700 52px/1.05 Bahnschrift, Impact, sans-serif; margin: 0 0 6px; color: #ffd23f; }
+.mis .card.fail h1 { color: #ff5a4c; }
+.mis .card .t { font-size: 20px; } .mis .card .p { font-size: 30px; font-weight: 700; color: #7bd88f; margin-top: 6px; }
+.mis .ask { position: fixed; z-index: 45; left: 50%; top: 50%; transform: translate(-50%, -30%); width: min(460px, 88vw); background: rgba(18, 16, 14, 0.93); border-radius: 8px; padding: 18px; pointer-events: auto; }
+.mis .ask p { font-size: 19px; margin: 0 0 12px; }
+.mis .ask button { display: flex; gap: 12px; width: 100%; font: 600 16px Bahnschrift, "Segoe UI", sans-serif; color: #fff; background: #332d27; border: 0; border-radius: 5px; padding: 11px 13px; margin-top: 7px; cursor: pointer; text-align: left; }
+.mis .ask button:hover { background: #f2a516; color: #1b1200; }
+.mis .ask button b { color: #f2a516; } .mis .ask button:hover b { color: #1b1200; }
+.mis .btns { display: flex; gap: 8px; justify-content: center; margin-top: 16px; pointer-events: auto; }
+.mis .btns button { font: 600 15px Bahnschrift, "Segoe UI", sans-serif; padding: 10px 16px; border: 0; border-radius: 5px; background: #ffd23f; color: #1b1200; cursor: pointer; } .mis .btns button + button { background: #3a332c; color: #fff; }
+body.touch .mis .goal { left: 12px; top: 96px; bottom: auto; }
+@media (prefers-reduced-motion: reduce) { .mis * { animation: none !important; } }

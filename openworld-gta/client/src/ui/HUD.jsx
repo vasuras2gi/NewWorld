@@ -8,6 +8,8 @@ import GangPanel from "./GangPanel";
 import OnlinePanel from "./OnlinePanel";
 import { useOnline } from "../entities/store/useOnline";
 import TouchControls from "./TouchControls";
+import MissionHUD from "./MissionHUD.jsx";
+import { useMissions } from "../missions/store";
 import { lazy, Suspense } from "react";
 // Animation Studio is a PC-only dev tool: on phones it is never loaded or mounted (saves memory + CPU)
 const IS_TOUCH = (() => {
@@ -16,13 +18,14 @@ const IS_TOUCH = (() => {
   } catch { return false; }
 })();
 const AnimationStudio = IS_TOUCH ? null : lazy(() => import("./AnimationStudio.jsx"));
+const MissionMaker = IS_TOUCH ? null : lazy(() => import("./MissionMaker.jsx"));
 
 const BTN = { padding: "3px 9px", background: "rgba(15,23,42,0.72)", color: "#e2e8f0", border: "1px solid rgba(148,163,184,0.35)", borderRadius: 999, cursor: "pointer", fontSize: 11, fontFamily: "system-ui, sans-serif", backdropFilter: "blur(4px)" };
 const HELP = [
   ["ON FOOT", [["W A S D", "Move"], ["Shift", "Sprint"], ["Space", "Jump"], ["C", "Crouch / slide"], ["X", "Roll"], ["Q / E", "Peek left / right (Q next to cover = take cover)"], ["E", "Pick up (near item)"], ["F", "Enter / steal car"]]],
   ["COMBAT", [["LMB", "Shoot / punch"], ["RMB", "Aim / kick"], ["Y", "Next fighting style"], ["W/S/A D + click", "Cross, uppercut, hook / straight, spinning, side kick"], ["Shift or Jump + RMB", "Flying kick"], ["V", "Melee"], ["Z", "Guard"], ["1 - 0", "Weapons (press again for more)"], ["H", "Sword"], ["I", "Scope on / off"], ["L", "Red dot on / off"], [";", "Silencer on / off"], ["R", "Reload"]]],
   ["PARKOUR", [["Run at wall", "Vault / climb"], ["Jump at ledge", "Grab"], ["Jump x2", "Flip"], ["Sprint + C", "Slide"], ["Sprint-jump by wall", "Wall-run"], ["Jump + Back", "Wall kick"]]],
-  ["WORLD", [["M", "Map"], ["J", "Business"], ["F2", "Bag on / off"], ["P", "Empire"], ["Y", "Rob"], ["U", "Crew"], ["Tab", "1st / 3rd person"], ["`", "Online (gang world)"], ["/", "Cheats"], ["F9", "Mute / unmute ALL sound"], ["F10", "Hindi dialogues on / off (other sounds stay)"]]],
+  ["WORLD", [["M", "Map"], ["J", "Business"], ["F2", "Bag on / off"], ["P", "Empire"], ["Y", "Rob"], ["U", "Crew"], ["Tab", "1st / 3rd person"], ["`", "Online (gang world)"], ["/", "Cheats"], ["F8", "Mission Maker"], ["B", "Anim Studio"], ["F9", "Mute / unmute ALL sound"], ["F10", "Hindi dialogues on / off (other sounds stay)"]]],
 ];
 
 export default function HUD() {
@@ -46,6 +49,8 @@ export default function HUD() {
   const cheatToast = useGameStore((s) => s.cheatToast);
 
   const [studioOpen, setStudioOpen] = useState(false);
+  const makerOpen = useMissions((s) => s.open);
+  const toggleMaker = () => { document.exitPointerLock?.(); useMissions.setState((s) => ({ open: !s.open })); };
   const [cheatOpen, setCheatOpen] = useState(false);
   // PC graphics: "auto" (adaptive) or a fixed preset 0 / 1 / 2
   const [gfxMode, setGfxMode] = useState(() => {
@@ -87,7 +92,8 @@ export default function HUD() {
   useEffect(() => { localStorage.setItem("seenControls", "1"); }, []);
   useEffect(() => {
     const onKey = (e) => {
-      if (e.code === "F1") { e.preventDefault(); setShowHelp((v) => !v); }
+      if (e.code === "F8" && !IS_TOUCH) { e.preventDefault(); if (!window.__MISSION_EDITOR__?.e.studioOpen) toggleMaker(); }
+      else if (e.code === "F1") { e.preventDefault(); setShowHelp((v) => !v); }
       else if (e.code === "F3") { e.preventDefault(); setShowStats((v) => { localStorage.setItem("showStats", v ? "0" : "1"); return !v; }); }
       else if (e.code === "Escape") setShowHelp(false);
     };
@@ -106,7 +112,7 @@ export default function HUD() {
     if (IS_TOUCH) return;
     setStudioOpen((prev) => {
       const val = typeof nextState === "boolean" ? nextState : !prev;
-      if (val) setCheatOpen(false);
+      if (val) { setCheatOpen(false); useMissions.setState({ open: false }); window.__MISSIONS__?.run && window.__MISSIONS__.stop(); }
       window.__ANIM_STUDIO__?.setOpen(val);
       return val;
     });
@@ -152,6 +158,7 @@ export default function HUD() {
           <button onClick={() => setShowHelp((v) => !v)} style={BTN}>Controls [F1]</button>
           <button onClick={(e) => { window.__BAG__?.toggle(); e.currentTarget.blur(); }} style={BTN} title="Wear or put away the side bag">Bag [F2]</button>
           {!IS_TOUCH && <button onClick={() => toggleStudio()} style={BTN}>{studioOpen ? "Close Studio [B]" : "Anim Studio [B]"}</button>}
+          {!IS_TOUCH && <button onClick={(e) => { toggleMaker(); e.currentTarget.blur(); }} style={BTN}>Mission Maker [F8]</button>}
           {!IS_TOUCH && <button onClick={cycleGfx} title="Graphics: AUTO adapts to your FPS; LOW / MED / HIGH are fixed; HD keeps full resolution (sharpest, lower FPS)" style={BTN}>
             GFX {gfxMode === "auto" ? "AUTO" : gfxMode === "hd" ? "HD" : ["LOW", "MED", "HIGH"][gfxMode]}{gfxMode === "auto" ? ` · ${["LOW", "MED", "HIGH"][gfxNow]}` : ""}
           </button>}
@@ -381,6 +388,8 @@ export default function HUD() {
           <AnimationStudio open={studioOpen} onClose={() => toggleStudio(false)} />
         </Suspense>
       )}
+      {MissionMaker && makerOpen && !studioOpen && <Suspense fallback={null}><MissionMaker /></Suspense>}
+      <MissionHUD />
       <Minimap />
       <WorldMap />
       <BusinessPanel />

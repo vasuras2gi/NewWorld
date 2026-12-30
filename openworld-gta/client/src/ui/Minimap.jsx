@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { getMapArt, drawGroundAndRoads, drawPin } from './mapArt';
+import { getMapArt, drawGroundAndRoads, drawPin, drawMission } from './mapArt';
 
 export default function Minimap() {
   const canvasRef = useRef(null);
@@ -114,7 +114,19 @@ export default function Minimap() {
           ctx.fillRect(half + rx - 4, half + ry - 4, 8, 8); ctx.strokeRect(half + rx - 4, half + ry - 4, 8, 8);
         }
       }
-      if (mark) {
+      // the mission: where to go, who is against and who is with him; missions waiting to be started
+      const ms = window.__MISSIONS__?.marks;
+      if (ms) {
+        for (const m of ms) {
+          const dx = (m.x - state.x) * scale, dz = (m.z - state.z) * scale;
+          const rx = dx * cos - dz * sin, ry = dx * sin + dz * cos, big = m.kind === 'goal' || m.kind === 'car' || m.kind === 'start';
+          if (!big && (Math.abs(rx) > half - 5 || Math.abs(ry) > half - 5)) continue;
+          if (m.kind === 'start' && Math.hypot(m.x - state.x, m.z - state.z) > 450) continue;
+          const [px, py] = onRim(rx, ry, half - 10);
+          drawMission(ctx, px, py, m.kind, big ? 6.5 : 4);
+        }
+      }
+      if (mark && !window.__MISSIONS__?.mine) {
         const dx = (mark.x - state.x) * scale, dz = (mark.z - state.z) * scale;
         const [mx, my] = onRim(dx * cos - dz * sin, dx * sin + dz * cos, half - 10);
         drawPin(ctx, mx, Math.max(22, my), 7);

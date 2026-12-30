@@ -129,6 +129,20 @@ export function drawGroundAndRoads(ctx, { base, roads }, s) {
   }
 }
 
+const MISSION = { goal: "#ffd23f", car: "#ffd23f", next: "#a89048", enemy: "#f0564a", ally: "#35c2dd", start: "#ffd23f" };
+/** A mark of a mission: a diamond for the goal, dots for people, an M where one can be started. */
+export function drawMission(ctx, x, y, kind, r = 6) {
+  ctx.save();
+  ctx.fillStyle = MISSION[kind] || "#ffd23f"; ctx.strokeStyle = "#1a1408"; ctx.lineWidth = Math.max(1.5, r * 0.28);
+  ctx.beginPath();
+  if (kind === "enemy" || kind === "ally" || kind === "next") ctx.arc(x, y, r, 0, 7);
+  else if (kind === "start") ctx.roundRect(x - r * 1.15, y - r * 1.15, r * 2.3, r * 2.3, r * 0.4);
+  else { ctx.moveTo(x, y - r * 1.4); ctx.lineTo(x + r * 1.4, y); ctx.lineTo(x, y + r * 1.4); ctx.lineTo(x - r * 1.4, y); ctx.closePath(); }
+  ctx.fill(); ctx.stroke();
+  if (kind === "start") { ctx.fillStyle = "#1a1408"; ctx.font = `800 ${Math.round(r * 1.75)}px system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("M", x, y + r * 0.1); }
+  ctx.restore();
+}
+
 // a map pin whose point is at (x, y) on screen
 export function drawPin(ctx, x, y, r = 10) {
   ctx.save();

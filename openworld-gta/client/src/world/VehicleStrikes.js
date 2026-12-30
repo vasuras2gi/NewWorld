@@ -92,6 +92,7 @@ export class VehicleStrikes {
     if (!e.car.isAirVehicle()) this.track(e.car.mesh, "player", null, dt);
     for (const c of e.traffic.cars) if (!c.destroyed) this.track(c.mesh, "traffic", c, dt);
     for (const u of e.police.units) if (u.active) this.track(u.car, "police", u, dt);
+    if (e.missions) for (const c of e.missions.actors.cars) if (!c.mine && !c.dead) this.track(c.v.mesh, "mission", c, dt);
 
     const P = e.player.mesh.position;
     // the player's own speed: the car shoving them along must not count as running away from it
@@ -110,7 +111,7 @@ export class VehicleStrikes {
         }
       }
       for (const n of e.npcs.npcs) {
-        if (!n.mesh.visible || n.state === "respawning" || n.state === "dying" || n.state === "finisher_locked") continue;
+        if (!n.mesh.visible || n.inCar || n.state === "respawning" || n.state === "dying" || n.state === "finisher_locked") continue;
         const hit = this.meets(C, n, n.mesh.position);
         if (hit) this.strikeNPC(n, C, hit);
       }

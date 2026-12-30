@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useOnline } from "../entities/store/useOnline";
 import { tagCss } from "../network/tagColor";
 import { getDistrict, DISTRICT_NAMES, MOUNTAIN_TOWNS, TOWNS, ROAD_CONFIG } from "../world/Terrain";
-import { getMapArt, drawGroundAndRoads, drawPin, HALF } from "./mapArt";
+import { getMapArt, drawGroundAndRoads, drawPin, drawMission, HALF } from "./mapArt";
 
 function buildLabels() {
   const acc = new Map();
@@ -175,7 +175,12 @@ export default function WorldMap() {
         ctx.strokeStyle = "#4a044e"; ctx.lineWidth = 8; ctx.stroke();
         ctx.strokeStyle = "#e879f9"; ctx.lineWidth = 4.5; ctx.stroke();
       }
-      if (mark) {
+      for (const m of window.__MISSIONS__?.marks || []) {
+        const [a, b] = toScreen(m.x, m.z), big = m.kind === "goal" || m.kind === "car" || m.kind === "start";
+        drawMission(ctx, a, b, m.kind, big ? 9 : 5);
+        if (m.title && v.s > 0.16) { ctx.font = "700 12px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.strokeStyle = "rgba(0,0,0,0.85)"; ctx.lineWidth = 3; ctx.fillStyle = "#ffe9a8"; ctx.strokeText(m.title, a, b - 16); ctx.fillText(m.title, a, b - 16); }
+      }
+      if (mark && !window.__MISSIONS__?.mine) {
         const [wx, wy] = toScreen(mark.x, mark.z);
         const pulse = (performance.now() / 1200) % 1;
         ctx.strokeStyle = `rgba(244,63,94,${1 - pulse})`; ctx.lineWidth = 3;
