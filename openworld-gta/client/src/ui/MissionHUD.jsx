@@ -20,9 +20,11 @@ export default function MissionHUD() {
         <div className="goal">
           {(r.time || r.count) && <div>{r.time && <span className={`n${r.hot ? " hot" : ""}`}>{r.time}</span>}{r.count && <span className="n">{r.count}</span>}</div>}
           <b>{r.text}</b>
+          {r.goals && <ul className="list">{r.goals.map((g, i) => <li key={i} className={g.ok ? "ok" : g.bad ? "bad" : ""}><i aria-hidden="true" /><span>{g.text}{g.opt && <em> (bonus{g.pay ? ` $${g.pay}` : ""})</em>}</span>{g.n && <b>{g.n}</b>}</li>)}</ul>}
           {r.vars && <span className="v">{r.vars}</span>}
         </div>
       )}
+      {!r.bars && !c && (r.alarm || r.eye > 0) && <div className={`eye${r.alarm ? " on" : ""}`}>{r.alarm ? "Alarm baj gaya" : <><span>{r.eye > 0.5 ? "Shak ho raha hai" : "Kisi ki nazar"}</span><i><u style={{ width: `${Math.min(1, r.eye) * 100}%` }} /></i></>}</div>}
       {r.line && <div className="line">{r.line.name && <b style={{ color: r.line.side === "ally" ? SIDES.ally.color : r.line.side === "enemy" ? SIDES.enemy.color : "#ffd23f" }}>{r.line.name}</b>}{r.line.text}</div>}
       {r.bars && <div className="skip">Space: aage</div>}
       {r.choice && (
@@ -35,6 +37,7 @@ export default function MissionHUD() {
         <div className={`card ${c.kind}`}>
           <h1>{HEAD[c.kind] || c.title}</h1>
           <div className="t">{c.kind === "start" ? c.text : c.text || c.title}</div>
+          {c.medals?.length > 0 && <ul className="list">{c.medals.map((d, i) => <li key={i} className={d.ok ? "ok" : "bad"}><i aria-hidden="true" /><span>{d.text}</span>{d.ok && d.cash > 0 && <b>+${d.cash}</b>}</li>)}</ul>}
           {c.pay ? <div className="p">+${c.pay.toLocaleString()}</div> : null}
           {c.kind === "fail" && <div className="btns"><button onClick={() => M?.retry()}>R: dobara, isi step se</button><button onClick={() => M?.quit()}>X: chhodo</button></div>}
         </div>

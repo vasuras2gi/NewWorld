@@ -80,6 +80,8 @@ for (const id of ['crouch_walk', 'crouch_walk_f', 'crouch_walk_b', 'crouch_walk_
 const _qa = new THREE.Quaternion(), _ea = new THREE.Euler(), _g3 = [0, 0, 0], _t3 = [0, 0, 0];
 
 const NHX = 14;
+/** Expression that a clip asks for at 0..1: the last of its [t, name] marks. */
+const faceOf = (F, u) => { let f = ''; for (let i = 0; i < F.length; i++) if (u >= F[i][0]) f = F[i][1]; return f; };
 export function createEmptyPose() {
   const p = { pelvisX: 0, pelvisY: 0.84, pelvisZ: 0, footW: 0, lAnkle: [0, 0, 0], rAnkle: [0, 0, 0], bw: 0, g2: 0, bq: [0, 0, 0, 1], hw: 0, hx: new Float32Array(NHX) }; // b..: blade in the hand, h..: shoulders, wrists, fists (see Mocap)
   for (let i = 0; i < BONE_LIST.length; i++) p[BONE_LIST[i]] = [0, 0, 0];
@@ -824,6 +826,7 @@ export class AnimationController {
     }
 
     this.applyToRig(this.finalPose, delta, false);
+    if (this.rig.human) { const c = act.playing && animLibrary.getClip(act.clipId); this.rig.human.clipFace = c?.faces ? faceOf(c.faces, act.time / Math.max(0.01, c.duration)) : ''; }
     // the blow lands on the enemy, not beside him
     if (act.playing && this.foe) strikeContact(this.rig, this.foe, animLibrary.getClip(act.clipId), act.time);
   }

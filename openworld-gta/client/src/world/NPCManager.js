@@ -1609,7 +1609,7 @@ export class NPCManager {
         npc.mesh.rotation.y,
         {
           x: hitDir.x * knockback,
-          y: hitZone === "head" ? 2.4 : 3.2,
+          y: goreOpts.lift ?? (hitZone === "head" ? 2.4 : 3.2),
           z: hitDir.z * knockback,
         },
         this.getAppearance(npc),
@@ -2274,6 +2274,7 @@ export class NPCManager {
       }
 
       if (n.rollCooldown > 0) n.rollCooldown -= delta;
+      if (n.rig.human && !n.mission) n.rig.human.base = n.state === "aggro" ? "gussa" : n.state === "flee" ? "dar" : n.state === "stagger" || n.state === "knockdown" || n.state === "downed" ? "dard" : "";
       if (n.activityCooldown > 0) n.activityCooldown -= delta;
 
       if (n.crimeTimer > 0) {

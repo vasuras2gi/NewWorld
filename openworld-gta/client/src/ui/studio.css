@@ -114,3 +114,19 @@ body:is(.making, .scene) :is(.hud-info, .hud-wanted, .hud-weapon, .hud-health, .
 .mis .btns button { font: 600 15px Bahnschrift, "Segoe UI", sans-serif; padding: 10px 16px; border: 0; border-radius: 5px; background: #ffd23f; color: #1b1200; cursor: pointer; } .mis .btns button + button { background: #3a332c; color: #fff; }
 body.touch .mis .goal { left: 12px; top: 96px; bottom: auto; }
 @media (prefers-reduced-motion: reduce) { .mis *:not(.veil) { animation: none !important; } }
+
+/* several goals at once, medals, and how near the guards are to noticing */
+.mis .list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 5px; font-size: 14px; font-weight: 500; text-align: left; }
+.mis .list li { display: grid; grid-template-columns: 14px 1fr auto; gap: 8px; align-items: baseline; }
+.mis .list li > i { width: 12px; height: 12px; border: 2px solid #fff; border-radius: 3px; box-sizing: border-box; align-self: center; }
+.mis .list li.ok > i { background: #6fdc8c; border-color: #6fdc8c; }
+.mis .list li.bad > i { border-color: #ff6b5e; background: linear-gradient(45deg, transparent 42%, #ff6b5e 42% 58%, transparent 58%); }
+.mis .list li.ok > span, .mis .list li.bad > span { opacity: 0.62; }
+.mis .goal .list li.ok > span { text-decoration: line-through; }
+.mis .list em { font-style: normal; color: #ffd23f; }
+.mis .list b { display: inline; font-size: inherit; margin: 0; }
+.mis .card .list { width: max-content; max-width: 80vw; margin: 14px auto 4px; font-size: 16px; }
+.mis .eye { position: absolute; top: 84px; left: 50%; transform: translateX(-50%); display: grid; gap: 5px; justify-items: center; color: #fff; font-size: 14px; font-weight: 600; text-shadow: 0 1px 3px #000; }
+.mis .eye > i { width: 150px; height: 5px; background: rgba(0, 0, 0, 0.55); border-radius: 3px; overflow: hidden; }
+.mis .eye u { display: block; height: 100%; background: #ffd23f; transition: width 0.12s linear; }
+.mis .eye.on { color: #fff; background: #b3261e; padding: 5px 14px; border-radius: 4px; text-shadow: none; }

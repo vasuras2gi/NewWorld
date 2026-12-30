@@ -9,7 +9,7 @@ import { GFX, chainCompile } from '../engine/GfxShared';
 import { cow, jet, light, liner } from './Aircraft';
 
 // name: [roughness, metalness, code]; code 0 paint / metal, 1 wood, 2 light, 3 cloth, 4 stone, 5 plastic / rubber
-const MAT = { gloss: [0.24, 0.12, 5], steel: [0.38, 0.9, 0], paint: [0.42, 0.25, 0], iron: [0.55, 0.6, 0], wood: [0.72, 0, 1], glow: [0.6, 0, 2], cloth: [0.92, 0, 3], stone: [0.9, 0, 4], plastic: [0.45, 0, 5], rubber: [0.85, 0, 5], glass: [0.06, 0.2, 5], food: [0.6, 0, 5], card: [0.9, 0, 3] };
+const MAT = { gloss: [0.24, 0.12, 5], steel: [0.38, 0.9, 0], paint: [0.42, 0.25, 0], iron: [0.55, 0.6, 0], wood: [0.72, 0, 1], glow: [0.6, 0, 2], cloth: [0.92, 0, 3], stone: [0.9, 0, 4], wall: [0.88, 0, 0], plastic: [0.45, 0, 5], rubber: [0.85, 0, 5], glass: [0.06, 0.2, 5], food: [0.6, 0, 5], card: [0.9, 0, 3] };
 export const TINT = -1; // colour comes from the instance
 const rng = (s) => () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
 const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _c = new THREE.Color(), _o = new THREE.Vector3(1, 1, 1);

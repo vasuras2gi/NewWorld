@@ -418,12 +418,13 @@ export class ChunkManager {
             : inside.type === "gang_colony"
               ? 22
               : 18;
+      if (inside.dim !== undefined) this.interiorLight.intensity *= inside.dim; // a dark room of a mission
     } else {
       this.interiorLight.intensity = 0;
     }
 
     return inside
-      ? { type: inside.type, label: INTERIOR_LABELS[inside.type] || "INDOORS" }
+      ? { type: inside.type, label: inside.label || INTERIOR_LABELS[inside.type] || "INDOORS" }
       : null;
   }
 
@@ -2359,6 +2360,7 @@ export class ChunkManager {
     let best = null;
     const test = (b) => {
       const up = b.up, top = up ? up.top : b.top;
+      if (b.step) return;
       if (top === undefined || top <= feetY + 0.35) return;
       if (up && (feetY > b.maxY || (x > up.minX && x < up.maxX && z > up.minZ && z < up.maxZ))) return; // indoors it is only a wall
       if (b.minY !== undefined && b.minY > feetY + 1.9) return;
@@ -2449,6 +2451,7 @@ export class ChunkManager {
     }
     for (let i = 0; i < this.extraColliders.length; i++) {
       const b = this.extraColliders[i];
+      if (b.step) continue;
       if (refY > (b.top !== undefined ? b.top - 0.12 : b.maxY - 0.2)) continue;
       if (x < b.minX - pad || x > b.maxX + pad || z < b.minZ - pad || z > b.maxZ + pad) continue;
       const t = b.top !== undefined ? b.top : b.maxY;
@@ -2567,6 +2570,7 @@ export class ChunkManager {
 
       for (let i = 0; i < this.extraColliders.length; i++) {
         const b = this.extraColliders[i];
+        if (b.step) continue; // stairs of a mission room: walked on, never bumped into
         if (refY > (b.top !== undefined ? b.top - 0.12 : b.maxY - 0.2)) continue;
         if (b.minY !== undefined && refY + 1.8 < b.minY) continue;
         const ex = Math.max(b.minX, Math.min(newX, b.maxX));

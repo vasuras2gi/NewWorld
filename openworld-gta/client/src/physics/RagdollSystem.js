@@ -1052,7 +1052,7 @@ export class RagdollSystem {
     r.muscleTimer = instantLimp ? 0.0 : r.muscleDur;
     r.woundNode = hitZone === 'head' ? 2 : hitZone === 'lLeg' ? 10 : hitZone === 'rLeg' ? 13 : 1;
     r.spurtTimer = isLive ? 0 : 2.6;
-    r.poolTimer = isLive ? 0 : 0.18;
+    r.poolTimer = isLive || goreOpts.dry ? 0 : 0.18; // dry: choked, no wound to bleed from
     r.gutRuptured = false;
     r.ribsExposed = false;
     r.veinAnchor = -1;
@@ -1144,8 +1144,8 @@ export class RagdollSystem {
     }
 
     if (!isLive) {
-      this.applyCalibratedGore(r, hitZone, impulseVec, goreOpts);
-      this.spawnBloodPool(pos.x, pos.z, r.gutRuptured || r.headCrushed ? 2.0 : 1.05, r.nodes[0].y);
+      if (!goreOpts.dry) this.applyCalibratedGore(r, hitZone, impulseVec, goreOpts);
+      if (!goreOpts.dry) this.spawnBloodPool(pos.x, pos.z, r.gutRuptured || r.headCrushed ? 2.0 : 1.05, r.nodes[0].y);
       this.syncMeshes(r);
       if (r.drive) this._driveRig(r, 0.016);
     }

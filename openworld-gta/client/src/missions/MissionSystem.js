@@ -4,22 +4,25 @@
 //  Nothing is drawn over the world: goals are on the maps and the route, text is at the screen's edge.
 // =====================================================================================
 import * as THREE from "three";
+import { ARM, reachTo } from "../animation/Reach";
 import { useBiz } from "../entities/store/useBiz";
 import { makeItem } from "../world/StoreLife";
+import { FACES, loudness } from "../animation/Faces";
 import { MissionActors } from "./MissionActors";
+import { Room } from "./Rooms";
 import { newOrder, uid } from "./schema";
 import { playable, takeAssets, useMissions, useRun } from "./store";
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const NEXT = new Set(["Space", "Enter", "KeyE"]);
-const IDLE = { active: null, title: "", text: "", count: "", time: null, line: null, choice: null, bars: false, hint: "", vars: "", fade: null, big: "" };
+const IDLE = { active: null, title: "", text: "", count: "", time: null, line: null, choice: null, bars: false, hint: "", vars: "", fade: null, big: "", goals: null, eye: 0, alarm: false };
 
 export class MissionSystem {
   constructor(engine) {
     this.e = engine;
     this.group = new THREE.Group(); engine.scene.add(this.group);
     this.actors = new MissionActors(this);
-    this.run = null; this.cut = null; this.marks = []; this.prompt = ""; this.snap = null; this.sounds = new Map();
+    this.run = null; this.cut = null; this.marks = []; this.prompt = ""; this.snap = null; this.sounds = new Map(); this.rooms = []; this.sneak = null; this.load = null; this.sub = null;
     this.cam = { p: new THREE.Vector3(), l: new THREE.Vector3(), fov: 45 };
     useMissions.getState().load();
     window.__MISSIONS__ = this;
@@ -33,7 +36,7 @@ export class MissionSystem {
     };
     window.addEventListener("keydown", this.onKey, true);
   }
-  destroy() { window.removeEventListener("keydown", this.onKey, true); this.stopVoice(); this.actors.clear(); if (window.__MISSIONS__ === this) delete window.__MISSIONS__; useRun.setState({ ...IDLE, card: null }); }
+  destroy() { window.removeEventListener("keydown", this.onKey, true); this.stopVoice(); this.actors.clear(); this.dropRooms(); if (window.__MISSIONS__ === this) delete window.__MISSIONS__; useRun.setState({ ...IDLE, card: null }); }
 
   ground(x, z, y) { const a = window.__SURFACE_HEIGHT__(x, z, y), b = this.e.chunkManager.getSupportY(x, z, y, 0.7, 0.15); return b > a ? b : a; }
   place(id) { return this.run?.m.places.find((p) => p.id === id); }
@@ -48,7 +51,8 @@ export class MissionSystem {
     takeAssets(m);
     m = structuredClone(m);
     const from = Math.max(0, Math.min(opt.from || 0, m.steps.length - 1));
-    this.run = { m, i: -1, t: 0, st: 0, timers: [], held: new Set(), items: new Map(), fired: new Map(), dead: new Set(), test: !!opt.test, gone: new Set(), lines: [], count: 0, inside: 0, vars: new Map(m.vars.map((v) => [v.id, v.v])), past: new Set(), hops: 0 };
+    this.run = { m, i: -1, t: 0, st: 0, timers: [], held: new Set(), items: new Map(), fired: new Map(), dead: new Set(), test: !!opt.test, gone: new Set(), lines: [], count: 0, inside: 0, vars: new Map(m.vars.map((v) => [v.id, v.v])), past: new Set(), hops: 0, goals: new Map(), quiet: 0, hurt: 0 };
+    this.dropRooms(); this.buildRooms(m);
     this.keep = this.keep || { never: e.police.neverWanted };
     e.police.resetWanted(); e.police.neverWanted = !m.police || this.keep.never;
     if (m.hour >= 0) e.dayNight.setTime(m.hour / 24);
@@ -75,14 +79,16 @@ export class MissionSystem {
   /** What the skipped steps would have changed. */
   fastForward(n) {
     const R = this.run, A = this.actors;
-    for (let i = 0; i < n; i++) {
-      const s = R.m.steps[i];
-      for (const a of [...s.start, ...s.done]) if (["order", "spawn", "gone", "side", "put", "setvar", "world", "carfx"].includes(a.t) && a.op !== "boom" && a.op !== "flip") this.act(a);
+    const pass = (s) => {
+      for (const a of [...s.start, ...s.done]) if (["order", "spawn", "gone", "side", "put", "setvar", "world", "carfx", "door"].includes(a.t) && a.op !== "boom" && a.op !== "flip") this.act(a);
       if (s.t === "collect") for (const id of s.items) this.take(id, true);
       if (s.t === "deliver") R.held.delete(s.item);
       R.past.add(s.id);
       if (s.t === "kill") for (const a of this.victims(s)) { R.dead.add(a.id); A.remove(a); }
-    }
+      if (s.t === "open") this.room(s.room)?.swing(true);
+      for (const g of s.list || []) pass(g);
+    };
+    for (let i = 0; i < n; i++) pass(R.m.steps[i]);
   }
   putPlayer(p, h = null) {
     const e = this.e, P = e.player;
@@ -97,6 +103,10 @@ export class MissionSystem {
   tidy(stay) {
     const R = this.run;
     if (R) { R.lock = false; R.cam = null; }
+    for (const d of [...this.e.duos]) if (d.a.n?.mission || d.b.n?.mission) d.stop();
+    this.load = this.sneak = this.sub = null; this.e.player.carrying = false;
+    const H = this.e.player.rig?.human; if (H) { H.mood = H.felt = ""; H.lips = null; }
+    if (!stay) this.dropRooms();
     this.endCut(); this.stopVoice(); this.stopMusic(); this.e.input.script = null; this.e.input.blocked = false; this.bigT = 0;
     if (R) for (const o of R.items.values()) this.group.remove(o.mesh);
     this.actors.clear(stay);
@@ -110,18 +120,20 @@ export class MissionSystem {
   win(why = "") {
     const R = this.run;
     if (!R) return;
-    const m = R.m, pay = R.test ? 0 : m.reward || 0;
+    const m = R.m, medals = m.medals.map((d) => ({ text: this.tx(d.text), ok: this.test(d.mode, d.conds), cash: d.cash || 0 }));
+    const pay = R.test ? 0 : (m.reward || 0) + medals.reduce((a, d) => a + (d.ok ? d.cash : 0), 0);
     if (!R.test) { useMissions.getState().markDone(m.id); if (pay) { useBiz.getState().addCash(pay); useBiz.getState().persist(); } }
     this.wasTest = R.test;
     this.tidy(true); this.snap = null;
     this.e.audio?.ui?.();
-    useRun.setState({ ...IDLE, card: { kind: "win", title: m.title, text: why, pay: R.test ? null : pay, t: performance.now() } });
-    this.cardT = m.next || R.test ? 6 : 3.5;
+    useRun.setState({ ...IDLE, card: { kind: "win", title: m.title, text: why, pay: R.test ? null : pay, medals, t: performance.now() } });
+    this.cardT = (m.next || R.test ? 6 : 3.5) + (medals.length ? 2.5 : 0);
     if (!R.test) this.chain = m.id; // the next part of the story may follow by itself
   }
   fail(why) {
     const R = this.run;
     if (!R) return;
+    if (this.sub) { if (!this.sub.ok) { this.sub.bad = why; this.e.showToast(`${this.tx(R.s.text)}: ${why}`); } return; } // one of several goals; whether that ends it all is decided in playList
     this.failed = { m: R.m, test: R.test }; this.wasTest = R.test;
     this.tidy(false);
     this.e.triggerSlowMo(0.3, 0.9);
@@ -133,7 +145,7 @@ export class MissionSystem {
   save() {
     const R = this.run, A = this.actors, e = this.e, P = this.pos(), at = (p, h) => ({ x: p.x, y: p.y, z: p.z, h });
     this.snap = {
-      i: R.i, t: R.t, held: [...R.held], dead: [...R.dead, ...A.list.filter((a) => A.out(a)).map((a) => a.id)], gone: [...R.gone], fired: [...R.fired], vars: [...R.vars], past: [...R.past], world: R.world, enemyDead: [...(R.enemyDead || [])], items: [...R.items.keys()], hp: e.playerHealth, player: at(P, e.mode === "car" ? e.car.heading : e.player.heading), inCar: e.mode === "car" ? e.car.missionId : null,
+      i: R.i, t: R.t, held: [...R.held], dead: [...R.dead, ...A.list.filter((a) => A.out(a)).map((a) => a.id)], gone: [...R.gone], fired: [...R.fired], vars: [...R.vars], past: [...R.past], world: R.world, enemyDead: [...(R.enemyDead || [])], items: [...R.items.keys()], hp: e.playerHealth, goals: [...R.goals].map(([k, g]) => [k, { ok: g.ok, bad: g.bad }]), alarm: !!R.alarm, seen: !!R.seen, body: !!R.body, quiet: R.quiet, hurt: R.hurt, doors: this.rooms.map((r) => [r.id, r.open, r.locked]), player: at(P, e.mode === "car" ? e.car.heading : e.player.heading), inCar: e.mode === "car" ? e.car.missionId : null,
       people: A.list.filter((a) => !A.out(a)).map((a) => ({ id: a.id, side: a.side, order: structuredClone(a.order), at: at(a.pos, a.h), arrived: a.arrived })),
       cars: A.cars.filter((c) => !A.isDead(c)).map((c) => ({ id: c.id, at: at(A.carMesh(c).position, A.carMesh(c).rotation.y) })),
     };
@@ -145,7 +157,9 @@ export class MissionSystem {
     this.stop();
     const m = F.m, e = this.e, A = this.actors;
     this.snap = S;
-    this.run = { m, i: -1, t: S.t, st: 0, timers: [], held: new Set(S.held), items: new Map(), fired: new Map(S.fired), dead: new Set(S.dead), gone: new Set(S.gone), test: F.test, lines: [], count: 0, inside: 0, vars: new Map(S.vars), past: new Set(S.past), hops: 0, world: S.world, enemyDead: new Set(S.enemyDead) };
+    this.run = { m, i: -1, t: S.t, st: 0, timers: [], held: new Set(S.held), items: new Map(), fired: new Map(S.fired), dead: new Set(S.dead), gone: new Set(S.gone), test: F.test, lines: [], count: 0, inside: 0, vars: new Map(S.vars), past: new Set(S.past), hops: 0, world: S.world, enemyDead: new Set(S.enemyDead), goals: new Map(S.goals.map(([k, g]) => [k, { count: 0, inside: 0, phase: 0, st: 0, ...g }])), alarm: S.alarm, seen: S.seen, body: S.body, quiet: S.quiet, hurt: S.hurt };
+    this.buildRooms(m);
+    for (const [id, open, locked] of S.doors) { const r = this.room(id); if (r) { r.swing(open, locked); if (r.leaf) r.k = r.open ? 1 : 0; r.update(0); } }
     this.keep = { never: e.police.neverWanted };
     e.police.resetWanted(); e.police.neverWanted = !m.police || this.keep.never;
     const side = S.inCar ? S.cars.find((c) => c.id === S.inCar)?.at : null;
@@ -163,23 +177,40 @@ export class MissionSystem {
     if (!s) { this.win(); return; }
     if (++R.hops > 40) { this.fail("Mission ka logic ek hi jagah ghoom raha hai. Steps ke \"iske baad\" dekho."); return; }
     this.endCut();
+    R.turn = (R.turn || 0) + 1; this.sub = null;
     R.i = i; R.s = s; R.st = 0; R.count = 0; R.inside = 0; R.asking = null; R.phase = 0; R.done = false;
     R.left = s.limit > 0 ? s.limit : null;
     R.timers = R.timers.filter((t) => t.keep);
+    if (s.t === "goals") for (const g of s.list) if (!again || !R.goals.has(g.id)) R.goals.set(g.id, { count: 0, inside: 0, phase: 0, st: 0, ok: false, bad: "" });
     if (!again || !this.snap) this.save();
+    this.begin(s);
+    if (s.t === "goals") for (const g of s.list) { const G = R.goals.get(g.id); if (!G.ok && !G.bad) { this.begin(g); this.do(g.start); if (this.run !== R || R.s !== s) return; } }
+    this.do(s.start);
+    if (this.run !== R || R.s !== s) return; // one of them already went on
+    useRun.setState({ text: this.tx(s.text || ""), count: "", time: null, hint: "", goals: null });
+    this.navT = 0;
+  }
+  /** What a step needs in the world before it can be done. */
+  begin(s) {
+    const R = this.run;
     if (s.t === "kill") for (const id of s.who) this.bring(id);
     if (s.t === "escort") { const a = this.actors.get(s.who); if (a && a.order.t !== "follow") this.actors.give(a, { ...newOrder("follow"), who: "player" }); }
     if (s.t === "scene" && (s.shots.length || s.lines.length)) this.beginCut(s.shots, s.lines);
     if (s.t === "wreck") for (const id of s.cars) this.bring(id);
     if (s.t === "choice") { R.asking = s; useRun.setState({ choice: { ask: s.ask, opts: s.opts.map((o) => o.text) } }); this.e.input.blocked = true; }
-    this.do(s.start);
-    if (this.run !== R || R.s !== s) return; // one of them already went on
-    useRun.setState({ text: this.tx(s.text || ""), count: "", time: null, hint: "" });
-    this.navT = 0;
   }
   finish(next = null) {
     const R = this.run;
     if (!R || R.done) return;
+    if (this.sub) { // one of several goals
+      const G = this.sub, g = R.s;
+      if (G.ok || G.bad) return;
+      G.ok = true; R.past.add(g.id); this.e.audio?.ui?.();
+      if (g.pay && !R.test) { useBiz.getState().addCash(g.pay); useBiz.getState().persist(); }
+      if (g.pay) this.e.showToast(`+$${g.pay}`);
+      this.do(g.done, true);
+      return;
+    }
     R.done = true;
     const s = R.s;
     R.past.add(s.id);
@@ -199,11 +230,12 @@ export class MissionSystem {
   }
   victims(s) { return s.who.length ? s.who.map((id) => this.actors.get(id)).filter(Boolean) : this.actors.list.filter((a) => a.side === "enemy" || a.side === "guard"); }
 
-  tick(dt) {
-    const R = this.run, s = R.s, e = this.e, A = this.actors, P = this.pos(), place = this.place(s.at), marks = [];
+  /** One frame of one step. Gives what the screen and the maps show, or nothing when it has just ended. */
+  play(s, dt) {
+    const R = this.run, e = this.e, A = this.actors, P = this.pos(), place = this.place(s.at), marks = [];
     const mark = (p, kind = "goal") => p && marks.push({ x: p.x, z: p.z, kind });
     let goal = null, count = "", hint = "", time = null;
-    const E = (text) => { hint = `E  ${text}`; if (this.pressed && performance.now() - this.pressed < 250 && !this.cut) { this.pressed = 0; return true; } return false; };
+    const E = (text) => { hint = `E  ${text}`; return this.took(); };
     const within = (p, r = p?.r || 4) => p && flat(P, p) < Math.max(1.5, r) && Math.abs(P.y - p.y) < 6;
     switch (s.t) {
       case "goto": {
@@ -304,6 +336,32 @@ export class MissionSystem {
         break;
       }
       case "cops": if (!e.police.wantedLevel && R.st > 1.5) return this.finish(); count = "★".repeat(e.police.wantedLevel); break;
+      case "open": {
+        const r = this.room(s.room);
+        if (!r || r.open) return this.finish();
+        const f = r.front(1), d = flat(P, f), long = Math.max(1, s.s) * (s.how === "pick" ? 1.6 : 1);
+        goal = f; mark(f);
+        if (s.how === "key") {
+          const key = R.m.items.find((x) => x.id === s.item);
+          if (key && !R.held.has(key.id)) { const o = R.items.get(key.id); hint = `Pehle ${key.name} dhoondho`; if (o) { goal = o.d; marks.length = 0; mark(o.d); } } else if (d < 2.4 && E("Chaabi se kholo")) { this.reach(f); r.swing(true); return this.finish(); }
+          break;
+        }
+        if (!R.phase) { if (d < 2.4 && e.mode === "foot" && E(s.how === "drill" ? "Drill lagao" : "Taala todo")) { R.phase = 1; this.reach(f); } break; }
+        count = `${Math.min(99, Math.floor((R.count / long) * 100))}%`;
+        if (d < 5) R.count += dt; else hint = s.how === "drill" ? "Drill ke paas raho!" : "Taale ke paas raho!";
+        if (s.how === "drill" && (R.inside -= dt) <= 0) { R.inside = 0.22; const q = r.front(0.1); e.weapons.spawnBurst(q.x, r.y + 1.15, q.z, 4); if (Math.random() < 0.1) A.noise(q, 18, false); }
+        if (R.count >= long) { r.swing(true); this.e.audio?.impact?.(1.2, f); return this.finish(); }
+        break;
+      }
+      case "hide": {
+        const all = A.list.filter((a) => a.dead && (s.who.length ? s.who.includes(a.id) : a.side === "enemy" || a.side === "guard")), left = all.filter((a) => !a.hid && A.lies(a) !== false);
+        if (place) for (const a of left) if (a !== this.load && A.lies(a) && flat(A.lies(a), place) < Math.max(2, place.r)) a.hid = true;
+        const need = s.who.length || all.length, got = all.filter((a) => a.hid || A.lies(a) === false).length;
+        if (need > 1) count = `${got} / ${need}`;
+        if (this.load) { mark(place); goal = place; if (within(place)) hint = "E  Yahan rakh do"; } else { left.forEach((a) => mark(A.lies(a) || a.pos)); goal = left.length ? A.lies(left[0]) || left[0].pos : place; }
+        if (need && got >= need) return this.finish();
+        break;
+      }
       case "scene": if (!this.cut) return this.finish(); break;
       case "until": { const ok = s.conds.filter((c) => this.is(c)).length; if (s.conds.length > 1 && s.mode === "all") count = `${ok} / ${s.conds.length}`; if (this.test(s.mode, s.conds)) return this.finish(); break; }
       case "branch": return this.finish((this.test(s.mode, s.conds) ? s.yes : s.no) || null);
@@ -328,18 +386,67 @@ export class MissionSystem {
       case "end": if (s.win) this.win(s.why); else this.fail(s.why || "Mission haath se gaya"); return;
       default: break;
     }
+    return { goal, count, hint, time, marks };
+  }
+  /** Several goals at once: each keeps its own progress, the step is over when all that must be done are done. */
+  playList(s, dt) {
+    const R = this.run, P = this.pos(), out = { goal: null, count: "", hint: "", time: null, marks: [] }, turn = R.turn;
+    let open = 0, best = 1e9;
+    for (const g of s.list) {
+      const G = R.goals.get(g.id);
+      if (!G || G.ok || G.bad) continue;
+      const was = { s: R.s, count: R.count, inside: R.inside, phase: R.phase, st: R.st, done: R.done };
+      G.st += dt; Object.assign(R, { s: g, count: G.count, inside: G.inside, phase: G.phase, st: G.st, done: false }); this.sub = G;
+      const o = this.play(g, dt);
+      if (this.run !== R || R.turn !== turn) return null;
+      this.sub = null; G.count = R.count; G.inside = R.inside; G.phase = R.phase; Object.assign(R, was);
+      if (G.bad && !g.opt) { this.fail(G.bad); return null; }
+      if (G.ok || G.bad) { this.save(); continue; }
+      if (!g.opt) open++;
+      if (!o) continue;
+      G.count1 = [o.count, o.time === null ? "" : clock(o.time + 0.99)].filter(Boolean).join("  ");
+      out.marks.push(...o.marks); out.hint ||= o.hint;
+      if (o.goal) { const d = flat(o.goal, P) + (g.opt ? 400 : 0); if (d < best) { best = d; out.goal = o.goal; } }
+    }
+    if (!open && !this.cut) { this.finish(); return null; }
+    return out;
+  }
+  /** E was pressed just now, and nobody else has used it. */
+  took() { if (this.pressed && performance.now() - this.pressed < 250 && !this.cut) { this.pressed = 0; return true; } return false; }
+  tick(dt) {
+    const R = this.run, s = R.s, e = this.e, A = this.actors, P = this.pos(), o1 = s.t === "goals" ? this.playList(s, dt) : this.play(s, dt);
+    this.sneak = null;
+    if (!o1 || this.run !== R) return;
+    let { count, hint, time } = o1;
+    const { goal, marks } = o1, mark = (p, kind = "goal") => p && marks.push({ x: p.x, z: p.z, kind }), foot = e.mode === "foot" && !this.cut && !e.finisherSeq;
+    const E = (text) => { hint = `E  ${text}`; return this.took(); };
     // things lying about can be picked up whenever he is near
     for (const [id, o] of R.items) {
       const d = flat(P, o.d);
       if (d < 2.1 && Math.abs(P.y - o.mesh.position.y) < 2 && e.mode === "foot" && !this.cut && E(`${o.d.name} uthao`)) { this.reach(o.d); this.take(id); break; }
     }
+    // bodies, doors and backs that are turned
+    if (this.load) { if (foot && !this.pressedFor) { hint ||= "E  Laash rakh do"; if (hint === "E  Laash rakh do" || hint === "E  Yahan rakh do") if (this.took()) this.putBody(); } } else if (foot && !hint) {
+      const a = A.bodyNear(P);
+      if (a && E("Laash uthao")) this.liftBody(a);
+    }
+    if (foot) for (const r of this.rooms) {
+      if (!r.leaf || hint) continue;
+      const f = r.front(0), d = flat(P, f);
+      if (d > 2 || Math.abs(P.y - r.y) > 1.5) continue;
+      const key = r.locked && r.d.item && R.held.has(r.d.item);
+      if (r.locked && !key) { if (!(s.t === "open" ? [s] : s.list || []).some((g) => g.t === "open" && g.room === r.id)) hint = "Lock hai"; } else if (E(key ? "Chaabi se kholo" : r.open ? "Darwaza band karo" : "Darwaza kholo")) { this.reach(f); r.swing(!r.open, false); }
+    }
+    this.sneak = foot && !this.load ? A.backTurned(P) : null;
+    if (this.sneak && !hint) hint = "G  Chupke se giraao";
     if (R.left !== null) { R.left -= this.cut || R.asking ? 0 : dt; time = R.left; if (R.left <= 0) return this.fail("Time khatam ho gaya"); }
     for (const a of A.list) if (!A.out(a)) { if (a.side === "ally" && s.t !== "escort") mark(a.pos, "ally"); else if ((a.side === "enemy" || a.side === "guard") && a.hot && s.t !== "kill" && s.t !== "survive") mark(a.pos, "enemy"); }
     this.marks = marks;
     this.route(goal, dt);
+    const goals = s.t === "goals" && !this.cut ? s.list.map((g) => { const G = R.goals.get(g.id); return { text: this.tx(g.text), ok: G.ok, bad: !!G.bad, opt: g.opt, n: G.ok || G.bad ? "" : G.count1 || "", pay: g.pay || 0 }; }) : null, eye = A.alert();
     const U = useRun.getState(), t = time === null ? null : clock(Math.max(0, time) + 0.99), text = this.cut || R.asking ? "" : this.tx(s.text || ""), vars = R.m.vars.filter((v) => v.show).map((v) => `${v.name}: ${R.vars.get(v.id)}`).join("   ");
     this.prompt = hint;
-    if (U.count !== count || U.time !== t || U.text !== text || U.vars !== vars || U.hot !== (time !== null && time < 10)) useRun.setState({ count, time: t, text, vars, hot: time !== null && time < 10 });
+    if (U.count !== count || U.time !== t || U.text !== text || U.vars !== vars || U.eye !== eye || U.alarm !== !!R.alarm || JSON.stringify(U.goals) !== JSON.stringify(goals) || U.hot !== (time !== null && time < 10)) useRun.setState({ count, time: t, text, vars, goals, eye, alarm: !!R.alarm, hot: time !== null && time < 10 });
   }
   /** The road to the goal on the map and radar; close by, the mark alone is enough. */
   route(goal, dt) {
@@ -388,10 +495,102 @@ export class MissionSystem {
   onDead(a) {
     const R = this.run;
     if (!R) return;
-    R.dead.add(a.id); (R.enemyDead ||= new Set()); if (a.side === "enemy" || a.side === "guard") R.enemyDead.add(a.id);
+    R.dead.add(a.id); (R.enemyDead ||= new Set()); if (a.side === "enemy" || a.side === "guard") { R.enemyDead.add(a.id); if (!a.quiet) this.actors.noise(a.pos, 15, true); }
     if (a.d.must) this.failSoon = `${a.d.name} mar gaya`;
   }
-  onSeen() { /* rules look at a.saw themselves */ }
+  onSeen() { this.run.seen = true; }
+  onBody() { this.run.body = true; }
+  /** Everybody of the other side knows. */
+  raise() {
+    const R = this.run;
+    if (!R || R.alarm) return;
+    R.alarm = true; this.siren();
+    for (const a of this.actors.list) if ((a.side === "enemy" || a.side === "guard") && !this.actors.out(a)) this.actors.wake(a, "alarm");
+  }
+  siren() {
+    const au = this.e.audio, c = au?.ctx;
+    if (!c || !au.master) return;
+    const g = c.createGain(), o = c.createOscillator(), f = c.createBiquadFilter(), t = c.currentTime;
+    o.type = "sawtooth"; f.type = "lowpass"; f.frequency.value = 1500; g.gain.value = 0;
+    for (let i = 0; i < 9; i++) { const s = t + i * 0.8; o.frequency.setValueAtTime(520, s); o.frequency.linearRampToValueAtTime(860, s + 0.55); g.gain.setTargetAtTime(0.055 * (1 - i * 0.08), s, 0.02); g.gain.setTargetAtTime(0, s + 0.58, 0.04); }
+    o.connect(f); f.connect(g); g.connect(au.master); o.start(t); o.stop(t + 8);
+  }
+
+  // ==================================================================== rooms, bodies, taking somebody from behind
+  room(id) { return this.rooms.find((r) => r.id === id); }
+  buildRooms(m) { this.rooms = m.rooms.map((d) => { const r = new Room(d, { cm: this.e.chunkManager, ground: (x, z, y) => window.__SURFACE_HEIGHT__(x, z, y) }); this.group.add(r.group); return r; });
+    for (const o of [...m.people, ...m.items, ...m.places]) for (const r of this.rooms) if (Math.abs(o.y - r.y) < 2 && r.has({ x: o.x, y: r.y, z: o.z })) o.y = r.y; // whoever is in a room stands on its floor
+  }
+  /** The way from p to q leads through a door: where to walk first. */
+  via(p, q) {
+    for (const r of this.rooms) {
+      const a = r.has({ x: p.x, y: p.y + 0.2, z: p.z }), b = r.has({ x: q.x, y: (q.y ?? r.y) + 0.2, z: q.z });
+      if (a && b) continue;
+      if (!a && !b) { // both outside, the house between them: round a corner
+        const M = r.meta, cut = (u, v, g) => { // does u-v cross the walls, g wider than they are?
+          let t0 = 0, t1 = 1;
+          for (const [o, d, lo, hi] of [[u.x, v.x - u.x, M.minX - g, M.maxX + g], [u.z, v.z - u.z, M.minZ - g, M.maxZ + g]]) {
+            if (Math.abs(d) < 1e-6) { if (o < lo || o > hi) return false; continue; }
+            const x = (lo - o) / d, y = (hi - o) / d; t0 = Math.max(t0, Math.min(x, y)); t1 = Math.min(t1, Math.max(x, y));
+          }
+          return t0 < t1;
+        };
+        if (Math.abs(p.y - r.y) > 2.5 || !cut(p, q, 0.25)) continue;
+        const D = -r.d.d / 2, c = Math.cos(r.d.h), s = Math.sin(r.d.h), dx = p.x - r.d.x, dz = p.z - r.d.z, z = dx * s + dz * c;
+        if (Math.abs(dx * c - dz * s) < 0.9 && z > D - 1.2 && z < D + 0.4) { const [x, k] = r.at(0, D - 1.7); return { x, y: r.y, z: k }; } // still on the doorstep
+        let best = null, bd = 1e9;
+        for (const x of [M.minX - 0.95, M.maxX + 0.95]) for (const z of [M.minZ - 0.95, M.maxZ + 0.95]) { const c = { x, y: p.y, z }, d = flat(p, c) + flat(c, q) + (cut(c, q, 0.25) ? 12 : 0); if (d < bd && flat(p, c) > 0.5 && !cut(p, c, 0.25)) { bd = d; best = c; } }
+        if (best) return best;
+        continue;
+      }
+      const D = -r.d.d / 2, c = Math.cos(r.d.h), s = Math.sin(r.d.h), dx = p.x - r.d.x, dz = p.z - r.d.z, x = dx * c - dz * s, z = dx * s + dz * c, line = Math.abs(x) < 0.4 && z > D - 3.6;
+      const at = (k) => { const [X, Z] = r.at(0, D + k); return { x: X, y: r.y, z: Z }; };
+      if (a) return line ? at(-1.5) : at(1);
+      if (line) return at(1.1);
+      return z > D - 0.5 && Math.abs(x) < r.d.w / 2 + 1 ? { ...at(-1.6), x: r.at((x < 0 ? -1 : 1) * (r.d.w / 2 + 1.6), D - 1.6)[0], z: r.at((x < 0 ? -1 : 1) * (r.d.w / 2 + 1.6), D - 1.6)[1] } : at(-1.6);
+    }
+    return null;
+  }
+  dropRooms() { for (const r of this.rooms) r.remove(); this.rooms = []; }
+  takedown() {
+    const a = this.sneak, R = this.run, e = this.e;
+    if (!a || !R) return false;
+    this.sneak = null; this.snaps = !this.snaps;
+    return !!e.startDuo("player", a.n, this.snaps ? "duo_quiet" : "duo_snap", { end: "kill", quiet: true, onHit: () => { a.quiet = true; if (this.run === R) R.quiet++; } });
+  }
+  liftBody(a) {
+    const n = a.n, r = n.corpse, P = this.e.player;
+    if (!r) return;
+    P.anim.playAction("mission_pick"); P.equipWeapon?.("fists");
+    r.owner = null; this.e.npcs.ragdollSystem.release(r); n.corpse = null; n.respawnTimer = 1e9; n.mesh.visible = true;
+    this.load = a; this.loadT = 0; P.carrying = true;
+  }
+  /** Over the right shoulder: legs in front, arms down the back. */
+  carryBody(dt) {
+    const a = this.load, P = this.e.player, n = a.n;
+    this.loadT += dt;
+    if (n.gone || this.e.mode !== "foot" || this.e.isWasted || P.activeWeapon !== "fists") { this.putBody(); return; }
+    const u = Math.min(1, Math.max(0, (this.loadT - 0.35) / 0.55)), k = u * u * (3 - 2 * u), h = P.mesh.rotation.y, r = P.rig;
+    P.mesh.updateWorldMatrix(true, true);
+    const s = _t.setFromMatrixPosition(r.rightArm.matrixWorld), x = s.x + Math.sin(h) * 0.02 - Math.cos(h) * 0.05, z = s.z + Math.cos(h) * 0.02 + Math.sin(h) * 0.05, y = s.y - 0.62;
+    n.mesh.position.set(n.mesh.position.x + (x - n.mesh.position.x) * Math.max(0.12, k), n.mesh.position.y + (y - n.mesh.position.y) * Math.max(0.1, k), n.mesh.position.z + (z - n.mesh.position.z) * Math.max(0.12, k));
+    n.mesh.rotation.set(0, h + Math.PI, 0);
+    const w = Math.sin(this.loadT * 7) * Math.min(1, Math.hypot(P.vx, P.vz) / 3) * 0.06;
+    HANG.spine[0] = -0.95 + w; HANG.leftArm[0] = 1.75 - w * 3; HANG.rightArm[0] = 1.85 - w * 2; HANG.lKnee[0] = -0.5 + w; HANG.rKnee[0] = -0.4 - w;
+    n.anim.applyToRig(HANG, dt, true);
+    n.mesh.updateWorldMatrix(true, true);
+    reachTo(r.rightArm, r.rElbow, _t.setFromMatrixPosition(n.rig.lKnee.matrixWorld).lerp(_u.setFromMatrixPosition(n.rig.leftLeg.matrixWorld), 0.35), ARM[0], ARM[1], 1, k);
+  }
+  putBody() {
+    const a = this.load, n = a?.n, P = this.e.player, N = this.e.npcs;
+    this.load = null; P.carrying = false;
+    if (!n || n.gone) return;
+    const h = P.mesh.rotation.y, RS = N.ragdollSystem;
+    n.mesh.position.x -= Math.sin(h) * 0.35; n.mesh.position.z -= Math.cos(h) * 0.35;
+    const r = RS.spawn(n.mesh.position, n.mesh.rotation.y, { x: -Math.sin(h) * 1.2, y: 0, z: -Math.cos(h) * 1.2 }, N.getAppearance(n), "torso", n.rig, { rigDriven: true, sourceType: "duo", dry: true });
+    if (r) N._beginCorpse(n, r); else n.mesh.visible = false;
+    P.anim.playAction("mission_pick");
+  }
 
   do(list, keep = false) { for (const a of list || []) if (a.at0 > 0) this.run?.timers.push({ t: a.at0, a, keep }); else this.act(a, keep); }
   act(a, keep = false) {
@@ -418,6 +617,21 @@ export class MissionSystem {
       case "put": { const p = this.place(a.at); if (!p) break; a.who.forEach((id, i) => { const x = p.x + (i % 3) * 1.6, z = p.z + Math.floor(i / 3) * 1.6, y = this.ground(x, z, p.y + 0.5), q = A.get(id), c = A.car(id), it = R.m.items.find((o) => o.id === id); if (q) { if (q.seat) A.unseat(q); q.pos.set(x, y, z); q.home = { x, y, z }; q.path = null; } else if (c) { A.carMesh(c).position.set(p.x + i * 3, y + 0.05, p.z); c.route = null; if (c.mine) e.car.speed = 0; } else if (it) { it.x = x; it.y = y; it.z = z; const o = R.items.get(id); if (o) { this.group.remove(o.mesh); R.items.delete(id); this.addItem(it); } } }); break; }
       case "say": this.say(a, 0); break;
       case "anim": if (a.who === "player") { if (e.mode === "foot") e.player.anim.playAction(a.clip); } else { const p = A.get(a.who); if (p && !A.out(p) && !p.seat) p.n.anim.playAction(a.clip); } break;
+      case "face": { const h = this.human(a.who); if (h && (FACES[a.face] || !a.face)) { if (a.s > 0) h.feel(a.face, a.s); else { h.felt = ""; h.mood = a.face; } } break; }
+      case "duo": {
+        const ref = (id) => { if (id === "player") return "player"; const p = A.get(id); return p && !A.out(p) && !p.seat ? p.n : null; }, x = ref(a.a), y = ref(a.b);
+        if (x && y && x !== y) e.startDuo(x, y, a.clip, { end: a.end || undefined, onHit: (d) => { const v = A.get(a.b); if (v && d.quiet) v.quiet = true; } });
+        break;
+      }
+      case "alarm": if (a.on) this.raise(); else { R.alarm = false; R.callT = 0; A.calm(); } break;
+      case "door": { const r = this.room(a.room); if (r) r.swing(a.op === "open", a.op === "lock"); break; }
+      case "goal": {
+        const G = R.goals.get(a.goal), g = R.m.steps.flatMap((s) => s.list || []).find((x) => x.id === a.goal);
+        if (!g || G?.ok || G?.bad) break;
+        const q = G || { count: 0, inside: 0, phase: 0, st: 0, ok: false, bad: "" }; R.goals.set(g.id, q);
+        if (a.op === "ok") { q.ok = true; R.past.add(g.id); if (g.pay) { if (!R.test) { useBiz.getState().addCash(g.pay); useBiz.getState().persist(); } e.showToast(`+$${g.pay}`); } this.do(g.done, keep); } else { q.bad = "Nahi ho paya"; if (!g.opt) { this.sub = null; this.fail(`${this.tx(g.text)}: nahi ho paya`); } }
+        break;
+      }
       case "side": for (const id of a.who) { const p = A.get(id); if (p) A.setSide(p, a.side); } break;
       case "toast": e.showToast(this.tx(a.text)); break;
       case "wanted": e.police.neverWanted = a.n <= 0 ? !R.m.police || this.keep.never : false; e.police.resetWanted(); for (let i = 0; i < Math.min(5, a.n); i++) e.police.addWantedStar(this.pos()); break;
@@ -460,7 +674,7 @@ export class MissionSystem {
       case "kill": for (const id of a.who) { const p = A.get(id); if (p && !A.out(p)) e.npcs.damageNPC(p.n, 999, { x: 0, y: 0, z: 0.4 }, 5, e.pickups, "torso"); } break;
       case "step": { const i = R.m.steps.findIndex((s) => s.id === a.to); if (i >= 0) this.go(i); break; }
       case "win": this.win(); break;
-      case "fail": this.fail(a.text || "Mission haath se gaya"); break;
+      case "fail": this.sub = null; this.fail(a.text || "Mission haath se gaya"); break;
       default: break;
     }
   }
@@ -489,6 +703,14 @@ export class MissionSystem {
       case "carhp": { const c = A.car(r.car); return !!c && (c.mine ? e.car.hp / e.car.maxHp : c.hp / c.d.hp) * 100 < r.p; }
       case "foot": return e.mode === "foot";
       case "past": return R.past.has(r.step);
+      case "alarm": return !!R.alarm;
+      case "unseen": return !R.seen && !R.alarm;
+      case "body": return !!R.body;
+      case "quiet": return R.quiet >= r.n;
+      case "dmg": return R.hurt >= r.n;
+      case "inroom": { const p = this.body(r.who), q = this.room(r.room); return !!p && !!q && q.has(p); }
+      case "door": return !!this.room(r.room)?.open;
+      case "goal": return R.past.has(r.goal);
       case "chance": return Math.random() * 100 < r.p;
       default: return false;
     }
@@ -558,13 +780,16 @@ export class MissionSystem {
     if (a && !a.player && this.actors.out(a)) return;
     useRun.setState({ line: R.m.subs && l.text ? { name, text: this.tx(l.text), side: a?.player ? "ally" : a?.side || "" } : null });
     if (!inScene) this.lineT = 1.8 + (l.text || "").length * 0.062;
+    const sec = 1.1 + (l.text || "").length * 0.062, h = this.human(l.who);
+    if (h) { if (l.face) h.feel(l.face, sec + 0.8); if (l.text) h.speak(l.text, sec); }
     if (a && inScene && !a.player && !a.seat && a.n.state === "cast") a.n.anim.playAction("mission_talk");
     if (a?.player && inScene && this.e.mode === "foot") this.e.player.anim.playAction("mission_talk");
     this.stopVoice();
     const snd = l.audio && R.m.sounds?.[l.audio];
-    if (snd) this.playSound(snd.data, { onLength: (sec) => { if (!inScene) this.lineT = sec + 0.3; onLength?.(sec); } });
+    if (snd) this.playSound(snd.data, { onLength: (sec, buf) => { if (!inScene) this.lineT = sec + 0.3; if (h) { h.speak(l.text || "", sec, loudness(buf)); if (l.face) h.feel(l.face, sec + 0.4); } onLength?.(sec); } });
     else if (l.text && a && !a.player) this.e.voice?.speak(a.n, l.text);
   }
+  human(id) { return (id === "player" ? this.e.player.rig : this.actors.get(id)?.n.rig)?.human; }
   /** music: goes on until it is stopped; free: a sound effect that nothing cuts off; else a voice */
   async playSound(data, { onLength = null, vol = 1.15, loop = false, music = false, free = false } = {}) {
     const au = this.e.audio, ctx = au?.ctx, run = this.run, n = music ? "musicN" : "voiceN", token = free ? 0 : (this[n] = (this[n] || 0) + 1);
@@ -576,7 +801,7 @@ export class MissionSystem {
       const src = ctx.createBufferSource(), g = ctx.createGain();
       g.gain.value = Math.max(0, Math.min(1.5, vol)); src.loop = loop; src.buffer = buf; src.connect(g); g.connect(au.master); src.start();
       if (music) this.music = { src, g }; else if (!free) this.voice = src;
-      onLength?.(buf.duration);
+      onLength?.(buf.duration, buf);
     } catch { this.e.showToast("Ek awaaz ki file chal nahi rahi"); }
   }
   stopMusic() {
@@ -664,7 +889,15 @@ export class MissionSystem {
     const real = dt / Math.max(0.05, e.timeScale || 1);
     if (this.bigT > 0 && (this.bigT -= real) <= 0) useRun.setState({ big: "" });
     const R = this.run;
-    if (!R) { this.offers(); return; }
+    for (const r of this.rooms) {
+      r.update(dt);
+      if (!r.leaf || r.locked || r.d.door === "vault") continue; // his people open doors for themselves, and close them again
+      const f = r.front(0), near = this.actors.list.some((a) => !a.seat && !this.actors.out(a) && a.h0x !== undefined && flat(a.pos, f) < 1.7 && Math.abs(a.pos.y - r.y) < 1.5);
+      if (near && !r.open) { r.swing(true); r.auto = 3; } else if (r.auto > 0 && !near && (r.auto -= dt) <= 0 && r.open && flat(this.pos(), f) > 2) r.swing(false);
+    }
+    if (!R) { if (this.rooms.length && this.rooms.every((r) => flat(r.d, this.pos()) > 45)) this.dropRooms(); this.offers(); return; }
+    if (e.playerHealth < this.hp0) R.hurt += this.hp0 - e.playerHealth;
+    this.hp0 = e.playerHealth;
     if (e.isWasted) { this.fail("Bhasma gir gaya"); return; }
     R.t += dt; R.st += dt; R.hops = 0;
     if (R.shake) { e.camShake = Math.max(e.camShake, R.shake.k); if ((R.shake.t -= real) <= 0) R.shake = null; }
@@ -683,6 +916,8 @@ export class MissionSystem {
       if (this.cut && C.shots.length && C.t >= (C.shots[C.i]?.dur ?? 0)) { if (C.i < C.shots.length - 1) { C.fresh = !(C.shots[C.i].mode === "free" && C.shots[C.i].glide); C.i++; C.t = 0; } else if (C.li >= C.lines.length) this.endCut(); }
     }
     this.actors.update(dt);
+    if (this.load) this.carryBody(dt);
+    if (R.m.alarm && !R.alarm) { R.callT = this.actors.list.some((a) => a.saw && a.hot && !this.actors.out(a) && a.side !== "ally") ? (R.callT || 0) + dt : 0; if (R.callT > 4) this.raise(); } // time enough to stop him before he calls the others
     if (this.failSoon) { const why = this.failSoon; this.failSoon = null; this.fail(why); return; }
     for (let i = R.timers.length - 1; i >= 0; i--) { const t = R.timers[i]; if ((t.t -= dt) <= 0) { R.timers.splice(i, 1); this.act(t.a, t.keep); if (this.run !== R) return; i = Math.min(i, R.timers.length); } }
     this.rules();
@@ -707,4 +942,6 @@ export class MissionSystem {
     this.marks = M;
   }
 }
-const _t = new THREE.Vector3();
+const _t = new THREE.Vector3(), _u = new THREE.Vector3();
+/** A limp body bent over a shoulder. */
+const HANG = { pelvisX: 0, pelvisY: 0.84, pelvisZ: 0, pelvis: [-0.95, 0, 0], spine: [-0.95, 0, 0], head: [-0.35, 0.2, 0], leftArm: [1.75, 0, -0.1], lElbow: [0.2, 0, 0], rightArm: [1.85, 0, 0.1], rElbow: [0.25, 0, 0], leftLeg: [0.85, 0, -0.05], lKnee: [-0.5, 0, 0], rightLeg: [0.8, 0, 0.05], rKnee: [-0.4, 0, 0] };

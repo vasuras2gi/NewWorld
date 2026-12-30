@@ -71,9 +71,9 @@ export class MissionActors {
   seesPlayer(a) {
     const e = this.e, P = this.playerPos(), dx = P.x - a.pos.x, dz = P.z - a.pos.z, d = Math.hypot(dx, dz);
     if (d > a.d.see || e.isWasted || Math.abs(P.y - a.pos.y) > 9) return false;
-    const h = a.n.mesh.rotation.y, front = (dx * -Math.sin(h) + dz * -Math.cos(h)) / (d || 1);
-    if (d > 3.2 && front < -0.1) return false; // behind his back
-    if (e.mode === "foot" && e.player.isCrouching && d > a.d.see * 0.45) return false;
+    const h = a.n.mesh.rotation.y, front = (dx * -Math.sin(h) + dz * -Math.cos(h)) / (d || 1), low = e.mode === "foot" && e.player.isCrouching;
+    if (front < -0.1 && (low || d > (e.mode === "foot" && Math.hypot(e.player.vx || 0, e.player.vz || 0) < 5 ? 1.1 : 3.2))) return false; // behind his back: he hears running, not a man who walks or crouches
+    if (low && d > a.d.see * 0.45) return false;
     return this.clear2(a.pos, P);
   }
   clear2(p, q) {
@@ -83,10 +83,41 @@ export class MissionActors {
   }
   wake(a, why = "") {
     if (a.hot || a.side === "civil") return;
-    a.hot = true; a.tgt = null; a.think = 0;
+    a.hot = true; a.tgt = null; a.think = 0; a.probe = null; a.sus = 1;
     if (why === "seen") a.saw = true;
     for (const b of this.list) if (b !== a && !b.hot && b.side === a.side && a.side !== "ally" && flat(a.pos, b.pos) < 24 && !this.out(b)) { b.hot = true; b.think = 0.3; }
   }
+  /** Something was heard at p. sure: they come fighting when it was near; else, and further off, they go and look. */
+  noise(p, r, sure = false) {
+    for (const a of this.list) {
+      if (a.hot || a.side === "ally" || a.side === "civil" || this.out(a) || a.order.t === "hands" || CAR_ORDER.has(a.order.t)) continue;
+      const d = flat(a.pos, p);
+      if (d < (sure ? r * 0.55 : 0)) this.wake(a, "noise"); else if (d < r) { a.probe = { x: p.x + (Math.random() - 0.5) * 3, z: p.z + (Math.random() - 0.5) * 3, t: 14 }; a.sus = Math.max(a.sus || 0, 0.5); }
+    }
+  }
+  /** Back to their posts, as if nothing had been. */
+  calm() { for (const a of this.list) if (a.side !== "ally" && a.order.t !== "attack" && !this.out(a)) { a.hot = a.saw = false; a.sus = 0; a.tgt = a.probe = null; } }
+  /** How near they are to noticing the player, 0..1 in tenths; 0 while they fight anyway. */
+  alert() { let k = 0; for (const a of this.list) if ((a.side === "enemy" || a.side === "guard") && !this.out(a)) { if (a.hot) return 0; k = Math.max(k, a.sus || 0); } return Math.round(k * 10) / 10; }
+  /** Where a dead man lies: false when nothing is left of him. */
+  lies(a) { const n = a.n; return n.gone || !n.mesh.visible || (!n.corpse && this.sys.load !== a) ? false : n.mesh.position; }
+  bodyNear(p) {
+    let best = null, bd = 1.7;
+    for (const a of this.list) if (a.dead && !a.hid && a.side !== "ally" && a.n.corpse && !Object.keys(a.n.corpse.severed || {}).length) { const d = flat(a.n.mesh.position, p); if (d < bd && Math.abs(p.y - a.n.mesh.position.y) < 1.2) { bd = d; best = a; } }
+    return best;
+  }
+  /** An enemy who has not noticed the player and has him behind his back, within arm's reach. */
+  backTurned(p) {
+    let best = null, bd = 1.75;
+    for (const a of this.list) {
+      if (a.hot || a.seat || (a.side !== "enemy" && a.side !== "guard") || this.out(a) || a.n.state !== "cast") continue;
+      const dx = p.x - a.pos.x, dz = p.z - a.pos.z, d = Math.hypot(dx, dz), h = a.n.mesh.rotation.y;
+      if (d < bd && Math.abs(p.y - a.pos.y) < 1.2 && (dx * -Math.sin(h) + dz * -Math.cos(h)) / (d || 1) < 0.25) { bd = d; best = a; }
+    }
+    return best;
+  }
+  /** Bodies stay as long as the mission runs: somebody may find them, or they have to be hidden. */
+  keepBody(a) { const n = a.n; if (n.corpse && a.side !== "ally") { n.corpse.life = Math.max(n.corpse.life, 6); n.respawnTimer = Math.max(n.respawnTimer, 6); } }
   /** Whom he fights: the one he was told to, else the nearest who is against him. */
   target(a) {
     const o = a.order, P = this.playerPos(), alive = !this.e.isWasted;
@@ -110,8 +141,8 @@ export class MissionActors {
 
   updateOne(a, dt) {
     const n = a.n, e = this.e;
-    if (a.dead) return;
-    if (n.gone || n.hp <= 0 || OUT.has(n.state)) { a.dead = true; if (a.seat) this.unseat(a); this.sys.onDead(a); return; }
+    if (a.dead) { this.keepBody(a); return; }
+    if (n.gone || n.hp <= 0 || OUT.has(n.state)) { a.dead = true; if (a.seat) this.unseat(a); if (n.rig.human) n.rig.human.base = ""; this.sys.onDead(a); return; }
     if (n.hp < a.lastHp) {
       a.lastHp = n.hp;
       if (a.side === "civil") { if (a.order.t !== "follow" && !a.d.must) this.give(a, newOrder("flee")); } else this.wake(a);
@@ -125,7 +156,20 @@ export class MissionActors {
     if (a.think <= 0) {
       a.think = 0.35 + Math.random() * 0.15;
       if (!a.hot && a.order.t !== "hands" && a.order.t !== "cower" && a.side !== "civil") {
-        if (a.side === "ally" ? this.near(a, 34) : this.seesPlayer(a) || this.list.some((b) => b.side === "ally" && !this.out(b) && flat(a.pos, b.pos) < a.d.see * 0.7 && this.clear2(a.pos, b.pos))) { const first = a.side !== "ally"; this.wake(a, "seen"); if (first) this.sys.onSeen(a); }
+        const ts = this.t - (a.eyeT ?? this.t); a.eyeT = this.t;
+        if (a.side !== "ally") { // he has to look for a moment before he is sure: longer when the player is far off
+          const P0 = this.playerPos(), sees = !this.sys.cut && this.e.finisherSeq?.duo?.b.n !== n && this.seesPlayer(a);
+          if (sees) { const d = flat(a.pos, P0); a.sus = Math.min(1, (a.sus || 0) + ts / (d < 3.5 ? 0.12 : 0.3 + 1.1 * (d / Math.max(1, a.d.see)))); a.last = { x: P0.x, z: P0.z }; if (a.sus > 0.55) a.probe = { ...a.last, t: 12 }; } else a.sus = Math.max(0, (a.sus || 0) - ts * 0.13);
+          a.sees = sees;
+          if (a.sus > 0 || sees) a.think = 0.1;
+          for (const b of this.list) {
+            if (!b.dead || b.known || b.hid || b.side === "civil" || b.side === "ally") continue;
+            const q = this.lies(b); if (!q) continue;
+            const dx = q.x - a.pos.x, dz = q.z - a.pos.z, d = Math.hypot(dx, dz), h = n.mesh.rotation.y;
+            if (d < Math.min(16, a.d.see) && Math.abs(q.y - a.pos.y) < 4 && (d < 2 || (dx * -Math.sin(h) + dz * -Math.cos(h)) / d > 0.2) && this.clear2(a.pos, q)) { b.known = true; this.sys.onBody(b); a.sus = Math.max(a.sus, 0.8); if (this.sys.run?.m.alarm) this.sys.raise(); else this.wake(a, "body"); return; }
+          }
+        }
+        if (a.side === "ally" ? this.near(a, 34) : a.sus >= 1 || this.list.some((b) => b.side === "ally" && !this.out(b) && flat(a.pos, b.pos) < a.d.see * 0.7 && this.clear2(a.pos, b.pos))) { const first = a.side !== "ally"; this.wake(a, "seen"); if (first) this.sys.onSeen(a); }
       }
       a.tgt = a.hot && !this.sys.cut ? this.target(a) : null;
       if (a.hot && !a.tgt && a.side === "ally" && a.order.t !== "attack") a.hot = false;
@@ -137,7 +181,7 @@ export class MissionActors {
     if (a.side === "ally" && a.order.t === "follow" && a.order.who === "player" && tgt && flat(a.pos, P) > 38) tgt = null; // stays with his boss
     if (tgt === "player") {
       const d = flat(a.pos, P);
-      if (d < 40 && !this.sys.cut) {
+      if (d < 40 && !this.sys.cut && !(this.sys.rooms.length && this.sys.via(a.pos, P))) { // a wall of a room between them: first through its door
         if (n.state !== "aggro") { e.npcs.enrage(n, { armed: n.isArmed }); if (n.state === "aggro" && n.gunMesh) n.gunMesh.visible = n.isArmed && !n.rArmDisabled; }
         a.h = n.mesh.rotation.y;
         return;
@@ -157,6 +201,15 @@ export class MissionActors {
   // ---------- orders: returns [how he moves, what he looks at] ----------
   obey(a, dt) {
     const o = a.order, M = this.sys;
+    if (a.side !== "ally" && a.side !== "civil" && !a.hot && o.t !== "hands" && o.t !== "cower" && !CAR_ORDER.has(o.t) && !M.cut) {
+      if (a.sees && a.sus > 0.25) return ["stand", a.last]; // "who is that?"
+      if (a.probe) {
+        if ((a.probe.t -= dt) <= 0) { a.probe = null; a.sus = 0; } else if (a.probe.here || this.goTo(a, a.probe, false, dt, 1.2)) {
+          if (!a.probe.here) { a.probe.here = true; a.probe.t = Math.min(a.probe.t, 4.5); }
+          a.h += Math.sin(a.probe.t * 1.4) * dt * 1.3; return ["stand"];
+        } else return ["walk"];
+      }
+    }
     switch (o.t) {
       case "guard": {
         a.wait = (a.wait ?? Math.random() * 4) - dt;
@@ -232,6 +285,7 @@ export class MissionActors {
       while (a.path.length > 1 && flat(p, a.path[0]) < 5) a.path.shift();
       w = a.path[0] || to;
     } else a.path = null;
+    if (this.sys.rooms.length) { w = this.sys.via(p, w) || w; a.h0x = 1; }
     let dx = w.x - p.x, dz = w.z - p.z;
     const l = Math.hypot(dx, dz) || 1, sp = (run ? 5 : 1.45) * (a.n.legInjured ? 0.5 : 1);
     dx /= l; dz /= l;
@@ -291,6 +345,7 @@ export class MissionActors {
     a.flash = 0.06;
     if (n.muzzleFlash) { n.muzzleFlash.visible = true; n.muzzleFlash.rotation.z = Math.random() * 6; }
     e.audio?.gunshot(a.d.weapon, a.pos);
+    if (this.t - (a.loud || 0) > 1) { a.loud = this.t; this.noise(a.pos, 45, true); }
     if (Math.random() < (0.3 + a.d.aim * 0.6) * (1 - Math.min(0.6, d / (g.range * 1.5)))) this.hurt(a, b, g.dmg * (0.8 + Math.random() * 0.4), Math.random() < 0.1 ? "head" : "torso", false);
   }
   hurt(a, b, dmg, zone, melee, clip) {
@@ -305,6 +360,7 @@ export class MissionActors {
     const n = a.n, r = n.rig, P = this.playerPos(), g = n.mesh, o = a.order.t, low = o === "cower" && !a.hot;
     let turn = a.h - g.rotation.y; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
     g.rotation.y += turn * (1 - Math.exp(-10 * dt));
+    if (n.rig.human) { const H = n.rig.human; H.base = a.hot ? "gussa" : o === "hands" || low ? "dar" : a.sus > 0.3 ? "shaq" : ""; if (H.mood === "" && a.d.mood && !a.moody) { a.moody = true; H.mood = a.d.mood; } }
     if (n.gunMesh) n.gunMesh.visible = n.isArmed && (a.hot || a.side === "guard" || mode === "aim");
     if (flat(a.pos, P) > 105 && !this.sys.cut) return;
     const st = FIGHT_STYLES[n.fightStyle] || FIGHT_STYLES.freestyle;

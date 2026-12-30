@@ -3,14 +3,14 @@ import { animLibrary } from "../animation/AnimationClips";
 
 export const hex = (n) => `#${(n >>> 0).toString(16).padStart(6, "0")}`, unhex = (s) => parseInt(s.slice(1), 16);
 
-const GROUPS = [["mine", "Mere"], ["scene", "Scene"], ["combat", "Ladai"], ["gesture", "Ishaare"], ["action", "Action"], ["parkour", "Parkour"], ["impact", "Chot"], ["locomotion", "Chalna"]];
+const GROUPS = [["mine", "Mere"], ["scene", "Scene"], ["combat", "Ladai"], ["gesture", "Ishaare"], ["action", "Action"], ["parkour", "Parkour"], ["duo", "Do log"], ["impact", "Chot"], ["locomotion", "Chalna"]];
 const NAMES = Object.fromEntries(GROUPS);
 export const groupOf = (c) => (c.id.startsWith("custom_") ? "mine" : c.category === "reaction" ? "impact" : NAMES[c.category] ? c.category : "action");
 
-/** Every animation of the game with a search box. only: limits it to some groups. */
-export function ClipList({ value, onPick, only = null, height = 250, stamp = 0 }) {
+/** Every animation of the game with a search box. only: limits it to some groups. pair: true = only those of two people, false = none of them. */
+export function ClipList({ value, onPick, only = null, pair, height = 250, stamp = 0 }) {
   const [q, setQ] = useState(""), [g, setG] = useState("");
-  const all = useMemo(() => { void stamp; return Object.values(animLibrary.clips).filter((c) => c?.id && (c.keys?.length > 1 || c.dense)).map((c) => ({ id: c.id, name: c.name || c.id, g: groupOf(c), d: c.duration })).filter((c, i, a) => a.findIndex((x) => x.id === c.id) === i && (!only || only.includes(c.g))).sort((a, b) => GROUPS.findIndex((x) => x[0] === a.g) - GROUPS.findIndex((x) => x[0] === b.g) || a.name.localeCompare(b.name)); }, [stamp, only]);
+  const all = useMemo(() => { void stamp; return Object.values(animLibrary.clips).filter((c) => c?.id && (c.keys?.length > 1 || c.dense) && (pair === undefined || !!c.pair === pair)).map((c) => ({ id: c.id, name: c.name || c.id, g: groupOf(c), d: c.duration })).filter((c, i, a) => a.findIndex((x) => x.id === c.id) === i && (!only || only.includes(c.g))).sort((a, b) => GROUPS.findIndex((x) => x[0] === a.g) - GROUPS.findIndex((x) => x[0] === b.g) || a.name.localeCompare(b.name)); }, [stamp, only, pair]);
   const list = all.filter((c) => (!g || c.g === g) && (!q || `${c.name} ${c.id}`.toLowerCase().includes(q.toLowerCase())));
   return (
     <div>
@@ -28,12 +28,12 @@ export function ClipList({ value, onPick, only = null, height = 250, stamp = 0 }
   );
 }
 
-export function ClipField({ value, onChange }) {
+export function ClipField({ value, onChange, pair = false }) {
   const [open, setOpen] = useState(false), c = animLibrary.clips[value];
   return (
     <div>
       <button className="grow" style={{ width: "100%", textAlign: "left" }} onClick={() => setOpen(!open)} aria-expanded={open}>{c ? c.name : "Animation chuno"}</button>
-      {open && <div style={{ marginTop: 6 }}><ClipList value={value} onPick={(id) => { onChange(id); setOpen(false); }} height={190} /></div>}
+      {open && <div style={{ marginTop: 6 }}><ClipList value={value} pair={pair} onPick={(id) => { onChange(id); setOpen(false); }} height={190} /></div>}
     </div>
   );
 }

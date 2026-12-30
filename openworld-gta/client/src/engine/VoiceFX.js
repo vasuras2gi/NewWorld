@@ -1,6 +1,8 @@
 // NPC voices: real recorded pain / yell / scream / death clips (spatial through AudioManager), chosen by gender + emotion.
 // Optional Hindi lines (browser speechSynthesis, hi-IN) are assembled from small pools below; they are OFF by default (F8).
 
+import { lipTrack, loudness } from "../animation/Faces";
+
 const rnd = (a) => a[Math.floor(Math.random() * a.length)];
 const chance = (p) => Math.random() < p;
 
@@ -178,7 +180,7 @@ export class VoiceFX {
   }
 
   // play one clip. tone: >0 distressed (higher, louder), <0 defeated (lower, muffled, quieter)
-  _play(n, cats, { vol = 1, tone = 0, delay = 0, rate = 1, maxLen = 99, onlyBank = null } = {}) {
+  _play(n, cats, { vol = 1, tone = 0, delay = 0, rate = 1, maxLen = 99, onlyBank = null, words = "" } = {}) {
     const A = this.audio;
     if (!A || !A.ctx || A.muted) return;
     this._ensure();
@@ -206,16 +208,16 @@ export class VoiceFX {
     const t = v.when + delay;
     const dur = Math.min(clip[1], maxLen);
     src.start(t, clip[0], dur);
-    this._mouth(n, dur / src.playbackRate.value, tone >= 0, delay);
+    this._mouth(n, dur / src.playbackRate.value, tone >= 0, delay, words || (spoken ? "" : "आ"), buf, clip[0], dur);
     // soft tail so cut clips never click
     if (dur < clip[1]) { try { v.out.gain.setTargetAtTime(0.0001, t + dur - 0.05, 0.02); } catch { /* ignore */ } }
   }
 
   // the lips move while a sound comes out
-  _mouth(n, sec, loud, delay = 0) {
+  _mouth(n, sec, loud, delay = 0, words = "", buf = null, from = 0, len = 0) {
     const h = n?.rig?.human;
     if (!h) return;
-    const go = () => { h.talk = sec; h.loud = loud; };
+    const go = () => { h.loud = loud; if (buf) { h.lips = lipTrack(words, sec, loudness(buf, from, len, sec)); } else h.talk = sec; };
     if (delay > 0.05) setTimeout(go, delay * 1000); else go();
   }
 
@@ -257,7 +259,7 @@ export class VoiceFX {
     if (now - (P.st || 0) < 700) return;
     P.st = now;
     this._hLast = now; // nobody else blurts a random line over it
-    this._play(n, ["say:" + text], { vol: 1.35, onlyBank: key, rate: (P.g === "f" ? 1 : 0.98) / P.rate * (0.95 + 0.1 * ((P.pitch * 7) % 1)) });
+    this._play(n, ["say:" + text], { words: text, vol: 1.35, onlyBank: key, rate: (P.g === "f" ? 1 : 0.98) / P.rate * (0.95 + 0.1 * ((P.pitch * 7) % 1)) });
   }
 
   // ------------------------------------------------------------------ emotion -> clips

@@ -10,10 +10,13 @@ import { AnimationController } from "../animation/AnimationController";
 import { CharacterFactory } from "../entities/CharacterFactory";
 import { VehicleFactory } from "../entities/VehicleFactory";
 import { dropSprite, makeItem, textSprite } from "../world/StoreLife";
-import { ITEM_KINDS, SIDES, newCar, newItem, newPerson, newPlace } from "./schema";
+import { Room } from "./Rooms";
+import { ITEM_KINDS, SIDES, newCar, newItem, newPerson, newPlace, newRoom } from "./schema";
 import { useMissions } from "./store";
 
-const LISTS = ["people", "cars", "items", "places"];
+const LISTS = ["people", "cars", "items", "places", "rooms"];
+/** Is p on the floor plan of room r? */
+const inRoom = (r, p) => { const c = Math.cos(r.h), s = Math.sin(r.h), x = p.x - r.x, z = p.z - r.z; return Math.abs(x * c - z * s) < r.w / 2 && Math.abs(x * s + z * c) < r.d / 2 && Math.abs(p.y - r.y) < 2; };
 export const useEdit = create((set, get) => ({
   m: null, sel: null, // { list, id }
   tool: null, // { t: "person" | "car" | "item" | "place" | "start", ..., then(id) }
@@ -64,7 +67,7 @@ export class MissionEditor {
         if (this.look) { this.yaw -= ev.movementX * 0.0032; this.pitch = THREE.MathUtils.clamp(this.pitch - ev.movementY * 0.0032, -1.5, 1.2); }
         if (this.drag && (this.drag.on || Math.hypot(ev.clientX - this.drag.x, ev.clientY - this.drag.y) > 5)) this.drag.on = true;
       },
-      pointerup: () => { this.look = false; if (this.drag?.on) useEdit.setState({ tag: "" }); this.drag = null; },
+      pointerup: () => { this.look = false; if (this.drag?.on) useEdit.setState({ tag: "" }); this.drag = null; this.last = null; },
       wheel: (ev) => { if (this.active && ev.target === el) { this.dir(_d); this.vel.addScaledVector(_d, -Math.sign(ev.deltaY) * (8 + Math.max(0, this.pos.y - this.under()) * 0.9)); } },
       keydown: (ev) => {
         if (!this.active || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) return;
@@ -74,6 +77,7 @@ export class MissionEditor {
         if ((ev.ctrlKey || ev.metaKey) && c === "KeyD") { ev.preventDefault(); this.copy(); return; }
         if (ev.ctrlKey || ev.metaKey) return;
         if (c === "Escape") { if (U.tool) U.setTool(null); else U.select(null); } else if (c === "Delete" || c === "Backspace") this.erase(); else if (c === "KeyF" && U.sel) this.flyTo(pickOf(U.m, U.sel));
+        if ((c === "KeyQ" || c === "KeyE") && U.sel?.list === "rooms" && !ev.repeat) U.change((m) => { const o = pickOf(m, U.sel); if (!o) return false; o.h = (((Math.round(o.h / (Math.PI / 2)) + (c === "KeyQ" ? 1 : -1) + 4) % 4) * Math.PI) / 2; return true; });
         this.keys.add(c);
         if (/^(Key[A-Z]|Space|Arrow|Tab|Slash|Digit)/.test(c)) { ev.preventDefault(); ev.stopImmediatePropagation(); }
       },
@@ -149,7 +153,11 @@ export class MissionEditor {
   /** The present view as a camera shot. */
   shot() { this.dir(_d); const r = (a) => a.map((x) => Math.round(x * 100) / 100); return { p: r(this.pos.toArray()), l: r([this.pos.x + _d.x * 8, this.pos.y + _d.y * 8, this.pos.z + _d.z * 8]), fov: 50, dur: 3, glide: false, mode: "free", who: "player", dist: 1, shake: 0, roll: 0, slow: 1 }; }
   dir(out) { const c = Math.cos(this.pitch); return out.set(-Math.sin(this.yaw) * c, Math.sin(this.pitch), -Math.cos(this.yaw) * c); }
-  ground(x, z, y) { return this.e.missions.ground(x, z, y); }
+  ground(x, z, y) {
+    const g = this.e.missions.ground(x, z, y);
+    for (const t of this.things.values()) if (t.room && !(this.drag?.on && this.drag.id === t.id) && y > t.room.y - 0.9 && t.room.has({ x, y: t.room.y, z })) return Math.max(g, t.room.y);
+    return g;
+  }
   under() { return this.ground(this.pos.x, this.pos.z, this.pos.y); }
 
   // ---------- mouse ----------
@@ -172,10 +180,10 @@ export class MissionEditor {
     const cam = this.e.camera, h = this.e.renderer.domElement.clientHeight || 800, w = this.e.renderer.domElement.clientWidth || 1200;
     let best = null, bd = 1;
     for (const t of this.things.values()) {
-      const tall = t.list === "people" ? 0.95 : t.list === "cars" ? 0.7 : 0.25, p = _v.copy(t.g.position); p.y += tall;
+      const tall = t.list === "people" ? 0.95 : t.list === "rooms" ? 1.4 : t.list === "cars" ? 0.7 : 0.25, p = _v.copy(t.g.position); p.y += tall;
       const dist = p.distanceTo(cam.position); p.project(cam);
       if (p.z > 1) continue;
-      const px = Math.hypot(((p.x - this.mouse.x) * w) / 2, ((p.y - this.mouse.y) * h) / 2), size = Math.max(17, ((t.list === "cars" ? 1.9 : t.list === "people" ? 0.85 : 0.6) * h) / dist), s = px / size;
+      const px = Math.hypot(((p.x - this.mouse.x) * w) / 2, ((p.y - this.mouse.y) * h) / 2), size = Math.max(17, ((t.list === "cars" ? 1.9 : t.list === "rooms" ? 2.6 : t.list === "people" ? 0.85 : 0.6) * h) / dist), s = px / size;
       if (s < bd) { bd = s; best = { list: t.list, id: t.id }; }
     }
     return best;
@@ -185,8 +193,8 @@ export class MissionEditor {
     if (!p) return;
     const at = { x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100, z: Math.round(p.z * 100) / 100, h: Math.round(Math.atan2(-(this.pos.x - p.x), -(this.pos.z - p.z)) * 100) / 100 };
     if (T.t === "start") { U.change((m) => { m.start = { x: at.x, y: at.y, z: at.z }; }); U.select({ list: "start", id: "start" }); return; }
-    const m = U.m, list = { person: "people", car: "cars", item: "items", place: "places" }[T.t];
-    const o = T.t === "person" ? newPerson(T.side, at) : T.t === "car" ? newCar(T.type, { ...at, h: this.yaw }) : T.t === "item" ? newItem(T.kind, at) : newPlace(at, { name: `Jagah ${m.places.length + 1}` });
+    const m = U.m, list = { person: "people", car: "cars", item: "items", place: "places", room: "rooms" }[T.t];
+    const o = T.t === "person" ? newPerson(T.side, at) : T.t === "car" ? newCar(T.type, { ...at, h: this.yaw }) : T.t === "item" ? newItem(T.kind, at) : T.t === "room" ? newRoom(T.kind, at) : newPlace(at, { name: `Jagah ${m.places.length + 1}` });
     const n = list === "people" ? Math.max(1, Math.min(12, T.n || 1)) : 1, more2 = [];
     for (let i = 1; i < n; i++) { // a whole group stands around the first one
       const k = i * 2.4, r = 1.1 + Math.sqrt(i) * 0.75, f = this.e.chunkManager.freeNear(at.x + Math.cos(k) * r, at.z + Math.sin(k) * r, 0.5, at.y + 0.3) || at;
@@ -201,14 +209,14 @@ export class MissionEditor {
   copy() {
     const U = useEdit.getState(), s = U.sel, o = pickOf(U.m, s);
     if (!o || s.list === "start") return;
-    const c = { ...structuredClone(o), id: s.list[0] + Math.random().toString(36).slice(2, 7), x: o.x + Math.cos(this.yaw) * 1.4, z: o.z - Math.sin(this.yaw) * 1.4 };
+    const c = { ...structuredClone(o), id: s.list[0] + Math.random().toString(36).slice(2, 7), x: o.x + Math.cos(this.yaw) * (o.w ? o.w + 3 : 1.4), z: o.z - Math.sin(this.yaw) * (o.w ? o.w + 3 : 1.4) };
     if (s.list === "people") c.name = `${o.name.replace(/ \d+$/, "")} ${U.m.people.length + 1}`;
     c.y = Math.round(this.ground(c.x, c.z, o.y + 0.6) * 100) / 100;
     U.change((m) => { m[s.list].push(c); }); U.select({ list: s.list, id: c.id });
   }
 
   // ---------- what stands in the world ----------
-  key(list, o) { return list === "people" ? [o.gender, o.shirt, o.pants, o.skin, o.hair, o.glasses, o.side].join() : list === "cars" ? `${o.type},${o.color}` : list === "items" ? o.kind : list; }
+  key(list, o) { return list === "people" ? [o.gender, o.shirt, o.pants, o.skin, o.hair, o.glasses, o.side].join() : list === "cars" ? `${o.type},${o.color}` : list === "items" ? o.kind : list === "rooms" ? JSON.stringify({ ...o, name: "" }) : list; }
   makeThing(list, o) {
     const g = new THREE.Group(), t = { list, id: o.id || "start", key: this.key(list, o), g, name: "" };
     const color = list === "people" ? SIDES[o.side].color : list === "cars" ? "#9fb3c8" : list === "items" ? "#7bd88f" : list === "start" ? "#ffd23f" : "#f2a516";
@@ -223,12 +231,13 @@ export class MissionEditor {
       if (t.mesh.userData.driver) t.mesh.userData.driver.visible = false;
       t.mesh.visible = true; t.mesh.position.set(0, 0, 0); t.mesh.rotation.set(0, 0, 0); g.add(t.mesh);
     } else if (list === "items") { const it = makeItem(o.kind); it.scale.setScalar(1.6); it.position.y = 0.14; g.add(it); }
+    if (list === "rooms") { t.room = new Room(o, { cm: this.e.chunkManager, ground: (x, z, y) => this.e.missions.ground(x, z, y), bare: true }); this.group.add(t.room.group); }
     t.ring = new THREE.Mesh(ringGeo, flatMat(color, 0.9)); t.ring.position.y = 0.05; g.add(t.ring);
     if (list === "places" || list === "start") { const f = new THREE.Mesh(discGeo, flatMat(color, 0.16)); f.position.y = 0.04; t.ring.add(f); const p = new THREE.Mesh(poleGeo, flatMat(color, 0.85)); p.scale.y = 2.6; g.add(p); }
     this.group.add(g);
     return t;
   }
-  removeThing(t) { this.group.remove(t.g); dropSprite(t.label); if (t.mesh) { t.g.remove(t.mesh); this.pool.push({ key: t.key, mesh: t.mesh }); } }
+  removeThing(t) { t.room?.remove(); this.group.remove(t.g); dropSprite(t.label); if (t.mesh) { t.g.remove(t.mesh); this.pool.push({ key: t.key, mesh: t.mesh }); } }
   sync() {
     const { m, sel } = useEdit.getState();
     if (!m) return;
@@ -236,13 +245,13 @@ export class MissionEditor {
     const one = (list, o) => {
       const id = o.id || "start", k = `${list}:${id}`; seen.add(k);
       let t = this.things.get(k);
-      if (t && t.key !== this.key(list, o)) { this.removeThing(t); t = null; }
+      if (t?.room && this.drag?.on && this.drag.id === id) t.room.group.position.set(o.x, o.y, o.z); else if (t && t.key !== this.key(list, o)) { this.removeThing(t); t = null; }
       if (!t) this.things.set(k, (t = this.makeThing(list, o)));
       const name = list === "start" ? "SHURUAAT" : list === "items" ? o.name || ITEM_KINDS.find((x) => x[0] === o.kind)[1] : o.name;
       const label = o.late ? `${name} (baad me)` : name;
       if (t.name !== label) { dropSprite(t.label); t.name = label; t.label = textSprite(label, { color: t.color, w: 2.4, size: 38 }); t.label.material.depthTest = false; t.label.renderOrder = 20; t.g.add(t.label); }
-      t.g.position.set(o.x, o.y, o.z); t.g.rotation.y = o.h || 0; t.up = list === "people" ? 2.15 : list === "cars" ? 2.1 : list === "items" ? 0.8 : 2.8;
-      t.ring.scale.setScalar(list === "places" ? o.r : list === "start" ? 2 : list === "people" ? 0.55 : list === "cars" ? 2.5 : 0.4);
+      t.g.position.set(o.x, o.y, o.z); t.g.rotation.y = o.h || 0; t.up = list === "people" ? 2.15 : list === "rooms" ? o.ht + 0.6 : list === "cars" ? 2.1 : list === "items" ? 0.8 : 2.8;
+      t.ring.scale.setScalar(list === "places" ? o.r : list === "rooms" ? Math.hypot(o.w, o.d) * 0.54 : list === "start" ? 2 : list === "people" ? 0.55 : list === "cars" ? 2.5 : 0.4);
     };
     one("start", m.start);
     for (const l of LISTS) for (const o of m[l]) one(l, o);
@@ -282,13 +291,14 @@ export class MissionEditor {
     if (turn && U.sel && (U.sel.list === "people" || U.sel.list === "cars")) U.change((m) => { const o = pickOf(m, U.sel); if (!o) return false; o.h = Math.atan2(Math.sin((o.h || 0) + turn * dt * 2.4), Math.cos((o.h || 0) + turn * dt * 2.4)); return true; }, `turn${U.sel.id}`);
     if (this.drag?.on) {
       const p = this.aim(), D = this.drag;
-      if (p) U.change((m) => { const o = pickOf(m, D); if (!o) return false; o.x = Math.round(p.x * 100) / 100; o.y = Math.round(p.y * 100) / 100; o.z = Math.round(p.z * 100) / 100; return true; }, `drag${D.id}`);
+      if (p) U.change((m) => { const o = pickOf(m, D); if (!o) return false; const X = Math.round(p.x * 100) / 100 - o.x, Y = Math.round(p.y * 100) / 100 - o.y, Z = Math.round(p.z * 100) / 100 - o.z; if (D.list === "rooms") for (const q of [...m.people, ...m.items, ...m.places]) if (inRoom(o, q)) { q.x += X; q.y += Y; q.z += Z; } // what is in it goes along
+        o.x = Math.round(p.x * 100) / 100; o.y = Math.round(p.y * 100) / 100; o.z = Math.round(p.z * 100) / 100; return true; }, `drag${D.id}`);
     }
     const N = useEdit.getState();
     if (N.m !== this.last || N.sel !== this.lastSel) this.sync();
     const tool = N.tool && this.mouse.over && !this.look ? this.aim() : null;
     this.cursor.visible = !!tool;
-    if (tool) { this.cursor.position.set(tool.x, tool.y + 0.06, tool.z); this.cursor.children[0].scale.setScalar(N.tool.t === "car" ? 2.4 : N.tool.t === "place" ? 4 : 0.6); }
+    if (tool) { this.cursor.position.set(tool.x, tool.y + 0.06, tool.z); this.cursor.children[0].scale.setScalar(N.tool.t === "car" ? 2.4 : N.tool.t === "place" ? 4 : N.tool.t === "room" ? 5 : 0.6); }
     const s = N.sel && this.things.get(`${N.sel.list}:${N.sel.id}`);
     this.sel.visible = !!s;
     if (s) { this.sel.position.copy(s.g.position); this.sel.position.y += 0.09; this.sel.scale.setScalar(s.ring.scale.x * (1.12 + Math.sin(performance.now() * 0.006) * 0.04)); }

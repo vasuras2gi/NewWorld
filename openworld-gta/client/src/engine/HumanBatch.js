@@ -17,10 +17,12 @@ import * as THREE from "three";
 import { chainCompile } from "./GfxShared.js";
 import { sceneHooks } from "./RigidBatcher.js";
 import { addAnatomy } from "./Anatomy.js";
+import { FACES, lipsAt, lipTrack, NEUTRAL } from "../animation/Faces.js";
 
 const NB = 32;
 const NW = 8; // wounds per person
-const W = NB * 3 + 8 + NW + NW / 4; // texels per person: 3 per bone, 8 tints, the wounds, how far each is torn open
+const W = NB * 3 + 8 + NW + NW / 4 + 2; // texels per person: 3 per bone, 8 tints, the wounds, how far each is torn open, the face
+const FX = 32 + NW * 5; // where the face starts in Human.tint
 const F = W * 4;
 export const REGION = { raw: 0, skin: 1, top: 2, bottom: 3, shoes: 4, hair: 5, acc: 6, acc2: 7 };
 const LOD_D = [9, 22, 48]; // metres (at 60 degrees field of view) where the next level starts
@@ -133,6 +135,7 @@ const VERT = /* glsl */ `
 	#ifdef HUMAN_LOOK
 		varying vec2 vHUv; varying vec3 vHP, vHQ, vHB; varying vec4 vHM;
 		flat varying vec3 vHR; // row, number of wounds, 1 = the flesh under the skin
+		flat varying vec3 vHF; // folds of the face: smile, slant of the brows, snarl
 	#endif
 	void hBone( const in int b, const in int row, const in float w, inout vec4 r0, inout vec4 r1, inout vec4 r2 ) {
 		int x = b * 3;
@@ -172,6 +175,28 @@ const LOOK_VERT = /* glsl */ `
 		vHM = vec4( lay, kind == 3 ? max( aMat.z / 255.0, 0.72 ) : aMat.z / 255.0, rough, float( kind ) );
 		vHUv = uv;
 		vHB = position * hS;
+		vec3 vHPos = vHB;
+		vHF = vec3( 0.0 );
+		if ( aBi.x > 2.5 && aBi.x < 3.5 || aBi.x > 29.5 ) { // the face: corners of the mouth, cheeks, brows, lips
+			vec4 fA = texelFetch( uSkel, ivec2( ${NB * 3 + 8 + NW + NW / 4}, hRow ), 0 ), fB = texelFetch( uSkel, ivec2( ${NB * 3 + 9 + NW + NW / 4}, hRow ), 0 );
+			float fr = smoothstep( 0.05, 0.09, -vHPos.z ), ax = abs( vHPos.x ), sx = clamp( vHPos.x / 0.014, -1.0, 1.0 ), my = vHPos.y - fB.z, ey = vHPos.y - fB.w;
+			if ( fr > 0.0 && fB.z > 0.5 && ( dot( abs( fA ), vec4( 1.0 ) ) + abs( fB.x ) ) > 0.01 ) {
+				#define G2( a, sa, b, sb ) exp( - ( a ) * ( a ) / ( sa * sa ) - ( b ) * ( b ) / ( sb * sb ) )
+				vec3 m = vec3( 0.0 );
+				float co = G2( ax - 0.025, 0.017, my, 0.015 ), up = max( fA.x, 0.0 ), lip = G2( ax, 0.030, my, 0.013 );
+				m += vec3( sx * 0.0055 * up, 0.0085 * fA.x, 0.0030 * up ) * co;
+				m += vec3( sx * 0.0015, 0.0042, -0.0030 ) * up * G2( ax - 0.036, 0.018, my - 0.032, 0.017 );
+				float br = smoothstep( 0.004, 0.012, ey ) * exp( - ( ey - 0.018 ) * ( ey - 0.018 ) / 0.00028 );
+				m.y += br * ( fA.y * 0.0060 * exp( - ( ax - 0.03 ) * ( ax - 0.03 ) / 0.0009 ) + fA.z * ( -0.0068 * exp( - ( ax - 0.012 ) * ( ax - 0.012 ) / 0.00022 ) + 0.0030 * exp( - ( ax - 0.044 ) * ( ax - 0.044 ) / 0.00026 ) ) );
+				m.x -= br * sx * max( fA.z, 0.0 ) * 0.0028 * exp( - ( ax - 0.012 ) * ( ax - 0.012 ) / 0.00025 );
+				m += vec3( - vHPos.x * 0.30, 0.0, - 0.0055 ) * fB.x * lip * step( 0.0, fB.x );
+				m += vec3( - vHPos.x * 0.16, 0.0, 0.0 ) * fB.x * lip * step( fB.x, 0.0 );
+				m += vec3( 0.0, 0.0042, -0.0008 ) * fA.w * G2( ax - 0.010, 0.017, my - 0.009, 0.0065 ) * step( aBi.x, 29.5 );
+				m.y += 0.0026 * fA.w * G2( ax - 0.017, 0.010, my - 0.028, 0.012 );
+				transformed += m * fr / hS;
+				vHF = fA.xzw;
+			}
+		}
 		vHR = vec3( float( hRow ), texelFetch( uSkel, ivec2( ${NB * 3}, hRow ), 0 ).w, float( hId / 1024 ) );
 		// the same body once more, a little smaller: the flesh under skin and clothes
 		if ( vHR.z > 0.5 ) transformed -= normal * ( aBi.x > 1.5 && aBi.x < 3.5 || aBi.x > 29.5 ? 0.0035 : 0.0075 ) / hS;
@@ -182,7 +207,7 @@ const FRAG = /* glsl */ `
 	uniform float uHDetail;
 	uniform highp sampler2D uSkel;
 	varying vec2 vHUv; varying vec3 vHP, vHQ, vHB; varying vec4 vHM;
-	flat varying vec3 vHR;
+	flat varying vec3 vHR, vHF;
 	float hNoise( vec3 p ) {
 		vec3 i = floor( p ), f = fract( p );
 		f = f * f * ( 3.0 - 2.0 * f );
@@ -250,6 +275,12 @@ const LOOK_FRAG = /* glsl */ `
 	#endif
 	diffuseColor.rgb = hTex.rgb * mix( vHP, vHQ, hTex.a ) * mix( 0.74, 1.0, vHM.y );
 	float hBeard = hSkin * hTex.a;
+	if ( hSkin > 0.5 && dot( abs( vHF ), vec3( 1.0 ) ) > 0.02 ) { // folds beside the nose, between the brows
+		float hAx = abs( vHB.x ), hMy = vHB.y - texelFetch( uSkel, ivec2( ${NB * 3 + 9 + NW + NW / 4}, int( vHR.x + 0.5 ) ), 0 ).z;
+		float fold = max( max( vHF.x, 0.0 ), vHF.z * 0.8 ) * exp( - pow( ( hAx - 0.022 - ( 0.030 - hMy ) * 0.42 ) / 0.0032, 2.0 ) ) * smoothstep( 0.002, 0.010, hMy ) * smoothstep( 0.034, 0.024, hMy );
+		float frown = max( vHF.y, 0.0 ) * exp( - pow( ( hAx - 0.0062 ) / 0.0020, 2.0 ) ) * smoothstep( 0.066, 0.074, hMy ) * smoothstep( 0.098, 0.086, hMy );
+		diffuseColor.rgb *= 1.0 - 0.38 * clamp( fold + frown, 0.0, 1.0 ) * step( vHB.z, -0.07 );
+	}
 	vec3 hBlood = vec3( 0.0 );
 	float hWet = 0.0, hGoreR = 0.25;
 	if ( vHR.y > 0.5 ) {
@@ -419,7 +450,7 @@ export class HumanBatch {
     const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, side: hair || gore ? THREE.DoubleSide : THREE.FrontSide });
     m.name = hair ? "humanHair" : gore ? "humanGore" : "human";
     m.defines = { ...m.defines, HUMAN_LOOK: 1, ...(hair ? { HUMAN_HAIR: 1 } : {}), ...(gore ? { HUMAN_GORE: 1 } : {}) };
-    chainCompile(m, hair ? "humanHair2" : gore ? "humanGore2" : "human2", (sh) => {
+    chainCompile(m, hair ? "humanHair3" : gore ? "humanGore3" : "human3", (sh) => {
       Object.assign(sh.uniforms, this.uniforms);
       this._patchVertex(sh);
       sh.vertexShader = sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n" + LOOK_VERT);
@@ -709,10 +740,19 @@ const HEAD = [B.neck, B.head, B.jaw, B.lids];
 // blinking, talking, holding things
 function life(h, r) {
   const t = h.batch.time, d = h.batch.dt;
-  if (h.dead) { h.blink = 0.92; h.jaw += (0.22 - h.jaw) * Math.min(1, d * 3); h.grip[0] = h.grip[1] = 0.12; return; }
+  if (h.dead) { h.tint.fill(0, FX); h.lips = null; h.blink = 0.92; h.jaw += (0.22 - h.jaw) * Math.min(1, d * 3); h.grip[0] = h.grip[1] = 0.12; return; }
   const k = (t + h.seed * 7) % (2.6 + h.seed * 2.8);
   h.blink = k < 0.16 ? Math.sin((k / 0.16) * Math.PI) : 0;
-  if (h.talk > 0) {
+  if (h.feelT > 0 && (h.feelT -= d) <= 0) h.felt = "";
+  const want = (FACES[h.felt || h.clipFace || h.mood || h.base] || 0)[1] || NEUTRAL, F = h.face, ease = 1 - Math.exp(-d * (h.felt ? 14 : 7)), T = h.tint;
+  for (let i = 0; i < 7; i++) F[i] += (want[i] - F[i]) * ease;
+  let round = F[4];
+  const L = h.lips && lipsAt(h.lips, d);
+  if (!L) h.lips = null; else round = F[4] * 0.4 + L[1] * 0.9;
+  T[FX] = F[0]; T[FX + 1] = F[1]; T[FX + 2] = F[2]; T[FX + 3] = F[3]; T[FX + 4] = round; T[FX + 6] = h.G.o.lids[1] - 0.0665; T[FX + 7] = h.G.o.lids[1] - 0.002;
+  h.blink = Math.max(h.blink * (1 - Math.max(0, F[6])) + F[6], F[6]);
+  if (L) { h.talk = 0; h.jaw += (Math.min(1.1, L[0] * (h.loud ? 1.1 : 0.72) + F[5] * 0.25) - h.jaw) * Math.min(1, d * 26); } else if (F[5] > 0.03 && !(h.talk > 0)) h.jaw += (F[5] - h.jaw) * Math.min(1, d * 12);
+  else if (h.talk > 0) {
     h.talk -= d;
     const w = Math.sin(t * 21 + h.seed * 9) * 0.5 + Math.sin(t * 13.3) * 0.35 + 0.35;
     h.jaw += (Math.max(0, w) * (h.loud ? 1.15 : 0.55) - h.jaw) * Math.min(1, d * 22);
@@ -786,7 +826,7 @@ function solve(h, S, off) {
     rigid(B.head, H, o.head); quat(B.head, k);
     half(B.neck, B.spine, B.head, s, o.head, H[12], H[13], H[14]);
     if (h.lod < 2 && h.jaw > 0.01) { turn(_d, 1, 0, 0, -0.30 * h.jaw, o.jaw); mul(B.jaw, B.head, _d); } else copyBone(B.jaw, B.head);
-    if (h.lod < 1 && h.blink > 0.01) { turn(_d, 1, 0, 0, -0.42 * h.blink, o.lids); mul(B.lids, B.head, _d); } else copyBone(B.lids, B.head);
+    if (h.lod < 1 && (h.blink > 0.01 || h.blink < -0.01)) { turn(_d, 1, 0, 0, -0.42 * h.blink, o.lids); mul(B.lids, B.head, _d); } else copyBone(B.lids, B.head);
   }
   arm(h, G, s, C, r.leftArm, r.lElbow, -1, LARM, LFORE);
   arm(h, G, s, C, r.rightArm, r.rElbow, 1, RARM, RFORE);
@@ -824,7 +864,7 @@ export class Human {
     this.mods = [];
     this.hairMods = [];
     for (const n of mods) { const m = d.mods.get(n); if (m) (m.hair ? this.hairMods : this.mods).push(m); else console.warn("no such body part", n); }
-    this.tint = new Float32Array(32 + NW * 5).fill(0.5, 0, 32); // 8 colours, the wounds (x, y, z in the bind pose, radius of the stain), their openings
+    this.tint = new Float32Array(FX + 8).fill(0.5, 0, 32); // 8 colours, the wounds (x, y, z in the bind pose, radius of the stain), their openings
     this.hurt = new Float32Array(NW); // damage taken at each wound
     this.open = 0; // widest opening
     this.inner = d.inner ? Object.values(d.inner[sex]) : null;
@@ -838,6 +878,10 @@ export class Human {
     this.jaw = 0;
     this.talk = 0; // seconds of speech left
     this.loud = false;
+    this.lips = null; // a sentence being spoken (Faces.lipTrack)
+    this.face = new Float32Array(7); // the expression as it is shown now
+    this.felt = this.clipFace = this.mood = this.base = ""; // names in FACES: for a moment, from an animation, told to, from what he is doing
+    this.feelT = 0;
     this.dead = false;
     this.seed = Math.random();
     this.fat = fat; // girth, 1 = as modelled
@@ -849,6 +893,10 @@ export class Human {
     this.x = this.y = this.z_ = this.dist = 0;
     this.noHead = false;
   }
+  /** A look on his face for a few seconds. */
+  feel(name, sec = 1.2) { this.felt = name; this.feelT = sec; }
+  /** Lips for a sentence of sec seconds; env: loudness of the recording. */
+  speak(text, sec, env = null, delay = 0) { this.lips = lipTrack(text, sec, env); this.lips.t = -delay; }
   /**
    * A joint-local point p was hit: the nearest spot on skin or cloth soaks. Damage adds up where hits land close together;
    * past a point the spot tears open (max: how wide it may get), down to bone and organs.

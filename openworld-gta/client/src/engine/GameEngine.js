@@ -38,6 +38,7 @@ import { CharacterFactory } from "../entities/CharacterFactory";
 import { AnimationController, createEmptyPose } from "../animation/AnimationController";
 import { applyBikePose, applySeatPose, seatSpec, REAL_RIDE, REAL_SEAT } from "../entities/SeatPose";
 import { animLibrary } from "../animation/AnimationClips";
+import { Duo, closeGrips } from "../animation/Duo";
 import { updateCarEntry, updateCarExit, startCarExit, hasDoor, updateBikeEntry, startBikeExit, updateBikeExit } from "./VehicleEntry";
 import { WeatherSystem } from "../world/WeatherSystem";
 import { CheatManager } from "./CheatManager";
@@ -378,7 +379,11 @@ export class GameEngine {
       this.police.onGunshot = shot;
       // every shot, whoever fires it, puts the birds up
       const bang = this.audio.gunshot.bind(this.audio);
-      this.audio.gunshot = (kind, pos) => { this.birds?.scare(pos, 28); return bang(kind, pos); };
+      this.audio.gunshot = (kind, pos, silenced) => {
+        if (!silenced) this.birds?.scare(pos, 28);
+        if (!pos && this.missions?.run) this.missions.actors.noise(this.mode === "car" ? this.car.mesh.position : this.player.mesh.position, silenced ? 7 : 48, !silenced); // the player's own gun
+        return bang(kind, pos, silenced);
+      };
       w.onSurfaceHit = (pt, big) => this.audio?.impact(big ? 1.3 : 0.8, { x: pt.x, y: pt.y, z: pt.z });
       this.holes = new BulletHoles(this.scene);
     this.holes.world = this.chunkManager;
@@ -473,6 +478,8 @@ export class GameEngine {
 
     // Scratch Vectors / Quaternions for zero-GC FP Camera & Mirror math
     this.tempCamPos = new THREE.Vector3();
+    this._v3tmp = new THREE.Vector3();
+    this.duos = []; // pairs of people in one animation
     this._fpEye = new THREE.Vector3();
     this._fpLookQuat = new THREE.Quaternion();
     this._fpEuler = new THREE.Euler(0, 0, 0, "YXZ");
@@ -493,6 +500,8 @@ export class GameEngine {
         this.dummyRagdollTimer = 0;
         this.dummyResetTimer = 0;
         this.dummyPendingHit = null;
+        for (const d of [...this.duos]) d.stop();
+        this.studioDuo?.stop(); this.studioDuo = this.studioPair = this.studioFaces = null;
         this.finisherSeq = null;
         this.slowMoTimer = 0;
         this.timeScale = 1.0;
@@ -564,12 +573,24 @@ export class GameEngine {
         this.dummyRig.group.visible = v;
       },
       /** The hero has finished the move, or can go on to the next one. */
-      free: () => this.player.anim.isFree(),
+      free: () => !this.studioDuo && this.player.anim.isFree(),
+      /** Two people being worked on: where they stand, whose hands hold on (only while it plays), and both faces. */
+      setPair: (p, faceA = "", faceB = "") => { this.studioPair = p; this.studioFaces = [faceA, faceB]; },
       /** Throws a move at the dummy, with everything it does in the game. chain: straight after another one */
       previewMove: (id, { chain = false, last = true, speed = 1 } = {}) => {
         const P = this.player.anim, d = this.dummyAnim, c = animLibrary.getClip(id), D = this.dummyRig.group;
         P.manualPose = d.manualPose = null;
         P.playbackRate = d.playbackRate = speed;
+        if (c.pair) { // both together, and then what is to become of the second one
+          this.dummyRagdollTimer = this.dummyResetTimer = 0; this.ragdolls.clearAll(); D.visible = true;
+          this.studioDuo = new Duo({ mesh: this.player.mesh, rig: this.player.rig, anim: P, player: true }, { mesh: D, rig: this.dummyRig, anim: d }, c, {
+            hold: "a", ground: getSurfaceY,
+            onHit: (q) => { if (q.end === "none") return; this.dummyRagdollTimer = 0.001; this.dummyPendingHit = { dir: { x: -Math.sin(q.h), z: -Math.cos(q.h) }, kb: c.pair.force, zone: c.pair.zone === "head" ? "head" : "torso", lift: c.pair.force < 2 ? 0 : Math.min(3.2, c.pair.force * 0.3), dry: c.pair.quiet }; },
+            onEnd: () => { this.studioDuo = null; },
+          });
+          this.studioDuo.rate = speed;
+          return;
+        }
         if (!chain) {
           this.dummyRagdollTimer = this.dummyResetTimer = 0;
           this.ragdolls.clearAll();
@@ -679,6 +700,95 @@ export class GameEngine {
   triggerSlowMo(scale = 0.24, realDuration = 0.8) {
     this.slowMoTargetScale = Math.min(this.slowMoTargetScale, scale);
     this.slowMoTimer = Math.max(this.slowMoTimer, realDuration);
+  }
+
+  // ==================== TWO PEOPLE IN ONE ANIMATION (animation/Duo.js) ====================
+  /** Somebody of the world as Duo wants him. */
+  duoOf(ref) {
+    if (ref === "player") return { mesh: this.player.mesh, rig: this.player.rig, anim: this.player.anim, player: true };
+    if (ref.officer) return { mesh: ref.officer, rig: ref.rig, anim: ref.anim, u: ref };
+    return { mesh: ref.mesh, rig: ref.rig, anim: ref.anim, n: ref };
+  }
+  /** opt: { end, quiet, onHit, onEnd, hold } */
+  startDuo(aRef, bRef, clipId, opt = {}) {
+    const clip = animLibrary.clips[clipId], a = this.duoOf(aRef), b = this.duoOf(bRef), me = a.player || b.player;
+    if (!clip?.pair || !a.rig || !b.rig || (me && (this.mode !== "foot" || this.finisherSeq || this.isWasted))) return null;
+    if (this.duos.some((d) => d.a.mesh === a.mesh || d.b.mesh === a.mesh || d.a.mesh === b.mesh || d.b.mesh === b.mesh)) return null;
+    for (const w of [a, b]) {
+      if (w.n) { w.was = w.n.state; w.n.state = "finisher_locked"; w.n.vx = w.n.vz = 0; if (w.n.gunMesh) w.n.gunMesh.visible = false; }
+      if (w.u) { w.was = w.u.officerState; w.u.officerState = "finisher_locked"; w.u.vx = w.u.vz = 0; }
+      if (w.player) {
+        const P = this.player;
+        P.inCover = false; P.coverData = null; P.isCrouching = false; P.activeStrike = null; P.queuedAttack = null; P.rollTimer = 0; P.vx = P.vz = 0; P.rigGroup.rotation.set(0, 0, 0);
+        if (P.rig?.head) P.rig.head.visible = true;
+      }
+    }
+    const quiet = opt.quiet ?? !!clip.pair.quiet;
+    const d = new Duo(a, b, clip, {
+      end: opt.end, hold: opt.hold || (b.player ? "b" : "b"), ground: (x, z, y) => Math.max(getSurfaceY(x, z, y), this.chunkManager.getSupportY(x, z, y, 0.7, 0.15)),
+      onHit: (q) => this.duoHit(q, quiet, opt),
+      onEnd: (q) => {
+        this.duos.splice(this.duos.indexOf(q), 1);
+        for (const w of q.gone ? [a] : [a, b]) {
+          if (w.n && w.n.state === "finisher_locked") w.n.state = w.n.mission ? "cast" : w.was === "aggro" ? "aggro" : "walk";
+          if (w.u && w.u.officerState === "finisher_locked") w.u.officerState = w.was;
+          if (w.player) { this.player.heading = w.mesh.rotation.y; this.player.vx = this.player.vz = 0; }
+        }
+        if (me && this.finisherSeq?.duo === q) { this.finisherSeq = null; if (!this.missions.cut) { this.camYaw = q.camYaw ?? this.camYaw; this.camPitch = 0.14; } }
+        opt.onEnd?.(q);
+      },
+    });
+    d.quiet = quiet;
+    this.duos.push(d);
+    if (me) this.finisherSeq = { duo: d, kind: clip.name };
+    return d;
+  }
+  /** The moment of a pair animation in which the second one gets what is coming to him. */
+  duoHit(d, quiet, opt) {
+    const { a, b, P } = d, p = b.mesh.position, f = { x: -Math.sin(d.h), y: 0, z: -Math.cos(d.h) }, hard = P.force >= 1.2 && !quiet, mine = a.player;
+    if (hard && d.end !== "none") {
+      this.camShake = Math.max(this.camShake, 0.3); this.audio?.punch?.(); this.audio?.impact?.(1.1, { x: p.x, y: p.y + 0.3, z: p.z });
+      if (mine && !this.missions.cut) this.triggerSlowMo(0.3, 0.5);
+      if (d.end === "kill") this.weapons.spawnBlood(p.x, p.y + (P.zone === "head" ? 0.4 : 0.8), p.z, f, 9);
+    }
+    opt.onHit?.(d);
+    const lift = P.force < 2 ? 0 : Math.min(3.2, P.force * 0.3), gore = { sourceType: "duo", lift, dry: quiet };
+    if (d.end === "none") return;
+    if (b.n) {
+      if (d.end === "kill") {
+        b.n.anim.blendFrom(0); this.npcs.executeFinisherKill(b.n, f, P.force, P.zone === "head" ? "head" : "torso", this.pickups, gore);
+        if (mine && !quiet) this.police.reportCrime(p, 30, "kill");
+      } else {
+        b.n.state = b.n.mission ? "cast" : "walk";
+        this.npcs.damageNPC(b.n, Math.min(35, Math.max(1, b.n.hp - 1)), f, Math.max(13, P.force), this.pickups, "torso", null, 0.02, true, { sourceType: "melee", lift });
+        if (mine && !quiet) this.police.reportCrime(p, 12, "assault");
+      }
+    } else if (b.u) {
+      if (d.end === "kill") { this.police.executeFinisherKill(b.u, f, P.force, P.zone === "head" ? "head" : "torso", this.pickups, gore); if (mine) this.police.reportCrime(p, 65, "cop"); } else { b.u.officerState = b.was; d.gone = false; }
+    } else { // the hero himself: he goes down and gets up again, or that was it
+      d.gone = false; const kill = d.end === "kill";
+      d.opt.onEnd = ((old) => (q) => { old(q); if (kill) { this.playerHealth = Math.min(this.playerHealth, 1); this.damagePlayer(999); } else this.player.anim.blendFrom(0.6); })(d.opt.onEnd);
+    }
+  }
+  /** A key of the player's own: the nearest one in reach takes part. */
+  duoKey(clipId) {
+    const t = this.player.isGrounded && !this.finisherSeq && this.findFinisherTarget(this.player.mesh.position);
+    if (!t || t.isGround || t.ref.liveRagdoll) { this.showToast("Iske liye koi paas me khada hona chahiye"); return; }
+    this.startDuo("player", t.ref, clipId);
+  }
+  /** Camera and blocking while the player is one of the two. */
+  duoCamera(rawDelta) {
+    const d = this.finisherSeq.duo, u = d.t / d.clip.duration, a = d.pos[0], b = d.pos[1], P = this.player;
+    P.heading = P.mesh.rotation.y;
+    if (d.camYaw === undefined) { d.camYaw = d.h; d.camAt = this.camYaw; const q = Math.atan2(Math.sin(this.camYaw - d.h), Math.cos(this.camYaw - d.h)); d.camTo = d.h + (q >= 0 ? 1 : -1) * (d.quiet ? 0.75 : 1.15); }
+    const yaw = d.camTo + u * 0.35 * Math.sign(d.camTo - d.h), fx = (a.x + b.x) / 2, fy = Math.min(a.y, b.y) + (d.end === "kill" && d.hit ? 0.8 : 1.12), fz = (a.z + b.z) / 2, dist = d.quiet ? 2.5 : 2.9;
+    this.tempCamPos.set(fx + Math.sin(yaw) * dist, fy + 0.42, fz + Math.cos(yaw) * dist);
+    this.clipCamera(fx, fy, fz, this.tempCamPos);
+    this.camera.position.lerp(this.tempCamPos, 1 - Math.exp(-8 * rawDelta));
+    d.look = (d.look || new THREE.Vector3(fx, fy, fz)).lerp(this._v3tmp.set(fx, fy, fz), 1 - Math.exp(-8 * rawDelta));
+    this.camera.lookAt(d.look);
+    this.camera.fov += (46 - this.camera.fov) * (1 - Math.exp(-7 * rawDelta)); this.camera.updateProjectionMatrix();
+    return true;
   }
 
   // ==================== 6-MOVE BRUTAL FINISHER SYSTEM ([G]) ====================
@@ -882,6 +992,7 @@ export class GameEngine {
   updateFinisherSequence(delta, rawDelta) {
     const seq = this.finisherSeq;
     if (!seq) return false;
+    if (seq.duo) return this.duoCamera(rawDelta);
 
     seq.elapsed += delta;
     const norm = Math.min(1, seq.elapsed / Math.max(0.01, seq.duration - 0.12));
@@ -3291,21 +3402,31 @@ export class GameEngine {
           studioOpen: true,
         });
         this.dummyAnim.update(delta);
+        const Q = this.studioPair, H = this.player.heading, pm = this.player.mesh.position, g = this.dummyRig.group;
+        if (this.studioDuo) this.studioDuo.update(delta * this.studioDuo.rate); else {
+          if (Q && !(this.dummyResetTimer > 0)) {
+            const x = pm.x - Math.sin(H) * Q.P.gap, z = pm.z - Math.cos(H) * Q.P.gap;
+            g.position.set(x, getSurfaceY(x, z, pm.y), z); g.rotation.y = Q.P.face < 0 ? H : H + Math.PI;
+            if (Q.grips) { this.player.mesh.updateMatrixWorld(true); g.updateMatrixWorld(true); closeGrips(Q.P.grips, Q.t, this.player.rig, this.dummyRig); }
+          }
+          if (this.player.rig.human) this.player.rig.human.clipFace = this.studioFaces?.[0] || "";
+          if (this.dummyRig.human) this.dummyRig.human.clipFace = this.studioFaces?.[1] || "";
+        }
       }
 
       if (this.dummyRagdollTimer > 0) {
         this.dummyRagdollTimer -= delta;
         if (this.dummyRagdollTimer <= 0 && this.dummyPendingHit) {
-          const { dir, kb, zone } = this.dummyPendingHit;
+          const { dir, kb, zone, lift, dry } = this.dummyPendingHit;
           this.dummyRig.group.visible = false;
           this.ragdolls.spawn(
             this.dummyRig.group.position,
             this.dummyRig.group.rotation.y,
-            { x: dir.x * kb, y: 3.2, z: dir.z * kb },
+            { x: dir.x * kb, y: lift ?? 3.2, z: dir.z * kb },
             { shirt: 0xd9383a, pants: 0x1e293b, skin: 0xe0ac82 },
             zone,
             this.dummyRig,
-            { sourceType: "melee" }
+            { sourceType: "melee", dry }
           );
           this.dummyResetTimer = 2.6;
         }
@@ -3801,7 +3922,7 @@ export class GameEngine {
           ? this.findFinisherTarget(activePos)
           : null;
 
-      if (nearFinisher && gDown && !this.gKeyWasPressed) {
+      if (this.missions.sneak) { if (gDown && !this.gKeyWasPressed && !isFinisher) this.missions.takedown(); } else if (nearFinisher && gDown && !this.gKeyWasPressed) {
         this.startFinisher(nearFinisher);
       }
       const execMonster = !nearFinisher && !isHijacking && !isFinisher && this.player.isGrounded ? this.findExecutable(activePos) : null;
@@ -3828,7 +3949,7 @@ export class GameEngine {
       }
 
       if (isFinisher && this.finisherSeq) {
-        this.currentPrompt = `BRUTAL FINISHER: ${this.finisherSeq.kind}`;
+        this.currentPrompt = this.finisherSeq.duo ? "" : `BRUTAL FINISHER: ${this.finisherSeq.kind}`;
       } else if (nearPickup) {
         this.currentPrompt = `[E] Pick up ${nearPickup.name}`;
       } else if (nearFinisher) {
@@ -3966,7 +4087,8 @@ export class GameEngine {
         const customKeys = animLibrary.bindings.keys;
         for (const keyCode in customKeys) {
           const down = this.input.isPressed(keyCode);
-          if (down && !this.prevCustomKeys[keyCode]) {
+          if (down && !this.prevCustomKeys[keyCode] && animLibrary.clips[customKeys[keyCode]]?.pair) this.duoKey(customKeys[keyCode]);
+          else if (down && !this.prevCustomKeys[keyCode]) {
             this.player.triggerCustomClip(
               customKeys[keyCode],
               this.camYaw,
@@ -4358,6 +4480,7 @@ export class GameEngine {
     if (this.nav.update(delta, activePos) && !this.missions.mine) this.showToast("WAYPOINT REACHED");
     this._safe("business", () => this.biz.update(delta, activePos));
     this._safe("gang", () => this.gang.update(delta, activePos));
+    this._safe("duo", () => { for (const d of [...this.duos]) d.update(delta); });
     this._safe("missions", () => this.missions.update(delta));
     this._safe("birds", () => this.birds.update(delta, activePos, this.chunkManager));
     this.applyHitFlinch(delta);

@@ -9,6 +9,7 @@ import { buildStyleClips } from "./StyleClips";
 import { groundClip } from "./PoseGround";
 import { buildGestureClips } from "./GestureClips";
 import { buildSceneClips } from "./SceneClips";
+import { buildPairClips } from "./PairClips";
 import { loadMocap } from "./Mocap";
 import { addMocapMoves } from "./MocapMoves";
 export const CURVE_PRESETS = {
@@ -2138,7 +2139,7 @@ Object.assign(DEFAULT_CLIPS, buildParkourClips(CURVE_PRESETS));
 Object.assign(DEFAULT_CLIPS, buildAirMoveClips(CURVE_PRESETS));
 Object.assign(DEFAULT_CLIPS, buildStyleClips(CURVE_PRESETS));
 Object.assign(DEFAULT_CLIPS, buildGestureClips(CURVE_PRESETS, GUARD_POSE));
-Object.assign(DEFAULT_CLIPS, buildSceneClips(CURVE_PRESETS));
+Object.assign(DEFAULT_CLIPS, buildSceneClips(CURVE_PRESETS), buildPairClips(CURVE_PRESETS));
 addMocapMoves(DEFAULT_CLIPS);
 // no strike or stance may sink a foot into the floor (bent knees need a higher pelvis)
 for (const id in DEFAULT_CLIPS) {

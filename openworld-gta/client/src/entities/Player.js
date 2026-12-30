@@ -2182,7 +2182,7 @@ export class Player {
       const isPureStrafe =
         isGun && !isSprinting && Math.abs(moveRight) > 0 && moveFwd <= 0;
       const speedMult =
-        (this.superSpeed ? 1.85 : 1.0) * (isHeavyGun ? 0.84 : 1.0);
+        (this.superSpeed ? 1.85 : 1.0) * (isHeavyGun ? 0.84 : 1.0) * (this.carrying ? 0.6 : 1); // a body over the shoulder
       const maxSpd =
         (this.isCrouching
           ? this.crouchSpeed

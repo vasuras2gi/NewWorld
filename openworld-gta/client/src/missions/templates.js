@@ -3,7 +3,7 @@
 //  the map. No server and no AI: it draws names, places and twists from lists and puts people where
 //  there is room. The result is ordinary mission data, open to every change in the editor.
 // =====================================================================================
-import { newMission, newPerson, newCar, newItem, newPlace, newStep, newRule, newAction, newOrder, newShot, newVar, newBlock, newCond, NAMES } from "./schema";
+import { newMission, newPerson, newCar, newItem, newPlace, newStep, newRule, newAction, newOrder, newShot, newVar, newBlock, newCond, newRoom, newGoal, newMedal, NAMES } from "./schema";
 
 export const KINDS = [
   ["supari", "Supari", "Pehre me baithe ek target ko khatam karo"],
@@ -17,6 +17,8 @@ export const KINDS = [
   ["hifazat", "Hifazat", "Ek aadmi ko lehar-lehar hamle se bachao"],
   ["bada", "Bada mission", "Cutscene, saathi, chori, ladai aur faraar"],
   ["faraar", "Maha chase", "Gaadiyan aur helicopter peeche, dhamake, tez faraar"],
+  ["chupke", "Chupke se", "Kamre me baitha target, pehredaar, laash chhupana, medal"],
+  ["dakaiti", "Bank dakaiti", "Guard, tijori ki drill, alarm aur police se faraar"],
   ["film", "Film jaisa", "Acting wale scene, ginti, agar/warna aur do anjaam"],
 ];
 
@@ -36,6 +38,24 @@ export class Ground {
       if (p && Math.abs(p.y - c.y) < 4) { this.used.push(p); return { ...p, h: Math.atan2(p.x - c.x, p.z - c.z) + Math.PI }; }
     }
     return { x: c.x + a, y: this.y(c.x + a, c.z, c.y + 2), z: c.z, h: 0 };
+  }
+  /** Free, nearly level ground for a whole room, its door towards free ground as well. */
+  room(c, a, b, kind, o = {}) {
+    const q = newRoom(kind, { x: 0, y: 0, z: 0 }, o), st = this.nav.st; let best = null, bs = 1e9;
+    for (let k = 0; k < 420; k++) {
+      const t = this.R() * 6.283, d = a + (b + k * 0.15 - a) * this.R(), x = Math.round(c.x + Math.cos(t) * d), z = Math.round(c.z + Math.sin(t) * d), h = (Math.floor(this.R() * 4) * Math.PI) / 2, y = this.y(x, z), turned = Math.round(Math.sin(h)) !== 0, W = (turned ? q.d : q.w) / 2 + 1.2, D = (turned ? q.w : q.d) / 2 + 1.2, fx = -Math.round(Math.sin(h)), fz = -Math.round(Math.cos(h));
+      if (y < 0.05 && this.y(x, z, 0) < -0.4) continue;
+      let hit = 0, lo = y, hi = y;
+      const probe = (px, pz) => { const g = this.y(px, pz); lo = Math.min(lo, g); hi = Math.max(hi, g); if (this.cm.resolveCollision(px, pz, 0.5, g + 0.3).hit) hit++; };
+      for (let i = -W; i <= W + 0.01 && hit < 3; i += W / 3) for (let j = -D; j <= D + 0.01 && hit < 3; j += D / 3) probe(x + i, z + j);
+      for (let i = 1; i <= 3; i++) probe(x + fx * (q.d / 2 + i * 1.5), z + fz * (q.d / 2 + i * 1.5));
+      const road = st.some((s) => (s.e || 0) < 1.5 && Math.abs(s.x - x) < 14 && Math.abs(s.z - z) < 14 && Math.hypot(Math.max(0, Math.abs(s.x - x) - W), Math.max(0, Math.abs(s.z - z) - D)) < s.hw + 0.5), used = this.used.some((u) => Math.abs(u.x - x) < W + 1 && Math.abs(u.z - z) < D + 1);
+      const s = hit * 10 + (hi - lo) * 6 + (road ? 40 : 0) + (used ? 60 : 0);
+      if (s < bs) { bs = s; best = { x, z, y: Math.round(hi * 100) / 100, h }; if (s < 3) break; }
+    }
+    Object.assign(q, best); this.used.push({ x: q.x, z: q.z, r: Math.max(q.w, q.d) / 2 + 0.5 });
+    const cs = Math.round(Math.cos(q.h)), sn = Math.round(Math.sin(q.h)), W = (x, z, h = 0) => ({ x: q.x + x * cs + z * sn, y: q.y, z: q.z - x * sn + z * cs, h: q.h + h });
+    return { q, in: W, front: W(0, -q.d / 2 - 2.2) };
   }
   /** On a road about d metres away: { x, y, z, h (along it), side: a spot on its edge } */
   road(c, d, wide = true) {
@@ -175,6 +195,33 @@ export function generate(kind, { at, level = 2, cm, nav, R = Math.random }) {
       step("escape", "Sabse peecha chhudao (ya sabko khatam karo)", { d: 90, s: 5 }));
     for (const car of cars) m.rules.push(rule("wreck", { car: car.id }, [act("setvar", { var: var1.id, op: "add", n: 1 }), act("slow", { s: 0.8, x: 35 })]));
     end("Dhool bhi nahi pakad paye."); m.steps[m.steps.length - 1].start = [act("world", { cars: 100, people: 100 })];
+  } else if (kind === "chupke") {
+    const o = G.room(at, 45, 85, "office", { name: `${boss} ka office` }), c = giver(), d = o.q.d / 2, side = (k) => G.near(o.in(k, -d - 5), 0, 3);
+    m.rooms.push(o.q); m.title = "Saaya"; m.desc = `${boss} apne office me hai. Bina shor kiye andar jao.`; m.hour = 21.5; m.alarm = true; m.gear = "";
+    const tgt = foe(o.in(0, d - 2.2, Math.PI), { name: boss, hp: 130 + hard * 40, shirt: 0xe5e1d5, glasses: true, weapon: hard ? "revolver" : "fists", order: newOrder("stand"), see: 9 }), file = newItem("parcel", o.in(1.6, 0.4), { name: "Hisaab ki file" });
+    const a = side(-3), men = [foe(a, { side: "guard", see: 11, order: newOrder("stand"), h: o.q.h }), ...gang(o.front, level, { see: 11 }, 6, 12)], bin = place("Laash chhupane ki jagah", G.near(o.in(o.q.w / 2 + 5, 0), 0, 5), 2.5), home = place("Hamara adda", G.road(at, 130), 8);
+    m.items.push(file);
+    const goal = (t, text, q) => ({ ...newGoal(t), text, ...q });
+    S(step("talk", "Chacha se baat karo", { who: c.id, lines: [{ ...say(c.id, `${boss} andar baitha hai. Bahar pehra hai.`), face: "dar" }, { ...say("player", "Wo mujhe dekh bhi nahi payenge."), face: "shaq" }, say(c.id, "Jhuk ke peeche se jaana. Aur laash wahin mat chhodna.")] }),
+      { ...newStep("goals"), text: `${boss} ke office me ghuso`, list: [goal("kill", `${boss} ko khatam karo`, { who: [tgt.id] }), goal("collect", "Hisaab ki file uthao", { items: [file.id] }), goal("until", "Do aadmi chupke se girao", { conds: [cond("quiet", { n: 2 })], opt: true, pay: 400 }), goal("hide", "Ek laash chhupao", { who: [men[0].id], at: bin.id, opt: true, pay: 400 })] },
+      step("goto", "Nikal jao", { at: home.id }));
+    m.medals.push({ ...newMedal("Kisi ne dekha nahi"), cash: 1500 }, { ...newMedal("Alarm nahi baja", [cond("alarm", { not: true })]), cash: 500 }, { ...newMedal("Bina zyada chot khaye", [cond("dmg", { n: 30, not: true })]), cash: 500 });
+    m.rules.push(rule("alarm", {}, [act("say", { who: tgt.id, text: "Andar koi ghus aaya hai! Pakdo!" }), act("face", { who: tgt.id, face: "dar", s: 5 })]));
+    end("Na koi awaaz, na koi gawah.");
+  } else if (kind === "dakaiti") {
+    const o = G.room(at, 45, 90, "vault", { name: "Bank ki tijori" }), pal = add(newPerson("ally", G.near(at, 2, 3.5), { name: "Munna", gender: "male", weapon: "smg", hp: 260, order: newOrder("stand") }, R)), d = o.q.d / 2, ride = newCar("suv", G.road(at, 14), { name: "Bhaagne ki gaadi", color: 0x111827, hp: 600 }), home = place("Hamara adda", G.road(at, 260), 9), gate = place("Bank", o.front, 16);
+    m.rooms.push(o.q); m.cars.push(ride); m.title = "Badi dakaiti"; m.desc = "Tijori kholo, noton ka bag uthao aur police se pehle nikal jao."; m.alarm = true; m.police = true; m.reward *= 3; m.gear = "pistol";
+    const men = gang(o.front, 1 + level, { side: "guard", weapon: hard ? "smg" : "pistol", shirt: 0x5b4a2f, pants: 0x2f2a22 }, 2, 8), more = gang(o.front, 1 + level, { late: true, weapon: "pistol", order: { ...newOrder("attack"), who: "player" } }, 14, 22), bags = [-1.7, 1.7].map((x, i) => newItem("bag", o.in(x, d - 1.6), { name: i ? "Sone ka bag" : "Noton ka bag" }));
+    m.items.push(...bags);
+    const drill = { ...newGoal("open"), text: "Tijori drill karo", room: o.q.id, how: "drill", s: 14 + level * 5 };
+    S(step("scene", "", { shots: [newShot("orbit", { dur: 3.6, dist: 1.4 }), newShot("face", { who: pal.id, dur: 3.4, fov2: 40 })], lines: [{ ...say(pal.id, "Bhai, guard gine hue hain. Drill me time lagega."), face: "shaq" }, { ...say("player", "To shuru karte hain."), face: "gussa" }], done: [act("order", { who: [pal.id], order: { ...newOrder("follow"), who: "player" } })] }),
+      step("goto", "Bank par jao", { at: gate.id }),
+      { ...newStep("goals"), text: "Bank looto", list: [drill, { ...newGoal("kill"), text: "Saare guard hatao", who: men.map((p) => p.id), opt: true, pay: 600 }], start: [act("say", { who: "player", text: "Sab apne haath upar!" }), act("face", { who: "player", face: "cheekh", s: 2 })] },
+      step("collect", "Dono bag uthao", { items: bags.map((b) => b.id), start: [act("alarm", {}), act("slow", { s: 1, x: 35 }), act("spawn", { who: more.map((p) => p.id) }, 6)], done: [act("wanted", { n: 1 + level })] }),
+      step("car", "Gaadi me baitho", { car: ride.id }), step("cops", null), step("goto", "Paisa adde par lao", { at: home.id, car: ride.id }));
+    m.medals.push({ ...newMedal("Munna zinda raha", [cond("dead", { who: pal.id, not: true })]), cash: 1000 }, { ...newMedal("Bina zyada chot khaye", [cond("dmg", { n: 60, not: true })]), cash: 1000 });
+    m.rules.push(rule("wreck", { car: ride.id }, [act("fail", { text: "Bhaagne ki gaadi hi toot gayi" })]));
+    end("Sheher ka sabse bada haath."); 
   } else if (kind === "film") {
     const far = G.road(at, 90).side, pal = add(newPerson("ally", G.near(at, 2, 3.5), { name: "Munna", gender: "male", weapon: "pistol", hp: 220 }, R)), den = place(`${boss} ka godown`, far, 22), men = gang(far, 2 + level), door = place("Darwaza", G.near(far, 6, 10), 3);
     const tgt = foe(G.near(far, 0, 2), { name: boss, hp: 240, shirt: 0xe5e1d5, glasses: true, weapon: hard ? "revolver" : "fists", order: newOrder("stand") }), n = { ...newVar(1), name: "Gire", show: true }, help = { ...newBlock(1), name: "Aur aadmi bulao" };

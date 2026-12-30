@@ -6,10 +6,13 @@
 //
 //  mission: { id, title, desc, on, start, reward, police, hour, weather, limit, after, subs, gear,
 //             people[], cars[], items[], places[], vars[] (counters), blocks[] (named lists of actions),
-//             steps[], rules[], clips[], combos[] }
+//             steps[], rules[], medals[], rooms[] (built places with walls and a door), alarm, clips[], combos[] }
 //  A field: [key, label, type, default, extra]. Types: text num bool sel who whos place places car item
-//  clip step lines shots order do (nested actions) sets (several such lists) conds var block things cars
+//  clip step lines shots order do (nested actions) sets (several such lists) conds var block things cars room
+//  goals (several steps at once) goal (one of those)
 // =====================================================================================
+import { FACE_LIST } from "../animation/Faces.js";
+
 export const uid = (p) => p + Math.random().toString(36).slice(2, 7);
 
 export const SIDES = {
@@ -26,6 +29,9 @@ export const PLAYER_GUNS = [...WEAPONS.slice(1), ["sniper", "Sniper"], ["rpg", "
 export const CAR_TYPES = [["sedan", "Sedan"], ["sports", "Sports car"], ["suv", "SUV"], ["taxi", "Taxi"], ["police", "Police car"], ["truck", "Truck"], ["bike", "Bike"], ["monster", "Monster truck"], ["heli", "Helicopter"]];
 export const ITEM_KINDS = [["cash", "Cash"], ["bag", "Bag"], ["parcel", "Parcel"], ["papers", "Kaagaz"], ["keys", "Chaabi"], ["gun", "Gun"]];
 export const WEATHERS = [["", "Jaisa hai"], ["sunny", "Dhoop"], ["cloudy", "Baadal"], ["mist", "Halka kohra"], ["rain", "Baarish"], ["storm", "Toofan"], ["fog", "Ghana kohra"]];
+
+export const ROOM_KINDS = [["vault", "Bank ki tijori"], ["office", "Office"], ["godown", "Godown"], ["jail", "Jail"], ["ghar", "Ghar"], ["club", "Club"], ["dukaan", "Dukaan"], ["khaali", "Khaali kamra"]];
+export const DOORS = [["open", "Khula raasta"], ["door", "Darwaza"], ["vault", "Tijori ka gol darwaza"]];
 
 const PACE = [["walk", "Chalke"], ["run", "Daudke"]];
 
@@ -59,6 +65,11 @@ export const ACTIONS = {
   put: { label: "Kisi ko / kuch jagah par rakho", f: [["who", "Kya", "things", []], ["at", "Kahan", "place"]] },
   say: { label: "Dialogue bulwao", f: [["who", "Kaun", "who", ""], ["text", "Kya bole", "text", ""], ["audio", "Awaaz", "audio", ""]] },
   anim: { label: "Animation chalao (ek baar)", f: [["who", "Kaun", "who", "player"], ["clip", "Animation", "clip", ""]] },
+  face: { label: "Chehre ka bhaav", f: [["who", "Kaun", "who", "player"], ["face", "Chehra", "sel", "gussa", FACE_LIST], ["s", "Kitne second (0 = tab tak jab tak badlo nahi)", "num", 3]] },
+  duo: { label: "Do logon ki animation (pakadna, patakna)", f: [["a", "Kaun kare", "who", "player"], ["b", "Kiske saath", "who", ""], ["clip", "Animation", "duo", "duo_slam"], ["end", "Doosre ka kya ho", "sel", "", [["", "Jaisa animation me hai"], ["kill", "Mar jaye"], ["down", "Gir jaye"], ["none", "Kuch nahi, phir khada"]]]] },
+  alarm: { label: "Alarm", f: [["on", "Bajao: sab dushman jaag jayein (band = shaant kar do)", "bool", true]] },
+  door: { label: "Kamre ka darwaza", f: [["room", "Kaunsa kamra", "room", ""], ["op", "Kya ho", "sel", "open", [["open", "Khul jaye"], ["close", "Band ho jaye"], ["lock", "Band hokar lock ho jaye"]]]] },
+  goal: { label: "Kisi goal ko pura / fail karo", f: [["goal", "Kaunsa", "goal", ""], ["op", "Kya", "sel", "ok", [["ok", "Pura ho gaya"], ["bad", "Fail ho gaya"]]]] },
   side: { label: "Paala badlo", f: [["who", "Kaun", "whos", []], ["side", "Ab kiski taraf", "sel", "enemy", Object.entries(SIDES).map(([k, v]) => [k, v.label])]] },
   toast: { label: "Screen par likho", f: [["text", "Kya likhna hai", "text", ""]] },
   wanted: { label: "Police ke star", f: [["n", "Kitne star (0 = hatao)", "num", 2]] },
@@ -101,6 +112,9 @@ export const STEPS = {
   collect: { label: "Saamaan uthao", icon: "◆", text: "Saamaan uthao", f: [["items", "Kya kya", "items", []]] },
   deliver: { label: "Saamaan pahuchao", icon: "⇥", text: "Saamaan pahuchao", f: [["item", "Kya", "item"], ["at", "Kis jagah (khaali = kisi aadmi ko)", "place"], ["who", "Ya kis aadmi ko", "who", ""]] },
   escort: { label: "Kisi ko bachaake le jao", icon: "⛨", text: "Usse sahi salamat pahuchao", f: [["who", "Kaun", "who", ""], ["at", "Kahan", "place"]] },
+  goals: { label: "Kai kaam ek saath (list)", icon: "☰", text: "", f: [["list", "Kaam (kisi bhi order me)", "goals", []]] },
+  open: { label: "Darwaza / tijori kholo", icon: "⚿", text: "Tijori kholo", f: [["room", "Kis kamre ka", "room", ""], ["how", "Kaise", "sel", "drill", [["drill", "Drill se (paas khade raho)"], ["pick", "Taala tod ke (chupchap, dheere)"], ["key", "Chaabi se"]]], ["item", "Kaunsi chaabi (khaali = koi nahi)", "item"], ["s", "Kitne second lage", "num", 12]] },
+  hide: { label: "Laash chhupao", icon: "▽", text: "Laash chhupa do", f: [["who", "Kinki (khaali = jo bhi mare hain)", "whos", []], ["at", "Kahan", "place"]] },
   survive: { label: "Itni der tikko / hifazat karo", icon: "◷", text: "Tikke raho", f: [["s", "Kitne second", "num", 45], ["at", "Yahin rehna hai (khaali = kahin bhi)", "place"]] },
   car: { label: "Gaadi me baitho", icon: "◉", text: "Gaadi me baitho", f: [["car", "Kaunsi", "car"]] },
   stop: { label: "Gaadi ko roko / tod do", icon: "⊗", text: "Gaadi ko roko", f: [["car", "Kaunsi", "car"]] },
@@ -140,6 +154,14 @@ export const WHENS = {
   carhp: { label: "Gaadi ki health kam ho jaye", f: [["car", "Kaunsi", "car"], ["p", "Kitne % se kam", "num", 50]] },
   foot: { label: "Player paidal ho", f: [] },
   past: { label: "Koi step pura ho chuka ho", f: [["step", "Kaunsa", "step"]] },
+  alarm: { label: "Alarm baj gaya ho", f: [] },
+  unseen: { label: "Ab tak kisi ne nahi dekha", f: [] },
+  body: { label: "Kisi ko laash mil jaye", f: [] },
+  quiet: { label: "Chupke se itne gire hon", f: [["n", "Kitne", "num", 1]] },
+  dmg: { label: "Bhasma ko itni chot lag chuki ho", f: [["n", "Kitni health gayi (poori = 100)", "num", 30]] },
+  inroom: { label: "Koi kamre ke andar ho", f: [["who", "Kaun", "body", "player"], ["room", "Kaunsa kamra", "room", ""]] },
+  door: { label: "Kamre ka darwaza khul jaye", f: [["room", "Kaunsa kamra", "room", ""]] },
+  goal: { label: "List ka koi kaam pura ho", f: [["goal", "Kaunsa", "goal", ""]] },
   chance: { label: "Kismat (sirf Agar me)", f: [["p", "Kitne % baar", "num", 50]] },
 };
 
@@ -147,6 +169,11 @@ const fill = (o, f) => { for (const [k, , , d] of f) if (o[k] === undefined && d
 export const newOrder = (t) => fill({ t }, ORDERS[t].f);
 export const newAction = (t) => fill({ t, at0: 0 }, ACTIONS[t].f);
 export const newStep = (t) => fill({ id: uid("s"), t, text: STEPS[t].text, limit: 0, next: "", start: [], done: [] }, STEPS[t].f);
+/** What can stand in a list of several goals. */
+export const GOAL_KINDS = ["goto", "kill", "collect", "deliver", "talk", "open", "hide", "car", "stop", "wreck", "escort", "race", "survive", "tail", "escape", "cops", "until"];
+/** opt: it need not be done; pay: extra money for it */
+export const newGoal = (t) => ({ ...newStep(t), opt: false, pay: 0 });
+export const newMedal = (text = "Kisi ne dekha nahi", conds = [newCond("unseen")]) => ({ id: uid("d"), text, mode: "all", conds, cash: 500 });
 export const newRule = (t) => fill({ id: uid("r"), t, step: "", once: true, not: false, mode: "all", more: [], every: 0, do: [] }, WHENS[t].f);
 export const newCond = (t) => fill({ t, not: false }, WHENS[t].f);
 export const newVar = (n) => ({ id: uid("v"), name: `Ginti ${n}`, v: 0, show: false });
@@ -162,17 +189,21 @@ export function newPerson(side, p, o = {}, R = Math.random) {
   const s = SIDES[side], girl = o.gender === "female" || (!o.gender && side === "civil" && R() < 0.4);
   return {
     id: uid("p"), name: any(girl ? WOMEN : NAMES, R), side, gender: girl ? "female" : "male", shirt: s.shirt, pants: s.pants, skin: any(SKINS, R), hair: any(HAIRS, R), glasses: false,
-    weapon: side === "guard" ? "pistol" : "fists", style: "", hp: 100, aim: 0.5, see: 14, must: false, late: false,
+    weapon: side === "guard" ? "pistol" : "fists", style: "", hp: 100, aim: 0.5, see: 14, must: false, late: false, mood: "",
     x: p.x, y: p.y, z: p.z, h: p.h || 0, order: newOrder(side === "enemy" || side === "guard" ? "guard" : "stand"), ...o,
   };
 }
 export const newCar = (type, p, o = {}) => ({ id: uid("c"), name: (CAR_TYPES.find((c) => c[0] === type) || ["", "Gaadi"])[1], type, color: 0x9b1c1c, hp: 160, lock: false, late: false, x: p.x, y: p.y, z: p.z, h: p.h || 0, ...o });
 export const newItem = (kind, p, o = {}) => ({ id: uid("i"), name: (ITEM_KINDS.find((c) => c[0] === kind) || ["", "Cheez"])[1], kind, late: false, x: p.x, y: p.y, z: p.z, ...o });
+export const newRoom = (kind, p, o = {}) => {
+  const big = { godown: [14, 11, 5], club: [12, 10, 4], ghar: [9, 8, 3.2], jail: [9, 7, 3.2], vault: [7, 6, 3.4] }[kind] || [8, 7, 3.3];
+  return { id: uid("k"), name: ROOM_KINDS.find((c) => c[0] === kind)?.[1] || "Kamra", kind, x: p.x, y: p.y, z: p.z, h: (Math.round((p.h || 0) / (Math.PI / 2)) * Math.PI) / 2, w: big[0], d: big[1], ht: big[2], door: kind === "vault" ? "vault" : kind === "godown" ? "open" : "door", lock: kind === "vault", item: "", wall: { vault: 0x8f969c, godown: 0x8a7f70, jail: 0x7d8178, ghar: 0xd9c7a4, club: 0x3a2c44, dukaan: 0xcfc3a6 }[kind] || 0xc9c4b8, floor: { ghar: 0x9a6b45, club: 0x1f1a24, godown: 0x77736b }[kind] || 0x8d8a84, dark: false, ...o };
+};
 export const newPlace = (p, o = {}) => ({ id: uid("l"), name: "Jagah", r: 4, x: p.x, y: p.y, z: p.z, ...o });
 
 export const newMission = (at = { x: 0, y: 0, z: 0 }) => ({
   v: 1, id: uid("m"), title: "Naya mission", desc: "", on: false, start: { x: at.x, y: at.y, z: at.z }, reward: 1000, police: false, hour: -1, weather: "", auto: "", limit: 0, after: "", subs: true, gear: "",
-  people: [], cars: [], items: [], places: [], vars: [], blocks: [], steps: [], rules: [],
+  people: [], cars: [], items: [], places: [], rooms: [], vars: [], blocks: [], steps: [], rules: [], medals: [], alarm: false,
 });
 
 /** The lists of actions inside one action. */
@@ -181,12 +212,12 @@ function* deep(list, where, go) { yield [list, where, go]; for (const a of list)
 /** Everything that can hold actions, with a name for messages. */
 export function* actionLists(m) { for (const [l, w, g] of topLists(m)) yield* deep(l, w, g); }
 function* topLists(m) {
-  for (let i = 0; i < m.steps.length; i++) { const s = m.steps[i]; yield [s.start, `Step ${i + 1} (shuru)`, { tab: "story", id: s.id }]; yield [s.done, `Step ${i + 1} (pura)`, { tab: "story", id: s.id }]; }
+  for (let i = 0; i < m.steps.length; i++) { const s = m.steps[i]; yield [s.start, `Step ${i + 1} (shuru)`, { tab: "story", id: s.id }]; yield [s.done, `Step ${i + 1} (pura)`, { tab: "story", id: s.id }]; for (const g of s.list || []) { yield [g.start, `Step ${i + 1}, "${g.text}" (shuru)`, { tab: "story", id: s.id }]; yield [g.done, `Step ${i + 1}, "${g.text}" (pura)`, { tab: "story", id: s.id }]; } }
   for (let i = 0; i < m.rules.length; i++) yield [m.rules[i].do, `Rule ${i + 1}`, { tab: "rules", id: m.rules[i].id }];
   for (const b of m.blocks) yield [b.do, `Block "${b.name}"`, { tab: "rules", id: b.id }];
 }
 
-const MISSING = { place: "jagah chuno", car: "gaadi chuno", item: "saamaan chuno", who: "aadmi chuno", clip: "animation chuno", step: "step chuno", places: "kam se kam ek jagah chuno", items: "saamaan chuno", whos: "log chuno", things: "log ya cheez chuno", cars: "gaadi chuno", body: "kaun, wo chuno", var: "ginti chuno (Logic tab me banao)", block: "block chuno (Logic tab me banao)", conds: "kam se kam ek shart daalo" };
+const MISSING = { place: "jagah chuno", car: "gaadi chuno", item: "saamaan chuno", who: "aadmi chuno", clip: "animation chuno", step: "step chuno", places: "kam se kam ek jagah chuno", items: "saamaan chuno", whos: "log chuno", things: "log ya cheez chuno", cars: "gaadi chuno", body: "kaun, wo chuno", var: "ginti chuno (Logic tab me banao)", block: "block chuno (Logic tab me banao)", conds: "kam se kam ek shart daalo", room: "kamra chuno", goals: "kam se kam ek kaam daalo", goal: "kaam chuno", duo: "animation chuno" };
 // blank is allowed where the label says so
 const optional = (label) => /khaali|Ya kis/.test(label);
 
@@ -210,7 +241,10 @@ export function clean(raw) {
   }));
   m.vars = arr(m.vars).map((v) => ({ ...newVar(1), ...v, v: num(v.v) })); m.blocks = arr(m.blocks).map((b) => ({ ...newBlock(1), ...b, do: acts(b.do) }));
   m.people.forEach((p) => { p.order = { ...newOrder(p.order.t), ...p.order }; });
-  m.steps = arr(m.steps).filter((s) => STEPS[s.t]).map((s) => ({ ...newStep(s.t), ...s, start: acts(s.start), done: acts(s.done), ...(s.conds ? { conds: conds(s.conds) } : {}), ...(s.shots ? { shots: arr(s.shots).map((q) => ({ ...newShot("free"), ...q, mode: VIEWS.some((v) => v[0] === q.mode) ? q.mode : "free" })) } : {}) }));
+  const stp = (s, base) => ({ ...base(s.t), ...s, id: String(s.id || uid("s")), start: acts(s.start), done: acts(s.done), ...(s.t === "goals" ? { list: arr(s.list).filter((g) => GOAL_KINDS.includes(g.t)).map((g) => stp(g, newGoal)) } : {}), ...(s.conds ? { conds: conds(s.conds) } : {}), ...(s.shots ? { shots: arr(s.shots).map((q) => ({ ...newShot("free"), ...q, mode: VIEWS.some((v) => v[0] === q.mode) ? q.mode : "free" })) } : {}) });
+  m.steps = arr(m.steps).filter((s) => STEPS[s.t]).map((s) => stp(s, newStep));
+  m.medals = arr(m.medals).map((d) => ({ ...newMedal(), ...d, conds: conds(d.conds) }));
+  m.rooms = arr(m.rooms).map((r) => { const q = { ...newRoom(ROOM_KINDS.some((k) => k[0] === r.kind) ? r.kind : "khaali", r), ...r, id: String(r.id || uid("k")), x: num(r.x), y: num(r.y), z: num(r.z) }; q.h = (Math.round(num(r.h) / (Math.PI / 2)) * Math.PI) / 2; q.w = Math.max(3.5, Math.min(40, num(r.w, q.w))); q.d = Math.max(3.5, Math.min(40, num(r.d, q.d))); q.ht = Math.max(2.6, Math.min(12, num(r.ht, q.ht))); if (!DOORS.some((x) => x[0] === q.door)) q.door = "door"; return q; });
   m.rules = arr(m.rules).filter((r) => WHENS[r.t]).map((r) => ({ ...newRule(r.t), ...r, more: conds(r.more), do: acts(r.do) }));
   m.start = { x: num(m.start?.x), y: num(m.start?.y), z: num(m.start?.z) };
   return m;
@@ -218,7 +252,7 @@ export function clean(raw) {
 
 /** What still has to be filled in: [{ msg, go }]. An empty list means it can be played. */
 export function problems(m) {
-  const out = [], ids = { place: new Set(m.places.map((p) => p.id)), car: new Set(m.cars.map((p) => p.id)), item: new Set(m.items.map((p) => p.id)), who: new Set(["player", ...m.people.map((p) => p.id)]), step: new Set(m.steps.map((s) => s.id)), var: new Set(m.vars.map((v) => v.id)), block: new Set(m.blocks.map((v) => v.id)) };
+  const out = [], ids = { place: new Set(m.places.map((p) => p.id)), car: new Set(m.cars.map((p) => p.id)), item: new Set(m.items.map((p) => p.id)), who: new Set(["player", ...m.people.map((p) => p.id)]), step: new Set(m.steps.map((s) => s.id)), var: new Set(m.vars.map((v) => v.id)), block: new Set(m.blocks.map((v) => v.id)), room: new Set(m.rooms.map((v) => v.id)), goal: new Set(m.steps.flatMap((s) => (s.list || []).map((g) => g.id))) };
   ids.body = new Set([...ids.who, ...ids.car]); ids.thing = new Set([...ids.who, ...ids.car, ...ids.item]);
   const say = (msg, go) => out.push({ msg, go });
   const form = (o, f, where, go) => {
@@ -226,6 +260,7 @@ export function problems(m) {
       const v = o[k];
       if (type === "order") { form(v, ORDERS[v.t].f, `${where}, ${ORDERS[v.t].label}`, go); continue; }
       if (!MISSING[type]) continue;
+      if (type === "goals") { if (!v.length) say(`${where}: ${MISSING.goals}`, go); else if (v.every((g) => g.opt)) say(`${where}: kam se kam ek kaam zaroori (bina "optional" ke) rakho`, go); for (const g of v) check(g, `${where}, "${g.text || STEPS[g.t].label}"`, go); continue; }
       if (type === "conds") { if (!v.length) say(`${where}: ${MISSING.conds}`, go); for (const c of v) form(c, WHENS[c.t].f, `${where}, "${WHENS[c.t].label}"`, go); continue; }
       const base = { places: "place", items: "item", whos: "who", things: "thing", cars: "car" }[type];
       if (base) {
@@ -233,18 +268,23 @@ export function problems(m) {
       } else if (!v) { if (!optional(label)) say(`${where}: ${MISSING[type]}`, go); } else if (ids[type] && !ids[type].has(v)) say(`${where}: "${label}" wali cheez delete ho chuki hai`, go);
     }
   };
+  const check = (s, w, go) => {
+    form(s, STEPS[s.t].f, w, go);
+    if (s.t === "deliver" && !s.at && !s.who) say(`${w}: kahan ya kisko dena hai, wo chuno`, go);
+    if (s.t === "talk" && s.who === "player") say(`${w}: player khud se baat nahi kar sakta, koi aur chuno`, go);
+    if (s.t === "kill" && !s.who.length && !m.people.some((p) => p.side === "enemy" || p.side === "guard")) say(`${w}: mission me koi dushman hi nahi hai`, go);
+    if (s.t === "open" && s.how === "key" && !s.item) say(`${w}: kaunsi chaabi, wo chuno`, go);
+  };
   if (!m.steps.length) say("Kahani khaali hai: kam se kam ek step daalo", { tab: "story" });
   m.people.forEach((p) => form(p.order, ORDERS[p.order.t].f, `${p.name} ka order`, { tab: "cast", id: p.id }));
   m.steps.forEach((s, i) => {
     const go = { tab: "story", id: s.id }, w = `Step ${i + 1}`;
-    form(s, STEPS[s.t].f, w, go);
-    if (s.t === "deliver" && !s.at && !s.who) say(`${w}: kahan ya kisko dena hai, wo chuno`, go);
+    check(s, w, go);
     if (s.t === "scene" && !s.shots.length && !s.lines.length) say(`${w}: cutscene me ek camera shot ya dialogue daalo`, go);
-    if (s.t === "talk" && s.who === "player") say(`${w}: player khud se baat nahi kar sakta, koi aur chuno`, go);
     if (s.next && !ids.step.has(s.next)) say(`${w}: "iske baad" wala step delete ho chuka hai`, go);
     if (s.t === "choice" && s.opts.some((o) => o.to && !ids.step.has(o.to))) say(`${w}: ek jawab ka step delete ho chuka hai`, go);
-    if (s.t === "kill" && !s.who.length && !m.people.some((p) => p.side === "enemy" || p.side === "guard")) say(`${w}: mission me koi dushman hi nahi hai`, go);
   });
+  m.medals.forEach((d, i) => { const go = { tab: "settings", id: d.id }; if (!d.conds.length) say(`Medal ${i + 1}: ${MISSING.conds}`, go); for (const c of d.conds) form(c, WHENS[c.t].f, `Medal ${i + 1}`, go); });
   m.rules.forEach((r, i) => { const go = { tab: "rules", id: r.id }; form(r, WHENS[r.t].f, `Rule ${i + 1}`, go); for (const c of r.more) form(c, WHENS[c.t].f, `Rule ${i + 1}`, go); if (!r.do.length) say(`Rule ${i + 1}: "to kya ho" khaali hai`, go); });
   for (const [list, where, go] of actionLists(m)) for (const a of list) form(a, ACTIONS[a.t].f, `${where}, ${ACTIONS[a.t].label}`, go);
   return out;
@@ -254,7 +294,7 @@ export function problems(m) {
 export function clipsUsed(m) {
   const s = new Set(), ord = (o) => { if (o?.t === "anim" && o.clip) s.add(o.clip); };
   m.people.forEach((p) => ord(p.order));
-  for (const [list] of actionLists(m)) for (const a of list) { if (a.t === "anim" && a.clip) s.add(a.clip); if (a.t === "order") ord(a.order); }
+  for (const [list] of actionLists(m)) for (const a of list) { if ((a.t === "anim" || a.t === "duo") && a.clip) s.add(a.clip); if (a.t === "order") ord(a.order); }
   return s;
 }
 export const stylesUsed = (m) => new Set(m.people.map((p) => p.style).filter(Boolean));
