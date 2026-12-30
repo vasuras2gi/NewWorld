@@ -3,7 +3,7 @@
 //  the map. No server and no AI: it draws names, places and twists from lists and puts people where
 //  there is room. The result is ordinary mission data, open to every change in the editor.
 // =====================================================================================
-import { newMission, newPerson, newCar, newItem, newPlace, newStep, newRule, newAction, newOrder, NAMES } from "./schema";
+import { newMission, newPerson, newCar, newItem, newPlace, newStep, newRule, newAction, newOrder, newShot, newVar, newBlock, newCond, NAMES } from "./schema";
 
 export const KINDS = [
   ["supari", "Supari", "Pehre me baithe ek target ko khatam karo"],
@@ -16,6 +16,8 @@ export const KINDS = [
   ["race", "Race", "Time khatam hone se pehle saare checkpoint"],
   ["hifazat", "Hifazat", "Ek aadmi ko lehar-lehar hamle se bachao"],
   ["bada", "Bada mission", "Cutscene, saathi, chori, ladai aur faraar"],
+  ["faraar", "Maha chase", "Gaadiyan aur helicopter peeche, dhamake, tez faraar"],
+  ["film", "Film jaisa", "Acting wale scene, ginti, agar/warna aur do anjaam"],
 ];
 
 /** Free spots on the ground, near a point or beside a road further away. */
@@ -59,6 +61,7 @@ const say = (who, text) => ({ who, text });
 const act = (t, o, at0 = 0) => ({ ...newAction(t), ...o, at0 });
 const step = (t, text, o = {}) => ({ ...newStep(t), ...o, ...(text === null ? {} : { text }) });
 const rule = (t, o, list) => ({ ...newRule(t), ...o, do: list });
+const cond = (t, o) => ({ ...newCond(t), ...o });
 /** A camera at head height that looks from one spot to another. */
 const shot = (from, to, dur, o = {}) => ({ p: [from.x, from.y + (o.up ?? 2), from.z], l: [to.x, to.y + 1.2, to.z], fov: 45, dur, glide: !!o.glide });
 const beside = (p, d, a) => ({ x: p.x + Math.cos(a) * d, y: p.y, z: p.z + Math.sin(a) * d });
@@ -67,7 +70,7 @@ const face = (p, turn) => { const a = Math.atan2(-Math.cos(p.h || 0), -Math.sin(
 
 export function generate(kind, { at, level = 2, cm, nav, R = Math.random }) {
   const G = new Ground(cm, nav, R), pick = (a) => a[Math.floor(R() * a.length)], m = newMission(at), hard = level - 1;
-  if (kind === "any") kind = pick(KINDS.slice(0, 9))[0];
+  if (kind === "any") kind = pick(KINDS)[0];
   const boss = pick(NAMES), guns = [["fists", "fists", "pistol"], ["fists", "pistol", "smg"], ["pistol", "smg", "shotgun", "rifle"]][hard];
   const styles = ["boxing", "karate", "muaythai", "kungfu", "kravmaga", "taekwondo"];
   const add = (p) => { m.people.push(p); return p; }, place = (name, p, r = 4) => { const q = newPlace(p, { name, r }); m.places.push(q); return q; };
@@ -158,6 +161,34 @@ export function generate(kind, { at, level = 2, cm, nav, R = Math.random }) {
     for (let i = 0; i < 5 + level; i++) { const p = G.road(c, 140); total += Math.hypot(p.x - c.x, p.z - c.z); pts.push(place(`Checkpoint ${i + 1}`, p, 10).id); c = p; }
     S(step("car", "Gaadi me baitho", { car: ride.id }), step("race", "Saare checkpoint paar karo", { pts, limit: Math.round((total * 1.45) / [13, 16, 19][hard]) + 12 }));
     end("Sabse tez tum hi ho.");
+  } else if (kind === "faraar") {
+    const c = giver(), ride = newCar("sports", G.road(at, 14), { name: "Bhasma ki gaadi", color: 0x111827, hp: 900 }), safe = place("Chhupne ki jagah", G.road(at, 520), 14), turn = place("Hamle ki jagah", G.road(at, 150), 30), cars = [], men = [];
+    m.cars.push(ride);
+    const crew = (p, type, o, how) => { const car = newCar(type, p, { late: true, hp: 170 + hard * 60, ...o }); m.cars.push(car); cars.push(car); const seats = type === "heli" || type === "suv" ? 2 : 1 + (hard > 0 ? 1 : 0); for (let i = 0; i < seats; i++) men.push(foe({ x: p.x + (i ? -2 : 2), y: p.y, z: p.z, h: p.h }, { late: true, weapon: hard ? "smg" : "pistol", order: { ...newOrder(i ? "ride" : "chase"), car: car.id, ...(i ? {} : { who: "player", how, kmh: 80 + hard * 14 }) } })); return car; };
+    for (let i = 0; i < 2 + hard; i++) crew(G.road(at, 60 + i * 25), i % 2 ? "sedan" : "suv", { name: `Dushman gaadi ${i + 1}`, color: i % 2 ? 0x27272a : 0x450a0a }, ["ram", "beside", "tail"][i % 3]);
+    const h0 = men.length, heli = crew(G.road(at, 120), "heli", { name: "Dushman helicopter", color: 0x1f2937 }, "tail"), sky = men.slice(h0), ground = men.slice(0, h0), var1 = { ...newVar(1), name: "Gaadiyan udayi", show: true };
+    m.vars.push(var1); m.title = "Zinda nikal"; m.desc = "Poora gang peeche hai. Gaadi bhagao, unhe udao, aur gayab ho jao."; m.hour = 18.6; m.reward *= 2;
+    S(step("scene", "", { shots: [face(c, 0.4), newShot("orbit", { dur: 4, dist: 1.3, fov2: 38 }), newShot("low", { who: ride.id, dur: 2.6 })], lines: [say(c.id, "Bhasma! Unko pata chal gaya. Wo sab aa rahe hain!"), say("player", "To aane do.")], start: [act("world", { cars: 25, people: 40 })] }),
+      step("car", "Gaadi me baitho", { car: ride.id }),
+      step("goto", "Bhaago! {Gaadiyan udayi} gaadiyan udayi", { at: turn.id, start: [act("spawn", { who: ground.map((p) => p.id) }), act("title", { text: "ZINDA NIKAL", s: 3 }, 0.6), act("cam", { mode: "bumper", who: cars[0].id, s: 2.2 }, 4)], done: [act("barrage", { at: turn.id, n: 5 + hard * 2, r: 20, gap: 0.55 }), act("shake", { k: 6, s: 2 }), act("slow", { s: 1.2, x: 35 })] }),
+      step("goto", "Chhupne ki jagah pahucho", { at: safe.id, start: [act("spawn", { who: sky.map((p) => p.id) }, 1.5), act("toast", { text: "HELICOPTER AA GAYA!" }, 2), act("cam", { mode: "back", who: heli.id, s: 3 }, 5)] }),
+      step("escape", "Sabse peecha chhudao (ya sabko khatam karo)", { d: 90, s: 5 }));
+    for (const car of cars) m.rules.push(rule("wreck", { car: car.id }, [act("setvar", { var: var1.id, op: "add", n: 1 }), act("slow", { s: 0.8, x: 35 })]));
+    end("Dhool bhi nahi pakad paye."); m.steps[m.steps.length - 1].start = [act("world", { cars: 100, people: 100 })];
+  } else if (kind === "film") {
+    const far = G.road(at, 90).side, pal = add(newPerson("ally", G.near(at, 2, 3.5), { name: "Munna", gender: "male", weapon: "pistol", hp: 220 }, R)), den = place(`${boss} ka godown`, far, 22), men = gang(far, 2 + level), door = place("Darwaza", G.near(far, 6, 10), 3);
+    const tgt = foe(G.near(far, 0, 2), { name: boss, hp: 240, shirt: 0xe5e1d5, glasses: true, weapon: hard ? "revolver" : "fists", order: newOrder("stand") }), n = { ...newVar(1), name: "Gire", show: true }, help = { ...newBlock(1), name: "Aur aadmi bulao" };
+    help.do = [act("say", { who: tgt.id, text: "Sab ke sab aa jao!" }), act("wave", { who: men[0].id, n: 2 + level, at: door.id, gap: 0.6 }, 0.8)];
+    m.vars.push(n); m.blocks.push(help); m.title = "Aakhri hisaab"; m.desc = `${boss} aur Bhasma, aamne saamne.`; m.hour = 19.5; m.reward *= 2;
+    const last = step("choice", "", { ask: `${boss} ghutno par hai. Kya karein?` }), dead = step("kill", `${boss} ko khatam karo`, { who: [tgt.id] }), one = step("end", "", { win: true, why: `${boss} ka khel khatam. Raakh hi raakh.` }), mercy = step("scene", "", { shots: [newShot("face", { who: tgt.id, dur: 3 }), newShot("back", { dur: 4, dist: 1.6, fov2: 35 })], lines: [say("player", "Zinda reh. Sabko bata kaun aaya tha."), say(tgt.id, "Bhasma...")] }), two = step("end", "", { win: true, why: `${boss} zinda hai, par uska naam mit gaya.` });
+    last.opts = [{ text: "Khatam karo", to: dead.id }, { text: "Zinda chhodo", to: mercy.id }]; one.next = "";
+    S(step("scene", "", { shots: [newShot("orbit", { dur: 4, dist: 1.5 }), newShot("face", { who: pal.id, dur: 3.2, fov2: 40 }), newShot("low", { dur: 3, shake: 1 })], lines: [say(pal.id, `${boss} godown me hai. Aur akela nahi hai.`), say("player", "Main bhi akela nahi hoon.")], start: [act("fade", { to: "black", s: 0.05, text: "" }), act("fade", { to: "", s: 1.5 }, 0.4), act("anim", { who: pal.id, clip: "mission_point" }, 1.2), act("title", { text: "AAKHRI HISAAB", s: 2.6 }, 7)], done: [act("order", { who: [pal.id], order: { ...newOrder("follow"), who: "player" } })] }),
+      step("goto", `${boss} ke godown jao`, { at: den.id }),
+      step("scene", "", { shots: [newShot("front", { who: tgt.id, dur: 2.6, slow: 0.6 }), newShot("side", { dur: 2.2, roll: 6 })], lines: [say(tgt.id, "Aa gaya tu? Maaro isko!")], done: [act("order", { who: men.map((p) => p.id), order: { ...newOrder("attack"), who: "player" } }), act("boom", { at: door.id }, 0.5), act("shake", { k: 5, s: 1.2 }, 0.5)] }),
+      step("until", `${boss} ke aadmi girao ({Gire} gire)`, { mode: "all", conds: [cond("var", { var: n.id, op: ">=", n: men.length })], done: [act("slow", { s: 1.5, x: 25 }), act("order", { who: [tgt.id], order: newOrder("hands") })] }),
+      last, dead, one, mercy, two);
+    for (const p of men) m.rules.push(rule("dead", { who: p.id }, [act("setvar", { var: n.id, op: "add", n: 1 })]));
+    m.rules.push(rule("var", { var: n.id, op: ">=", n: 2 }, [act("if", { mode: "all", conds: [cond("chance", { p: 50 + hard * 25 })], yes: [act("block", { id: help.id })], no: [act("say", { who: tgt.id, text: "Koi hai? Koi hai?!" })] })]));
   } else { // hifazat
     const c = giver(), waves = Array.from({ length: 1 + level }, () => gang(at, 2 + hard, { late: true, order: { ...newOrder("attack"), who: "player" } }, 15, 24));
     c.name = "Neta ji"; c.must = true; c.hp = 260; c.order = newOrder("cower"); m.title = "Neta ji ki hifazat"; m.desc = "Hamla hone wala hai. Neta ji ko kuch nahi hona chahiye.";

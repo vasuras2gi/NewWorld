@@ -44,6 +44,9 @@ export class LoadGovernor {
 
   /** Every frame, with the real time since the last one. */
   frame(ms) {
+    const set = this.e.missions?.run?.world; // a mission wants the streets empty (or full)
+    if (set) this.back = 15;
+    if (!this.on && this.back > 0) { this.back -= ms / 1000; if ((this._t -= ms / 1000) <= 0) { this._t = 0.3; this._crowd(); } }
     if (!this.on || document.hidden || this.e.studioOpen || this.e.mapOpen) return;
     if (ms > 1500) return; // the tab was away
     const dt = Math.min(ms, 250) / 1000;
@@ -109,7 +112,7 @@ export class LoadGovernor {
 
   // Cars and people come and go only where the camera is not looking.
   _crowd() {
-    const e = this.e, cars = e.traffic?.cars, L = this.now;
+    const e = this.e, cars = e.traffic?.cars, W = e.missions?.run?.world, L = W ? { cars: Math.min(this.now.cars, W.cars), people: Math.min(this.now.people, W.people) } : this.now;
     if (!cars) return;
     const at = e.mode === "car" ? e.car.mesh.position : e.player.mesh.position, cam = e.camera;
     _f.setFromProjectionMatrix(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));

@@ -18,6 +18,7 @@ const GUNS = {
   shotgun: { dmg: 34, rate: 1.4, range: 18, ideal: 7 }, rifle: { dmg: 15, rate: 0.32, range: 60, ideal: 19 }, ak47: { dmg: 18, rate: 0.36, range: 60, ideal: 18 },
 };
 const OUT = new Set(["dying", "respawning"]), BUSY = new Set(["stagger", "knockdown", "getup", "evade_roll", "blocking", "downed", "finisher_locked", ...OUT]);
+const CAR_ORDER = new Set(["drive", "ride", "chase"]);
 const pick = (a) => a[Math.floor(Math.random() * a.length)], flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const _v = new THREE.Vector3(), _d = new THREE.Vector3();
 
@@ -42,12 +43,14 @@ export class MissionActors {
     if (a.order.t === "attack") a.hot = true;
     n.friend = side === "ally";
     this.list.push(a);
+    const c = CAR_ORDER.has(a.order.t) && this.car(a.order.car);
+    if (c && !c.mine && !c.dead && flat(a.pos, c.v.mesh.position) < 9) this.enter(a, c); // beside it already: he begins inside
     return a;
   }
   out(a) { return a.dead || a.n.hp <= 0 || a.n.gone || OUT.has(a.n.state) || a.n.state === "downed"; }
   give(a, order) {
     a.order = structuredClone(order); a.path = null; a.arrived = false; a.pi = 0; a.tgt = null;
-    if (order.t !== "drive" && order.t !== "ride" && a.seat) this.unseat(a);
+    if (a.seat && (!CAR_ORDER.has(order.t) || (a.seat.c && a.seat.c.id !== order.car))) this.unseat(a);
     a.hot = order.t === "attack";
     if (!BUSY.has(a.n.state)) { a.n.state = "cast"; a.n.anim.cancelAction?.(); }
   }
@@ -127,7 +130,7 @@ export class MissionActors {
       a.tgt = a.hot && !this.sys.cut ? this.target(a) : null;
       if (a.hot && !a.tgt && a.side === "ally" && a.order.t !== "attack") a.hot = false;
     }
-    const passive = a.order.t === "hands" || a.order.t === "cower" || a.order.t === "drive" || a.order.t === "ride";
+    const passive = a.order.t === "hands" || a.order.t === "cower" || CAR_ORDER.has(a.order.t);
     let tgt = passive ? null : a.tgt;
     if (tgt && tgt !== "player" && this.out(tgt)) tgt = a.tgt = null;
     const P = this.playerPos();
@@ -202,9 +205,9 @@ export class MissionActors {
         this.goTo(a, { x: a.pos.x + ((a.pos.x - P.x) / (d || 1)) * 10, z: a.pos.z + ((a.pos.z - P.z) / (d || 1)) * 10 }, true, dt);
         return ["run"];
       }
-      case "drive": case "ride": {
+      case "drive": case "ride": case "chase": {
         const c = this.car(o.car);
-        if (!c || c.dead) return ["stand"];
+        if (!c || c.dead || c.mine) { if (a.side !== "civil") { a.order = newOrder("attack"); a.hot = true; } return ["stand"]; }
         const m = this.carMesh(c), h = m.rotation.y, door = { x: m.position.x - Math.cos(h) * 1.6, z: m.position.z + Math.sin(h) * 1.6 };
         if (flat(a.pos, door) < 1.6 || flat(a.pos, m.position) < 2.4) { this.enter(a, c); return ["stand"]; }
         this.goTo(a, door, true, dt, 0.8);
@@ -348,7 +351,7 @@ export class MissionActors {
     if (!c) return;
     for (const a of [...c.crew]) this.unseat(a);
     c.mine = true; this.e.car.missionId = c.id;
-    this.e.car.hp = this.e.car.maxHp * Math.max(0.15, c.hp / c.d.hp);
+    this.e.car.maxHp = c.d.hp; this.e.car.hp = c.d.hp * Math.max(0.15, c.hp / c.d.hp); // as strong as the mission says
   }
   /** The player is about to get into another one: this one stays where it was left. */
   left() {
@@ -370,16 +373,69 @@ export class MissionActors {
   damageCar(c, dmg) {
     if (c.dead || c.mine) return;
     c.hp -= dmg;
+    if (c.d.type === "heli" && c.hp <= 0 && !c.down) { c.hp = 1; c.falls = c.down = true; this.launch(c, 1); c.air.x = 0.25; c.air.y = 4.5; return; } // it spins down first
     VehicleFactory.applyVisualDamage(c.v.mesh, Math.max(0, c.hp / c.d.hp));
     if (c.hp <= 0) {
       c.dead = true; c.v.active = false; c.vel = 0;
       const p = c.v.mesh.position.clone();
       for (const a of [...c.crew]) { this.unseat(a); this.e.npcs.damageNPC(a.n, 300, { x: 0, y: 0.4, z: 1 }, 14, this.e.pickups, "torso"); }
       this.e.triggerExplosion(p, false);
-    } else if (c.hp < c.d.hp * 0.3) c.broken = true;
+      if (c.d.type !== "heli") this.launch(c, 5.5 + Math.random() * 2.5);
+    } else if (c.hp < c.d.hp * 0.3 && c.d.type !== "heli") c.broken = true;
   }
   isDead(c) { return !!c && (c.dead || (c.mine && this.e.car.isDestroyed)); }
 
+  /** After somebody: along the streets while he is far, straight at him when near. Turns the car, returns the speed it wants. */
+  hunt(c, drv, T, dt) {
+    const o = drv.order, e = this.e, m = c.v.mesh, p = m.position, d = flat(p, T), top = (o.kmh || 90) / 3.6, his = T.car ? Math.abs(o.who === "player" ? e.car.speed : this.car(o.who)?.vel ?? this.get(o.who)?.seat?.c?.vel ?? 0) : 0;
+    const fx = -Math.sin(T.h), fz = -Math.cos(T.h), side = c.side || (c.side = this.cars.indexOf(c) % 2 ? 1 : -1);
+    let g = { x: T.x, z: T.z };
+    if (T.car && o.how === "tail") g = { x: T.x - fx * 11, z: T.z - fz * 11 }; else if (T.car && (o.how === "beside" || (o.how === "ram" && this.cars.indexOf(c) % 3 === 1 && d > 8))) g = { x: T.x - fz * 3.3 * side + fx * 2, z: T.z + fx * 3.3 * side + fz * 2 };
+    const over = Math.abs(T.y - p.y) > 2.6; // he is on the bridge and this one under it, or the other way round
+    if (d > 38 || over) {
+      c.replan = (c.replan || 0) - dt;
+      if (c.replan <= 0 || !c.route?.length) { c.replan = 1.1 + Math.random() * 0.5; c.route = (e.nav.findRoute(p, T) || [p, T]).slice(1); }
+      while (c.route.length > 1 && flat(p, c.route[0]) < 8 + c.vel * 0.4) c.route.shift();
+      if (c.route.length > 1) g = c.route[0];
+    } else c.route = null;
+    // hopelessly behind: back on the road not far from him, where he is not looking
+    c.lost = d > 170 || (over && d < 60) ? (c.lost || 0) + dt * (d > 170 ? 1 : 0.4) : 0;
+    if (c.lost > 5) {
+      const st = e.nav.st, from = [];
+      for (let i = 0; i < st.length; i++) { const s = st[i]; if ((s.e || 0) > 1.5 || s.hw < 3) continue; const dx = s.x - T.x, dz = s.z - T.z, r = Math.hypot(dx, dz); if (r > 60 && r < 95 && dx * fx + dz * fz < 0) from.push(s); }
+      const s = pick(from); c.lost = 0;
+      if (s) { p.set(s.x, this.sys.ground(s.x, s.z, 40), s.z); c.v.heading = Math.atan2(-(T.x - s.x), -(T.z - s.z)); c.vel = top * 0.6; c.route = null; }
+    }
+    let diff = Math.atan2(-(g.x - p.x), -(g.z - p.z)) - c.v.heading; diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+    c.v.heading += THREE.MathUtils.clamp(diff, -1, 1) * Math.min(1, dt * 3.4) * Math.min(1, c.vel / 4 + 0.15);
+    c.steer = THREE.MathUtils.clamp(diff * 1.6, -0.6, 0.6);
+    const l = flat(p, g), push = o.how === "ram" ? his + 9 : his + (l - 2) * 0.9;
+    let want = d > 38 || over ? Math.max(top, his * 1.12) : Math.min(top * 1.15, Math.max(o.how === "ram" ? 9 : 0, push));
+    if (!T.car && o.how !== "ram" && l < 6) want = 0;
+    return want / (1 + Math.min(1.6, Math.abs(diff)) * 0.9);
+  }
+  /** A helicopter: over the one it is after, or to its place and down again. */
+  fly(c, dt) {
+    const m = c.v.mesh, p = m.position, drv = c.crew.find((a) => a.seat?.driver), o = drv?.order, T = o?.t === "chase" ? this.sys.body(o.who) : null, F = (c.f ||= { x: 0, y: 0, z: 0, spin: 0 });
+    let g = null, h = c.v.heading;
+    if (T) { c.turn = (c.turn || 0) + dt * 0.16; const r = o.how === "ram" ? 13 : 20; g = { x: T.x + Math.cos(c.turn) * r, y: Math.max(T.y, this.sys.ground(p.x, p.z, p.y)) + (o.how === "ram" ? 13 : 20), z: T.z + Math.sin(c.turn) * r }; h = Math.atan2(-(T.x - p.x), -(T.z - p.z)); } else if (o?.t === "drive") {
+      const list = [...(o.pts || []), o.to].map((id) => this.sys.place(id)).filter(Boolean), q = list[Math.min(c.wp || 0, list.length - 1)];
+      if (q) { const last = (c.wp || 0) >= list.length - 1, d = flat(p, q); if (!last && d < 14) c.wp = (c.wp || 0) + 1; g = { x: q.x, y: last && d < 3 ? q.y : q.y + 26, z: q.z }; if (d > 4) h = Math.atan2(-(q.x - p.x), -(q.z - p.z)); if (last && d < 3 && p.y < q.y + 0.4) c.done = true; }
+    }
+    const top = (o?.kmh || 90) / 3.6, on = !!drv && !c.done; F.spin += ((on ? 1 : 0) - F.spin) * Math.min(1, dt * 0.9);
+    if (g && F.spin > 0.55 && !c.done) {
+      const up = p.y < g.y - 9 && flat(p, g) > 25 ? 0.25 : 1; // rises before it hurries off
+      for (const k of ["x", "y", "z"]) { const v = THREE.MathUtils.clamp((g[k] - p[k]) * 0.75, -(k === "y" ? 8 : top), k === "y" ? 8 : top) * (k === "y" ? 1 : up); F[k] += (v - F[k]) * (1 - Math.exp(-1.6 * dt)); p[k] += F[k] * dt; }
+      const q = this.e.chunkManager.resolveCollision(p.x, p.z, 5, p.y); // round the towers, or over them
+      if (q.hit) { p.x = q.x; p.z = q.z; F.x *= 0.9; F.z *= 0.9; p.y += 7 * dt; }
+      p.y = Math.max(p.y, this.sys.ground(p.x, p.z, p.y));
+      let diff = h - c.v.heading; diff = Math.atan2(Math.sin(diff), Math.cos(diff)); c.v.heading += diff * (1 - Math.exp(-1.8 * dt));
+      const f = -Math.sin(c.v.heading) * F.x - Math.cos(c.v.heading) * F.z, r = Math.cos(c.v.heading) * F.x - Math.sin(c.v.heading) * F.z;
+      m.rotation.set(THREE.MathUtils.clamp(-f * 0.013, -0.3, 0.3), c.v.heading, THREE.MathUtils.clamp(-r * 0.013, -0.3, 0.3));
+    }
+    c.vel = Math.hypot(F.x, F.z);
+    const U = m.userData; if (U.mainRotor) U.mainRotor.rotation.y += F.spin * dt * 32; if (U.tailRotor) U.tailRotor.rotation.x += F.spin * dt * 40;
+  }
   /** How far from the middle a car keeps on the road at w. */
   lane(w) {
     const i = this.e.nav.nearest(w.x, w.z), s = this.e.nav.st[i];
@@ -389,10 +445,31 @@ export class MissionActors {
     const e = this.e, m = c.v.mesh, p = m.position;
     if (c.mine || !m.visible) return;
     c.bump -= dt;
-    const drv = c.crew.find((a) => a.seat?.driver && a.order.t === "drive"), to = drv && !c.broken && !this.sys.cutHold ? this.sys.place(drv.order.to) : null;
+    if (c.air) {
+      const h = c.v.heading, A = c.air;
+      A.vy -= 14 * dt; p.y += A.vy * dt; p.x -= Math.sin(h) * c.vel * dt * 0.8; p.z -= Math.cos(h) * c.vel * dt * 0.8;
+      m.rotation.x += A.x * dt; m.rotation.z += A.z * dt; if (A.y) c.v.heading += A.y * dt; m.rotation.y = c.v.heading;
+      const y = this.sys.ground(p.x, p.z, p.y + 0.5);
+      if (p.y > y + 0.02 || A.vy > 0) return;
+      p.y = y; c.air = null; c.vel *= 0.4;
+      e.weapons.spawnBurst(p.x, y + 0.4, p.z, 16); e.audio?.crash(1, p);
+      if (c.falls) { c.falls = false; c.hp = 0; this.damageCar(c, 1); return; }
+      const over = Math.cos(m.rotation.x) * Math.cos(m.rotation.z) < 0;
+      if (c.dead) { m.rotation.x = 0; m.rotation.z = over ? Math.PI : 0; p.y = y + (over ? 1.35 : 0); return; }
+      m.rotation.x = m.rotation.z = 0; this.damageCar(c, 18);
+    }
+    if (c.d.type === "heli") { this.fly(c, dt); return; }
+    const drv = c.crew.find((a) => a.seat?.driver && (a.order.t === "drive" || a.order.t === "chase")), hunt = drv?.order.t === "chase" && !c.broken && !c.dead ? this.sys.body(drv.order.who) : null, to = drv && !hunt && !c.broken ? this.sys.place(drv.order.to) : null;
     let want = 0;
+    if (hunt) want = this.hunt(c, drv, hunt, dt);
     if (to && !c.dead) {
-      if (!c.route || c.to !== to.id) { c.to = to.id; c.route = (e.nav.findRoute(p, to) || [p, to]).slice(1); c.done = false; }
+      const key = [...(drv.order.pts || []), to.id].join();
+      if (!c.route || c.to !== key) {
+        c.to = key; c.done = false; c.route = [];
+        let from = p;
+        for (const id of [...(drv.order.pts || []), to.id]) { const q = this.sys.place(id); if (!q) continue; c.route.push(...(e.nav.findRoute(from, q) || [from, q]).slice(1)); from = q; }
+        if (!c.route.length) c.route = [to];
+      }
       while (c.route.length > 1 && flat(p, c.route[0]) < 7 + c.vel * 0.35) c.route.shift();
       const w = c.route[0], last = c.route.length === 1, d = flat(p, w);
       if (last && d < 5) c.done = true;
@@ -422,6 +499,11 @@ export class MissionActors {
       m.rotation.set(Math.atan2(this.sys.ground(x + fx, z + fz, p.y) - this.sys.ground(x - fx, z - fz, p.y), 3), h, 0);
       for (const w of m.userData.wheels || []) w.rotation.x -= c.vel * dt * 2.8;
     }
+    // against the others of this mission
+    if (!c.dead) for (const o of this.cars) if (o !== c && !o.mine && !o.dead && o.d.type !== "heli" && o.v.mesh.visible) {
+      const q = o.v.mesh.position, dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz);
+      if (d < 2.9 && d > 0.01 && Math.abs(p.y - q.y) < 2) { const k = (2.9 - d) * 0.5; p.x += (dx / d) * k; p.z += (dz / d) * k; if (o.vel < 0.5 && !o.crew.length) { q.x -= (dx / d) * k; q.z -= (dz / d) * k; } const foes = c.crew[0] && o.crew[0] && hostile(c.crew[0].side, o.crew[0].side), v = Math.abs(c.vel - o.vel); if (foes && v > 3 && c.bump <= 0) { c.bump = 0.6; this.damageCar(o, v * 1.6); e.audio?.crash(Math.min(1.2, v / 18), p); this.spark(p); } }
+    }
     // the player's car against this one
     if (e.mode === "car" && !e.car.isAirVehicle() && !c.dead) {
       const q = e.car.mesh.position, dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz), reach = 3.1;
@@ -432,10 +514,16 @@ export class MissionActors {
         if (rel > 3 && c.bump <= 0) {
           c.bump = 0.5; e.car.speed *= 0.72; c.vel *= 0.6;
           e.audio?.crash(Math.min(1.5, rel / 18), p); e.weapons.spawnBurst((p.x + q.x) / 2, p.y + 0.8, (p.z + q.z) / 2, 12); e.camShake = Math.max(e.camShake, 0.2);
-          this.damageCar(c, rel * 1.9);
+          this.damageCar(c, rel * (hunt ? 1.1 : 1.9));
+          if (hunt) e.car.damage(rel * 0.55, (v) => e.triggerExplosion(v, false));
           for (const a of c.crew) this.wake(a);
         }
       }
+    }
+    // or the player himself, on foot
+    if (e.mode === "foot" && !c.dead && c.vel > 5 && c.bump <= 0 && !this.sys.cut) {
+      const q = e.player.mesh.position, dx = q.x - p.x, dz = q.z - p.z, h = c.v.heading, f = -Math.sin(h) * dx - Math.cos(h) * dz, r = Math.cos(h) * dx - Math.sin(h) * dz;
+      if (f > -1 && f < 2.6 && Math.abs(r) < 1.15 && Math.abs(q.y - p.y) < 1.2) { c.bump = 1; e.damagePlayer(Math.round(c.vel * 2)); e.audio?.crash(0.6, q); e.camShake = Math.max(e.camShake, 0.3); e.player.vx = -Math.sin(h) * c.vel * 0.7; e.player.vz = -Math.cos(h) * c.vel * 0.7; c.vel *= 0.6; }
     }
     if (c.broken && !c.dead) { c.smoke = (c.smoke || 0) - dt; if (c.smoke <= 0) { c.smoke = 0.1; e.vehicleFX.emitEngineSmoke(m, true, false); } }
     if ((c.broken || c.dead) && c.vel < 1.5) for (const a of [...c.crew]) { this.unseat(a); a.order = newOrder(a.side === "civil" ? "flee" : "attack"); a.hot = a.side !== "civil"; }
@@ -468,12 +556,36 @@ export class MissionActors {
     a.pos.set(c.x, this.sys.ground(c.x, c.z, m.position.y + 0.5), c.z);
     a.home = { x: a.pos.x, y: a.pos.y, z: a.pos.z };
   }
-  sit(a) {
+  /** Somebody inside a car with a gun: out of the window at whoever is against him. */
+  drivesBy(a, dt) {
+    const e = this.e, g = a.n.isArmed && !a.n.rArmDisabled ? GUNS[a.d.weapon] : null, s = a.seat;
+    a.aimAt = null;
+    if (!g || a.order.guns === false || a.side === "civil" || this.sys.cut || (s.driver && a.order.t !== "chase" && a.order.t !== "drive")) return;
+    if (a.flash > 0 && (a.flash -= dt) <= 0 && a.n.muzzleFlash) a.n.muzzleFlash.visible = false;
+    a.think -= dt;
+    if (a.think <= 0) { a.think = 0.5; const b = this.near(a, 50), P = this.playerPos(); a.tgt = hostile(a.side, "player") && !e.isWasted && (!b || flat(a.pos, P) < flat(a.pos, b.pos)) && flat(a.pos, P) < 50 ? "player" : b; }
+    const t = a.tgt;
+    if (!t || (t !== "player" && this.out(t))) return;
+    const P = t === "player" ? this.playerPos() : t.pos, d = flat(a.pos, P);
+    if (d > 50) return;
+    a.aimAt = P; a.cd -= dt;
+    if (a.cd > 0) return;
+    a.cd = g.rate * (1.3 + Math.random()) * (s.driver ? 2.2 : 1); a.flash = 0.06;
+    if (a.n.muzzleFlash) a.n.muzzleFlash.visible = true;
+    e.audio?.gunshot(a.d.weapon, a.pos);
+    if (Math.random() > (0.25 + a.d.aim * 0.5) * (1 - d / 75)) return;
+    if (t !== "player") { if (t.seat?.c) { this.spark(t.seat.c.v.mesh.position); this.damageCar(t.seat.c, g.dmg * 0.7); } else this.hurt(a, t, g.dmg, "torso", false); return; }
+    if (e.mode === "car") { this.spark(e.car.mesh.position); e.car.damage(g.dmg * 0.22, (p) => e.triggerExplosion(p, false)); if (Math.random() < 0.18) e.damagePlayer(3); } else e.damagePlayer(Math.max(2, Math.round(g.dmg * 0.4)));
+  }
+  spark(p) { this.e.weapons.spawnBurst(p.x + (Math.random() - 0.5) * 1.4, p.y + 0.7 + Math.random() * 0.5, p.z + (Math.random() - 0.5) * 1.4, 7); }
+  /** Up into the air it goes, turning over. */
+  launch(c, vy, spin = 0) { c.air = { vy, x: spin || (Math.random() < 0.5 ? -1 : 1) * (2.5 + Math.random() * 2), z: (Math.random() - 0.5) * 3 }; }
+  sit(a, dt) {
     const s = a.seat, e = this.e;
     if (s.player) {
       if (e.mode !== "car" && !e.carjackSeq) { this.unseat(a); return; }
       if (e.car.isBike() || e.car.isAirVehicle() || a.order.t !== "follow") { this.unseat(a); return; }
-    } else if (a.order.t !== "drive" && a.order.t !== "ride") { this.unseat(a); return; }
+    } else if (!CAR_ORDER.has(a.order.t)) { this.unseat(a); return; }
     const own = s.player || s.c.mine, root = own ? e.car.mesh : s.c.v.mesh, model = own ? e.car.modelRoot : s.c.v.mesh, type = own ? e.car.vehicleType : s.c.d.type;
     const g = a.n.mesh, spec = s.driver ? seatSpec(type) : s.seat, k = spec.s || 0.8, body = model?.userData.real && model.userData.bodyGroup;
     if (type === "bike" && s.driver) {
@@ -486,5 +598,11 @@ export class MissionActors {
     g.scale.setScalar(k * a.scale);
     if (s.driver) applySeatPose(a.n.rig, s.c.steer || 0, 0, spec); else if (spec.lean) applyPassengerPose(a.n.rig, spec.lean); else { applySeatPose(a.n.rig, 0, 0); a.n.rig.rightArm.rotation.set(0.8, 0.1, 0.12); }
     a.h = root.rotation.y;
+    this.drivesBy(a, dt);
+    if (a.n.gunMesh) a.n.gunMesh.visible = !!a.aimAt;
+    if (a.aimAt) {
+      let y = Math.atan2(-(a.aimAt.x - g.position.x), -(a.aimAt.z - g.position.z)) - root.rotation.y; y = Math.atan2(Math.sin(y), Math.cos(y));
+      a.n.rig.rightArm.rotation.set(1.5, THREE.MathUtils.clamp(y, -2.3, 1.1), 0); a.n.rig.rElbow.rotation.x = 0.12; a.n.rig.head.rotation.y = THREE.MathUtils.clamp(y, -1.1, 1.1);
+    }
   }
 }

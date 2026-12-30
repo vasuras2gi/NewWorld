@@ -173,7 +173,6 @@ export class GameEngine {
     this.dummyResetTimer = 0;
     this.dummyPendingHit = null;
     this.studioEditTarget = "player";
-    this.studioScrubbing = false;
     this.prevCustomKeys = {};
 
     this.dayNight = new DayNightCycle(
@@ -491,7 +490,6 @@ export class GameEngine {
     window.__ANIM_STUDIO__ = {
       setOpen: (isOpen) => {
         this.studioOpen = isOpen;
-        this.studioScrubbing = false;
         this.dummyRagdollTimer = 0;
         this.dummyResetTimer = 0;
         this.dummyPendingHit = null;
@@ -542,14 +540,12 @@ export class GameEngine {
       },
       setEditTarget: (target) => {
         this.studioEditTarget = target;
-        this.studioScrubbing = false;
         this.dummyRig.group.visible = true;
         this.studioGizmo.setTargetRig(
           target === "dummy" ? this.dummyRig : this.player.rig
         );
       },
       setManualPose: (pose, target = "player") => {
-        this.studioScrubbing = false;
         const anim = target === "dummy" ? this.dummyAnim : this.player.anim;
         anim.manualPose = pose;
         if (pose && !this.studioGizmo.isDraggingGizmo) {
@@ -557,65 +553,41 @@ export class GameEngine {
           this.studioGizmo.syncHandlesFromRig();
         }
       },
-      scrubPair: (normT, pClip, iClip) => {
-        this.studioScrubbing = true;
-        this.dummyRagdollTimer = 0;
-        this.dummyResetTimer = 0;
-        this.ragdolls.clearAll();
-        this.dummyRig.group.visible = true;
-        this.player.anim.manualPose = null;
-        this.dummyAnim.manualPose = null;
-        this.player.anim.applyScrub(pClip, normT);
-
-        const hitT = pClip.hitTime ?? 0.45;
-        if (normT >= hitT && iClip) {
-          const iNorm = Math.min(1, (normT - hitT) / Math.max(0.05, 1 - hitT));
-          this.dummyAnim.applyScrub(iClip, iNorm);
-        } else {
-          this.dummyAnim.applyScrub(animLibrary.getClip("idle"), 0);
-        }
+      /** The pose a clip has at 0..1, as the game would show it. */
+      sample: (clip, normT) => {
+        const p = createEmptyPose();
+        this.player.anim.sampleClip(clip, normT, p);
+        return p;
       },
-      previewPairedCombat: (attackId, impactId, testRagdoll, speed = 1) => {
-        this.studioScrubbing = false;
-        this.ragdolls.clearAll();
-        this.dummyRig.group.visible = true;
-        this.dummyRagdollTimer = 0;
-        this.dummyResetTimer = 0;
-
-        this.player.anim.manualPose = null;
-        this.dummyAnim.manualPose = null;
-        this.player.anim.stopOverlays();
-        this.dummyAnim.stopOverlays();
-        this.player.anim.playbackRate = speed;
-        this.dummyAnim.playbackRate = speed;
-        this.player.anim.setBase("idle_guard", 1.0);
-        this.dummyAnim.setBase("idle", 1.0);
-
-        this.player.anim.playAction(attackId, {
-          onHit: (clip) => {
-            const fwdX = -Math.sin(this.player.heading);
-            const fwdZ = -Math.cos(this.player.heading);
-            const dPos = this.dummyRig.group.position;
-            this.weapons.spawnBlood(
-              dPos.x,
-              dPos.y + 1.15,
-              dPos.z,
-              { x: fwdX, z: fwdZ },
-              10
-            );
-            if (impactId) this.dummyAnim.playImpact(impactId);
-
-            if (testRagdoll) {
-              this.dummyRagdollTimer =
-                (clip.ragdollDelay ?? 0.22) / Math.max(0.25, speed);
-              this.dummyPendingHit = {
-                dir: { x: fwdX, z: fwdZ },
-                kb: clip.knockback || 13,
-                zone: clip.hitZone || "head",
-              };
-            }
-          },
-        });
+      showDummy: (v) => {
+        if (this.dummyResetTimer > 0) { this.dummyResetTimer = 0; this.ragdolls.clearAll(); this.dummyAnim.stopOverlays(); }
+        this.dummyRig.group.visible = v;
+      },
+      /** The hero has finished the move, or can go on to the next one. */
+      free: () => this.player.anim.isFree(),
+      /** Throws a move at the dummy, with everything it does in the game. chain: straight after another one */
+      previewMove: (id, { chain = false, last = true, speed = 1 } = {}) => {
+        const P = this.player.anim, d = this.dummyAnim, c = animLibrary.getClip(id), D = this.dummyRig.group;
+        P.manualPose = d.manualPose = null;
+        P.playbackRate = d.playbackRate = speed;
+        if (!chain) {
+          this.dummyRagdollTimer = this.dummyResetTimer = 0;
+          this.ragdolls.clearAll();
+          P.stopOverlays(); d.stopOverlays();
+          P.setBase(c.damage ? "idle_guard" : "idle", 1.0); d.setBase("idle", 1.0);
+        }
+        if (c.category === "impact") { d.playImpact(id); P.playAction("punch_cross"); return; }
+        P.foe = c.damage ? this.dummyRig : null;
+        P.playAction(id, { onHit: c.damage ? (clip, i = 0) => {
+          const h = clip.hits?.[i] || clip, dir = { x: -Math.sin(this.player.heading), z: -Math.cos(this.player.heading) }, kb = h.knockback ?? clip.knockback ?? 0;
+          this.weapons.spawnBlood(D.position.x, D.position.y + (h.hitZone === "head" ? 1.5 : 1.15), D.position.z, dir, 8);
+          this.audio?.punch?.();
+          d.playImpact(h.impactClip || clip.impactClip || "impact_gut_fold");
+          if (last && kb >= 10 && i >= (clip.hits?.length || 1) - 1) {
+            this.dummyRagdollTimer = (clip.ragdollDelay ?? 0.22) / Math.max(0.25, speed);
+            this.dummyPendingHit = { dir, kb, zone: h.hitZone || "head" };
+          }
+        } : null });
       },
       setPreviewHidden: (hidden) => this.studioGizmo.setPreviewHidden(hidden),
       setKinematics: (mode) => this.studioGizmo.setKinematics(mode),
@@ -625,17 +597,6 @@ export class GameEngine {
       setPinFeet: (pin) => this.studioGizmo.setPinFeet(pin),
       toggleBoneLock: (bone) => this.studioGizmo.toggleBoneLock(bone),
       selectPart: (part) => this.studioGizmo.selectPart(part),
-      playBlend: (baseId, actionId, impactId, actionWeight = 1) => {
-        this.studioScrubbing = false;
-        this.player.anim.manualPose = null;
-        this.player.anim.playbackRate = 1.0;
-        if (baseId) this.player.anim.setBase(baseId, 1.0);
-        if (actionId) {
-          this.player.anim.playAction(actionId);
-          this.player.anim.layers.action.weight = actionWeight;
-        }
-        if (impactId) this.player.anim.playImpact(impactId);
-      },
     };
 
     this.missions = new MissionSystem(this);
@@ -3325,7 +3286,7 @@ export class GameEngine {
     }
     if (this.studioOpen) {
       this.input.consumeMouseDelta();
-      if (!this.studioGizmo.isDraggingGizmo && !this.studioScrubbing) {
+      if (!this.studioGizmo.isDraggingGizmo) {
         this.player.update(delta, this.input, this.camYaw, this.camPitch, {
           studioOpen: true,
         });

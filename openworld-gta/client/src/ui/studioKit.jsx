@@ -52,7 +52,7 @@ const read = (blob) => new Promise((ok, no) => { const r = new FileReader(); r.o
 /** A voice for a line: a sound file, or straight from the microphone. */
 export function VoiceField({ has, name, onSound, onClear, say }) {
   const file = useRef(null), rec = useRef(null), [on, setOn] = useState(false);
-  const take = async (blob, label) => { if (blob.size > 3e6) { say("Awaaz ki file 3 MB se chhoti honi chahiye"); return; } onSound({ name: label, data: await read(blob) }); };
+  const take = async (blob, label) => { if (blob.size > 8e6) { say("Awaaz ki file 8 MB se chhoti honi chahiye"); return; } onSound({ name: label, data: await read(blob) }); };
   const record = async () => {
     if (rec.current) { rec.current.stop(); return; }
     try {

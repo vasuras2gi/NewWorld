@@ -108,19 +108,22 @@ export default function HUD() {
     setMonstersOn(on);
   };
 
+  // the Mission Maker sends him to the studio for a new animation, and gets him back afterwards
+  const backTo = useRef(false), studioRef = useRef(false);
+  useEffect(() => { const f = () => { backTo.current = true; toggleStudio(true); }; window.addEventListener("open-studio", f); return () => window.removeEventListener("open-studio", f); }, []); // eslint-disable-line
+  useEffect(() => { if (!studioOpen && backTo.current) { backTo.current = false; useMissions.setState({ open: true }); } }, [studioOpen]);
   const toggleStudio = (nextState) => {
     if (IS_TOUCH) return;
-    setStudioOpen((prev) => {
-      const val = typeof nextState === "boolean" ? nextState : !prev;
-      if (val) { setCheatOpen(false); useMissions.setState({ open: false }); window.__MISSIONS__?.run && window.__MISSIONS__.stop(); }
-      window.__ANIM_STUDIO__?.setOpen(val);
-      return val;
-    });
+    const val = typeof nextState === "boolean" ? nextState : !studioRef.current;
+    studioRef.current = val;
+    if (val) { setCheatOpen(false); useMissions.setState({ open: false }); window.__MISSIONS__?.run && window.__MISSIONS__.stop(); }
+    window.__ANIM_STUDIO__?.setOpen(val);
+    setStudioOpen(val);
   };
 
   useEffect(() => {
     const onKey = (e) => {
-      const inInput = document.activeElement?.tagName === "INPUT";
+      const inInput = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "");
       if (e.code === "KeyB" && !inInput) {
         toggleStudio();
       } else if ((e.code === "Slash" || e.code === "Enter") && !inInput && !studioOpen) {

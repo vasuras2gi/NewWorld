@@ -1,761 +1,271 @@
-import { useEffect, useRef, useState } from "react";
-import { animLibrary, BONE_LIST, CURVE_PRESETS, POSE_TEMPLATES } from "../animation/AnimationClips";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { animLibrary, CURVE_PRESETS, POSE_TEMPLATES } from "../animation/AnimationClips";
+import { combos } from "../animation/Combos";
+import { FIGHT_STYLES } from "../animation/FightStyles";
+import { blank, closeLoop, full, keyAt, length, LIMBS, mirrored, moveKey, newId, onFloor, stretch, toClip, toEdit } from "../animation/clipEdit";
+import { download, takeAssets } from "../missions/store";
+import { Check, ClipField, ClipList, Group, Labeled, Num } from "./studioKit";
+import "./studio.css";
 
-const BONE_LABELS = {
-  pelvis: "Pelvis", spine: "Spine", head: "Head",
-  leftArm: "L Arm", lElbow: "L Elbow", rightArm: "R Arm", rElbow: "R Elbow",
-  leftLeg: "L Leg", lKnee: "L Knee", rightLeg: "R Leg", rKnee: "R Knee",
-};
+const A = () => window.__ANIM_STUDIO__, own = (id) => id.startsWith("custom_"), DEG = 180 / Math.PI;
+const POSES = "openworld_poses_v1", readPoses = () => { try { return JSON.parse(localStorage.getItem(POSES) || "[]"); } catch { return []; } };
+const PARTS = { pelvis: "Kamar", spine: "Peeth", head: "Sir", leftArm: "Ulta kandha", rightArm: "Seedha kandha", lElbow: "Ulti kohni", rElbow: "Seedhi kohni", leftLeg: "Ulti jaangh", rightLeg: "Seedhi jaangh", lKnee: "Ulta ghutna", rKnee: "Seedha ghutna" };
+const PULL = { pelvis: "Kamar", lHand: "Ulta haath", rHand: "Seedha haath", lFoot: "Ulta pair", rFoot: "Seedha pair" }, HOLDS = { lHand: "leftArm", rHand: "rightArm", lFoot: "leftLeg", rFoot: "rightLeg" };
+const KINDS = [["scene", "Scene / ishaara"], ["combat", "Maar (punch, kick)"], ["action", "Action (flip, dodge)"], ["impact", "Chot khaane wali"]];
+const SPEEDS = { linear: "Ek jaisi", smooth: "Aaram se", fastOut: "Jhatke se", fastIn: "Dheere shuru", overshoot: "Aage nikal ke", anticipate: "Peeche khinch ke" };
+const TAKEN = { KeyW: "chalna", KeyA: "chalna", KeyS: "chalna", KeyD: "chalna", Space: "jump", ShiftLeft: "daudna", KeyC: "jhukna", KeyX: "roll", KeyE: "uthana", KeyQ: "cover", KeyF: "gaadi", KeyV: "maarna", KeyZ: "guard", KeyH: "talwar", KeyI: "scope", KeyL: "red dot", KeyR: "reload", KeyM: "map", KeyJ: "business", KeyP: "empire", KeyY: "fighting style", KeyU: "crew", KeyG: "finisher", KeyK: "recruit", KeyT: "game", KeyO: "game", KeyB: "ye studio", Tab: "camera", Slash: "cheats", Backquote: "online", Semicolon: "silencer" };
+const keyName = (c) => c.replace(/^Key|^Digit/, "").replace("Numpad", "Num ");
+const isStrike = (E) => E.category === "combat";
+const HITTERS = ["mine", "combat"];
 
-const IK_PARTS = [
-  { id: "pelvis", label: "Pelvis" },
-  { id: "lHand", label: "L Hand" }, { id: "rHand", label: "R Hand" },
-  { id: "lFoot", label: "L Foot" }, { id: "rFoot", label: "R Foot" },
-];
-
-function mirrorPose(pose) {
-  const m = structuredClone(pose);
-  const flipY = (v) => (v ? [v[0], -v[1], -v[2]] : [0, 0, 0]);
-  const swap = (a, b) => {
-    const tmp = flipY(m[a]);
-    m[a] = flipY(m[b]);
-    m[b] = tmp;
-  };
-  m.pelvisX = -(m.pelvisX || 0);
-  m.pelvis = flipY(m.pelvis);
-  m.spine = flipY(m.spine);
-  m.head = flipY(m.head);
-  swap("leftArm", "rightArm");
-  swap("lElbow", "rElbow");
-  swap("leftLeg", "rightLeg");
-  swap("lKnee", "rKnee");
-  return m;
+/** Waits for the next key and hands its code over. */
+function KeyPick({ value, onPick, onClear, say }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (!on) return undefined;
+    const f = (e) => {
+      e.preventDefault(); e.stopImmediatePropagation(); setOn(false);
+      if (e.code === "Escape") return;
+      if (TAKEN[e.code] || /^(F\d|Digit|Arrow|Enter|Control|Meta)/.test(e.code)) { say(`${keyName(e.code)} game me pehle se lagi hai (${TAKEN[e.code] || "game"}). Khaali keys: N  ,  .  '  -  =  aur Numpad`); return; }
+      onPick(e.code);
+    };
+    window.addEventListener("keydown", f, true);
+    return () => window.removeEventListener("keydown", f, true);
+  }, [on]); // eslint-disable-line
+  return <div className="row"><button className={on ? "on grow" : "grow"} onClick={() => setOn(!on)}>{on ? "Koi key dabao (Esc: rehne do)" : value ? `Game me key: ${keyName(value)}` : "Game me key lagao"}</button>{value && !on && <button className="quiet danger" aria-label="Key hatao" onClick={onClear}>✕</button>}</div>;
+}
+/** One key, one job. */
+function giveKey(code, { clip, combo }) {
+  for (const c of combos.list()) if (c.key === code && c.id !== combo?.id) combos.add({ ...c, key: "" });
+  for (const [k, id] of Object.entries(animLibrary.bindings.keys)) if (k === code || (clip && id === clip)) animLibrary.unbindKey(k);
+  if (clip) animLibrary.bindKey(code, clip); else combos.add({ ...combo, key: code });
 }
 
-function BezierCurveEditor({ curve, onChange }) {
-  const svgRef = useRef(null);
-  const [dragPt, setDragPt] = useState(null);
-  const pts = curve || CURVE_PRESETS.smooth.pts;
-  const [x1, y1, x2, y2] = pts;
-
-  const W = 280, H = 82, padX = 14, padY = 14;
-  const innerW = W - padX * 2, innerH = H - padY * 2;
-  const toX = (nx) => padX + nx * innerW;
-  const toY = (ny) => padY + (1 - ny) * innerH;
-
-  const updateFromPointer = (clientX, clientY, idx) => {
-    if (!svgRef.current) return;
-    const rect = svgRef.current.getBoundingClientRect();
-    const nx = Math.min(1, Math.max(0, (clientX - rect.left - padX) / innerW));
-    const ny = Math.min(1.5, Math.max(-0.5, 1 - (clientY - rect.top - padY) / innerH));
-    const next = [...pts];
-    if (idx === 1) { next[0] = Math.round(nx * 100) / 100; next[1] = Math.round(ny * 100) / 100; }
-    else { next[2] = Math.round(nx * 100) / 100; next[3] = Math.round(ny * 100) / 100; }
-    onChange(next);
+// ==================================================================== timeline
+function Timeline({ E, sel, headRef, onScrub, onSel, onKey, onHit }) {
+  const ref = useRef(null), D = length(E), W = useRef(1), held = useRef(null);
+  if (!held.current) W.current = Math.max(1, D * 1.18);
+  const span = W.current, at = (s) => `${(s / span) * 100}%`, sec = (e) => { const r = ref.current.getBoundingClientRect(); return Math.max(0, Math.min(span, ((e.clientX - r.left) / r.width) * span)); };
+  const drag = (e, fn) => {
+    e.preventDefault(); e.stopPropagation(); held.current = true;
+    const mv = (x) => fn(sec(x)), up = () => { held.current = null; window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); onScrub(null); };
+    window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
   };
-
-  useEffect(() => {
-    if (!dragPt) return;
-    const onMove = (e) => updateFromPointer(e.clientX, e.clientY, dragPt);
-    const onUp = () => setDragPt(null);
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    return () => { window.removeEventListener("pointermove", onMove); window.removeEventListener("pointerup", onUp); };
-  }, [dragPt, pts]);
-
+  const step = span <= 1.6 ? 0.1 : span <= 4 ? 0.25 : span <= 8 ? 0.5 : 1;
   return (
-    <div style={{ background: "#0b1120", borderRadius: 6, padding: 6, border: "1px solid #1e293b" }}>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 3, marginBottom: 4 }}>
-        <span style={{ fontSize: 10, color: "#94a3b8", marginRight: 4 }}>Speed Curve:</span>
-        {Object.entries(CURVE_PRESETS).map(([key, preset]) => (
-          <button key={key} onClick={() => onChange([...preset.pts])} style={{ padding: "1px 5px", fontSize: 9.5, border: "none", borderRadius: 3, background: "#1e293b", color: "#cbd5e1", cursor: "pointer" }}>
-            {preset.label}
-          </button>
-        ))}
-      </div>
-      <svg ref={svgRef} width={W} height={H} style={{ display: "block", width: "100%", background: "#060913", borderRadius: 4 }}>
-        <rect x={padX} y={padY} width={innerW} height={innerH} fill="none" stroke="#1e293b" strokeDasharray="3,3" />
-        <line x1={toX(0)} y1={toY(0)} x2={toX(x1)} y2={toY(y1)} stroke="#38bdf8" strokeWidth="1" opacity="0.6" />
-        <line x1={toX(1)} y1={toY(1)} x2={toX(x2)} y2={toY(y2)} stroke="#f472b6" strokeWidth="1" opacity="0.6" />
-        <path d={`M ${toX(0)} ${toY(0)} C ${toX(x1)} ${toY(y1)}, ${toX(x2)} ${toY(y2)}, ${toX(1)} ${toY(1)}`} fill="none" stroke="#facc15" strokeWidth="2.2" />
-        <circle cx={toX(x1)} cy={toY(y1)} r="5.5" fill="#38bdf8" style={{ cursor: "grab" }} onPointerDown={() => setDragPt(1)} />
-        <circle cx={toX(x2)} cy={toY(y2)} r="5.5" fill="#f472b6" style={{ cursor: "grab" }} onPointerDown={() => setDragPt(2)} />
-      </svg>
+    <div className="track" ref={ref} onPointerDown={(e) => { const go = (s) => onScrub(Math.min(s, D)); go(sec(e)); drag(e, go); }}>
+      {Array.from({ length: Math.floor(span / step) + 1 }, (_, i) => <div key={i} className="tick" style={{ left: at(i * step) }}><span>{+(i * step).toFixed(2)}</span></div>)}
+      <div className="past" style={{ left: at(D) }} />
+      {E.hits.map((h, i) => <div key={`h${i}`} className="hit" style={{ left: at(h) }} title="Yahan maar lagti hai. Kheench ke badlo" onPointerDown={(e) => drag(e, (s) => onHit(i, Math.min(D - 0.02, s)))} />)}
+      <div className="head" ref={headRef} />
+      {E.keys.map((k, i) => <button key={i} className={`k${i === sel ? " on" : ""}`} style={{ left: at(k.s) }} aria-label={`Pose ${i + 1}, ${k.s.toFixed(2)} second`} onPointerDown={(e) => { onSel(i); drag(e, (s) => onKey(i, s)); }} />)}
     </div>
   );
 }
 
+// ==================================================================== combos
+function Combos({ say, run, busy, stamp, bump }) {
+  const list = combos.list(), [id, setId] = useState(list[0]?.id || null), c = list.find((x) => x.id === id);
+  const save = (o) => { if (!combos.add({ ...c, ...o })) say("Save nahi hua: browser ka storage band hai"); bump(); };
+  const make = () => { const n = { id: `combo_${Date.now().toString(36)}`, name: `Combo ${list.length + 1}`, moves: ["punch_jab", "punch_cross", "kick_roundhouse"], key: "" }; combos.add(n); setId(n.id); bump(); };
+  const move = (i, d) => { const m = [...c.moves]; [m[i], m[i + d]] = [m[i + d], m[i]]; save({ moves: m }); };
+  const use = () => { const p = window.__MISSIONS__?.e.player; if (p?.setFightStyle(c.id, false)) say(`Ab mouse se "${c.name}" ke move chalenge. Y dabane par purane style wapas`); };
+  return <>
+    <div className="wrap" style={{ marginBottom: 10 }}>{list.map((x) => <button key={x.id} className={x.id === id ? "on" : ""} onClick={() => setId(x.id)}>{x.name}</button>)}<button onClick={make}>+ Naya combo</button></div>
+    {!c && <p>Combo matlab ek ke baad ek lagne wale moves. Banao, dummy par test karo, phir ek key laga do: har baar dabane par agla move lagega.</p>}
+    {c && <>
+      <Labeled label="Naam"><input type="text" value={c.name} onChange={(e) => save({ name: e.target.value })} /></Labeled>
+      {c.moves.map((m, i) => <div className="row" key={i} style={{ marginBottom: 4 }}><span className="num">{i + 1}</span><span className="grow cut">{animLibrary.clips[m]?.name || "(delete ho chuka)"}</span><button className="quiet" aria-label="Upar" disabled={!i} onClick={() => move(i, -1)}>↑</button><button className="quiet" aria-label="Neeche" disabled={i === c.moves.length - 1} onClick={() => move(i, 1)}>↓</button><button className="quiet danger" aria-label="Hatao" disabled={c.moves.length < 2} onClick={() => save({ moves: c.moves.filter((_, j) => j !== i) })}>✕</button></div>)}
+      <div className="row" style={{ margin: "10px 0" }}><button className="go grow" disabled={busy} onClick={() => run(c.moves)}>Dummy par chalao</button></div>
+      <KeyPick value={c.key} say={say} onPick={(k) => { giveKey(k, { combo: c }); bump(); say(`Game me ${keyName(k)} dabate raho: har baar agla move`); }} onClear={() => save({ key: "" })} />
+      <div className="row" style={{ margin: "6px 0 4px" }}><button className="grow" onClick={use}>Isi style se lado</button><button className="quiet danger" onClick={() => { combos.remove(c.id); if (window.__MISSIONS__?.e.player.fightStyle === c.id) window.__MISSIONS__.e.player.setFightStyle("freestyle", false); setId(null); bump(); }}>Combo delete</button></div>
+      <p style={{ fontSize: 12 }}>Mission Maker me bhi ye style kisi bhi aadmi ko de sakte ho.</p>
+      <h3>Move jodo {c.moves.length >= 12 && "(12 poore ho gaye)"}</h3><ClipList only={HITTERS} stamp={stamp} height={230} onPick={(m) => c.moves.length < 12 && save({ moves: [...c.moves, m] })} />
+    </>}
+  </>;
+}
+
+// ==================================================================== pose of one moment
+function Sliders({ part, pose, set }) {
+  const bone = HOLDS[part] || part, bend = /Elbow|Knee/.test(bone), R = bone === "pelvis" || bone === "spine" ? 360 : 170;
+  const names = bend ? ["Mudna"] : bone === "head" ? ["Upar / neeche", "Dayen / bayen", "Jhukana"] : ["Aage / peeche", "Ghumana", "Side me"];
+  const line = (k, label, v, min, max, step, fn, unit) => <label key={k} className="row" style={{ marginBottom: 5 }}><span className="soft" style={{ width: 92, flex: "none" }}>{label}</span><input type="range" min={min} max={max} step={step} value={v} onChange={(e) => fn(+e.target.value)} /><span style={{ width: 44, textAlign: "right", flex: "none" }}>{unit === "°" ? Math.round(v) : v.toFixed(2)}{unit}</span></label>;
+  return <>
+    {bone === "pelvis" && [["pelvisY", "Oonchai", 0.1, 2.4], ["pelvisZ", "Aage / peeche", -1.5, 1.5], ["pelvisX", "Dayen / bayen", -1.5, 1.5]].map(([k, n, a, b]) => line(k, n, pose[k], a, b, 0.01, (v) => set((p) => { p[k] = v; }), "m"))}
+    {names.map((n, i) => line(i, n, pose[bone][i] * DEG, -R, R, 1, (v) => set((p) => { p[bone][i] = v / DEG; }), "°"))}
+  </>;
+}
+
 export default function AnimationStudio({ open, onClose }) {
-  const [clips, setClips] = useState(() => animLibrary.listClips());
-  const [bindings, setBindings] = useState(() => structuredClone(animLibrary.bindings));
-  const [tab, setTab] = useState("edit"); // 'edit' | 'triggers' | 'blend'
+  const [E, setE] = useState(() => toEdit(animLibrary.getClip("punch_uppercut"), (c, t) => A().sample(c, t)));
+  const [time, setTime] = useState(0), [playing, setPlaying] = useState(false), [again, setAgain] = useState(true), [speed, setSpeed] = useState(1), [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState("clips"), [part, setPart] = useState("rHand"), [ik, setIk] = useState(true), [pin, setPin] = useState(true), [toast, setToast] = useState(""), [stamp, setStamp] = useState(0), [ask, setAsk] = useState(false), [poses, setPoses] = useState(readPoses), [held, setHeld] = useState(null);
+  const S = useRef({ undo: [], redo: [], tag: "", tagT: 0, dirty: false }), headRef = useRef(null), clockRef = useRef(null), spanRef = useRef(1), toastT = useRef(0), file = useRef(null), alive = useRef(true);
+  const clip = useMemo(() => toClip(E), [E]), D = length(E), target = E.category === "impact" ? "dummy" : "player";
+  const sel = E.keys.findIndex((k) => Math.abs(k.s - time) < 0.012);
+  Object.assign(S.current, { E, clip, time, target });
+  spanRef.current = Math.max(1, D * 1.18);
+  const bump = () => setStamp((n) => n + 1);
+  const say = useCallback((t) => { setToast(t); clearTimeout(toastT.current); toastT.current = setTimeout(() => setToast(""), 4200); }, []);
 
-  // Dual-Character Paired Editor State
-  const [editTarget, setEditTarget] = useState("player"); // 'player' | 'dummy'
-  const [playerClipId, setPlayerClipId] = useState("punch_uppercut");
-  const [impactClipId, setImpactClipId] = useState("impact_heavy_launch");
-  const [clip, setClip] = useState(() => structuredClone(animLibrary.getClip("punch_uppercut")));
-  const [keyIdx, setKeyIdx] = useState(1);
-  const [copiedPose, setCopiedPose] = useState(null);
-
-  // Playback & Ragdoll Handoff Test
-  const [isPreviewing, setIsPreviewing] = useState(false);
-  const [testRagdoll, setTestRagdoll] = useState(true);
-  const [playSpeed, setPlaySpeed] = useState(1.0);
-  const [scrubT, setScrubT] = useState(null);
-
-  // Gizmo State
-  const [kinematics, setKinematics] = useState("fk");
-  const [gizmoMode, setGizmoMode] = useState("rotate");
-  const [axisLock, setAxisLock] = useState({ x: true, y: true, z: true });
-  const [pinFeet, setPinFeet] = useState(true);
-  const [selectedPart, setSelectedPart] = useState("rightArm");
-  const [lockedBones, setLockedBones] = useState([]);
-
-  // Creation & Binding UX State
-  const [newName, setNewName] = useState("");
-  const [newCategory, setNewCategory] = useState("combat");
-  const [bindClipId, setBindClipId] = useState("backflip");
-  const [listeningKey, setListeningKey] = useState(false);
-  const [status, setStatus] = useState("");
-
-  // Multi-Layer Blend Tab State
-  const [baseId, setBaseId] = useState("jump");
-  const [actionId, setActionId] = useState("punch_uppercut");
-  const [blendImpactId, setBlendImpactId] = useState("");
-  const [actionWeight, setActionWeight] = useState(1.0);
-
-  const keyIdxRef = useRef(keyIdx);
-  keyIdxRef.current = keyIdx;
-
-  const activeClipId = editTarget === "player" ? playerClipId : impactClipId;
-
-  const flashStatus = (msg) => {
-    setStatus(msg);
-    setTimeout(() => setStatus(""), 2400);
+  const poseAt = (s) => { const { E: q, clip: c } = S.current, k = q.keys.find((x) => Math.abs(x.s - s) < 0.012); return k ? k.pose : full(A().sample(c, s / length(q))); };
+  const show = (s) => {
+    A().setManualPose(poseAt(s), S.current.target);
+    if (headRef.current) headRef.current.style.left = `${(s / spanRef.current) * 100}%`;
+    if (clockRef.current) clockRef.current.textContent = s.toFixed(2);
   };
 
-  // Load clip whenever target or selected clip changes
-  useEffect(() => {
-    if (!open) return;
-    const loaded = structuredClone(animLibrary.getClip(activeClipId));
-    setClip(loaded);
-    setKeyIdx(Math.min(1, loaded.keys.length - 1));
-    setIsPreviewing(false);
-    setScrubT(null);
-    if (editTarget === "player" && loaded.impactClip) {
-      setImpactClipId(loaded.impactClip);
-    }
-    window.__ANIM_STUDIO__?.setEditTarget(editTarget);
-  }, [activeClipId, editTarget, open]);
+  /** Every change goes through here: it can be undone, and the game's own animations are copied first. */
+  const edit = (fn, tag = "") => {
+    const X = S.current, now = performance.now(), n = structuredClone(X.E);
+    fn(n);
+    if (!own(n.id)) { n.id = newId(n.name); n.name = `${n.name} (meri)`.slice(0, 40); say("Game wali animation waisi hi hai. Ye tumhari apni copy ban gayi."); }
+    if (!(tag && tag === X.tag && now - X.tagT < 900)) { X.undo.push(X.E); if (X.undo.length > 80) X.undo.shift(); }
+    X.tag = tag; X.tagT = now; X.redo = []; X.dirty = true; X.E = n; X.clip = toClip(n);
+    setE(n); setPlaying(false); setAsk(false);
+  };
+  const step = (from, to) => { const X = S.current, p = X[from].pop(); if (!p) return; X[to].push(X.E); X.tag = ""; X.dirty = own(p.id); X.E = p; X.clip = toClip(p); setE(p); setPlaying(false); setTime((t) => Math.min(t, length(p))); };
+  const flush = () => { const X = S.current; if (!X.dirty || !own(X.E.id)) return; X.dirty = false; if (!animLibrary.saveClip(X.clip)) say("Save nahi hua: browser ka storage bhar gaya. File bana ke rakh lo."); bump(); };
+  const load = (q) => { flush(); Object.assign(S.current, { undo: [], redo: [], tag: "", E: q, clip: toClip(q) }); setE(q); setTime(0); setBusy(false); setAsk(false); };
+  const openClip = (id) => { load(toEdit(animLibrary.getClip(id), (c, t) => A().sample(c, t))); setPlaying(true); };
+  const setPose = (fn, tag) => edit((q) => { const s = S.current.time, i = keyAt(q, s, poseAt(s)); fn(q.keys[i].pose, q.keys[i]); closeLoop(q, i); }, tag);
+  const goTo = (s) => { setPlaying(false); setBusy(false); setTime(Math.max(0, Math.min(length(S.current.E), s))); };
+  const fresh = (kind) => { const q = blank(kind, { scene: "Naya scene", combat: "Naya maar", action: "Naya action", impact: "Nayi chot" }[kind]); load(q); S.current.dirty = true; setE({ ...q }); setTab("clips"); say("Pehla aur aakhri pose ban gaya. Timeline par beech me click karo, phir haath-pair kheencho."); };
 
-  // Listen for 3D Gizmo Pose Drags
+  useEffect(() => { alive.current = true; return () => { alive.current = false; flush(); }; }, []); // eslint-disable-line
+  useEffect(() => { if (!S.current.dirty) return undefined; const t = setTimeout(flush, 600); return () => clearTimeout(t); }, [E]); // eslint-disable-line
+  useEffect(() => { A().setEditTarget(target); A().showDummy(E.category === "combat" || E.category === "impact" || tab === "combos"); if (target === "dummy") A().setManualPose(null, "player"); else A().setManualPose(null, "dummy"); }, [target, E.category, tab]);
+  useEffect(() => { A().setKinematics(ik ? "ik" : "fk"); A().setPinFeet(pin); }, [ik, pin, target]);
+  useEffect(() => { A().setPreviewHidden(playing || busy); }, [playing, busy, target]);
+  useEffect(() => { if (!playing && !busy) show(Math.min(time, D)); }, [E, time, playing, busy, target]); // eslint-disable-line
   useEffect(() => {
-    if (!open || !window.__ANIM_STUDIO__) return;
-    window.__ANIM_STUDIO__.setCallbacks({
-      onPoseDrag: (newPose) => {
-        setScrubT(null);
-        setClip((prev) => {
-          const next = structuredClone(prev);
-          const idx = Math.min(keyIdxRef.current, next.keys.length - 1);
-          next.keys[idx].pose = { ...next.keys[idx].pose, ...newPose };
-          return next;
-        });
-      },
-      onSelectPart: (partName, activeGizmoMode) => {
-        setSelectedPart(partName);
-        if (activeGizmoMode) setGizmoMode(activeGizmoMode);
-      },
-    });
-  }, [open]);
-
-  // Listen for "Press any key to bind"
-  useEffect(() => {
-    if (!listeningKey) return;
-    const onKey = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.code === "Escape") { setListeningKey(false); return; }
-      animLibrary.bindKey(e.code, bindClipId);
-      setBindings(structuredClone(animLibrary.bindings));
-      setListeningKey(false);
-      flashStatus(`Bound ${e.code} -> ${animLibrary.getClip(bindClipId).name}!`);
+    if (!playing) return undefined;
+    let id = 0, last = performance.now(), s = S.current.time >= length(S.current.E) - 0.02 ? 0 : S.current.time;
+    const f = (now) => {
+      const L = length(S.current.E);
+      s += Math.min(0.1, (now - last) / 1000) * speed; last = now;
+      if (s >= L) { if (again || S.current.E.loop) s %= L; else { show(L); setTime(L); setPlaying(false); return; } }
+      S.current.at = s; show(s); id = requestAnimationFrame(f);
     };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [listeningKey, bindClipId]);
-
-  // Sync Manual Pose / Scrubber / Blend to 3D Engine
+    id = requestAnimationFrame(f);
+    return () => { cancelAnimationFrame(id); setTime(Math.min(S.current.at ?? s, length(S.current.E))); };
+  }, [playing, again, speed]); // eslint-disable-line
   useEffect(() => {
-    if (!open || !window.__ANIM_STUDIO__) return;
-    if (tab === "edit") {
-      if (scrubT !== null) {
-        window.__ANIM_STUDIO__.setPreviewHidden(true);
-        const pClip = editTarget === "player" ? clip : animLibrary.getClip(playerClipId);
-        const iClip = editTarget === "dummy" ? clip : animLibrary.getClip(impactClipId);
-        window.__ANIM_STUDIO__.scrubPair(scrubT, pClip, iClip);
-      } else if (!isPreviewing) {
-        const k = clip.keys[keyIdx];
-        window.__ANIM_STUDIO__.setPreviewHidden(false);
-        if (k) window.__ANIM_STUDIO__.setManualPose(k.pose, editTarget);
-      }
-    } else if (tab === "blend") {
-      window.__ANIM_STUDIO__.setPreviewHidden(true);
-      window.__ANIM_STUDIO__.playBlend(baseId, actionId, blendImpactId, actionWeight);
+    A().setCallbacks({
+      onPoseDrag: (np) => setPose((p, k) => { k.pose = full(np, p); }, "drag"),
+      onSelectPart: (n) => setPart(n),
+    });
+  });
+
+  /** The real thing: the hero throws it, the dummy takes it. */
+  const run = async (ids) => {
+    flush(); setPlaying(false); setBusy(true);
+    const wait = () => new Promise((r) => requestAnimationFrame(r));
+    A().showDummy(true); A().setManualPose(null, "player"); A().setManualPose(null, "dummy");
+    for (let i = 0; i < ids.length && alive.current; i++) {
+      A().previewMove(ids[i], { chain: i > 0, last: i === ids.length - 1, speed });
+      await wait();
+      for (let t = performance.now(); alive.current && !A().free() && performance.now() - t < 14000;) await wait();
     }
-  }, [open, tab, editTarget, isPreviewing, scrubT, clip, keyIdx, playerClipId, impactClipId, baseId, actionId, blendImpactId, actionWeight]);
+    for (const t = performance.now(); alive.current && performance.now() - t < 1500;) await wait();
+    if (alive.current) { setBusy(false); A().showDummy(tab === "combos" || E.category === "combat" || E.category === "impact"); }
+  };
+
+  const doc = useRef(null);
+  doc.current = (e) => {
+    if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "") && !["range", "checkbox"].includes(document.activeElement.type)) return;
+    const c = e.code, ctrl = e.ctrlKey || e.metaKey, X = S.current; let used = true;
+    if (ctrl && c === "KeyZ") step("undo", "redo");
+    else if (ctrl && c === "KeyY") step("redo", "undo");
+    else if (ctrl && c === "KeyC") { setHeld(poseAt(X.time)); say("Pose copy ho gaya"); } else if (ctrl && c === "KeyV") { if (held) setPose((_, k) => { k.pose = structuredClone(held); }); } else if (ctrl) used = false;
+    else if (c === "Space") { setBusy(false); setPlaying((p) => !p); } else if (c === "ArrowLeft" || c === "ArrowRight") goTo(X.time + (c === "ArrowLeft" ? -1 : 1) / 30);
+    else if (c === "KeyK") setPose(() => {}); else if (c === "Delete" || c === "Backspace") dropKey(); else used = false;
+    if (used) { e.preventDefault(); e.stopImmediatePropagation(); if (document.activeElement?.tagName === "BUTTON") document.activeElement.blur(); }
+  };
+  useEffect(() => { const f = (e) => doc.current(e); window.addEventListener("keydown", f, true); return () => window.removeEventListener("keydown", f, true); }, []);
+  const dropKey = () => { const i = S.current.E.keys.findIndex((k) => Math.abs(k.s - S.current.time) < 0.012); if (i <= 0 || S.current.E.keys.length < 3) { say(i < 0 ? "Pehle timeline par koi pose chuno" : "Pehla pose nahi hat sakta, aur kam se kam do pose chahiye"); return; } edit((q) => { q.keys.splice(i, 1); closeLoop(q); q.hits = q.hits.map((h) => Math.min(h, length(q) - 0.02)); }); setTime((t) => Math.min(t, length(S.current.E))); };
+  const jump = (d) => { const l = E.keys, k = d > 0 ? l.find((x) => x.s > time + 0.012) : [...l].reverse().find((x) => x.s < time - 0.012); if (k) goTo(k.s); };
+  const keepPose = () => { const l = [{ name: `Pose ${poses.length + 1}`, pose: poseAt(time) }, ...poses].slice(0, 24); setPoses(l); try { localStorage.setItem(POSES, JSON.stringify(l)); say("Pose yaad rakh liya: neeche \"Tayyar pose\" me hai"); } catch { say("Pose save nahi hua"); } };
+  const bring = async (f) => { try { const j = JSON.parse(await f.text()); const n = Object.keys(animLibrary.clips).length; takeAssets(j, true); bump(); const got = Object.keys(animLibrary.clips).length - n; say(got ? `${got} animation aa gayi` : "Is file me koi nayi animation nahi mili"); } catch { say("Ye animation ki file nahi hai"); } };
+  const mine = () => Object.values(animLibrary.clips).filter((c) => own(c.id));
+  const remove = () => { const id = E.id; S.current.dirty = false; animLibrary.removeClip(id); for (const c of combos.list()) if (c.moves.includes(id)) { const m = c.moves.filter((x) => x !== id); if (m.length) combos.add({ ...c, moves: m }); else combos.remove(c.id); } bump(); openClip("mission_talk"); say("Delete ho gayi"); };
 
   if (!open) return null;
-
-  const currentKey = clip.keys[keyIdx] || clip.keys[0];
-  const activeSliderBone = BONE_LIST.includes(selectedPart) ? selectedPart : "pelvis";
-  const isRootBone = activeSliderBone === "pelvis" || activeSliderBone === "spine";
-  const rotRange = isRootBone ? 6.28 : 2.8; // Full 360° flip support on pelvis & spine!
-
-  const updateBone = (bone, axis, val) => {
-    if (lockedBones.includes(bone)) return;
-    setIsPreviewing(false);
-    setScrubT(null);
-    const next = structuredClone(clip);
-    const pose = next.keys[keyIdx].pose;
-    if (bone === "pelvisX" || bone === "pelvisY" || bone === "pelvisZ") pose[bone] = val;
-    else {
-      if (!pose[bone]) pose[bone] = [0, 0, 0];
-      pose[bone][axis] = val;
-    }
-    setClip(next);
-  };
-
-  const applyTemplate = (poseObj) => {
-    setIsPreviewing(false);
-    setScrubT(null);
-    const next = structuredClone(clip);
-    next.keys[keyIdx].pose = structuredClone(poseObj);
-    setClip(next);
-  };
-
-  const handleSave = () => {
-    const toSave = structuredClone(clip);
-    if (editTarget === "player" && toSave.category === "combat") {
-      toSave.impactClip = impactClipId;
-    }
-    animLibrary.saveClip(toSave);
-    setClips(animLibrary.listClips());
-    flashStatus(`Saved "${toSave.name}"!`);
-    return toSave;
-  };
-
-  const handleCreate = () => {
-    const label = newName.trim() || (newCategory === "impact" ? "Custom Impact" : newCategory === "action" ? "Custom Flip" : "Custom Strike");
-    const created = animLibrary.createClip(label, newCategory);
-    setClips(animLibrary.listClips());
-    setNewName("");
-    if (newCategory === "impact") {
-      setEditTarget("dummy");
-      setImpactClipId(created.id);
-    } else {
-      setEditTarget("player");
-      setPlayerClipId(created.id);
-      setBindClipId(created.id);
-    }
-    setTab("edit");
-    flashStatus(`Created "${created.name}" — sculpt & bind in Triggers tab!`);
-  };
-
-  const handlePreviewPair = () => {
-    const saved = handleSave();
-    const pId = editTarget === "player" ? saved.id : playerClipId;
-    const iId = editTarget === "dummy" ? saved.id : impactClipId;
-    setScrubT(null);
-    setIsPreviewing(true);
-    window.__ANIM_STUDIO__?.setPreviewHidden(true);
-    window.__ANIM_STUDIO__?.previewPairedCombat(pId, iId, testRagdoll, playSpeed);
-  };
-
-  const refreshBindings = () => setBindings(structuredClone(animLibrary.bindings));
-
+  const pose = poseAt(Math.min(time, D)), boundKey = Object.entries(animLibrary.bindings.keys).find(([, id]) => id === E.id)?.[0];
+  const meta = (k, tag = true) => (v) => edit((q) => { q[k] = v; }, tag ? k : "");
   return (
-    <div style={{
-      position: "fixed", top: 10, right: 10, bottom: 10, width: 390,
-      background: "rgba(9, 13, 22, 0.95)", color: "#e2e8f0",
-      border: "1px solid rgba(56, 189, 248, 0.45)", borderRadius: 10,
-      padding: 12, fontFamily: "monospace", fontSize: 11.5,
-      display: "flex", flexDirection: "column", gap: 8, zIndex: 50,
-      overflowY: "auto", backdropFilter: "blur(8px)",
-    }}>
-      {/* Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <div>
-          <div style={{ fontSize: 13.5, fontWeight: "bold", color: "#38bdf8" }}>COMBAT & IMPACT STUDIO [B]</div>
-          <div style={{ fontSize: 10, color: "#94a3b8" }}>Click limb • RMB Orbit • Wheel Zoom • R/G/I Gizmo</div>
+    <div className="stu">
+      <div className="panel" style={{ left: 12, top: 12, bottom: 158, width: 312 }}>
+        <div className="row" style={{ padding: "11px 13px 4px" }}><h2 className="grow">Anim Studio</h2><button className="quiet" onClick={onClose}>Band karo [B]</button></div>
+        <div className="tabs" role="tablist">{[["clips", "Animation"], ["combos", "Combo"], ["keys", "Keys"]].map(([k, n]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{n}</button>)}</div>
+        <div className="scroll">
+          {tab === "clips" && <>
+            <h3>Nayi banao</h3><div className="wrap" style={{ marginBottom: 12 }}>{KINDS.map(([k, n]) => <button key={k} onClick={() => fresh(k)}>{n}</button>)}</div>
+            <h3>Ya kisi ko kholo aur badlo</h3><ClipList value={E.id} onPick={openClip} stamp={stamp} height="calc(100vh - 500px)" />
+            <div className="wrap" style={{ marginTop: 10 }}><button className="quiet" onClick={() => file.current.click()}>File se laao</button>{mine().length > 0 && <button className="quiet" onClick={() => { flush(); download("gangster_animations", { v: 1, clips: mine(), combos: combos.list() }); }}>Meri sab ki file banao</button>}</div>
+            <input ref={file} type="file" accept=".json,application/json" hidden onChange={(e) => { const f = e.target.files[0]; if (f) bring(f); e.target.value = ""; }} />
+          </>}
+          {tab === "combos" && <Combos say={say} run={run} busy={busy} stamp={stamp} bump={bump} />}
+          {tab === "keys" && <>
+            <p>Game me kaunsi key kya chalati hai.</p>
+            {Object.entries(animLibrary.bindings.keys).map(([k, id]) => <div className="row" key={k} style={{ marginBottom: 5 }}><span className="num" style={{ padding: "0 6px" }}>{keyName(k)}</span><span className="grow cut">{animLibrary.clips[id]?.name || id}</span><button className="quiet danger" aria-label="Hatao" onClick={() => { animLibrary.unbindKey(k); bump(); }}>✕</button></div>)}
+            {combos.byKey().map((c) => <div className="row" key={c.id} style={{ marginBottom: 5 }}><span className="num" style={{ padding: "0 6px" }}>{keyName(c.key)}</span><span className="grow cut">{c.name} <span className="soft">combo</span></span><button className="quiet danger" aria-label="Hatao" onClick={() => { giveKey(c.key, { combo: { ...c, key: "" } }); combos.add({ ...c, key: "" }); bump(); }}>✕</button></div>)}
+            <div style={{ marginTop: 14 }}><Group label="Jump karte waqt ye animation chale"><ClipField value={animLibrary.bindings.events.onJump} onChange={(id) => { animLibrary.bindEvent("onJump", id); bump(); }} />{animLibrary.bindings.events.onJump && <button className="quiet" onClick={() => { animLibrary.bindEvent("onJump", ""); bump(); }}>Hatao, normal jump rakho</button>}</Group></div>
+          </>}
         </div>
-        <button onClick={onClose} style={{ background: "#ef4444", color: "#fff", border: "none", borderRadius: 4, padding: "4px 9px", cursor: "pointer" }}>Close</button>
       </div>
 
-      {/* Main Tabs */}
-      <div style={{ display: "flex", gap: 4 }}>
-        {[
-          { id: "edit", label: "Pose & Impact" },
-          { id: "triggers", label: "Triggers & Keys" },
-          { id: "blend", label: "Layer Blend" },
-        ].map((t) => (
-          <button
-            key={t.id}
-            onClick={() => { setTab(t.id); setIsPreviewing(false); setScrubT(null); }}
-            style={{
-              flex: 1, padding: "6px 4px", border: "none", borderRadius: 5, cursor: "pointer",
-              background: tab === t.id ? "#0284c7" : "#1e293b", color: "#fff", fontWeight: "bold", fontSize: 11,
-            }}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div className="panel" style={{ right: 12, top: 12, bottom: 158, width: 316 }}>
+        <div className="scroll">
+          <h3>{sel >= 0 ? `Pose ${sel + 1} / ${E.keys.length}` : "Beech ka pal"}</h3>
+          {sel < 0 && <p>Yahan pose badloge to naya pose khud ban jayega.</p>}
+          <div className="row" style={{ marginBottom: 7 }}><button className={ik ? "on grow" : "grow"} onClick={() => { setIk(true); setPart("rHand"); }}>Kheench ke</button><button className={ik ? "grow" : "on grow"} onClick={() => { setIk(false); setPart("rightArm"); }}>Jod ghuma ke</button></div>
+          <div className="wrap" style={{ marginBottom: 9 }}>{Object.entries(ik ? PULL : PARTS).map(([k, n]) => <button key={k} className={part === k ? "on" : ""} style={{ padding: "5px 7px" }} onClick={() => { setPart(k); A().selectPart(k); }}>{n}</button>)}</div>
+          {ik && part === "pelvis" && <Check label="Kamar hile to pair wahin jame rahein" value={pin} onChange={setPin} />}
+          <Sliders part={part} pose={pose} set={(fn) => setPose(fn, `s${part}`)} />
+          <div className="wrap" style={{ margin: "8px 0" }}>
+            <button onClick={() => { setHeld(pose); say("Pose copy ho gaya. Kisi aur pal ya animation me paste karo"); }}>Copy</button><button disabled={!held} onClick={() => setPose((_, k) => { k.pose = structuredClone(held); })}>Paste</button>
+            <button onClick={() => setPose((p, k) => { k.pose = mirrored(p); })}>Ulta-seedha</button><button onClick={() => setPose((p, k) => { k.pose = onFloor(p); })}>Pair zameen par</button><button onClick={keepPose}>Yaad rakho</button>
+          </div>
+          <details><summary style={{ cursor: "pointer", marginBottom: 6 }}>Tayyar pose</summary><div className="wrap">{Object.entries(POSE_TEMPLATES).map(([k, t]) => <button key={k} onClick={() => setPose((_, q) => { q.pose = full(t.pose); })}>{t.label}</button>)}{poses.map((p, i) => <span className="chip" key={i}><button style={{ color: "var(--text)" }} onClick={() => setPose((_, q) => { q.pose = full(p.pose); })}>{p.name}</button><button aria-label="Bhool jao" onClick={() => { const l = poses.filter((_, j) => j !== i); setPoses(l); localStorage.setItem(POSES, JSON.stringify(l)); }}>✕</button></span>)}</div></details>
+          {!E.smooth && sel >= 0 && sel < E.keys.length - 1 && <Group label="Yahan se agle pose tak ki raftaar"><div className="wrap">{Object.entries(CURVE_PRESETS).map(([k, c]) => <button key={k} className={String(E.keys[sel].curve) === String(c.pts) ? "on" : ""} style={{ padding: "5px 7px" }} onClick={() => edit((q) => { q.keys[sel].curve = [...c.pts]; })}>{SPEEDS[k]}</button>)}</div></Group>}
+
+          <h3>Poori animation</h3>
+          {!own(E.id) && <p>Ye game ki apni animation hai. Kuch bhi badloge to tumhari copy ban jayegi.</p>}
+          <Labeled label="Naam"><input type="text" value={E.name} onChange={(e) => meta("name")(e.target.value)} /></Labeled>
+          <div className="row"><div className="grow"><Labeled label="Kis kaam ki"><select value={E.category} onChange={(e) => { const v = e.target.value; edit((q) => { q.category = v; if (v === "combat") { if (!q.hits.length) q.hits = [+(length(q) * 0.45).toFixed(2)]; q.damage ||= 30; } else q.hits = []; }); }}>{!KINDS.some((k) => k[0] === E.category) && <option value={E.category}>{E.category}</option>}{KINDS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></Labeled></div><div style={{ width: 92 }}><Labeled label="Lambai (s)"><Num value={+D.toFixed(2)} step={0.1} min={0.15} max={12} onChange={(v) => { edit((q) => stretch(q, v), "len"); setTime((t) => Math.min(t, v)); }} /></Labeled></div></div>
+          <Check label="Pose ke beech ruke bina behti chale" value={E.smooth} onChange={meta("smooth", false)} />
+          <Check label="Lagataar chalti rahe (loop)" value={E.loop} onChange={(v) => edit((q) => { q.loop = v; if (v && q.keys.length < 3) q.keys.splice(1, 0, { ...structuredClone(q.keys[0]), s: +(length(q) / 2).toFixed(2) }); closeLoop(q); })} />
+          {E.category === "action" && <Check label="Saath me hawa me uchhle" value={E.addJumpHop} onChange={meta("addJumpHop", false)} />}
+          <Labeled label="Shareer ka kaunsa hissa"><select value={E.mask} onChange={(e) => meta("mask")(e.target.value)}><option value="full">Poora shareer</option><option value="upper">Sirf upar ka (chalte hue bhi)</option><option value="lower">Sirf pair</option><option value="rightArm">Sirf seedha haath</option></select></Labeled>
+          {isStrike(E) && <>
+            <div className="row"><div className="grow"><Labeled label="Nuksaan"><Num value={E.damage} min={0} max={200} onChange={meta("damage")} /></Labeled></div><div className="grow"><Labeled label="Dhakka"><Num value={E.knockback} min={0} max={40} onChange={meta("knockback")} /></Labeled></div></div>
+            <div className="row"><div className="grow"><Labeled label="Kahan lage"><select value={E.hitZone} onChange={(e) => meta("hitZone")(e.target.value)}><option value="head">Sir</option><option value="torso">Pet / seena</option><option value="legs">Pair</option></select></Labeled></div><div className="grow"><Labeled label="Kis se maare"><select value={E.limb} onChange={(e) => meta("limb")(e.target.value)}>{!LIMBS.some((l) => l[0] === E.limb) && <option value={E.limb}>Jaisa hai</option>}{LIMBS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></Labeled></div></div>
+            <Group label="Dushman kaise chot khaye"><ClipField value={E.impactClip} onChange={meta("impactClip", false)} /></Group>
+            <div className="row" style={{ marginBottom: 9 }}><button className="grow" disabled={E.hits.length > 5} onClick={() => edit((q) => { q.hits = [...q.hits, Math.min(+time.toFixed(2), +(D - 0.02).toFixed(2))].sort((a, b) => a - b); })}>Yahan ek aur HIT</button><button className="quiet danger" disabled={E.hits.length < 2} onClick={() => edit((q) => { q.hits.pop(); })}>Aakhri HIT hatao</button></div>
+          </>}
+          {own(E.id) && <><KeyPick value={boundKey} say={say} onPick={(k) => { flush(); giveKey(k, { clip: E.id }); bump(); say(`Game me ${keyName(k)} dabao`); }} onClear={() => { animLibrary.unbindKey(boundKey); bump(); }} />
+            <div className="row" style={{ marginTop: 6 }}><button className="quiet" onClick={() => { const q = structuredClone(E); q.id = newId(q.name); q.name = `${q.name} 2`.slice(0, 40); load(q); S.current.dirty = true; setE({ ...q }); }}>Copy banao</button><button className="quiet" onClick={() => edit((q) => { q.keys.forEach((k) => { k.pose = mirrored(k.pose); }); const f = { RW: "LW", LW: "RW", RA: "LA", LA: "RA" }; q.limb = f[q.limb] || q.limb; })}>Poori ulti karo</button><span className="grow" />{ask ? <button className="danger" style={{ color: "var(--bad)" }} onClick={remove}>Pakka?</button> : <button className="quiet danger" onClick={() => setAsk(true)}>Delete</button>}</div></>}
+        </div>
       </div>
 
-      {status && (
-        <div style={{ background: "rgba(34,197,94,0.2)", color: "#4ade80", padding: "5px 8px", borderRadius: 4 }}>
-          {status}
+      <div className="panel" style={{ left: 12, right: 12, bottom: 12, height: 134, padding: "9px 12px" }}>
+        <div className="row" style={{ marginBottom: 8 }}>
+          <button className="go" style={{ width: 74 }} onClick={() => { setBusy(false); setPlaying(!playing); }}>{playing ? "Roko" : "Chalao"}</button>
+          <button className={again ? "on" : ""} aria-pressed={again} onClick={() => setAgain(!again)}>Baar baar</button>
+          <select style={{ width: 86 }} value={speed} aria-label="Raftaar" onChange={(e) => { setSpeed(+e.target.value); e.target.blur(); }}>{[0.1, 0.25, 0.5, 1, 1.5].map((v) => <option key={v} value={v}>{v}x</option>)}</select>
+          <span style={{ width: 92, fontVariantNumeric: "tabular-nums" }}><b ref={clockRef}>{time.toFixed(2)}</b> <span className="soft">/ {D.toFixed(2)}s</span></span>
+          <button aria-label="Pichla pose" onClick={() => jump(-1)}>◀</button><button aria-label="Agla pose" onClick={() => jump(1)}>▶</button>
+          <button disabled={sel >= 0} onClick={() => setPose(() => {})}>Yahan pose jodo</button><button disabled={sel <= 0 || E.keys.length < 3} onClick={dropKey}>Pose hatao</button>
+          <button onClick={() => { const s = +(D + 0.4).toFixed(2); edit((q) => { q.keys.push({ ...structuredClone(q.keys[q.keys.length - 1]), s }); closeLoop(q); }); setTime(s); }}>Aage badhao</button>
+          <span className="grow" />
+          <button disabled={!S.current.undo.length} title="Ctrl+Z" onClick={() => step("undo", "redo")}>Undo</button><button disabled={!S.current.redo.length} title="Ctrl+Y" onClick={() => step("redo", "undo")}>Redo</button>
+          <button className="go" disabled={busy} onClick={() => run([E.id])}>{isStrike(E) ? "Dummy par maaro" : "Game jaisa dekho"}</button>
         </div>
-      )}
-
-      {/* ==================== TAB 1: PAIRED POSE & ENEMY IMPACT STUDIO ==================== */}
-      {tab === "edit" && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-          {/* Create New Clip Bar */}
-          <div style={{ display: "flex", gap: 4 }}>
-            <input
-              placeholder="Name (e.g. Backflip, Gut Kick)..."
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              style={{ flex: 1, padding: 5, background: "#0f172a", color: "#fff", border: "1px solid #334155", borderRadius: 4 }}
-            />
-            <select
-              value={newCategory}
-              onChange={(e) => setNewCategory(e.target.value)}
-              style={{ padding: 4, background: "#0f172a", color: "#facc15", border: "1px solid #334155", borderRadius: 4 }}
-            >
-              <option value="combat">Attack</option>
-              <option value="action">Flip/Move</option>
-              <option value="impact">Enemy Impact</option>
-            </select>
-            <button onClick={handleCreate} style={{ background: "#38bdf8", color: "#082f49", fontWeight: "bold", border: "none", borderRadius: 4, padding: "0 9px", cursor: "pointer" }}>
-              + New
-            </button>
-          </div>
-
-          {/* DUAL CHARACTER SWITCHER: Design Player Attack & Enemy Impact Side-by-Side! */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 5, background: "#0f172a", padding: 6, borderRadius: 6, border: "1px solid #1e293b" }}>
-            <div>
-              <button
-                onClick={() => setEditTarget("player")}
-                style={{
-                  width: "100%", padding: 5, border: "none", borderRadius: 4, cursor: "pointer", fontWeight: "bold", marginBottom: 4,
-                  background: editTarget === "player" ? "#0ea5e9" : "#1e293b", color: "#fff",
-                }}
-              >
-                {editTarget === "player" ? "● Editing: PLAYER" : "Edit PLAYER"}
-              </button>
-              <select
-                value={playerClipId}
-                onChange={(e) => { setEditTarget("player"); setPlayerClipId(e.target.value); }}
-                style={{ width: "100%", padding: 4, background: "#020617", color: "#7dd3fc", border: "1px solid #334155", fontSize: 10.5 }}
-              >
-                {clips.filter((c) => c.category !== "impact").map((c) => (
-                  <option key={c.id} value={c.id}>[{c.category.slice(0, 3).toUpperCase()}] {c.name}</option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <button
-                onClick={() => setEditTarget("dummy")}
-                style={{
-                  width: "100%", padding: 5, border: "none", borderRadius: 4, cursor: "pointer", fontWeight: "bold", marginBottom: 4,
-                  background: editTarget === "dummy" ? "#ef4444" : "#1e293b", color: "#fff",
-                }}
-              >
-                {editTarget === "dummy" ? "● Editing: ENEMY" : "Edit ENEMY Impact"}
-              </button>
-              <select
-                value={impactClipId}
-                onChange={(e) => { setImpactClipId(e.target.value); }}
-                style={{ width: "100%", padding: 4, background: "#020617", color: "#fca5a5", border: "1px solid #334155", fontSize: 10.5 }}
-              >
-                {clips.filter((c) => c.category === "impact").map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* LIVE PAIRED PREVIEW + RAGDOLL HANDOFF BAR */}
-          <div style={{ background: "#0b1120", padding: 7, borderRadius: 6, border: "1px solid #334155", display: "flex", flexDirection: "column", gap: 6 }}>
-            <div style={{ display: "flex", gap: 5, alignItems: "center" }}>
-              <button onClick={handlePreviewPair} style={{ flex: 1, background: "#22c55e", color: "#052e16", fontWeight: "bold", padding: "6px 8px", border: "none", borderRadius: 4, cursor: "pointer" }}>
-                ▶ Play Attack + Impact
-              </button>
-              <label style={{ display: "flex", alignItems: "center", gap: 3, fontSize: 10.5, color: "#facc15", cursor: "pointer" }}>
-                <input type="checkbox" checked={testRagdoll} onChange={(e) => setTestRagdoll(e.target.checked)} />
-                Ragdoll
-              </label>
-              <select value={playSpeed} onChange={(e) => setPlaySpeed(parseFloat(e.target.value))} style={{ padding: 4, background: "#1e293b", color: "#fff", border: "none", borderRadius: 4, fontSize: 10 }}>
-                <option value={0.25}>0.25x</option>
-                <option value={0.5}>0.5x</option>
-                <option value={1}>1.0x</option>
-              </select>
-            </div>
-
-            {/* Live Timeline Scrubber */}
-            <label style={{ fontSize: 10, color: "#94a3b8" }}>
-              <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span>Live Scrub (Player + Enemy Sync):</span>
-                <span style={{ color: "#38bdf8" }}>{scrubT !== null ? `${Math.round(scrubT * 100)}%` : "Edit Key"}</span>
-              </div>
-              <input
-                type="range" min="0" max="1" step="0.01" value={scrubT ?? currentKey.t}
-                onChange={(e) => { setIsPreviewing(false); setScrubT(parseFloat(e.target.value)); }}
-                style={{ width: "100%" }}
-              />
-            </label>
-          </div>
-
-          {/* 3D GIZMO + EASY POSE TEMPLATES */}
-          <div style={{ background: "#0f172a", padding: 6, borderRadius: 6, border: "1px solid #1e293b", display: "flex", flexDirection: "column", gap: 5 }}>
-            <div style={{ display: "flex", gap: 4 }}>
-              <button onClick={() => { setKinematics("fk"); setGizmoMode("rotate"); window.__ANIM_STUDIO__?.setKinematics("fk"); }} style={{ flex: 1, padding: 4, border: "none", borderRadius: 4, cursor: "pointer", fontWeight: "bold", background: kinematics === "fk" ? "#f59e0b" : "#1e293b", color: kinematics === "fk" ? "#000" : "#cbd5e1" }}>FK [I]</button>
-              <button onClick={() => { setKinematics("ik"); setGizmoMode("translate"); window.__ANIM_STUDIO__?.setKinematics("ik"); }} style={{ flex: 1, padding: 4, border: "none", borderRadius: 4, cursor: "pointer", fontWeight: "bold", background: kinematics === "ik" ? "#22c55e" : "#1e293b", color: kinematics === "ik" ? "#000" : "#cbd5e1" }}>IK [I]</button>
-              <button onClick={() => { setGizmoMode("rotate"); window.__ANIM_STUDIO__?.setGizmoMode("rotate"); }} disabled={kinematics === "ik"} style={{ padding: "4px 7px", border: "none", borderRadius: 4, cursor: "pointer", background: gizmoMode === "rotate" ? "#38bdf8" : "#1e293b", color: gizmoMode === "rotate" ? "#000" : "#94a3b8" }}>Rot [R]</button>
-              <button onClick={() => { setGizmoMode("translate"); window.__ANIM_STUDIO__?.setGizmoMode("translate"); }} style={{ padding: "4px 7px", border: "none", borderRadius: 4, cursor: "pointer", background: gizmoMode === "translate" ? "#38bdf8" : "#1e293b", color: gizmoMode === "translate" ? "#000" : "#94a3b8" }}>Move [G]</button>
-            </div>
-
-            {/* Axis Locks + Pin Feet */}
-            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-              {[{ k: "x", c: "#ef4444" }, { k: "y", c: "#22c55e" }, { k: "z", c: "#3b82f6" }].map(({ k, c }) => (
-                <button
-                  key={k}
-                  onClick={() => { const next = { ...axisLock, [k]: !axisLock[k] }; setAxisLock(next); window.__ANIM_STUDIO__?.setAxisLock(k, next[k]); }}
-                  style={{ padding: "1px 7px", borderRadius: 3, cursor: "pointer", fontWeight: "bold", fontSize: 10, border: `1px solid ${c}`, background: axisLock[k] ? c : "transparent", color: axisLock[k] ? "#fff" : c }}
-                >
-                  {k.toUpperCase()}{axisLock[k] ? "" : "🔒"}
-                </button>
-              ))}
-              {kinematics === "ik" && (
-                <label style={{ marginLeft: "auto", fontSize: 10, color: "#4ade80", display: "flex", alignItems: "center", gap: 3 }}>
-                  <input type="checkbox" checked={pinFeet} onChange={(e) => { setPinFeet(e.target.checked); window.__ANIM_STUDIO__?.setPinFeet(e.target.checked); }} />
-                  Pin Feet
-                </label>
-              )}
-            </div>
-
-            {/* 1-Click Pose Presets + Mirror + Copy/Paste */}
-            <div style={{ display: "flex", gap: 3, flexWrap: "wrap", borderTop: "1px solid #1e293b", paddingTop: 4 }}>
-              {Object.entries(POSE_TEMPLATES).map(([k, tpl]) => (
-                <button key={k} onClick={() => applyTemplate(tpl.pose)} style={{ padding: "2px 5px", fontSize: 9.5, background: "#1e293b", color: "#e2e8f0", border: "none", borderRadius: 3, cursor: "pointer" }}>
-                  {tpl.label}
-                </button>
-              ))}
-              <button onClick={() => applyTemplate(mirrorPose(currentKey.pose))} style={{ padding: "2px 5px", fontSize: 9.5, background: "#6366f1", color: "#fff", border: "none", borderRadius: 3, cursor: "pointer" }}>Mirror L↔R</button>
-              <button onClick={() => { setCopiedPose(structuredClone(currentKey.pose)); flashStatus("Pose copied!"); }} style={{ padding: "2px 5px", fontSize: 9.5, background: "#475569", color: "#fff", border: "none", borderRadius: 3, cursor: "pointer" }}>Copy</button>
-              {copiedPose && (
-                <button onClick={() => applyTemplate(copiedPose)} style={{ padding: "2px 5px", fontSize: 9.5, background: "#10b981", color: "#000", border: "none", borderRadius: 3, cursor: "pointer" }}>Paste</button>
-              )}
-            </div>
-
-            {/* Quick Part Selector */}
-            <div style={{ display: "flex", gap: 3, flexWrap: "wrap" }}>
-              {(kinematics === "ik" ? IK_PARTS : BONE_LIST.map((b) => ({ id: b, label: BONE_LABELS[b] }))).map((p) => (
-                <button
-                  key={p.id}
-                  onClick={() => { setSelectedPart(p.id); window.__ANIM_STUDIO__?.selectPart(p.id); }}
-                  style={{
-                    padding: "2px 5px", fontSize: 9.5, borderRadius: 3, border: "none", cursor: "pointer",
-                    background: lockedBones.includes(p.id) ? "#7f1d1d" : (selectedPart === p.id ? "#facc15" : "#1e293b"),
-                    color: selectedPart === p.id ? "#000" : "#cbd5e1",
-                  }}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* KEYFRAME BAR */}
-          <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
-            <span style={{ color: "#94a3b8" }}>Keys:</span>
-            {clip.keys.map((k, idx) => (
-              <button
-                key={idx}
-                onClick={() => { setKeyIdx(idx); setIsPreviewing(false); setScrubT(null); }}
-                style={{
-                  padding: "3px 7px", border: "none", borderRadius: 4, cursor: "pointer", fontWeight: "bold",
-                  background: idx === keyIdx && !isPreviewing && scrubT === null ? "#facc15" : "#334155",
-                  color: idx === keyIdx && !isPreviewing && scrubT === null ? "#000" : "#fff",
-                }}
-              >
-                {Math.round(k.t * 100)}%
-              </button>
-            ))}
-            <button onClick={() => {
-              const next = structuredClone(clip);
-              const prev = next.keys[keyIdx];
-              const newT = Math.min(0.95, Number(((prev.t + 0.18) % 0.96).toFixed(2)));
-              next.keys.push({ t: newT, curve: prev.curve ? [...prev.curve] : [...CURVE_PRESETS.smooth.pts], pose: structuredClone(prev.pose) });
-              next.keys.sort((a, b) => a.t - b.t);
-              setClip(next);
-              setKeyIdx(next.keys.findIndex((k) => k.t === newT));
-              setScrubT(null);
-            }} style={{ padding: "3px 7px", background: "#10b981", color: "#000", border: "none", borderRadius: 4, cursor: "pointer" }}>+Key</button>
-            {clip.keys.length > 2 && (
-              <button onClick={() => {
-                const next = structuredClone(clip);
-                next.keys.splice(keyIdx, 1);
-                setClip(next);
-                setKeyIdx(Math.max(0, keyIdx - 1));
-              }} style={{ padding: "3px 6px", background: "#7f1d1d", color: "#fff", border: "none", borderRadius: 4, cursor: "pointer" }}>✕</button>
-            )}
-          </div>
-
-          {/* Timing & Ragdoll Handoff Delay */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-            <label style={{ fontSize: 10 }}>
-              <div>Key Time: {Math.round(currentKey.t * 100)}%</div>
-              <input type="range" min="0" max="1" step="0.01" value={currentKey.t} onChange={(e) => {
-                const tVal = parseFloat(e.target.value);
-                const next = structuredClone(clip);
-                next.keys[keyIdx].t = tVal;
-                next.keys.sort((a, b) => a.t - b.t);
-                setClip(next);
-                setKeyIdx(next.keys.findIndex((k) => k.t === tVal));
-              }} style={{ width: "100%" }} />
-            </label>
-            <label style={{ fontSize: 10 }}>
-              <div>Duration: {clip.duration}s</div>
-              <input type="range" min="0.18" max="1.8" step="0.04" value={clip.duration} onChange={(e) => setClip({ ...clip, duration: parseFloat(e.target.value) })} style={{ width: "100%" }} />
-            </label>
-          </div>
-
-          {clip.category === "combat" && (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-              <label style={{ fontSize: 10 }}>
-                <div>Hit Frame: {Math.round((clip.hitTime ?? 0.45) * 100)}%</div>
-                <input type="range" min="0.1" max="0.9" step="0.02" value={clip.hitTime ?? 0.45} onChange={(e) => setClip({ ...clip, hitTime: parseFloat(e.target.value) })} style={{ width: "100%" }} />
-              </label>
-              <label style={{ fontSize: 10 }}>
-                <div>Impact→Ragdoll: {(clip.ragdollDelay ?? 0.22).toFixed(2)}s</div>
-                <input type="range" min="0" max="0.45" step="0.02" value={clip.ragdollDelay ?? 0.22} onChange={(e) => setClip({ ...clip, ragdollDelay: parseFloat(e.target.value) })} style={{ width: "100%" }} />
-              </label>
-            </div>
-          )}
-
-          <BezierCurveEditor curve={currentKey.curve} onChange={(pts) => {
-            const next = structuredClone(clip);
-            next.keys[keyIdx].curve = pts;
-            setClip(next);
-          }} />
-
-          {/* SELECTED BONE PRECISION SLIDERS (360° flip ready!) */}
-          <div style={{ background: "rgba(30,41,59,0.55)", padding: 6, borderRadius: 6, border: "1px solid #334155" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-              <span style={{ color: "#facc15", fontWeight: "bold" }}>
-                {BONE_LABELS[activeSliderBone]} {isRootBone ? "(±360° Flip)" : ""}
-              </span>
-              <div style={{ display: "flex", gap: 4 }}>
-                <button
-                  onClick={() => {
-                    window.__ANIM_STUDIO__?.toggleBoneLock(activeSliderBone);
-                    setLockedBones((prev) => (prev.includes(activeSliderBone) ? prev.filter((b) => b !== activeSliderBone) : [...prev, activeSliderBone]));
-                  }}
-                  style={{ padding: "2px 6px", fontSize: 9.5, border: "none", borderRadius: 3, cursor: "pointer", background: lockedBones.includes(activeSliderBone) ? "#ef4444" : "#334155", color: "#fff" }}
-                >
-                  {lockedBones.includes(activeSliderBone) ? "Unlock" : "Lock"}
-                </button>
-                <button
-                  onClick={() => { updateBone(activeSliderBone, 0, 0); updateBone(activeSliderBone, 1, 0); updateBone(activeSliderBone, 2, 0); }}
-                  style={{ padding: "2px 6px", fontSize: 9.5, border: "none", borderRadius: 3, cursor: "pointer", background: "#475569", color: "#fff" }}
-                >
-                  Reset
-                </button>
-              </div>
-            </div>
-
-            {activeSliderBone === "pelvis" && (
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4, marginBottom: 4 }}>
-                <label style={{ fontSize: 9.5 }}>PosX:{(currentKey.pose.pelvisX ?? 0).toFixed(2)}<input type="range" min="-0.6" max="0.6" step="0.02" value={currentKey.pose.pelvisX ?? 0} onChange={(e) => updateBone("pelvisX", 0, parseFloat(e.target.value))} style={{ width: "100%" }} /></label>
-                <label style={{ fontSize: 9.5 }}>PosY:{(currentKey.pose.pelvisY ?? 0.84).toFixed(2)}<input type="range" min="0.2" max="1.4" step="0.02" value={currentKey.pose.pelvisY ?? 0.84} onChange={(e) => updateBone("pelvisY", 0, parseFloat(e.target.value))} style={{ width: "100%" }} /></label>
-                <label style={{ fontSize: 9.5 }}>PosZ:{(currentKey.pose.pelvisZ ?? 0).toFixed(2)}<input type="range" min="-0.6" max="0.6" step="0.02" value={currentKey.pose.pelvisZ ?? 0} onChange={(e) => updateBone("pelvisZ", 0, parseFloat(e.target.value))} style={{ width: "100%" }} /></label>
-              </div>
-            )}
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4 }}>
-              {["RotX", "RotY", "RotZ"].map((ax, ai) => {
-                const rot = currentKey.pose[activeSliderBone] || [0, 0, 0];
-                return (
-                  <label key={ax} style={{ fontSize: 9.5 }}>
-                    {ax}:{rot[ai].toFixed(2)}
-                    <input type="range" min={-rotRange} max={rotRange} step="0.04" value={rot[ai]} onChange={(e) => updateBone(activeSliderBone, ai, parseFloat(e.target.value))} style={{ width: "100%" }} />
-                  </label>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Mask + Jump Hop + Save */}
-          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            <select value={clip.mask} onChange={(e) => setClip({ ...clip, mask: e.target.value })} style={{ flex: 1, padding: 5, background: "#0f172a", color: "#fff", border: "1px solid #334155" }}>
-              <option value="full">Full Body</option>
-              <option value="upper">Upper (Mix w/ Walk/Jump)</option>
-              <option value="lower">Lower Only</option>
-              <option value="rightArm">Right Arm Only</option>
-            </select>
-            {clip.category === "action" && (
-              <label style={{ fontSize: 10, color: "#38bdf8", display: "flex", alignItems: "center", gap: 3 }}>
-                <input type="checkbox" checked={!!clip.addJumpHop} onChange={(e) => setClip({ ...clip, addJumpHop: e.target.checked })} />
-                Air Hop
-              </label>
-            )}
-            <button onClick={handleSave} style={{ background: "#38bdf8", color: "#082f49", fontWeight: "bold", padding: "6px 14px", border: "none", borderRadius: 5, cursor: "pointer" }}>
-              Save
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ==================== TAB 2: TRIGGERS, KEYS, COMBOS & EVENTS ==================== */}
-      {tab === "triggers" && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
-          <div style={{ color: "#94a3b8", fontSize: 10.5 }}>
-            Decide exactly how each custom move triggers in-game: Combo chain, Any Keyboard Key, or Jump/Land Event!
-          </div>
-
-          {/* Pick animation to bind */}
-          <div style={{ background: "#0f172a", padding: 8, borderRadius: 6, border: "1px solid #334155", display: "flex", flexDirection: "column", gap: 6 }}>
-            <label>
-              <div style={{ color: "#38bdf8", marginBottom: 3 }}>Select Move to Bind:</div>
-              <select value={bindClipId} onChange={(e) => setBindClipId(e.target.value)} style={{ width: "100%", padding: 5, background: "#020617", color: "#fff", border: "1px solid #334155" }}>
-                {clips.filter((c) => c.category !== "impact").map((c) => (
-                  <option key={c.id} value={c.id}>[{c.category.toUpperCase()}] {c.name}</option>
-                ))}
-              </select>
-            </label>
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 5 }}>
-              <button
-                onClick={() => setListeningKey(true)}
-                style={{
-                  gridColumn: "1 / -1", padding: 7, border: "none", borderRadius: 5, cursor: "pointer", fontWeight: "bold",
-                  background: listeningKey ? "#facc15" : "#22c55e", color: "#052e16",
-                }}
-              >
-                {listeningKey ? "⌨ PRESS ANY KEY NOW (Esc to cancel)..." : "⌨ Bind to Any Keyboard Key"}
-              </button>
-              <button onClick={() => { animLibrary.addToCombo("lmb", bindClipId); refreshBindings(); flashStatus("Added to LMB Light Combo!"); }} style={{ padding: 5, background: "#1e293b", color: "#fff", border: "1px solid #475569", borderRadius: 4, cursor: "pointer" }}>+ Add to LMB Combo</button>
-              <button onClick={() => { animLibrary.addToCombo("rmb", bindClipId); refreshBindings(); flashStatus("Added to RMB Heavy Combo!"); }} style={{ padding: 5, background: "#1e293b", color: "#fff", border: "1px solid #475569", borderRadius: 4, cursor: "pointer" }}>+ Add to RMB Combo</button>
-              <button onClick={() => { animLibrary.addToCombo("air", bindClipId); refreshBindings(); flashStatus("Set as Jump+Click move!"); }} style={{ padding: 5, background: "#1e293b", color: "#fff", border: "1px solid #475569", borderRadius: 4, cursor: "pointer" }}>Set Jump+Click (Air)</button>
-              <button onClick={() => { animLibrary.removeFromCombo("air"); refreshBindings(); flashStatus("Cleared Jump+Click slot!"); }} style={{ padding: 5, background: "#7f1d1d", color: "#fff", border: "none", borderRadius: 4, cursor: "pointer" }}>Clear Jump+Click</button>
-            </div>
-          </div>
-
-          {/* Active Keyboard Bindings */}
-          <div style={{ background: "#0b1120", padding: 8, borderRadius: 6, border: "1px solid #1e293b" }}>
-            <div style={{ color: "#facc15", fontWeight: "bold", marginBottom: 5 }}>CUSTOM KEYBOARD KEYS</div>
-            {Object.keys(bindings.keys).length === 0 && <div style={{ color: "#64748b" }}>No keys bound yet.</div>}
-            {Object.entries(bindings.keys).map(([code, cid]) => (
-              <div key={code} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "3px 0", borderBottom: "1px solid #1e293b" }}>
-                <span><b style={{ color: "#38bdf8" }}>[{code.replace("Key", "")}]</b> → {animLibrary.getClip(cid).name}</span>
-                <button onClick={() => { animLibrary.unbindKey(code); refreshBindings(); }} style={{ background: "#7f1d1d", color: "#fff", border: "none", borderRadius: 3, padding: "1px 6px", cursor: "pointer" }}>✕</button>
-              </div>
-            ))}
-          </div>
-
-          {/* Game Event Bindings */}
-          <div style={{ background: "#0b1120", padding: 8, borderRadius: 6, border: "1px solid #1e293b", display: "flex", flexDirection: "column", gap: 6 }}>
-            <div style={{ color: "#facc15", fontWeight: "bold" }}>GAME EVENTS</div>
-            {[
-              { key: "onJump", label: "On Jump (Space):" },
-              { key: "onLand", label: "On Landing:" },
-            ].map(({ key, label }) => (
-              <label key={key} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                <span>{label}</span>
-                <select
-                  value={bindings.events[key] || ""}
-                  onChange={(e) => { animLibrary.bindEvent(key, e.target.value); refreshBindings(); }}
-                  style={{ width: 175, padding: 3, background: "#020617", color: "#fff", border: "1px solid #334155" }}
-                >
-                  <option value="">-- Default --</option>
-                  {clips.filter((c) => c.category !== "impact").map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
-              </label>
-            ))}
-          </div>
-
-          {/* Active Combat Chains */}
-          <div style={{ background: "#0b1120", padding: 8, borderRadius: 6, border: "1px solid #1e293b", display: "flex", flexDirection: "column", gap: 6 }}>
-            <div style={{ color: "#facc15", fontWeight: "bold" }}>COMBAT COMBO CHAINS</div>
-            <div style={{ fontSize: 10.5 }}>
-              <div style={{ color: "#7dd3fc" }}>LMB Light Chain:</div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 3 }}>
-                {bindings.lmb.map((cid) => (
-                  <span key={cid} style={{ background: "#1e293b", padding: "2px 6px", borderRadius: 4 }}>
-                    {animLibrary.getClip(cid).name}{" "}
-                    <button onClick={() => { animLibrary.removeFromCombo("lmb", cid); refreshBindings(); }} style={{ background: "none", color: "#f87171", border: "none", cursor: "pointer", padding: 0 }}>✕</button>
-                  </span>
-                ))}
-              </div>
-            </div>
-            <div style={{ fontSize: 10.5 }}>
-              <div style={{ color: "#7dd3fc" }}>RMB Heavy Chain:</div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 3 }}>
-                {bindings.rmb.map((cid) => (
-                  <span key={cid} style={{ background: "#1e293b", padding: "2px 6px", borderRadius: 4 }}>
-                    {animLibrary.getClip(cid).name}{" "}
-                    <button onClick={() => { animLibrary.removeFromCombo("rmb", cid); refreshBindings(); }} style={{ background: "none", color: "#f87171", border: "none", cursor: "pointer", padding: 0 }}>✕</button>
-                  </span>
-                ))}
-              </div>
-            </div>
-            <div style={{ fontSize: 10.5 }}>
-              <span style={{ color: "#7dd3fc" }}>Jump + Click (Air): </span>
-              <b>{bindings.air ? animLibrary.getClip(bindings.air).name : "None (Uses Light Punch)"}</b>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ==================== TAB 3: MULTI-LAYER BLEND ==================== */}
-      {tab === "blend" && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
-          <div style={{ color: "#94a3b8", fontSize: 11 }}>Mix Base (Jump/Run) + Action (Punch/Flip) + Impact live:</div>
-          <label>
-            <div>Layer 1 — Base:</div>
-            <select value={baseId} onChange={(e) => setBaseId(e.target.value)} style={{ width: "100%", padding: 5, marginTop: 3, background: "#0f172a", color: "#fff", border: "1px solid #334155" }}>
-              {clips.filter((c) => c.category === "locomotion").map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </label>
-          <label>
-            <div>Layer 2 — Action:</div>
-            <select value={actionId} onChange={(e) => setActionId(e.target.value)} style={{ width: "100%", padding: 5, marginTop: 3, background: "#0f172a", color: "#fff", border: "1px solid #334155" }}>
-              <option value="">-- None --</option>
-              {clips.filter((c) => c.category !== "locomotion").map((c) => <option key={c.id} value={c.id}>{c.name} [{c.mask}]</option>)}
-            </select>
-          </label>
-          <label>
-            <div>Action Blend Weight: {Math.round(actionWeight * 100)}%</div>
-            <input type="range" min="0" max="1" step="0.05" value={actionWeight} onChange={(e) => setActionWeight(parseFloat(e.target.value))} style={{ width: "100%" }} />
-          </label>
-          <label>
-            <div>Layer 3 — Impact Overlay:</div>
-            <select value={blendImpactId} onChange={(e) => setBlendImpactId(e.target.value)} style={{ width: "100%", padding: 5, marginTop: 3, background: "#0f172a", color: "#fff", border: "1px solid #334155" }}>
-              <option value="">-- None --</option>
-              {clips.filter((c) => c.category === "impact").map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </label>
-          <button onClick={() => window.__ANIM_STUDIO__?.playBlend(baseId, actionId, blendImpactId, actionWeight)} style={{ background: "#22c55e", color: "#052e16", fontWeight: "bold", padding: 8, border: "none", borderRadius: 5, cursor: "pointer" }}>
-            ▶ Replay Mixed Blend
-          </button>
-        </div>
-      )}
+        <Timeline E={E} sel={sel} headRef={headRef} onScrub={(s) => s !== null && goTo(s)} onSel={(i) => goTo(E.keys[i].s)}
+          onKey={(i, s) => { if (!i) return; edit((q) => moveKey(q, i, s), `k${i}`); setTime(S.current.E.keys[i].s); }} onHit={(i, s) => edit((q) => { q.hits[i] = Math.max(0.02, +s.toFixed(2)); }, `h${i}`)} />
+      </div>
+      {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );
 }

@@ -56,7 +56,8 @@ export class Navigation {
     }
   }
 
-  nearest(x, z, maxR = 140) {
+  /** y (when known) keeps a flyover and the street under it apart. */
+  nearest(x, z, maxR = 140, y = NaN) {
     const c = this.cell;
     const cx = Math.floor(x / c), cz = Math.floor(z / c);
     let best = -1, bd = maxR * maxR;
@@ -67,7 +68,7 @@ export class Navigation {
         if (!a) continue;
         for (const j of a) {
           const s = this.st[j];
-          const d = (s.x - x) ** 2 + (s.z - z) ** 2;
+          const d = (s.x - x) ** 2 + (s.z - z) ** 2 + (Math.abs(s.y - y) > 2.5 ? 1600 : 0);
           if (d < bd) { bd = d; best = j; }
         }
       }
@@ -77,7 +78,7 @@ export class Navigation {
 
   findRoute(from, to) {
     if (!this.adj) this._build();
-    const a = this.nearest(from.x, from.z), b = this.nearest(to.x, to.z);
+    const a = this.nearest(from.x, from.z, 140, from.y), b = this.nearest(to.x, to.z, 140, to.y);
     if (a < 0 || b < 0) return null;
     const st = this.st;
     const g = new Map([[a, 0]]);

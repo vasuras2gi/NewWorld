@@ -98,4 +98,4 @@ export const gamePack = () => ({
 });
 
 // ---------- what is on the screen during a mission ----------
-export const useRun = create(() => ({ active: null, title: "", text: "", count: "", time: null, line: null, choice: null, bars: false, card: null, hint: "" }));
+export const useRun = create(() => ({ active: null, title: "", text: "", count: "", time: null, line: null, choice: null, bars: false, card: null, hint: "", vars: "", fade: null, big: "" }));

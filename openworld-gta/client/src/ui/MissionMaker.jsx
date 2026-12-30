@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { STYLE_IDS, FIGHT_STYLES } from "../animation/FightStyles";
 import { combos } from "../animation/Combos";
-import { ACTIONS, CAR_TYPES, ITEM_KINDS, ORDERS, PLAYER_GUNS, SIDES, STEPS, WEAPONS, WEATHERS, WHENS, newAction, newMission, newOrder, newRule, newStep, problems, uid } from "../missions/schema";
+import { animLibrary } from "../animation/AnimationClips";
+import { ACTIONS, CAR_TYPES, ITEM_KINDS, ORDERS, PLAYER_GUNS, SIDES, STEPS, WEAPONS, WEATHERS, WHENS, VIEWS, newAction, newBlock, newCond, newMission, newOrder, newRule, newShot, newStep, newVar, problems, uid } from "../missions/schema";
 import { KINDS, generate } from "../missions/templates";
 import { useEdit } from "../missions/MissionEditor";
 import { download, gamePack, useMissions, withAssets } from "../missions/store";
@@ -13,12 +14,15 @@ import "./studio.css";
 const E = () => window.__MISSION_EDITOR__, change = (fn, tag) => useEdit.getState().change(fn, tag);
 const LOCAL = import.meta.env.DEV;
 const quiet = (e) => e.nativeEvent.stopPropagation(); // what is typed here is not for the game
+const ACT_GROUPS = { "Log": ["order", "spawn", "wave", "gone", "put", "say", "anim", "side", "kill"], "Heavy action": ["boom", "barrage", "carfx", "shake", "slow", "wanted", "gun", "heal"], "Film": ["cam", "fade", "title", "toast", "music", "quiet", "sound", "walk", "freeze", "tp"], "Duniya": ["world", "weather", "hour"], "Logic": ["if", "random", "repeat", "block", "setvar", "cash", "step", "win", "fail"] };
+const STEP_GROUPS = { "Player ka goal": ["goto", "kill", "talk", "collect", "deliver", "escort", "survive", "car", "stop", "wreck", "tail", "race", "escape", "cops", "until"], "Kahani aur logic": ["scene", "choice", "branch", "wait", "end"] };
+const actOptions = Object.entries(ACT_GROUPS).map(([g, l]) => <optgroup key={g} label={g}>{l.map((k) => <option key={k} value={k}>{ACTIONS[k].label}</option>)}</optgroup>);
 const move = (a, i, d) => { const j = i + d; if (j >= 0 && j < a.length) [a[i], a[j]] = [a[j], a[i]]; };
 
 // ==================================================================== one field of a form
 function Pick({ value, onChange, options, none }) {
-  const lost = value && !options.some((o) => o[0] === value);
-  return <select value={value || ""} onChange={(e) => onChange(e.target.value)}>{none !== undefined && <option value="">{none}</option>}{lost && <option value={value}>(delete ho chuka)</option>}{options.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>;
+  const groups = !Array.isArray(options[0]), lost = !groups && value && !options.some((o) => o[0] === value);
+  return <select value={value || ""} onChange={(e) => onChange(e.target.value)}>{none !== undefined && <option value="">{none}</option>}{lost && <option value={value}>(delete ho chuka)</option>}{groups ? options : options.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>;
 }
 function Many({ value = [], onChange, options, ordered }) {
   const left = ordered ? options : options.filter((o) => !value.includes(o[0]));
@@ -45,6 +49,14 @@ function Field({ f, o, set, m, path, say }) {
     case "car": return <Labeled label={label}><Pick value={v} onChange={put} options={m.cars.map((c) => [c.id, c.name])} none={/khaali/.test(label) ? "Koi nahi" : "Chuno..."} /></Labeled>;
     case "item": return <Labeled label={label}><Pick value={v} onChange={put} options={m.items.map((c) => [c.id, c.name])} none="Chuno..." /></Labeled>;
     case "items": return <Group label={label}><Many value={v} onChange={put} options={m.items.map((c) => [c.id, c.name])} /></Group>;
+    case "cars": return <Group label={label}><Many value={v} onChange={put} options={m.cars.map((c) => [c.id, c.name])} /></Group>;
+    case "things": return <Group label={label}><Many value={v} onChange={put} options={[...ppl, ...m.cars.map((c) => [c.id, `${c.name} (gaadi)`]), ...m.items.map((c) => [c.id, `${c.name} (saamaan)`])]} /></Group>;
+    case "body": return <Labeled label={label}><Pick value={v} onChange={put} options={bodies(m)} none="Chuno..." /></Labeled>;
+    case "var": return <Labeled label={label}><Pick value={v} onChange={put} options={m.vars.map((c) => [c.id, c.name])} none={m.vars.length ? "Chuno..." : "Logic tab me ginti banao"} /></Labeled>;
+    case "block": return <Labeled label={label}><Pick value={v} onChange={put} options={m.blocks.map((c) => [c.id, c.name])} none={m.blocks.length ? "Chuno..." : "Logic tab me block banao"} /></Labeled>;
+    case "conds": return <Group label={label}><Conds list={v || []} edit={(fn, tag) => set((q) => fn((q[k] ||= [])), tag)} m={m} path={`${path}.${k}`} say={say} /></Group>;
+    case "do": return <Group label={label}><Actions list={v || []} edit={(fn, tag) => set((q) => fn((q[k] ||= [])), tag)} m={m} path={`${path}.${k}`} say={say} /></Group>;
+    case "sets": return <Group label={label}>{v.map((x, i) => <div className="act" key={i}><div className="row"><b className="grow">{i + 1}</b><button className="quiet danger" aria-label="Hatao" disabled={v.length < 2} onClick={() => set((q) => { q[k].splice(i, 1); })}>✕</button></div><Actions list={x.do} edit={(fn, tag) => set((q) => fn(q[k][i].do), tag)} m={m} path={`${path}.${k}${i}`} say={say} /></div>)}<button onClick={() => set((q) => { q[k].push({ do: [] }); })}>Ek aur mauka</button></Group>;
     case "step": return <Labeled label={label}><Pick value={v} onChange={put} options={m.steps.map((s, i) => [s.id, `${i + 1}. ${STEPS[s.t].label}`])} none="Chuno..." /></Labeled>;
     case "clip": return <Group label={label}><ClipField value={v} onChange={put} /></Group>;
     case "place": return <Group label={label}><div className="row"><Pick value={v} onChange={put} options={places} none={/khaali|Ya kis/.test(label) ? "Koi nahi" : "Chuno..."} /><button onClick={() => placeByClick(put)}>Map par</button></div></Group>;
@@ -52,7 +64,7 @@ function Field({ f, o, set, m, path, say }) {
     case "order": return <Group label={label}><OrderForm o={v} set={(fn, tag) => set((q) => fn(q[k]), tag)} replace={(n) => put(n)} m={m} path={`${path}.${k}`} say={say} /></Group>;
     case "audio": return <Group label={label}><Voice id={v} put={put} m={m} say={say} /></Group>;
     case "lines": return <Group label={label}><Lines v={v || []} put={put} m={m} who={who} say={say} /></Group>;
-    case "shots": return <Group label={label}><Shots v={v || []} put={put} /></Group>;
+    case "shots": return <Group label={label}><Shots v={v || []} put={put} m={m} /></Group>;
     case "opts": return <Group label={label}>{(v || []).map((q, i) => (
       <div className="act" key={i}><div className="row"><input type="text" aria-label={`Jawab ${i + 1}`} value={q.text} onChange={(e) => put(v.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))} /><button className="quiet danger" aria-label="Jawab hatao" disabled={v.length < 2} onClick={() => put(v.filter((_, j) => j !== i))}>✕</button></div>
         <div style={{ marginTop: 5 }}><Pick value={q.to} onChange={(to) => put(v.map((x, j) => (j === i ? { ...x, to } : x)))} options={m.steps.map((s, n) => [s.id, `Phir step ${n + 1}: ${s.text || STEPS[s.t].label}`])} none="Phir agla step" /></div></div>))}
@@ -73,27 +85,43 @@ function Lines({ v, put, m, who, say }) {
       <Voice id={l.audio} put={(a) => up(i, { audio: a })} m={m} say={say} />
     </div>))}<button onClick={() => put([...v, { who: v.length ? v[Math.max(0, v.length - 2)].who : "player", text: "" }])}>Dialogue jodo</button></>;
 }
-function Shots({ v, put }) {
+const bodies = (m) => [["player", "Player (Bhasma)"], ...m.people.map((p) => [p.id, p.name]), ...m.cars.map((c) => [c.id, `${c.name} (gaadi)`])];
+function Shots({ v, put, m }) {
   const up = (i, o) => put(v.map((x, j) => (j === i ? { ...x, ...o } : x)));
-  return <><p style={{ fontSize: 12 }}>Camera ko udaakar sahi jagah le jao, phir view le lo.</p>{v.map((s, i) => (
+  return <>{v.map((s, i) => { const free = (s.mode || "free") === "free"; return (
     <div className="act" key={i}>
-      <div className="row"><b>Shot {i + 1}</b><span className="grow" /><button onClick={() => E()?.view(s)}>Dekho</button><button onClick={() => up(i, { ...E().shot(), dur: s.dur, glide: s.glide })}>View badlo</button><button className="quiet danger" aria-label="Shot hatao" onClick={() => put(v.filter((_, j) => j !== i))}>✕</button></div>
+      <div className="row"><b>Shot {i + 1}</b><span className="grow" />{free && <><button onClick={() => E()?.view(s)}>Dekho</button><button onClick={() => up(i, { p: E().shot().p, l: E().shot().l })}>View badlo</button></>}<button className="quiet" aria-label="Upar" disabled={!i} onClick={() => { const a = [...v]; move(a, i, -1); put(a); }}>↑</button><button className="quiet danger" aria-label="Shot hatao" onClick={() => put(v.filter((_, j) => j !== i))}>✕</button></div>
+      <div className="row" style={{ marginTop: 6 }}><Pick value={s.mode || "free"} onChange={(mode) => up(i, { mode })} options={VIEWS} />{!free && <Pick value={s.who} onChange={(who) => up(i, { who })} options={bodies(m)} />}</div>
       <div className="row" style={{ marginTop: 6 }}><span className="soft">Second</span><div style={{ width: 70 }}><Num value={s.dur} step={0.5} min={0.2} max={60} onChange={(dur) => up(i, { dur })} aria-label="Kitne second" /></div><span className="soft">Zoom</span><input type="range" min={15} max={80} value={95 - s.fov} onChange={(e) => up(i, { fov: 95 - e.target.value })} aria-label="Zoom" /></div>
-      <div style={{ marginTop: 6 }}><Check label={i < v.length - 1 ? "Agle shot tak camera ghoomte hue jaye" : "Dheere dheere paas jaye"} value={s.glide} onChange={(glide) => up(i, { glide })} /></div>
-    </div>))}<button onClick={() => put([...v, E().shot()])}>Abhi wala view lo</button></>;
+      <div style={{ marginTop: 6 }}>{free && <Check label={i < v.length - 1 ? "Agle shot tak camera ghoomte hue jaye" : "Dheere dheere paas jaye"} value={s.glide} onChange={(glide) => up(i, { glide })} />}
+        <details><summary className="soft" style={{ cursor: "pointer" }}>Aur setting</summary><div style={{ paddingTop: 6 }}>
+          {!free && <label className="row"><span className="soft" style={{ width: 120, flex: "none" }}>Doori</span><input type="range" min={0.4} max={4} step={0.1} value={s.dist || 1} onChange={(e) => up(i, { dist: +e.target.value })} /></label>}
+          <label className="row"><span className="soft" style={{ width: 120, flex: "none" }}>Zoom ant tak</span><input type="range" min={15} max={80} value={95 - (s.fov2 || s.fov)} onChange={(e) => up(i, { fov2: 95 - e.target.value })} /></label>
+          <label className="row"><span className="soft" style={{ width: 120, flex: "none" }}>Haath ka hilna</span><input type="range" min={0} max={10} step={0.5} value={s.shake || 0} onChange={(e) => up(i, { shake: +e.target.value })} /></label>
+          <label className="row"><span className="soft" style={{ width: 120, flex: "none" }}>Tedha camera</span><input type="range" min={-40} max={40} value={s.roll || 0} onChange={(e) => up(i, { roll: +e.target.value })} /></label>
+          <label className="row"><span className="soft" style={{ width: 120, flex: "none" }}>Raftaar {Math.round((s.slow || 1) * 100)}%</span><input type="range" min={0.1} max={1} step={0.05} value={s.slow || 1} onChange={(e) => up(i, { slow: +e.target.value })} /></label></div></details></div>
+    </div>); })}<div className="wrap"><button onClick={() => put([...v, E().shot()])}>Abhi wala view lo</button><select value="" style={{ width: "auto" }} aria-label="Peecha karne wala camera" onChange={(e) => put([...v, newShot(e.target.value)])}><option value="">+ Saath chalne wala camera...</option>{VIEWS.slice(1).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></div></>;
 }
 function OrderForm({ o, set, replace, m, path, say }) {
   return <><Pick value={o.t} onChange={(t) => replace(newOrder(t))} options={Object.entries(ORDERS).map(([k, x]) => [k, x.label])} /><div style={{ marginTop: 7 }}>{ORDERS[o.t].f.map((f) => <Field key={f[0]} f={f} o={o} set={set} m={m} path={path} say={say} />)}</div></>;
 }
-/** A list of actions, each with its own delay. at(m) finds the list inside the mission. */
-function Actions({ list, at, m, path, say }) {
+/** Conditions: each can be turned round with "Ulta". */
+function Conds({ list, edit, m, path, say }) {
+  return <>{list.map((c, i) => <div className="act" key={i}><div className="row" style={{ marginBottom: 5 }}><Pick value={c.t} onChange={(t) => edit((l) => { l[i] = newCond(t); })} options={Object.entries(WHENS).map(([k, x]) => [k, x.label])} /><button className="quiet danger" aria-label="Shart hatao" onClick={() => edit((l) => { l.splice(i, 1); })}>✕</button></div>
+    {WHENS[c.t].f.map((f) => <Field key={f[0]} f={f} o={c} set={(fn, tag) => edit((l) => { fn(l[i]); }, tag)} m={m} path={`${path}${i}`} say={say} />)}
+    <Check label="Ulta: jab ye NA ho" value={c.not} onChange={(v) => edit((l) => { l[i].not = v; })} /></div>)}
+    <select value="" aria-label="Shart jodo" onChange={(e) => { const t = e.target.value; edit((l) => { l.push(newCond(t)); }); }}><option value="">+ Shart jodo...</option>{Object.entries(WHENS).map(([k, x]) => <option key={k} value={k}>{x.label}</option>)}</select></>;
+}
+const inside = (at) => (fn, tag) => change((q) => fn(at(q)), tag);
+/** A list of actions, each with its own delay. edit(fn) hands the list to fn for changing. */
+function Actions({ list, edit, m, path, say }) {
   return <>{list.map((a, i) => (
     <div className="act" key={i}>
-      <div className="row" style={{ marginBottom: 6 }}><Pick value={a.t} onChange={(t) => change((q) => { at(q)[i] = { ...newAction(t), at0: a.at0 }; })} options={Object.entries(ACTIONS).map(([k, x]) => [k, x.label])} /><button className="quiet" aria-label="Upar" disabled={!i} onClick={() => change((q) => move(at(q), i, -1))}>↑</button><button className="quiet danger" aria-label="Hatao" onClick={() => change((q) => { at(q).splice(i, 1); })}>✕</button></div>
-      {ACTIONS[a.t].f.map((f) => <Field key={f[0]} f={f} o={a} set={(fn, tag) => change((q) => { fn(at(q)[i]); }, tag)} m={m} path={`${path}${i}`} say={say} />)}
-      <div className="row"><span className="soft" style={{ whiteSpace: "nowrap" }}>Kitne second baad</span><div style={{ width: 74 }}><Num value={a.at0} step={0.5} min={0} onChange={(v) => change((q) => { at(q)[i].at0 = v; }, `${path}${i}at`)} aria-label="Kitne second baad" /></div></div>
+      <div className="row" style={{ marginBottom: 6 }}><Pick value={a.t} onChange={(t) => edit((l) => { l[i] = { ...newAction(t), at0: a.at0 }; })} options={actOptions} /><button className="quiet" aria-label="Upar" disabled={!i} onClick={() => edit((l) => move(l, i, -1))}>↑</button><button className="quiet danger" aria-label="Hatao" onClick={() => edit((l) => { l.splice(i, 1); })}>✕</button></div>
+      {ACTIONS[a.t].f.map((f) => <Field key={f[0]} f={f} o={a} set={(fn, tag) => edit((l) => { fn(l[i]); }, tag)} m={m} path={`${path}${i}`} say={say} />)}
+      <div className="row"><span className="soft" style={{ whiteSpace: "nowrap" }}>Kitne second baad</span><div style={{ width: 74 }}><Num value={a.at0} step={0.5} min={0} onChange={(v) => edit((l) => { l[i].at0 = v; }, `${path}${i}at`)} aria-label="Kitne second baad" /></div></div>
     </div>))}
-    <select value="" aria-label="Kuch hone do" onChange={(e) => { const t = e.target.value; change((q) => { at(q).push(newAction(t)); }); }}><option value="">+ Kuch hone do...</option>{Object.entries(ACTIONS).map(([k, x]) => <option key={k} value={k}>{x.label}</option>)}</select></>;
+    <select value="" aria-label="Kuch hone do" onChange={(e) => { const t = e.target.value; edit((l) => { l.push(newAction(t)); }); }}><option value="">+ Kuch hone do...</option>{actOptions}</select></>;
 }
 
 // ==================================================================== tabs
@@ -107,16 +135,16 @@ function Story({ m, say, open, setOpen, test }) {
         <div className="head" role="button" tabIndex={0} aria-expanded={on} onClick={() => setOpen(on ? null : s.id)} onKeyDown={(e) => e.key === "Enter" && setOpen(on ? null : s.id)}><span className="num">{i + 1}</span><div className="grow"><div className="cut"><b>{S.label}</b></div><div className="cut soft">{s.text || s.ask || s.why || (s.lines?.[0]?.text ?? "")}</div></div>{s.start.length + s.done.length > 0 && <span className="soft">+{s.start.length + s.done.length}</span>}</div>
         {on && <div className="body">
           <div className="row" style={{ margin: "4px 0 8px" }}><button onClick={() => test(i)}>Yahan se test</button><span className="grow" /><button className="quiet" aria-label="Upar" disabled={!i} onClick={() => change((q) => move(q.steps, i, -1))}>↑</button><button className="quiet" aria-label="Neeche" disabled={i === m.steps.length - 1} onClick={() => change((q) => move(q.steps, i, 1))}>↓</button><button className="quiet" onClick={() => { const c = { ...structuredClone(s), id: uid("s") }; change((q) => { q.steps.splice(i + 1, 0, c); }); setOpen(c.id); }}>Copy</button><button className="quiet danger" onClick={() => change((q) => { q.steps.splice(i, 1); })}>Hatao</button></div>
-          {s.t !== "end" && s.t !== "choice" && <Labeled label="Screen par goal"><input type="text" value={s.text} onChange={(e) => set((q) => { q.text = e.target.value; }, `${s.id}text`)} /></Labeled>}
+          {!["end", "choice", "scene", "branch"].includes(s.t) && <Labeled label="Screen par goal"><input type="text" value={s.text} onChange={(e) => set((q) => { q.text = e.target.value; }, `${s.id}text`)} /></Labeled>}
           {S.f.map((f) => <Field key={f[0]} f={f} o={s} set={set} m={m} path={s.id} say={say} />)}
-          {!["end", "choice", "scene", "wait", "survive"].includes(s.t) && <Labeled label="Time limit, second me (0 = koi nahi)"><Num value={s.limit} min={0} onChange={(v) => set((q) => { q.limit = v; }, `${s.id}lim`)} /></Labeled>}
-          <h3>Step shuru hote hi</h3><Actions list={s.start} at={(q) => q.steps.find((x) => x.id === s.id).start} m={m} path={`${s.id}st`} say={say} />
-          {s.t !== "end" && <><h3>Step pura hone par</h3><Actions list={s.done} at={(q) => q.steps.find((x) => x.id === s.id).done} m={m} path={`${s.id}dn`} say={say} />
-            {s.t !== "choice" && <div style={{ marginTop: 12 }}><Labeled label="Iske baad"><Pick value={s.next} onChange={(v) => set((q) => { q.next = v; })} options={m.steps.filter((x) => x.id !== s.id).map((x) => [x.id, `Step ${m.steps.indexOf(x) + 1}: ${x.text || STEPS[x.t].label}`])} none="Agla step" /></Labeled></div>}</>}
+          {!["end", "choice", "scene", "wait", "survive", "branch"].includes(s.t) && <Labeled label="Time limit, second me (0 = koi nahi)"><Num value={s.limit} min={0} onChange={(v) => set((q) => { q.limit = v; }, `${s.id}lim`)} /></Labeled>}
+          <h3>Step shuru hote hi</h3><Actions list={s.start} edit={inside((q) => q.steps.find((x) => x.id === s.id).start)} m={m} path={`${s.id}st`} say={say} />
+          {s.t !== "end" && <><h3>Step pura hone par</h3><Actions list={s.done} edit={inside((q) => q.steps.find((x) => x.id === s.id).done)} m={m} path={`${s.id}dn`} say={say} />
+            {s.t !== "choice" && s.t !== "branch" && <div style={{ marginTop: 12 }}><Labeled label="Iske baad"><Pick value={s.next} onChange={(v) => set((q) => { q.next = v; })} options={m.steps.filter((x) => x.id !== s.id).map((x) => [x.id, `Step ${m.steps.indexOf(x) + 1}: ${x.text || STEPS[x.t].label}`])} none="Agla step" /></Labeled></div>}</>}
         </div>}
       </div>;
     })}
-    <h3>Naya step</h3><div className="wrap">{Object.entries(STEPS).map(([k, x]) => <button key={k} onClick={() => add(k)}>{x.label}</button>)}</div>
+    {Object.entries(STEP_GROUPS).map(([g, l]) => <div key={g}><h3>+ {g}</h3><div className="wrap">{l.map((k) => <button key={k} onClick={() => add(k)}>{STEPS[k].label}</button>)}</div></div>)}
   </>;
 }
 function Person({ p, m, say }) {
@@ -156,16 +184,29 @@ function Things({ m }) {
   </>;
 }
 function Rules({ m, say, open, setOpen }) {
-  return <><p>Rule har waqt nazar rakhta hai: jab ye ho, to wo ho jaye.</p>
+  const ed = (list, id) => (fn, tag) => change((q) => fn(q[list].find((x) => x.id === id)), tag);
+  return <>
+    <h3>Ginti</h3><p>Number jo mission yaad rakhta hai, jaise kitne bacha liye. Text me {"{Ginti ka naam}"} likho to number dikhega.</p>
+    {m.vars.map((v) => <div className="row" key={v.id} style={{ marginBottom: 6 }}><input type="text" aria-label="Ginti ka naam" value={v.name} onChange={(e) => ed("vars", v.id)((x) => { x.name = e.target.value; }, `${v.id}n`)} /><div style={{ width: 66, flex: "none" }}><Num value={v.v} aria-label="Shuru me kitni" onChange={(n) => ed("vars", v.id)((x) => { x.v = n; }, `${v.id}v`)} /></div><button className={v.show ? "on" : ""} title="Khelte hue screen par dikhe" onClick={() => ed("vars", v.id)((x) => { x.show = !x.show; })}>Dikhe</button><button className="quiet danger" aria-label="Hatao" onClick={() => change((q) => { q.vars = q.vars.filter((x) => x.id !== v.id); })}>✕</button></div>)}
+    <button onClick={() => change((q) => { q.vars.push(newVar(q.vars.length + 1)); })}>+ Nayi ginti</button>
+    <h3>Blocks</h3><p>Kaamon ka ek group jise kahin se bhi "Block chalao" se bulao.</p>
+    {m.blocks.map((b) => <div className={`card${open === b.id ? " on" : ""}`} key={b.id} id={`go-${b.id}`}><div className="head" role="button" tabIndex={0} aria-expanded={open === b.id} onClick={() => setOpen(open === b.id ? null : b.id)} onKeyDown={(e) => e.key === "Enter" && setOpen(open === b.id ? null : b.id)}><b className="grow cut">{b.name}</b><span className="soft">{b.do.length} kaam</span></div>
+      {open === b.id && <div className="body"><div className="row" style={{ marginBottom: 8 }}><input type="text" aria-label="Block ka naam" value={b.name} onChange={(e) => ed("blocks", b.id)((x) => { x.name = e.target.value; }, `${b.id}n`)} /><button className="quiet danger" onClick={() => change((q) => { q.blocks = q.blocks.filter((x) => x.id !== b.id); })}>Hatao</button></div><Actions list={b.do} edit={(fn, tag) => ed("blocks", b.id)((x) => fn(x.do), tag)} m={m} path={b.id} say={say} /></div>}</div>)}
+    <button onClick={() => { const b = newBlock(m.blocks.length + 1); change((q) => { q.blocks.push(b); }); setOpen(b.id); }}>+ Naya block</button>
+    <h3>Rules</h3><p>Rule har waqt nazar rakhta hai: jab ye ho, to wo ho jaye.</p>
     {m.rules.map((r, i) => {
       const on = open === r.id, W = WHENS[r.t], set = (fn, tag) => change((q) => { fn(q.rules.find((x) => x.id === r.id)); }, tag);
       return <div className={`card${on ? " on" : ""}`} key={r.id} id={`go-${r.id}`}><div className="head" role="button" tabIndex={0} aria-expanded={on} onClick={() => setOpen(on ? null : r.id)} onKeyDown={(e) => e.key === "Enter" && setOpen(on ? null : r.id)}><span className="num">{i + 1}</span><div className="grow"><div className="cut"><b>Jab: {W.label}</b></div><div className="cut soft">To: {r.do.map((a) => ACTIONS[a.t].label).join(", ") || "abhi kuch nahi"}</div></div></div>
         {on && <div className="body"><div className="row" style={{ margin: "4px 0 8px" }}><span className="grow" /><button className="quiet danger" onClick={() => change((q) => { q.rules.splice(i, 1); })}>Hatao</button></div>
-          <Labeled label="Jab"><Pick value={r.t} onChange={(t) => change((q) => { q.rules[i] = { ...newRule(t), id: r.id, do: r.do, step: r.step }; })} options={Object.entries(WHENS).map(([k, x]) => [k, x.label])} /></Labeled>
+          <Labeled label="Jab"><Pick value={r.t} onChange={(t) => change((q) => { q.rules[i] = { ...newRule(t), id: r.id, do: r.do, step: r.step, more: r.more, mode: r.mode, once: r.once, every: r.every }; })} options={Object.entries(WHENS).map(([k, x]) => [k, x.label])} /></Labeled>
           {W.f.map((f) => <Field key={f[0]} f={f} o={r} set={set} m={m} path={r.id} say={say} />)}
+          <Check label="Ulta: jab ye NA ho" value={r.not} onChange={(v) => set((q) => { q.not = v; })} />
+          <Group label="Aur shartein"><Conds list={r.more} edit={(fn, tag) => set((q) => fn(q.more), tag)} m={m} path={`${r.id}m`} say={say} /></Group>
+          {r.more.length > 0 && <Labeled label="Kab chale"><Pick value={r.mode} onChange={(v) => set((q) => { q.mode = v; })} options={[["all", "Saari shartein sach hon"], ["any", "Koi ek bhi sach ho"]]} /></Labeled>}
           <Labeled label="Kab tak dekhna hai"><Pick value={r.step} onChange={(v) => set((q) => { q.step = v; })} options={m.steps.map((s, n) => [s.id, `Sirf step ${n + 1} me`])} none="Poore mission me" /></Labeled>
           <Check label="Sirf ek baar" value={r.once} onChange={(v) => set((q) => { q.once = v; })} />
-          <h3>To ye ho</h3><Actions list={r.do} at={(q) => q.rules.find((x) => x.id === r.id).do} m={m} path={`${r.id}do`} say={say} /></div>}</div>;
+          {!r.once && <Labeled label="Sach rahe to kitne second me phir se (0 = nahi)"><Num value={r.every} min={0} step={0.5} onChange={(v) => set((q) => { q.every = v; }, `${r.id}ev`)} /></Labeled>}
+          <h3>To ye ho</h3><Actions list={r.do} edit={inside((q) => q.rules.find((x) => x.id === r.id).do)} m={m} path={`${r.id}do`} say={say} /></div>}</div>;
     })}
     <select value="" aria-label="Naya rule" onChange={(e) => { const r = newRule(e.target.value); change((q) => { q.rules.push(r); }); setOpen(r.id); }}><option value="">+ Naya rule: jab...</option>{Object.entries(WHENS).map(([k, x]) => <option key={k} value={k}>{x.label}</option>)}</select></>;
 }
@@ -179,9 +220,42 @@ function Settings({ m }) {
     <div className="row"><div className="grow"><Labeled label="Inaam ($)"><Num value={m.reward} min={0} step={100} onChange={put("reward")} /></Labeled></div><div className="grow"><Labeled label="Player ko shuru me hathiyar"><Pick value={m.gear} onChange={put("gear", false)} options={PLAYER_GUNS} none="Jo uske paas hai" /></Labeled></div></div>
     <div className="row"><div className="grow"><Labeled label="Time"><Pick value={m.hour >= 0 ? String(m.hour) : ""} onChange={(v) => put("hour", false)(v === "" ? -1 : +v)} none="Jaisa hai" options={[...Array(24)].map((_, h) => [String(h), `${h % 12 || 12} ${h < 12 ? "subah" : h < 16 ? "dopahar" : h < 20 ? "shaam" : "raat"}`])} /></Labeled></div><div className="grow"><Labeled label="Mausam"><Pick value={m.weather} onChange={put("weather", false)} options={WEATHERS.slice(1)} none="Jaisa hai" /></Labeled></div></div>
     <Labeled label="Kab khulega"><Pick value={m.after} onChange={put("after", false)} options={others.map((x) => [x.id, `"${x.title}" poora karne ke baad`])} none="Shuru se khula" /></Labeled>
+    <Labeled label="Kaise shuru ho"><Pick value={m.auto} onChange={put("auto", false)} options={[["near", "Player paas aate hi khud"], ...(m.after ? [["next", "Pichla mission khatam hote hi khud (story)"]] : [])]} none="Player E dabaye" /></Labeled>
     <Check label="Goli chalane par police aaye" value={m.police} onChange={put("police", false)} />
     <Check label="Dialogue screen par likhe bhi aayein" value={m.subs} onChange={put("subs", false)} />
   </>;
+}
+
+// ==================================================================== a scene, laid out in time
+const actName = (a) => (a.t === "anim" ? animLibrary.clips[a.clip]?.name || "Animation" : a.t === "order" ? ORDERS[a.order.t].label : a.t === "say" ? a.text || "Dialogue" : ACTIONS[a.t].label);
+function Film({ s, m }) {
+  const [t, setT] = useState(0), [run, setRun] = useState(false), [cam, setCam] = useState(false), [pick, setPick] = useState(-1), [add, setAdd] = useState(null), ref = useRef(null), T = useRef(0);
+  const talk = s.lines.map((l) => (l.audio ? 3.2 : 1.3 + (l.text || "").length * 0.062)), shotLen = s.shots.reduce((a, q) => a + q.dur, 0), talkLen = talk.reduce((a, b) => a + b, 0), long = (a) => (a.t === "anim" ? animLibrary.clips[a.clip]?.duration || 1 : a.t === "fade" || a.t === "slow" || a.t === "shake" || a.t === "cam" || a.t === "title" ? a.s : 0);
+  const D = Math.max(3, shotLen, talkLen, ...s.start.map((a) => a.at0 + long(a))) * 1.04, at = (x) => `${(x / D) * 100}%`;
+  const set = (fn, tag) => change((q) => { fn(q.steps.find((x) => x.id === s.id)); }, tag);
+  const names = new Map([["player", "Bhasma"], ...m.people.map((p) => [p.id, p.name])]), lanes = new Map();
+  s.start.forEach((a, i) => { const w = (typeof a.who === "string" ? [a.who] : a.t === "walk" ? ["player"] : a.who || []).filter((x) => names.has(x)); for (const k of w.length && a.t !== "cam" ? w : ["fx"]) { if (!lanes.has(k)) lanes.set(k, []); lanes.get(k).push([a, i]); } });
+  T.current = t;
+  useEffect(() => { const X = E(); if (cam) X?.setFilm({ shots: s.shots, t, acts: s.start.filter((a) => a.t === "anim" && animLibrary.clips[a.clip]).map((a) => ({ who: a.who, at: a.at0, clip: animLibrary.clips[a.clip] })) }); }, [cam, t, s]);
+  useEffect(() => { const X = E(); if (X) X.onFilmEnd = () => { setRun(false); setCam(false); X.setFilm(null); }; return () => { X?.setFilm(null); if (X) X.onFilmEnd = null; }; }, []);
+  useEffect(() => { if (!run) return undefined; let id = 0, last = performance.now(); const f = (n) => { const x = T.current + (n - last) / 1000; last = n; if (x >= D) { setT(0); setRun(false); return; } setT(x); id = requestAnimationFrame(f); }; id = requestAnimationFrame(f); return () => cancelAnimationFrame(id); }, [run, D]);
+  const sec = (e) => { const r = ref.current.getBoundingClientRect(); return Math.max(0, Math.min(D, ((e.clientX - r.left) / r.width) * D)); };
+  const drag = (e, fn) => { e.preventDefault(); e.stopPropagation(); const r = ref.current.getBoundingClientRect(), x0 = e.clientX, k = D / r.width; const mv = (q) => fn((q.clientX - x0) * k, q), up = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); }; window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); };
+  const seek = (e) => { setRun(false); setCam(true); setT(sec(e)); drag(e, (_, q) => setT(sec(q))); };
+  let c = 0, l = 0;
+  const now = <div className="now" style={{ left: at(Math.min(t, D)) }} />, gap = D > 24 ? 4 : D > 12 ? 2 : 1;
+  return <div className="panel film">
+    <div className="row" style={{ marginBottom: 6, flexWrap: "wrap" }}><button className="go" onClick={() => { setCam(true); setRun(!run); }}>{run ? "Roko" : "Scene dekho"}</button><span className="soft" style={{ width: 74 }}>{t.toFixed(1)} / {(D / 1.04).toFixed(1)}s</span>
+      <select value="" style={{ width: 170 }} aria-label="Acting jodo" onChange={(e) => setAdd({ who: e.target.value })}><option value="">+ Kisi se acting karao...</option>{[...names].map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
+      <select value="" style={{ width: 170 }} aria-label="Is pal kuch ho" onChange={(e) => { const a = { ...newAction(e.target.value), at0: +t.toFixed(1) }; set((q) => { q.start.push(a); }); setPick(s.start.length); }}><option value="">+ Is pal kuch aur ho...</option>{actOptions}</select>
+      <button onClick={() => { const q = E().shot(); set((x) => { x.shots.push(q); }); }}>Camera view lo</button><span className="grow" />{pick >= 0 && s.start[pick] && <><span className="cut soft" style={{ maxWidth: 170 }}>{actName(s.start[pick])}</span><button className="quiet danger" onClick={() => { set((q) => { q.start.splice(pick, 1); }); setPick(-1); }}>Hatao</button></>}</div>
+    {add && <div className="act"><div className="row" style={{ marginBottom: 5 }}><b className="grow">{names.get(add.who)} kya kare, {t.toFixed(1)}s par?</b><button className="quiet" onClick={() => window.dispatchEvent(new CustomEvent("open-studio"))}>Nayi animation banao</button><button className="quiet" onClick={() => setAdd(null)}>Rehne do</button></div><ClipField value="" onChange={(clip) => { set((q) => { q.start.push({ ...newAction("anim"), who: add.who, clip, at0: +t.toFixed(1) }); }); setAdd(null); }} /></div>}
+    <div style={{ overflowY: "auto", minHeight: 0 }}>
+      <div className="lane"><span /><div className="strip rule" ref={ref} onPointerDown={seek}>{Array.from({ length: Math.floor(D / gap) + 1 }, (_, i) => <span key={i} style={{ left: at(i * gap) }}>{i * gap}</span>)}{now}</div></div>
+      <div className="lane"><span className="cut">Camera</span><div className="strip" onPointerDown={seek}>{s.shots.map((q, i) => { const x = c; c += q.dur; return <div key={i} className={`clip${cam && t >= x && t < x + q.dur ? " on" : ""}`} style={{ left: at(x), width: `calc(${at(q.dur)} - 2px)` }}>{i + 1}. {VIEWS.find((v) => v[0] === (q.mode || "free"))[1]}<i onPointerDown={(e) => { const d0 = q.dur; drag(e, (d) => set((y) => { y.shots[i].dur = Math.max(0.3, +(d0 + d).toFixed(1)); }, `dur${i}`)); }} /></div>; })}{now}</div></div>
+      {s.lines.length > 0 && <div className="lane"><span className="cut">Dialogue</span><div className="strip" onPointerDown={seek}>{s.lines.map((q, i) => { const x = l; l += talk[i]; return <div key={i} className="clip say" style={{ left: at(x), width: `calc(${at(talk[i])} - 2px)` }}>{names.get(q.who)}: {q.text}</div>; })}{now}</div></div>}
+      {[...lanes].map(([k, list]) => <div className="lane" key={k}><span className="cut">{names.get(k) || "Effects"}</span><div className="strip" onPointerDown={seek}>{list.map(([a, i]) => <div key={i} className={`clip do${pick === i ? " on" : ""}`} style={{ left: at(a.at0), width: long(a) ? `calc(${at(long(a))} - 1px)` : "auto" }} title={actName(a)} onPointerDown={(e) => { setPick(i); const t0 = a.at0; drag(e, (d) => set((q) => { q.start[i].at0 = Math.max(0, +(t0 + d).toFixed(1)); }, `at${i}`)); }}>{actName(a)}</div>)}{now}</div></div>)}
+    </div></div>;
 }
 
 // ==================================================================== map to fly around with
@@ -241,11 +315,11 @@ export default function MissionMaker() {
   const blank = () => { const p = E().home(); fresh(newMission({ x: Math.round(p.x * 10) / 10, y: p.y, z: Math.round(p.z * 10) / 10 })); };
   const list = async () => { await keep(); useEdit.setState({ m: null, sel: null, tool: null }); };
   const bad = m ? problems(m) : [];
-  const [tried, setTried] = useState(false);
+  const [tried, setTried] = useState(false), [many, setMany] = useState(1);
   const go = (g) => { useEdit.setState({ tab: g.tab }); if (g.tab === "cast") useEdit.getState().select({ list: "people", id: g.id }); else setOpen(g.id); setTimeout(() => document.getElementById(`go-${g.id}`)?.scrollIntoView({ block: "start", behavior: "smooth" }), 60); };
   const test = async (from = 0) => { if (bad.length) { setTried(true); say(`Pehle ${bad.length} cheez theek karo`); return; } await keep(); setTried(false); const x = useEdit.getState().m; close(); setTimeout(() => window.__MISSIONS__.start(x, { test: true, from }), 60); };
   const toGame = async () => {
-    try { const p = gamePack(); if (!p.missions.length) { say("Pehle kisi mission me \"Game me dikhao\" on karo"); return; } const r = await fetch("/__gamepack", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(p) }); say(r.ok ? `${p.missions.length} mission game ki file me aa gaye` : "File me nahi likha gaya"); } catch { say("File me nahi likha gaya"); }
+    try { const p = gamePack(); if (!p.missions.length && !p.clips.length && !p.combos.length) { say("Pehle kisi mission me \"Game me dikhao\" on karo"); return; } const r = await fetch("/__gamepack", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(p) }); say(r.ok ? `Game ki file me gaye: ${p.missions.length} mission, ${p.clips.length} animation, ${p.combos.length} combo` : "File me nahi likha gaya"); } catch { say("File me nahi likha gaya"); }
   };
   const bring = async (f) => { try { const l = await useMissions.getState().importText(await f.text()); say(l.length ? `${l.length} mission aa gaye` : "Is file me koi mission nahi mila"); } catch { say("Ye mission ki file nahi hai"); } };
 
@@ -255,7 +329,7 @@ export default function MissionMaker() {
       <div className="panel" style={{ inset: "5vh auto 5vh 50%", transform: "translateX(-50%)", width: "min(720px, 94vw)" }}>
         <div className="row" style={{ padding: "14px 16px", borderBottom: "1px solid var(--line)" }}><h2 className="grow">Mission Maker</h2><button onClick={close}>Band karo</button></div>
         <div className="scroll" style={{ padding: 16 }}>
-          <div className="row" style={{ marginBottom: 16, flexWrap: "wrap" }}><button className="go" onClick={() => setModal("make")}>Mission generate karo</button><button onClick={blank}>Khaali se shuru karo</button><span className="grow" /><button onClick={() => file.current.click()}>File se laao</button>{missions.length > 0 && <button onClick={() => download("gangster_missions", { ...gamePack(), missions: missions.map(withAssets) })}>Sab ki file banao</button>}{LOCAL && missions.length > 0 && <button onClick={toGame} title="client/public/gamepack.json me likhta hai. Agle deploy ke baad sabko dikhega.">Game me daalo</button>}</div>
+          <div className="row" style={{ marginBottom: 16, flexWrap: "wrap" }}><button className="go" onClick={() => setModal("make")}>Mission generate karo</button><button onClick={blank}>Khaali se shuru karo</button><span className="grow" /><button onClick={() => file.current.click()}>File se laao</button>{missions.length > 0 && <button onClick={() => download("gangster_missions", { ...gamePack(), missions: missions.map(withAssets) })}>Sab ki file banao</button>}{LOCAL && <button onClick={toGame} title="client/public/gamepack.json me likhta hai. Agle deploy ke baad sabko dikhega.">Game me daalo</button>}</div>
           <input ref={file} type="file" accept=".json,application/json" hidden onChange={(e) => { const f = e.target.files[0]; if (f) bring(f); e.target.value = ""; }} />
           {error && <div className="warn">{error}</div>}
           {!missions.length && !pack.length && <p style={{ padding: "18px 0" }}>Abhi koi mission nahi hai. "Mission generate karo" se ek poora mission turant ban jata hai; phir use apne hisaab se badal lo.</p>}
@@ -268,12 +342,13 @@ export default function MissionMaker() {
       </div>{css}
     </div>);
 
-  const T = tool, pick = (t) => useEdit.getState().setTool(T && JSON.stringify({ ...T, say: 0, then: 0 }) === JSON.stringify({ ...t, say: 0, then: 0 }) ? null : t);
+  const scene = tab === "story" && m.steps.find((s) => s.id === open && s.t === "scene");
+  const T = tool && tool.t === "person" ? { ...tool, n: undefined } : tool, pick = (t) => useEdit.getState().setTool(T && JSON.stringify({ ...T, say: 0, then: 0 }) === JSON.stringify({ ...t, say: 0, then: 0 }) ? null : t);
   return (
     <div className="stu" onKeyDown={quiet}>
       <div className="panel" style={{ left: 12, top: 12, bottom: 12, width: 392 }}>
         <div className="row" style={{ padding: "10px 12px" }}><button className="quiet" onClick={list}>← Missions</button><b className="cut grow" style={{ fontSize: 15 }}>{m.title}</b><span className="soft" style={{ fontSize: 12 }}>{dirty ? "Save ho raha hai" : "Saved"}</span></div>
-        <div className="tabs" role="tablist">{[["story", "Kahani"], ["cast", "Log"], ["things", "Cheezein"], ["rules", "Rules"], ["settings", "Mission"]].map(([k, n]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => useEdit.setState({ tab: k })}>{n}</button>)}</div>
+        <div className="tabs" role="tablist">{[["story", "Kahani"], ["cast", "Log"], ["things", "Cheezein"], ["rules", "Logic"], ["settings", "Mission"]].map(([k, n]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => useEdit.setState({ tab: k })}>{n}</button>)}</div>
         <div className="scroll">
           {tried && bad.length > 0 && <div className="warn"><b>Ye theek karna baaki hai</b>{bad.slice(0, 6).map((b, i) => <button key={i} onClick={() => go(b.go)}>{b.msg}</button>)}{bad.length > 6 && <span className="soft">aur {bad.length - 6}</span>}</div>}
           {tab === "story" && <Story m={m} say={say} open={open} setOpen={setOpen} test={test} />}
@@ -286,9 +361,11 @@ export default function MissionMaker() {
       <div className="panel" style={{ right: 12, top: 12, flexDirection: "row", padding: 7, gap: 6 }}>
         <button disabled={!undo.length} onClick={() => useEdit.getState().back()} title="Ctrl+Z">Undo</button><button disabled={!redo.length} onClick={() => useEdit.getState().forth()} title="Ctrl+Y">Redo</button><button onClick={() => setModal("map")}>Map</button><button onClick={async () => { await keep(); close(); }}>Band karo</button><button className="go" onClick={() => test(0)}>Khel ke dekho</button>
       </div>
-      <div className="hint">{T ? T.say || "Zameen par click karo. Shift dabaye rakho to kai saare. Esc: rehne do" : "W A S D udo, Space upar, C neeche, right mouse se dekho. Click: chuno, kheench ke hilao, Q E se ghumao"}</div>
+      {scene && !T && <Film key={scene.id} s={scene} m={m} />}
+      {(!scene || T) && <div className="hint">{T ? T.say || "Zameen par click karo. Shift dabaye rakho to kai saare. Esc: rehne do" : "W A S D udo, Space upar, C neeche, right mouse se dekho. Click: chuno, kheench ke hilao, Q E se ghumao"}</div>}
       <div className="bar" role="toolbar" aria-label="Map par rakho">
-        {Object.entries(SIDES).map(([k, s]) => <button key={k} className={T?.t === "person" && T.side === k ? "on" : ""} onClick={() => pick({ t: "person", side: k })}><span className="dot" style={{ background: s.color, display: "inline-block", marginRight: 6 }} />{s.label}</button>)}
+        {Object.entries(SIDES).map(([k, s]) => <button key={k} className={T?.t === "person" && T.side === k ? "on" : ""} onClick={() => { pick({ t: "person", side: k }); const t = useEdit.getState().tool; if (t && many > 1) useEdit.getState().setTool({ ...t, n: many }); }}><span className="dot" style={{ background: s.color, display: "inline-block", marginRight: 6 }} />{s.label}</button>)}
+        <select style={{ width: 66 }} value={many} aria-label="Ek click me kitne log" title="Ek click me kitne log" onChange={(e) => { const n = +e.target.value; e.target.blur(); setMany(n); if (tool?.t === "person") useEdit.getState().setTool({ ...tool, n }); }}>{[1, 2, 3, 5, 8, 12].map((n) => <option key={n} value={n}>x{n}</option>)}</select>
         <select style={{ width: 104 }} value={T?.t === "car" ? T.type : ""} aria-label="Gaadi rakho" onChange={(e) => { e.target.blur(); pick({ t: "car", type: e.target.value }); }}><option value="">Gaadi...</option>{CAR_TYPES.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
         <select style={{ width: 112 }} value={T?.t === "item" ? T.kind : ""} aria-label="Saamaan rakho" onChange={(e) => { e.target.blur(); pick({ t: "item", kind: e.target.value }); }}><option value="">Saamaan...</option>{ITEM_KINDS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
         <button className={T?.t === "place" ? "on" : ""} onClick={() => pick({ t: "place" })}>Jagah</button>

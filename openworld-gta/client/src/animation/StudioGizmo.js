@@ -311,9 +311,9 @@ export class StudioGizmo {
   handleFKChange() {
     // Clamp pelvis translation inside reasonable bounds
     if (this.selectedName === 'pelvis' && this.gizmoMode === 'translate') {
-      this.rig.pelvis.position.y = THREE.MathUtils.clamp(this.rig.pelvis.position.y, 0.2, 1.35);
-      this.rig.pelvis.position.x = THREE.MathUtils.clamp(this.rig.pelvis.position.x, -0.6, 0.6);
-      this.rig.pelvis.position.z = THREE.MathUtils.clamp(this.rig.pelvis.position.z, -0.6, 0.6);
+      this.rig.pelvis.position.y = THREE.MathUtils.clamp(this.rig.pelvis.position.y, 0.1, 2.4);
+      this.rig.pelvis.position.x = THREE.MathUtils.clamp(this.rig.pelvis.position.x, -1.5, 1.5);
+      this.rig.pelvis.position.z = THREE.MathUtils.clamp(this.rig.pelvis.position.z, -1.5, 1.5);
     }
     this.syncHandlesFromRig();
   }
@@ -328,9 +328,9 @@ export class StudioGizmo {
       // Move pelvis in character local space
       const localPos = this.rig.group.worldToLocal(handle.position.clone());
       this.rig.pelvis.position.set(
-        THREE.MathUtils.clamp(localPos.x, -0.6, 0.6),
-        THREE.MathUtils.clamp(localPos.y, 0.22, 1.3),
-        THREE.MathUtils.clamp(localPos.z, -0.6, 0.6)
+        THREE.MathUtils.clamp(localPos.x, -1.5, 1.5),
+        THREE.MathUtils.clamp(localPos.y, 0.1, 2.4),
+        THREE.MathUtils.clamp(localPos.z, -1.5, 1.5)
       );
       this.rig.group.updateMatrixWorld(true);
 
@@ -525,7 +525,7 @@ export class StudioGizmo {
     };
 
     this.onKeyDown = (e) => {
-      if (!this.active || document.activeElement?.tagName === 'INPUT') return;
+      if (!this.active || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) return;
       if (e.code === 'KeyR') this.setGizmoMode('rotate');
       if (e.code === 'KeyG') this.setGizmoMode('translate');
       if (e.code === 'KeyI') this.setKinematics(this.kinematics === 'fk' ? 'ik' : 'fk');

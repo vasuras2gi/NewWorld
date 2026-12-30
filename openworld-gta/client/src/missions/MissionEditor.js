@@ -88,6 +88,7 @@ export class MissionEditor {
   // ---------- on and off ----------
   setActive(v) {
     if (v === this.active) return;
+    this.film = null;
     const e = this.e;
     this.active = v; this.group.visible = v; this.keys.clear(); this.drag = null; this.look = false;
     document.body.classList.toggle("making", v);
@@ -118,8 +119,35 @@ export class MissionEditor {
     this.pos.fromArray(s.p); _d.fromArray(s.l).sub(this.pos).normalize();
     this.yaw = Math.atan2(-_d.x, -_d.z); this.pitch = Math.asin(THREE.MathUtils.clamp(_d.y, -1, 1)); this.vel.set(0, 0, 0); this.fov = s.fov; this.fovT = 1.6;
   }
+  /** Shows a moment of a scene through its cameras. film: { shots, acts, t } or null for the flying camera */
+  setFilm(film) {
+    if (this.film && !film) { const cam = this.e.camera; cam.getWorldDirection(_d); this.pos.copy(cam.position); this.yaw = Math.atan2(-_d.x, -_d.z); this.pitch = Math.asin(THREE.MathUtils.clamp(_d.y, -1, 1)); this.vel.set(0, 0, 0); this.filmAt = -1; }
+    this.film = film;
+  }
+  body(id) {
+    const m = useEdit.getState().m, e = this.e, o = m.people.find((x) => x.id === id) || m.cars.find((x) => x.id === id);
+    if (o) return { x: o.x, y: o.y, z: o.z, h: o.h || 0, car: !!o.type };
+    if (id !== "player") return null;
+    const P = this.home(); return { x: P.x, y: P.y, z: P.z, h: e.mode === "car" ? e.car.heading : e.player.heading, car: e.mode === "car" };
+  }
+  filmCam(dt) {
+    const F = this.film, M = this.e.missions, K = M.cam, cam = this.e.camera; let i = 0, at = 0;
+    while (i < F.shots.length - 1 && F.t >= at + F.shots[i].dur) at += F.shots[i++].dur;
+    const s = F.shots[i], t = Math.max(0, F.t - at);
+    if (!s) return false;
+    const u = Math.min(1, t / Math.max(0.2, s.dur)), k = u * u * (3 - 2 * u), n = F.shots[i + 1];
+    if ((s.mode || "free") !== "free") M.view(s, u, t, dt, true, (id) => this.body(id)); else {
+      K.p.fromArray(s.p); K.l.fromArray(s.l); K.fov = s.fov || 50;
+      if (s.glide && n && (n.mode || "free") === "free") { K.p.lerp(_v.fromArray(n.p), k); K.l.lerp(_v.fromArray(n.l), k); K.fov += ((n.fov || 50) - K.fov) * k; } else if (s.glide) K.p.lerp(K.l, 0.12 * k);
+      if (s.fov2) K.fov = (s.fov || 50) + (s.fov2 - (s.fov || 50)) * k;
+    }
+    cam.position.copy(K.p); cam.up.set(0, 1, 0); cam.lookAt(K.l); if (s.roll) cam.rotateZ((s.roll * Math.PI) / 180);
+    if (Math.abs(cam.fov - K.fov) > 0.01) { cam.fov = K.fov; cam.updateProjectionMatrix(); }
+    cam.updateMatrixWorld(true);
+    return true;
+  }
   /** The present view as a camera shot. */
-  shot() { this.dir(_d); const r = (a) => a.map((x) => Math.round(x * 100) / 100); return { p: r(this.pos.toArray()), l: r([this.pos.x + _d.x * 8, this.pos.y + _d.y * 8, this.pos.z + _d.z * 8]), fov: 50, dur: 3, glide: false }; }
+  shot() { this.dir(_d); const r = (a) => a.map((x) => Math.round(x * 100) / 100); return { p: r(this.pos.toArray()), l: r([this.pos.x + _d.x * 8, this.pos.y + _d.y * 8, this.pos.z + _d.z * 8]), fov: 50, dur: 3, glide: false, mode: "free", who: "player", dist: 1, shake: 0, roll: 0, slow: 1 }; }
   dir(out) { const c = Math.cos(this.pitch); return out.set(-Math.sin(this.yaw) * c, Math.sin(this.pitch), -Math.cos(this.yaw) * c); }
   ground(x, z, y) { return this.e.missions.ground(x, z, y); }
   under() { return this.ground(this.pos.x, this.pos.z, this.pos.y); }
@@ -159,7 +187,12 @@ export class MissionEditor {
     if (T.t === "start") { U.change((m) => { m.start = { x: at.x, y: at.y, z: at.z }; }); U.select({ list: "start", id: "start" }); return; }
     const m = U.m, list = { person: "people", car: "cars", item: "items", place: "places" }[T.t];
     const o = T.t === "person" ? newPerson(T.side, at) : T.t === "car" ? newCar(T.type, { ...at, h: this.yaw }) : T.t === "item" ? newItem(T.kind, at) : newPlace(at, { name: `Jagah ${m.places.length + 1}` });
-    U.change((x) => { x[list].push(o); });
+    const n = list === "people" ? Math.max(1, Math.min(12, T.n || 1)) : 1, more2 = [];
+    for (let i = 1; i < n; i++) { // a whole group stands around the first one
+      const k = i * 2.4, r = 1.1 + Math.sqrt(i) * 0.75, f = this.e.chunkManager.freeNear(at.x + Math.cos(k) * r, at.z + Math.sin(k) * r, 0.5, at.y + 0.3) || at;
+      more2.push(newPerson(T.side, { x: Math.round(f.x * 100) / 100, y: Math.round(this.ground(f.x, f.z, at.y + 0.8) * 100) / 100, z: Math.round(f.z * 100) / 100, h: at.h }));
+    }
+    U.change((x) => { x[list].push(o, ...more2); });
     T.then?.(o.id);
     if (more || T.many) return;
     if (T.then) U.setTool(null); else { U.select({ list, id: o.id }); useEdit.setState({ tab: list === "people" ? "cast" : "things" }); }
@@ -236,11 +269,14 @@ export class MissionEditor {
     this.pos.addScaledVector(this.vel, dt);
     this.pos.x = THREE.MathUtils.clamp(this.pos.x, -1400, 1400); this.pos.z = THREE.MathUtils.clamp(this.pos.z, -1400, 1400);
     this.pos.y = THREE.MathUtils.clamp(this.pos.y, window.__SURFACE_HEIGHT__(this.pos.x, this.pos.z, this.pos.y) + 0.35, 420);
+    if (this.film && (f || r || u || this.look)) this.onFilmEnd?.();
+    if (this.film && this.filmCam(dt)) this.pos.copy(cam.position); else {
     if (this.fovT > 0) this.fovT -= dt;
     const fov = this.fovT > 0 ? this.fov : 55;
     cam.position.copy(this.pos); cam.up.set(0, 1, 0); this.dir(_d); cam.lookAt(this.pos.x + _d.x, this.pos.y + _d.y, this.pos.z + _d.z);
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * (1 - Math.exp(-10 * dt)); cam.updateProjectionMatrix(); }
     cam.updateMatrixWorld(true);
+    }
     // turn what is chosen
     const turn = (K.has("KeyQ") ? 1 : 0) - (K.has("KeyE") ? 1 : 0);
     if (turn && U.sel && (U.sel.list === "people" || U.sel.list === "cars")) U.change((m) => { const o = pickOf(m, U.sel); if (!o) return false; o.h = Math.atan2(Math.sin((o.h || 0) + turn * dt * 2.4), Math.cos((o.h || 0) + turn * dt * 2.4)); return true; }, `turn${U.sel.id}`);
@@ -259,7 +295,7 @@ export class MissionEditor {
     for (const t of this.things.values()) {
       const d = t.g.position.distanceTo(cam.position), near = d < 260;
       t.g.visible = d < 900;
-      if (t.rig) { t.rig.group.visible = near; if (d < 70) t.anim.update(dt); }
+      if (t.rig) { t.rig.group.visible = near; if (d < 70) { const a = this.film?.acts.find((x) => x.who === t.id && this.film.t >= x.at && this.film.t < x.at + x.clip.duration); if (a) t.anim.applyScrub(a.clip, (this.film.t - a.at) / a.clip.duration); else t.anim.update(dt); } }
       if (t.mesh) t.mesh.visible = near;
       if (t.label) { t.label.position.y = t.up + d * 0.012; const k = Math.max(1, d * 0.055); t.label.scale.set(2.4 * k, 0.45 * k, 1); }
     }

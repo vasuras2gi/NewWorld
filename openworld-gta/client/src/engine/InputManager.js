@@ -6,6 +6,7 @@ export class InputManager {
     this.mouseDY = 0;
     this.isPointerLocked = false;
     this.lastMouseMove = 0;
+    this.script = null; // a set of keys: the director walks the hero himself
     this.blocked = false; // a cutscene has the stage: the player's keys do nothing
 
     this.onKeyDown = (e) => { this.keys[e.code] = true; };
@@ -71,15 +72,16 @@ export class InputManager {
     const dy = this.mouseDY;
     this.mouseDX = 0;
     this.mouseDY = 0;
-    return this.blocked ? { dx: 0, dy: 0 } : { dx, dy };
+    return this.blocked || this.script ? { dx: 0, dy: 0 } : { dx, dy };
   }
 
   isPressed(code) {
+    if (this.script) return this.script.has(code);
     return !this.blocked && !!this.keys[code];
   }
 
   isMouseDown(button) {
-    return !this.blocked && !!this.mouseButtons[button];
+    return !this.blocked && !this.script && !!this.mouseButtons[button];
   }
   
 

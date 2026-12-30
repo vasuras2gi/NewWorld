@@ -2238,8 +2238,9 @@ class AnimationLibrary {
       const custom = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
       custom[clip.id] = this.clips[clip.id];
       localStorage.setItem(STORAGE_KEY, JSON.stringify(custom));
+      return true;
     } catch {
-      /* ignore */
+      return false; // storage full or blocked
     }
   }
 
