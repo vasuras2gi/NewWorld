@@ -746,6 +746,7 @@ export class Player {
 
   triggerCustomClip(clipId, camYaw, targetsOrFn, onMeleeImpact) {
     if (!clipId || this.rollTimer > 0) return false;
+    if (clipId === "backflip") return this.parkour.startBackflip();
     const clip = animLibrary.getClip(clipId);
     if (!clip) return false;
 

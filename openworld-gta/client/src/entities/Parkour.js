@@ -46,6 +46,7 @@ const smooth = (a, b, x) => {
 
 const HANG = 1.8, OUT = 0.55; // a hanging man's soles are this far under the edge, his middle this far out from it
 const MONK_PITCH = -1.15; // how far forward he is tipped when his hands touch down
+const BF_G = 14, BF_OFF = 0.22, BF_LAND = 0.14; // back flip: gravity in it, lean at take-off, how far short of upright he lands
 const COM = 0.95; // centre of mass above the feet: whole-body turns go round it
 const FLIPS = { tuck: "pk_flip", layout: "pk_layout" };
 const bump = (a, b, c, d, u) => smooth(a, b, u) * (1 - smooth(c, d, u));
@@ -82,6 +83,7 @@ export class Parkour {
   }
 
   reset() {
+    if (this.state === "backflip") this.p.rigGroup.rotation.x = 0;
     this.state = "none";
     this.m = null;
     this.flipT = this.leapT = this.fallT = 0;
@@ -116,6 +118,85 @@ export class Parkour {
     }
   }
 
+  // ------------------------------------------ BACK FLIP (N) ------------------------------------------
+  /** From the ground the whole movement; in the air just the tucked turn. */
+  startBackflip() {
+    const p = this.p, pos = p.mesh.position, cm = p._cm;
+    if (!cm || this.active || p.flyMode || p.rollTimer > 0) return false;
+    if (!p.isGrounded) {
+      if (this.flipT > 0 || this.monk) return false;
+      this.flipUsed = true; this.flipDir = -1; this.flipKind = "tuck"; this.flipT = 0.72; this.leapT = 0;
+      p.vy = Math.max(p.vy, 6.8);
+      p.anim.setBase("jump", 1.0);
+      return true;
+    }
+    const vy = p.superJump ? 9 : 4.9, x = pos.x + p.vx * 0.1, z = pos.z + p.vz * 0.1, stop = cm.resolveCollision(x, z, 0.42, pos.y); // a run is braked in the dip
+    this.m = { x0: pos.x, z0: pos.z, y0: pos.y, fx: stop.hit ? stop.x : x, fz: stop.hit ? stop.z : z, vy, air: (2 * vy) / BF_G, bx: Math.sin(p.heading), bz: Math.cos(p.heading), land: 0 };
+    this.state = "backflip";
+    this.t = 0;
+    p.inCover = false; p.coverData = null; p.isCrouching = false;
+    p.activeStrike = null; p.queuedAttack = null;
+    p.vx = p.vz = p.vy = 0;
+    p.anim.stopOverlays();
+    return true;
+  }
+
+  runBackflip(delta, input, cm) {
+    const p = this.p, m = this.m, pos = p.mesh.position, rg = p.rigGroup, OFF = 0.46, DOWN = 1.16;
+    this.t += delta;
+    const step = (d) => { // backwards, unless something is there
+      const x = pos.x + m.bx * d, z = pos.z + m.bz * d, c = cm.resolveCollision(x, z, 0.42, pos.y + 0.1);
+      pos.x = c.hit ? c.x : x; pos.z = c.hit ? c.z : z;
+    };
+    let rot = 0, rz = 0, ry = 0, clock = this.t, feet = 0;
+    if (!m.land && this.t < OFF) {
+      const e = 1 - (1 - Math.min(1, this.t / 0.24)) ** 2;
+      pos.x = L(m.x0, m.fx, e); pos.z = L(m.z0, m.fz, e);
+      rot = BF_OFF * smooth(0.3, OFF, this.t); // he falls back into the jump
+      feet = smooth(0, 0.1, this.t) * (1 - smooth(0.38, OFF, this.t));
+    } else if (!m.land) {
+      const a = this.t - OFF, u = Math.min(1, a / m.air);
+      step((0.7 / m.air) * delta);
+      pos.y = m.y0 + m.vy * a - (BF_G / 2) * a * a;
+      clock = OFF + u * (DOWN - OFF);
+      rot = L(BF_OFF, Math.PI * 2 - BF_LAND, 0.42 * u + 0.58 * smooth(0.06, 0.88, u)); // fast while he is small
+      rz = COM * (Math.sin(BF_OFF) - Math.sin(rot)); ry = COM * (Math.cos(BF_OFF) - Math.cos(rot)); // round his middle
+      const g = this.ground(pos.x, pos.z, pos.y);
+      if (u >= 1 || (u > 0.8 && pos.y <= g)) {
+        step(rz); // from here on he turns over his feet again
+        if (pos.y > g + 0.35) { // off an edge: upright, and on down
+          rg.rotation.set(0, 0, 0); rg.position.set(0, 0, 0);
+          this.endMove(false);
+          p.vy = m.vy - BF_G * a; p.vx = m.bx * 1.2; p.vz = m.bz * 1.2;
+          return false;
+        }
+        pos.y = g;
+        m.land = this.t;
+        rz = ry = 0;
+      }
+    }
+    if (m.land) {
+      const a = this.t - m.land;
+      clock = DOWN + a;
+      rot = -BF_LAND * (1 - smooth(0, 0.22, a));
+      feet = smooth(0, 0.06, a) * (1 - smooth(0.36, 0.5, a));
+      const go = ["KeyW", "KeyA", "KeyS", "KeyD"].some((k) => input.isPressed(k));
+      if (a > 0.5 || (go && a > 0.26)) {
+        rg.rotation.set(0, 0, 0); rg.position.set(0, 0, 0);
+        this.endMove(true);
+        return false;
+      }
+    }
+    this.drive(delta, { clip: "pk_backflip", time: Math.min(1.66, clock + 0.03), speed: 0, ik: [] });
+    rg.rotation.set(rot, 0, 0); // exact: a turn this quick must not lag behind
+    rg.position.set(0, ry, rz);
+    if (feet > 0) {
+      const rx = Math.cos(p.heading), r2 = -Math.sin(p.heading), ox = m.land ? pos.x : m.fx, oz = m.land ? pos.z : m.fz;
+      this.applyIK([-1, 1].map((s) => ({ arm: false, side: s, x: ox + rx * 0.12 * s, y: pos.y + 0.075, z: oz + r2 * 0.12 * s, w: feet })), 1);
+    }
+    return true;
+  }
+
   ground(x, z, refY) {
     const g = window.__SURFACE_HEIGHT__ ? window.__SURFACE_HEIGHT__(x, z, refY) : 0;
     const s = this.p._cm ? this.p._cm.getSupportY(x, z, refY, 0.8) : -Infinity;
@@ -136,6 +217,7 @@ export class Parkour {
     this.cool = Math.max(0, this.cool - delta);
     this.wrCool = Math.max(0, this.wrCool - delta);
     if (!cm) return false;
+    if (this.state === "backflip" && !p.flyMode) { p.activeStrike = null; p.attackTrackTimer = 0; return this.runBackflip(delta, input, cm); } // once begun he sees it through
     if (p.flyMode || p.inCover || p.rollTimer > 0 || p.activeStrike || p.attackTrackTimer > 0 || p.blocking) {
       if (this.active) this.endMove(false);
       return false;

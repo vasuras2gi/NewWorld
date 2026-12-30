@@ -375,5 +375,45 @@ export function buildParkourClips(C) {
     ],
   };
 
+  // ---------------------------------------------------------------- STANDING BACK FLIP (N) ----
+  // seconds on the clock of Parkour.runBackflip: dip with the arms back, throw them up, tuck, open, land and give in the knees.
+  // The controller turns the body; the joints run through these poses without stopping at any of them
+  const TUCK = P({ pelvisY: 0.86, spine: [-0.58, 0, 0], head: [-0.1, 0, 0], leftArm: [1.05, 0, -0.14], lElbow: [0.85, 0, 0], rightArm: [1.05, 0, 0.14], rElbow: [0.85, 0, 0], leftLeg: [2.35, 0, -0.1], lKnee: [-2.35, 0, 0], rightLeg: [2.28, 0, 0.1], rKnee: [-2.3, 0, 0] });
+  const flipKeys = [
+    [0.0, P({})],
+    [0.13, P({ pelvisY: 0.75, pelvisZ: 0.04, spine: [-0.22, 0, 0], head: [0.1, 0, 0], leftArm: [-0.55, 0, -0.12], lElbow: [0.2, 0, 0], rightArm: [-0.5, 0, 0.12], rElbow: [0.2, 0, 0], leftLeg: [0.6, 0, -0.05], lKnee: [-0.95, 0, 0], rightLeg: [0.6, 0, 0.05], rKnee: [-0.95, 0, 0] })],
+    [0.28, P({ pelvisY: 0.6, pelvisZ: 0.1, spine: [-0.48, 0, 0], head: [0.28, 0, 0], leftArm: [-1.1, 0, -0.16], lElbow: [0.12, 0, 0], rightArm: [-1.05, 0, 0.16], rElbow: [0.12, 0, 0], leftLeg: [1.05, 0, -0.06], lKnee: [-1.5, 0, 0], rightLeg: [1.05, 0, 0.06], rKnee: [-1.5, 0, 0] })],
+    [0.46, P({ pelvisY: 0.9, spine: [0.16, 0, 0], head: [0.06, 0, 0], leftArm: [2.85, 0, -0.16], lElbow: [0.15, 0, 0], rightArm: [2.8, 0, 0.16], rElbow: [0.15, 0, 0], leftLeg: [-0.12, 0, -0.03], lKnee: [-0.05, 0, 0], rightLeg: [-0.1, 0, 0.03], rKnee: [-0.06, 0, 0] })],
+    [0.58, P({ pelvisY: 0.88, spine: [0.02, 0, 0], head: [0.08, 0, 0], leftArm: [2.1, 0, -0.18], lElbow: [0.4, 0, 0], rightArm: [2.05, 0, 0.18], rElbow: [0.4, 0, 0], leftLeg: [1.15, 0, -0.06], lKnee: [-1.5, 0, 0], rightLeg: [1.08, 0, 0.06], rKnee: [-1.45, 0, 0] })],
+    [0.7, TUCK],
+    [0.9, TUCK],
+    [1.02, P({ pelvisY: 0.86, spine: [-0.22, 0, 0], head: [0.05, 0, 0], leftArm: [1.2, 0, -0.45], lElbow: [0.55, 0, 0], rightArm: [1.2, 0, 0.45], rElbow: [0.55, 0, 0], leftLeg: [0.95, 0, -0.07], lKnee: [-0.95, 0, 0], rightLeg: [0.85, 0, 0.07], rKnee: [-0.9, 0, 0] })],
+    [1.16, P({ pelvisY: 0.82, spine: [-0.18, 0, 0], head: [0.12, 0, 0], leftArm: [1.15, 0, -0.55], lElbow: [0.4, 0, 0], rightArm: [1.1, 0, 0.55], rElbow: [0.4, 0, 0], leftLeg: [0.38, 0, -0.07], lKnee: [-0.45, 0, 0], rightLeg: [0.34, 0, 0.07], rKnee: [-0.42, 0, 0] })],
+    [1.29, P({ pelvisY: 0.6, pelvisZ: 0.08, spine: [-0.42, 0, 0], head: [0.28, 0, 0], leftArm: [0.95, 0, -0.5], lElbow: [0.5, 0, 0], rightArm: [0.85, 0, 0.5], rElbow: [0.5, 0, 0], leftLeg: [1.05, 0, -0.07], lKnee: [-1.5, 0, 0], rightLeg: [1.05, 0, 0.07], rKnee: [-1.5, 0, 0] })],
+    [1.48, P({ pelvisY: 0.77, pelvisZ: 0.03, spine: [-0.16, 0, 0], head: [0.1, 0, 0], leftArm: [0.4, 0, -0.22], lElbow: [0.4, 0, 0], rightArm: [0.35, 0, 0.22], rElbow: [0.4, 0, 0], leftLeg: [0.45, 0, -0.03], lKnee: [-0.7, 0, 0], rightLeg: [0.42, 0, 0.03], rKnee: [-0.7, 0, 0] })],
+    [1.66, P({})],
+  ];
+  clips.pk_backflip = { id: "pk_backflip", name: "Standing Back Flip", category: "parkour", mask: "full", duration: 1.66, loop: false, keys: flow(flipKeys, 56).map(([t, pose]) => K(t / 1.66, pose, LIN)) };
+
   return clips;
+}
+
+/** Resamples [time, pose] keys along a curve through all of them that never overshoots: no halt at the keys. */
+function flow(keys, n) {
+  const N = keys.length, T = keys.map((k) => k[0]), end = T[N - 1];
+  const track = (get) => {
+    const v = keys.map((k) => get(k[1])), d = v.slice(1).map((x, i) => (x - v[i]) / (T[i + 1] - T[i]));
+    const m = v.map((_, i) => (i === 0 || i === N - 1 || d[i - 1] * d[i] <= 0 ? 0 : (2 * d[i - 1] * d[i]) / (d[i - 1] + d[i])));
+    return (t) => {
+      let i = 0;
+      while (i < N - 2 && t > T[i + 1]) i++;
+      const h = T[i + 1] - T[i], u = (t - T[i]) / h, u2 = u * u, u3 = u2 * u;
+      return (2 * u3 - 3 * u2 + 1) * v[i] + (u3 - 2 * u2 + u) * h * m[i] + (3 * u2 - 2 * u3) * v[i + 1] + (u3 - u2) * h * m[i + 1];
+    };
+  };
+  const tracks = Object.keys(NEUTRAL).map((b) => [b, Array.isArray(NEUTRAL[b]) ? [0, 1, 2].map((a) => track((p) => p[b][a])) : track((p) => p[b])]);
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const t = (end * i) / n;
+    return [t, Object.fromEntries(tracks.map(([b, f]) => [b, Array.isArray(f) ? f.map((g) => g(t)) : f(t)]))];
+  });
 }
