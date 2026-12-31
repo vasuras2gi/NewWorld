@@ -14,15 +14,15 @@
 // grip: cornering (m/s^2) on a dry road; angle: how far the tail hangs out in a drift;
 // answer: how quickly it follows the wheel; tight: smallest turning radius (m); soft: body roll
 export const TUNE = {
-  sports:  { grip: 47, angle: 0.62, answer: 12,  tight: 3.4, soft: 0.75, brake: 32 },
-  police:  { grip: 44, angle: 0.56, answer: 11,  tight: 3.5, soft: 0.9,  brake: 31 },
-  auto:    { grip: 32, angle: 0.55, answer: 8, tight: 2.7, soft: 1.35, brake: 22 },
-  taxi:    { grip: 39, angle: 0.52, answer: 10,  tight: 3.5, soft: 1.1,  brake: 28 },
-  sedan:   { grip: 38, angle: 0.50, answer: 9.5, tight: 3.6, soft: 1.1,  brake: 28 },
-  suv:     { grip: 34, angle: 0.42, answer: 8,   tight: 4.0, soft: 1.5,  brake: 26 },
-  monster: { grip: 37, angle: 0.56, answer: 8,   tight: 3.8, soft: 1.6,  brake: 26 },
-  truck:   { grip: 25, angle: 0.28, answer: 5.5, tight: 5.5, soft: 1.5,  brake: 21 },
-  bike:    { grip: 43, angle: 0.40, answer: 8.5, tight: 2.6, soft: 1,    brake: 29 },
+  sports:  { grip: 47, angle: 0.62, answer: 22,  tight: 3.4, soft: 0.75, brake: 32 },
+  police:  { grip: 44, angle: 0.56, answer: 20,  tight: 3.5, soft: 0.9,  brake: 31 },
+  auto:    { grip: 32, angle: 0.55, answer: 15, tight: 2.7, soft: 1.35, brake: 22 },
+  taxi:    { grip: 39, angle: 0.52, answer: 18,  tight: 3.5, soft: 1.1,  brake: 28 },
+  sedan:   { grip: 38, angle: 0.50, answer: 18, tight: 3.6, soft: 1.1,  brake: 28 },
+  suv:     { grip: 34, angle: 0.42, answer: 15,   tight: 4.0, soft: 1.5,  brake: 26 },
+  monster: { grip: 37, angle: 0.56, answer: 15,   tight: 3.8, soft: 1.6,  brake: 26 },
+  truck:   { grip: 25, angle: 0.28, answer: 11, tight: 5.5, soft: 1.5,  brake: 21 },
+  bike:    { grip: 43, angle: 0.40, answer: 18, tight: 2.6, soft: 1,    brake: 29 },
 };
 export const tuneOf = (car) => TUNE[car.vehicleType] || TUNE.sedan;
 

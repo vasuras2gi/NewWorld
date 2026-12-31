@@ -1006,8 +1006,8 @@ export class Car {
     {
       const spdN = Math.min(1, Math.abs(this.speed || 0) / 40);
       const rate = steerRaw === 0 || Math.sign(steerRaw) !== Math.sign(this.steerSmooth) && this.steerSmooth !== 0
-        ? 11
-        : 8 - 3.6 * spdN;
+        ? 20
+        : 18 - 5 * spdN;
       const diff = steerRaw - this.steerSmooth;
       const step = rate * dt;
       this.steerSmooth += Math.abs(diff) <= step ? diff : Math.sign(diff) * step;
