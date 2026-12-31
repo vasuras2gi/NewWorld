@@ -22,7 +22,7 @@ export const TUNE = {
   suv:     { grip: 34, angle: 0.42, answer: 15,   tight: 4.0, soft: 1.5,  brake: 26 },
   monster: { grip: 37, angle: 0.56, answer: 15,   tight: 3.8, soft: 1.6,  brake: 26 },
   truck:   { grip: 25, angle: 0.28, answer: 11, tight: 5.5, soft: 1.5,  brake: 21 },
-  bike:    { grip: 76, angle: 0.40, answer: 18, tight: 2.6, soft: 1,    brake: 29 },
+  bike:    { grip: 76, angle: 0.40, answer: 28, tight: 2.6, soft: 1,    brake: 29 },
 };
 export const tuneOf = (car) => TUNE[car.vehicleType] || TUNE.sedan;
 

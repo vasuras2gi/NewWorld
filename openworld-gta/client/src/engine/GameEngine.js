@@ -3768,7 +3768,7 @@ export class GameEngine {
       } else {
         this._camT += rawDelta;
         const spdR = Math.min(1, Math.abs(this.car.speed) / (this.car.specs?.maxSpeed || 48));
-        const autoAlignDelay = this.camCine ? 250 : 900;
+        const autoAlignDelay = this.camCine ? 250 : this.car.isBike() ? 350 : 900;
         if (
           dx === 0 &&
           dy === 0 &&
@@ -3784,7 +3784,7 @@ export class GameEngine {
             Math.sin(follow - this.camYaw),
             Math.cos(follow - this.camYaw)
           );
-          this.camYaw += diff * (1 - Math.exp(-(this.camCine ? 2.2 + spdR * 2.4 : 2.8 + spdR * 3.2) * rawDelta));
+          this.camYaw += diff * (1 - Math.exp(-(this.camCine ? 2.2 + spdR * 2.4 : this.car.isBike() ? 7 + spdR * 4 : 2.8 + spdR * 3.2) * rawDelta));
           const restPitch = this.car.isAirVehicle() ? 0.22 : this.camCine ? 0.2 : 0.3;
           this.camPitch = THREE.MathUtils.lerp(
             this.camPitch,

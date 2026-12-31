@@ -18,7 +18,7 @@ export const VEHICLE_SPECS = {
   police:  { name: 'POLICE CRUISER', category: 'car',   maxSpeed: 46, accel: 23, handling: 3.0, maxHp: 165, radius: 1.9 },
   truck:   { name: 'BOX TRUCK',      category: 'car',   maxSpeed: 26, accel: 9,  handling: 1.7, maxHp: 240, radius: 2.5 },
   monster: { name: 'MONSTER TRUCK',  category: 'car',   maxSpeed: 42, accel: 22, handling: 2.4, maxHp: 260, radius: 2.3 },
-  bike:    { name: 'SUPERBIKE',      category: 'bike',  maxSpeed: 58, accel: 34, handling: 3.9, maxHp: 75,  radius: 1.0 },
+  bike:    { name: 'SUPERBIKE',      category: 'bike',  maxSpeed: 40, accel: 26, handling: 3.9, maxHp: 75,  radius: 1.0 },
   plane:   { name: 'STUNT PLANE',    category: 'plane', maxSpeed: 82, accel: 30, handling: 2.6, maxHp: 140, radius: 3.2 },
   heli:    { name: 'CITY CHOPPER',   category: 'heli',  maxSpeed: 46, accel: 20, handling: 2.8, maxHp: 155, radius: 2.8 },
 };
