@@ -24,20 +24,20 @@ export const GFX = {
     hemi: 0.56, // sky/ground ambient multiplier (day)
     env: 0.5, // image-based ambient multiplier (day)
     exposure: 1.0,
-    sat: 0.96,
-    contrast: 0.2,
+    sat: 1.01,
+    contrast: 0.24,
     bloom: 0.10,
-    haze: 0.5, // aerial perspective multiplier
+    haze: 0.42, // aerial perspective multiplier
     fog: 0.36, // volumetric fog density multiplier
     fogStart: 45, // metres of clear air before the volumetric fog starts
     hazeGrey: 0.6, // 0..1 how far distance haze is pulled from sky blue toward grey
-    sharp: 0.45,
-    ao: 0.95,
+    sharp: 0.38,
+    ao: 1.08,
     local: 0.2, // local exposure: shadows open up and bright skies calm down without losing contrast
     neon: 0.3, // how much colour very bright lights keep by day (night uses more)
     grade: 1.0, // 0..1 strength of the colour grading (ColorGrade.js)
     gamma: 1.0, // mid-tone density (>1 = richer, deeper mids)
-    glare: 0.24, // veiling glare around the sun
+    glare: 0.17, // veiling glare around the sun
     shafts: 0.4, // bloom-buffer sun shafts (the depth-based god rays are separate)
   },
   u: {

@@ -1,0 +1,77 @@
+﻿<!doctype html><html lang="en"><meta charset="utf-8"><title>Gangster • Move Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111317;color:#fff;font:15px Arial;overflow:hidden}
+#stage{position:absolute;inset:0}header,footer{position:absolute;left:0;right:0;padding:26px 4%;display:flex;gap:12px;align-items:center;background:linear-gradient(#0a1019dd,transparent)}
+header{top:0}footer{bottom:0;background:linear-gradient(transparent,#08111afa);padding-top:80px;flex-wrap:wrap}
+b{font:italic 30px Impact;letter-spacing:1px;color:#ffab58}small{letter-spacing:4px;font-weight:bold}
+button,select,input{font:600 15px Arial;background:#151f2bee;border:1px solid #ffffff45;color:white;padding:12px;border-radius:5px;cursor:pointer}
+button:hover,button.on{background:#ffad57;color:#111}#move{max-width:40vw}#status{margin-left:auto}
+h1{width:100%;margin:0;font:54px Impact;text-transform:uppercase;text-shadow:0 3px 14px #000}
+#progress{position:absolute;bottom:0;height:4px;background:#ffa44e;left:0}
+</style>
+<div id="stage"></div><header><b>GANGSTER</b><small>MOVE STUDIO</small><span id="status">Loading Bayview…</span></header>
+<footer><h1 id="name"></h1><select id="group" aria-label="Category"><option value="">All moves</option></select><input type="search" placeholder="Find a move" id="find"><select id="move" aria-label="Move"></select>
+<button id="prev">←</button><button id="again">Replay</button><button id="next">→</button><button id="auto" class="on">Play all</button>
+<select id="rate" aria-label="Playback speed"><option value="1">1×</option><option value=".5">0.5×</option><option value=".25">0.25×</option></select><button id="angle">Camera</button></footer><div id="progress"></div>
+<script type="module">
+import { GameEngine } from './src/engine/GameEngine'
+import { loadHumans } from './src/engine/HumanBatch'
+import { loadVehicles } from './src/engine/VehicleBatch'
+import { CharacterFactory } from './src/entities/CharacterFactory'
+import { VehicleFactory } from './src/entities/VehicleFactory'
+const $=id=>document.getElementById(id)
+async function start(){
+;[CharacterFactory.humanData,VehicleFactory.vehicleData]=await Promise.all([loadHumans({size:512}).catch(()=>null),loadVehicles({decalSize:1024}).catch(()=>null)])
+const e=new GameEngine($('stage'))
+await e.start((s,p)=>$('status').textContent='Loading '+s+' '+Math.round(100*p)+'%')
+const S=window.__ANIM_STUDIO__,P=e.player,p=P.mesh.position,D=e.dummyRig.group,c=e.camera
+S.setOpen(true);S.setPreviewHidden(true);e.studioGizmo.setActive(false)
+e.dayNight.setTime(.686);e.dayNight.cycleSpeed=0;e.car.mesh.position.set(4,0,34);P.addAllWeapons()
+const clips=[...new Map(Object.values(window.__ANIMLIB__.clips).map(o=>[o.id,o])).values()]
+for(const group of new Set(clips.map(o=>o.category)))$('group').add(new Option(group.toUpperCase(),group))
+let list=[],current,clock=0,cycle=1,auto=true,angle=0,dist=1
+function play(index){
+ if(!list.length)return
+ index=(index+list.length)%list.length
+ $('move').selectedIndex=index
+ const clip=current=list[index],id=clip.id,blade=/sword|^gs_/.test(id)
+ $('name').textContent=clip.name||id
+ $('status').textContent=(index+1)+' / '+list.length+'   •   '+clip.category.toUpperCase()
+ e.studioDuo?.stop();e.studioDuo=null;S.showDummy(true)
+ P.anim.stopOverlays();e.dummyAnim.stopOverlays()
+ P.equipWeapon(blade?(/^gs_|gsword/.test(id)?'broadsword':'katana'):'fists')
+ P.heading=e.camYaw=0;P.mesh.rotation.set(0,0,0);p.set(-3.6,.09,23)
+ dist=blade?1.72:1.21
+ D.position.copy(p);D.position.z-=dist;D.rotation.set(0,Math.PI,0)
+ const target=!!(clip.damage||clip.pair||clip.category==='impact')
+ S.showDummy(target);if(!target)dist=0
+ S.previewMove(id,{speed:1,last:true})
+ clock=0;cycle=(clip.duration||1)+.52
+}
+function filter(){
+ list=clips.filter(o=>(!$('group').value||o.category===$('group').value)&&(o.id+' '+o.name).toLowerCase().includes($('find').value.toLowerCase()))
+ $('move').replaceChildren(...list.map(o=>new Option(o.name||o.id,o.id)))
+ if(!list.length){$('name').textContent='No matches';$('status').textContent='0 moves';return}
+ play(0)
+}
+$('find').oninput=$('group').onchange=filter
+$('move').onchange=$('again').onclick=()=>play($('move').selectedIndex)
+$('next').onclick=()=>play($('move').selectedIndex+1)
+$('prev').onclick=()=>play($('move').selectedIndex-1)
+$('auto').onclick=()=>{auto=!auto;$('auto').classList.toggle('on',auto)}
+$('angle').onclick=()=>angle=(angle+1)%4
+const update=e.update.bind(e)
+e.update=(dt,raw=dt)=>{
+ let delta=dt*Number($('rate').value)
+ update(delta,delta)
+ if(!current||!list.length)return
+ clock+=delta;if(clock>=cycle)play($('move').selectedIndex+(auto?1:0))
+ const u=[-1.85,1.45,-2.65,.55][angle]+.23*clock/cycle
+ c.position.set(p.x+Math.sin(u)*4.6,p.y+(angle===3?3:1.4),p.z-dist/2+Math.cos(u)*4.6)
+ c.lookAt(p.x,p.y+.81,p.z-dist/2);c.fov=42;c.updateProjectionMatrix();c.updateMatrixWorld()
+ $('progress').style.width=(clock/cycle*100)+'%'
+}
+$('group').value='combat';filter()
+}
+start().catch(error=>{$('status').textContent=error.message;console.error(error)})
+</script></html>

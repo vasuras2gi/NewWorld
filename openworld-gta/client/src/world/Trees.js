@@ -282,8 +282,11 @@ export class TreeBatch {
   update(cam) {
     const I = this.items, n = Math.ceil(I.length / 4), k = (GFX.quality >= 2 ? 1 : GFX.quality === 1 ? 0.7 : 0.45) * GFX.detail;
     for (let j = 0; j < n; j++) {
-      const t = I[(this.at = (this.at + 1) % I.length)], d = Math.hypot(t.x - cam.x, t.y - cam.y, t.z - cam.z) / (t.s * k), h = t.lod;
-      const l = d < (h === 0 ? 20 : 17) ? 0 : d < (h <= 1 ? 54 : 48) ? 1 : 2, on = d * t.s * k < t.far * k;
+      const t = I[(this.at = (this.at + 1) % I.length)], h = t.lod;
+      const dx = t.x - cam.x, dy = t.y - cam.y, dz = t.z - cam.z;
+      const d2 = dx*dx + dy*dy + dz*dz, scale = t.s * k, far = t.far * k;
+      const near = scale * (h === 0 ? 20 : 17), mid = scale * (h <= 1 ? 54 : 48);
+      const l = d2 < near*near ? 0 : d2 < mid*mid ? 1 : 2, on = d2 < far*far;
       if (l !== h) { t.lod = l; this.mesh.setGeometryIdAt(t.id, t.G[l]); }
       if (on !== t.on) { t.on = on; this.mesh.setVisibleAt(t.id, on); }
     }

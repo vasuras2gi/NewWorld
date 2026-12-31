@@ -22,6 +22,7 @@ import { rangpurChunk, cityPlan } from "./IndianCity";
 import { isCourseRoof, roofCourse } from "./RoofCourse";
 import { bazaarStall, makeRng, lotFiller, miniLot, slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutLandmarks, cityClutter, realismDetails, boundaryWalls, parkourExtras } from "./DistrictBuilders";
 import { RoadNetwork } from "./RoadNetwork";
+import { dressStreet } from "./StreetLife";
 import { compoundKind, buildCompound } from "./Compounds";
 import { themedTownChunk } from "./Towns";
 import { InteriorBuilder, mergeShells } from "./InteriorBuilder";
@@ -133,19 +134,22 @@ export class ChunkManager {
             float gs = (gmx - gmn) / max(gmx, 1e-3);
             bool green = diffuseColor.g > diffuseColor.r * 1.08 && diffuseColor.g > diffuseColor.b * 1.15;
             diffuseColor.rgb = mix(vec3(gl), diffuseColor.rgb, mix(1.0, 0.62, smoothstep(0.2, 0.85, gs)));
-            if (green) diffuseColor.rgb *= vec3(1.10, 0.94, 0.72); // olive, not billiard cloth
+            if (green) diffuseColor.rgb *= vec3(0.84, 0.80, 0.64);
           }
           if (gdFade > 0.001) {
             gn0 = nz(gWP.xz * 0.05);
             gn1 = nz(gWP.xz * 1.1);
             vec3 tint = mix(vec3(0.84, 0.88, 0.82), vec3(1.12, 1.07, 0.96), gn0.b);
             diffuseColor.rgb *= mix(vec3(1.0), tint * (0.86 + 0.28 * gn1.b) * (0.94 + 0.12 * gn1.r), gdFade);
+            // Damp soil collects in the same low patches as the roughness variation.
+            float damp = smoothstep(0.28, 0.78, gn0.r * 0.8 + gn1.g * 0.2);
+            diffuseColor.rgb *= 1.0 - gdFade * damp * (0.12 + 0.38 * uGRain);
           }`
         )
         .replace(
           "#include <roughnessmap_fragment>",
           `#include <roughnessmap_fragment>
-          roughnessFactor = clamp(roughnessFactor + (gn0.r - 0.5) * 0.24 * gdFade, 0.45, 1.0);`
+          roughnessFactor = clamp(roughnessFactor - (gn0.r - 0.5) * (0.24 + 0.48 * uGRain) * gdFade, 0.3, 1.0);`
         )
         .replace(
           "#include <normal_fragment_maps>",
@@ -562,6 +566,7 @@ export class ChunkManager {
     group.traverse((o) => {
       o.matrixAutoUpdate = false;
       if (o.isMesh) freezeBounds(o);
+      if (o.material === this.archMat) o.receiveShadow = true;
       if (o.isMesh && o.castShadow) o.layers.enable(FAR_LAYER); // also drawn into the city-wide shadow map
     });
     if (sh) sh.mesh.layers.mask = 0; // off until the player is far enough
@@ -1285,8 +1290,10 @@ export class ChunkManager {
     }
 
     if (district === "coast") {
-      [[-20, -18], [18, -22], [-16, 20], [22, 16]].forEach(([px, pz]) => addPalmTree(px, pz));
+      const dressing = yield* dressStreet(this, { worldX, worldZ, colliders, arch: archParts, prop, p }, district, terrainGeo, [], activitySpots);
+      autoSolidify([archParts, detailParts], colliders, worldX, worldZ, p, getTerrainHeight);
       this.plant(key, archParts, worldX, worldZ);
+      this.plant(key, detailParts, worldX, worldZ);
       if (archParts.length > 0) {
         const archMesh = new THREE.Mesh(mergeColoredParts(archParts, 'wall'), this.archMat);
         archMesh.userData.disposeGeo = true;
@@ -1296,7 +1303,7 @@ export class ChunkManager {
       this.activeChunks.set(key, group);
       this.chunkColliders.set(key, colliders);
       this.chunkLamps.set(key, []);
-      this.chunkMeta.set(key, { cx, cz, detailMesh: null });
+      this.chunkMeta.set(key, { cx, cz, detailMesh: null, dressing });
       this.chunkInteriors.set(key, interiors);
       this.chunkActivities.set(key, activitySpots);
       return;
@@ -1539,7 +1546,8 @@ export class ChunkManager {
             );
           } else {
             archParts.push({ geo: p.box, color: 0x0f172a, pos: [lx, baseY + h + 2.6, lz], scale: [7.6, 3.6, 0.4] });
-            emissiveParts.push({ geo: p.box, color: cyberNeon, pos: [lx, baseY + h + 2.6, lz + 0.24], scale: [7.0, 3.0, 0.16] });
+            emissiveParts.push({ geo: p.box, color: cyberNeon, pos: [lx, baseY + h + 2.6, lz + 0.24], scale: [7.2, 3.2, 0.16] });
+            posters.push({ x: lx, y: baseY + h + 2.6, z: lz + 0.35, ry: 0, w: 7, h: 3, i: Math.floor(r1 * ART_COUNT) });
           }
           continue;
         }
@@ -1664,6 +1672,7 @@ export class ChunkManager {
               const bCol = neonColors[Math.floor(r1 * neonColors.length)];
               archParts.push({ geo: p.box, color: 0x1e293b, pos: [lx, baseY + h + 2.6, lz - d * 0.38], scale: [6.8, 3.2, 0.36] });
               emissiveParts.push({ geo: p.box, color: bCol, pos: [lx, baseY + h + 2.6, lz - d * 0.38 - 0.22], scale: [6.2, 2.6, 0.14] });
+              posters.push({ x: lx, y: baseY + h + 2.6, z: lz - d * 0.38 - 0.32, ry: Math.PI, w: 6, h: 2.42, i: Math.floor(r1 * ART_COUNT) });
             }
           }
         } else if (district === "hills" || district === "park") {
@@ -1923,7 +1932,7 @@ export class ChunkManager {
     }
 
     // ---- a big banner high on a building wall that looks on to a road: a landmark here and there, one in a chunk at most
-    const banner = Math.abs(cx * 7 + cz * 13) % 4 === 0;
+    const banner = Math.abs(cx * 7 + cz * 13) % (district === "cyberpunk" || district === "downtown" ? 2 : 4) === 0;
     for (const b of banner ? buildingSlots : []) {
       if (posters.some((q) => q.wall)) break;
       if (b.h < 10) continue;
@@ -2154,6 +2163,12 @@ export class ChunkManager {
     this.roadPropsRemoved = (this.roadPropsRemoved || 0) + clearRoadProps([archParts, detailParts], colliders, worldX, worldZ, p, getTerrainHeight, this.roadNetwork);
     yield;
     autoSolidify([archParts, detailParts], colliders, worldX, worldZ, p, getTerrainHeight);
+    const a0 = archParts.length, d0 = detailParts.length;
+    const dressing = yield* dressStreet(this, lifeCtx, district, terrainGeo, buildingSlots, activitySpots);
+    if (dressing) {
+      autoSolidify([archParts.slice(a0), detailParts.slice(d0)], colliders, worldX, worldZ, p, getTerrainHeight);
+    }
+    yield;
     solidifyRoofs([archParts, detailParts], colliders, worldX, worldZ, p, getTerrainHeight, PROPS);
     this.tins.place(key, tins, colliders);
     yield;
@@ -2208,6 +2223,8 @@ export class ChunkManager {
 
     if (archParts.length > 0) {
       const archMesh = new THREE.Mesh(mergeColoredParts(archParts, 'wall'), this.archMat);
+      // The themed towns use merged buildings instead of the usual tower instances.
+      archMesh.castShadow = district === "town" || district === "alptown";
       archMesh.userData.disposeGeo = true;
       group.add(archMesh);
     }
@@ -2235,7 +2252,7 @@ export class ChunkManager {
     this.activeChunks.set(key, group);
     this.chunkColliders.set(key, colliders);
     this.chunkLamps.set(key, worldLampList);
-    this.chunkMeta.set(key, { cx, cz, detailMesh });
+    this.chunkMeta.set(key, { cx, cz, detailMesh, dressing });
     this.chunkInteriors.set(key, interiors);
     this.chunkActivities.set(key, activitySpots);
     if (buildingSlots.length > 0) {

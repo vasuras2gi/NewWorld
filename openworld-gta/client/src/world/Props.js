@@ -86,6 +86,31 @@ export const packets = (k, w, y, z, seed, h = 0.2) => { const R = rng(seed), c =
 
 // ---------------------------------------------------------------- the models: { size: [w, h, d] it is made at, far: drawn up to, f(kit) }, y = 0 at its foot
 export const PROPS = {
+  // Street bookstall. The night strip and the shelf stock share the prop batch.
+  newsstand: { size: [3.0, 2.85, 1.65], f(k) {
+    k.box('paint', TINT, 0, 1.26, .26, 2.74, 2.52, .93);
+    k.box('wood', 0x4b3327, 0, .49, -.31, 2.75, .98, .68);
+    k.box('wood', 0xb38352, 0, 1, -.34, 2.88, .07, .82);
+    for (const x of [-1.33, 1.33]) k.box('steel', 0x4b5152, x, 1.71, -.62, .065, 1.55, .065);
+    k.box('cloth', TINT, 0, 2.58, 0, 3, .17, 1.65, {rx:-.14});
+    k.box('glow', 0xffdf99, 0, 2.35, -.52, 2.56, .04, .06);
+    k.box('cloth', TINT, 0, 2.37, -.79, 3, .22, .06);
+    k.box('wood', 0x281c19, 0, 1.66, -.23, 2.53, 1.25, .09);
+    const covers = [0xe1d2ac,0xd55832,0x426677,0xd3ad45,0x66876a,0xd7c6ab];
+    for (let i = 0; i < 7; i++) {
+      k.box('cloth', 0xf3e3be, (i-3)*.43, 2.37, -.827, .19, .22, .024);
+    }
+    if (k.lod) return;
+    for (let j = 0; j < 3; j++) {
+      const y = 1.08+j*.39;
+      k.box('wood', 0x825439, 0, y, -.39, 2.52, .04, .28);
+      for (let i = 0; i < 10; i++) {
+        const x = (i-4.5)*.24;
+        k.box('card', covers[(i+2*j)%6], x, y+.18, -.36, .215, .31, .05, {rx:.13});
+        k.box('card', 0xf7eed6, x, y+.26, -.39, .16, .04, .018);
+      }
+    }
+  } },
   bench: { size: [1.8, 0.92, 0.62], f(k) {
     for (const x of [-0.74, 0.74]) { k.plate('iron', 0x23272c, x, 0, 0, [[-0.27, 0, 0.01], [-0.20, 0, 0.02], [-0.17, 0.36, 0.06], [0.14, 0.33, 0.05], [0.2, 0, 0.02], [0.28, 0, 0.01], [0.21, 0.36, 0.04], [0.34, 0.92, 0.02], [0.29, 0.93, 0.02], [0.17, 0.44, 0.05], [-0.24, 0.45, 0.03]], 0.05, { bevel: 0.008 }); k.rod('iron', 0x23272c, [[x, 0.42, -0.21], [x, 0.63, -0.23], [x, 0.67, -0.14], [x, 0.66, 0.1], [x, 0.63, 0.24]], 0.018, { n: 14 }); }
     for (let i = 0; i < 5; i++) k.box('wood', 0x7b4a2a, 0, 0.465, -0.2 + i * 0.085, 1.78, 0.032, 0.07, { c: 0.008 });
@@ -384,7 +409,11 @@ export class PropBatch {
   update(cam) {
     const I = this.items, n = Math.ceil(I.length / 5), k = (GFX.quality >= 2 ? 1 : GFX.quality === 1 ? 0.7 : 0.45) * GFX.detail;
     for (let j = 0; j < n; j++) {
-      const t = I[(this.at = (this.at + 1) % I.length)], d = Math.hypot(t.x - cam.x, t.y - cam.y, t.z - cam.z), l = d < t.near * k * (t.lod ? 1 : 1.12) ? 0 : 1, on = d < t.far * k * (t.on ? 1.05 : 1);
+      const t = I[(this.at = (this.at + 1) % I.length)];
+      const dx = t.x - cam.x, dy = t.y - cam.y, dz = t.z - cam.z;
+      const d2 = dx*dx + dy*dy + dz*dz;
+      const near = t.near * k * (t.lod ? 1 : 1.12), far = t.far * k * (t.on ? 1.05 : 1);
+      const l = d2 < near*near ? 0 : 1, on = d2 < far*far;
       if (l !== t.lod) { t.lod = l; this.mesh.setGeometryIdAt(t.id, t.K.id[l]); }
       if (on !== t.on) { t.on = on; this.mesh.setVisibleAt(t.id, on); }
     }

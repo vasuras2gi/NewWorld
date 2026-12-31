@@ -483,7 +483,7 @@ export class RoadNetwork {
       toneMapped: false,
     });
 
-    for (const m of [this.highwayMat, this.avenueMat, this.desiMat]) applySurface(m, 'road');
+    for (const m of [this.highwayMat, this.avenueMat, this.desiMat]) applySurface(m, 'road', m === this.avenueMat);
     applySurface(this.sidewalkMat, 'pave');
     applySurface(this.plazaMat, 'pave');
     this.plazaMat.color.setHex(0x4a4a48);
