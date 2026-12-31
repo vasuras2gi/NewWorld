@@ -324,6 +324,7 @@ export class Car {
     VehicleFactory.applyVisualDamage(this.modelRoot, this.hp / this.maxHp);
     if (this.hp <= 0) {
       this.isDestroyed = true;
+      this.mesh.userData.burnId = (this.mesh.userData.burnId || 0) + 1;
       this.setHeadlights(false);
       this.cockpit.setPaintColor(0x1b1b1d, !this.isAirVehicle());
       this.applyCrashImpulse(
@@ -1480,7 +1481,7 @@ export class Car {
         vehicleFX.emitEngineSmoke(
           this.mesh,
           hpRatio < 0.38 || this.isDestroyed,
-          !this.isDestroyed && hpRatio < 0.18
+          !this.isDestroyed && hpRatio < 0.18, this.isDestroyed
         );
       }
     }

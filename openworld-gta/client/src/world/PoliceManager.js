@@ -565,6 +565,7 @@ export class PoliceManager {
     VehicleFactory.applyVisualDamage(unit.car, unit.carHp / unit.carMaxHp);
     if (unit.carHp <= 0) {
       unit.carDestroyed = true;
+      unit.car.userData.burnId = (unit.car.userData.burnId || 0) + 1;
       unit.carState = 'parked';
       unit.carSpeed = 0;
       if (unit.officerState === 'in_car') {
@@ -1221,7 +1222,7 @@ export class PoliceManager {
         u.smokeTimer -= delta;
         if (u.smokeTimer <= 0 && vehicleFX && carToPlayerDistSq < 75 * 75) {
           u.smokeTimer = carRatio < 0.18 ? 0.05 : 0.14;
-          vehicleFX.emitEngineSmoke(u.car, carRatio < 0.38 || u.carDestroyed, !u.carDestroyed && carRatio < 0.18);
+          vehicleFX.emitEngineSmoke(u.car, carRatio < 0.38 || u.carDestroyed, !u.carDestroyed && carRatio < 0.18, u.carDestroyed);
         }
       }
 

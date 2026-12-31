@@ -1,3 +1,4 @@
+import { ScorchMarks, turbulenceMap, plumeVertex, plumeFragment } from './FirePlume';
 import { streetVehicle } from './StreetVehicle';
 import { COP_UNIFORM } from './HumanLooks';
 import * as THREE from 'three';
@@ -1589,52 +1590,9 @@ export class VehicleFactory {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Vehicle smoke / fire / explosions: soft camera-facing puffs instead of solid polyhedra.
-//  - smoke: normal blending, noisy soft sprite, grows + rises + drifts with the wind, fades in AND out
-//  - fire: additive teardrop flames with a yellow -> orange -> red ramp and flicker, plus embers
-//  - a flickering orange point light while something burns, tinted by the time of day for the smoke
-// Two instanced billboard systems (one draw call each), driven by plain typed arrays.
-// ---------------------------------------------------------------------------------------------
-function makePuffTexture(kind) {
-  const S = 128, c = document.createElement('canvas');
-  c.width = c.height = S;
-  const g = c.getContext('2d');
-  const img = g.createImageData(S, S);
-  // tiny deterministic value noise
-  const rnd = (x, y) => { const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return n - Math.floor(n); };
-  const vn = (x, y) => {
-    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
-    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-    return (rnd(xi, yi) * (1 - u) + rnd(xi + 1, yi) * u) * (1 - v) + (rnd(xi, yi + 1) * (1 - u) + rnd(xi + 1, yi + 1) * u) * v;
-  };
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const nx = (x / S) * 2 - 1, ny = (y / S) * 2 - 1;
-    let a;
-    if (kind === 'flame') {
-      // teardrop: wide at the bottom, pointed at the top (y grows downward in the canvas)
-      const t = (ny + 1) / 2;                       // 0 top .. 1 bottom
-      const half = Math.pow(t, 0.8) * 0.78;          // half width at this height
-      const d = Math.abs(nx) / Math.max(0.05, half);
-      a = Math.max(0, 1 - d * d) * Math.min(1, t * 2.2) * (1 - Math.pow(Math.max(0, t - 0.55) / 0.45, 2.2));
-      a *= 0.65 + 0.7 * vn(x * 0.09, y * 0.09 + 3.0);
-    } else {
-      const r = Math.hypot(nx, ny);
-      const n = 0.55 * vn(x * 0.06, y * 0.06) + 0.3 * vn(x * 0.13 + 7, y * 0.13) + 0.15 * vn(x * 0.27, y * 0.27 + 2);
-      a = Math.max(0, 1 - r * (0.95 + 0.5 * (1 - n))) ;
-      a = Math.pow(a, 0.9) * (0.55 + 0.9 * n);
-    }
-    const i = (y * S + x) * 4;
-    img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
-    img.data[i + 3] = Math.max(0, Math.min(255, a * 255));
-  }
-  g.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
+// Smoke and incandescent gas share a turbulence texture and two bounded buffers.
 class SpriteSystem {
-  constructor(scene, count, tex, additive) {
+  constructor(scene, count, tex, hot) {
     this.count = count;
     this.alive = new Uint8Array(count);
     this.pos = new Float32Array(count * 3);
@@ -1651,7 +1609,9 @@ class SpriteSystem {
     this.col1 = new Float32Array(count * 3);
     this.alpha = new Float32Array(count);
     this.idx = 0;
-    this.additive = additive;
+    this.hot = hot;
+    this.kind = new Uint8Array(count); // smoke, flame, blast, spark
+    this.delay = new Float32Array(count);
 
     const quad = new THREE.PlaneGeometry(1, 1);
     const geo = new THREE.InstancedBufferGeometry();
@@ -1659,42 +1619,24 @@ class SpriteSystem {
     geo.setAttribute('position', quad.attributes.position);
     geo.setAttribute('uv', quad.attributes.uv);
     this.aPos = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage);
-    this.aData = new THREE.InstancedBufferAttribute(new Float32Array(count * 2), 2).setUsage(THREE.DynamicDrawUsage); // size, rot
+    this.aData = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4).setUsage(THREE.DynamicDrawUsage); // size, rotation, age, kind
     this.aCol = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4).setUsage(THREE.DynamicDrawUsage);  // rgb, alpha
+    this.velocity = new THREE.InstancedBufferAttribute(this.vel,3).setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aVelocity',this.velocity);
     geo.setAttribute('aPos', this.aPos);
     geo.setAttribute('aData', this.aData);
     geo.setAttribute('aCol', this.aCol);
     geo.instanceCount = count;
     this.mat = new THREE.ShaderMaterial({
       uniforms: { uMap: { value: tex }, uLight: { value: 1 } },
-      vertexShader: `
-        attribute vec3 aPos; attribute vec2 aData; attribute vec4 aCol;
-        varying vec2 vUv; varying vec4 vCol;
-        void main() {
-          vUv = uv; vCol = aCol;
-          vec4 mv = viewMatrix * vec4(aPos, 1.0);
-          float c = cos(aData.y), s = sin(aData.y);
-          vec2 q = position.xy * aData.x;
-          mv.xy += vec2(q.x * c - q.y * s, q.x * s + q.y * c);
-          gl_Position = projectionMatrix * mv;
-        }`,
-      fragmentShader: `
-        uniform sampler2D uMap; uniform float uLight;
-        varying vec2 vUv; varying vec4 vCol;
-        void main() {
-          float a = texture2D(uMap, vUv).a * vCol.a;
-          if (a < 0.004) discard;
-          vec3 col = vCol.rgb * ${additive ? '1.0' : 'uLight'};
-          gl_FragColor = vec4(col, a);
-        }`,
-      transparent: true,
-      depthWrite: false,
-      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      vertexShader: plumeVertex, fragmentShader: plumeFragment,
+      transparent:true, depthWrite:false,
       fog: false,
     });
     this.mesh = new THREE.Mesh(geo, this.mat);
     this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = additive ? 6 : 5;
+    this.mesh.renderOrder = hot ? 6 : 5;
+    this.mesh.visible = false;
     scene.add(this.mesh);
     this.scene = scene;
     // park everything
@@ -1706,6 +1648,8 @@ class SpriteSystem {
     this.alive[i] = 1;
     this.pos[i * 3] = p.x; this.pos[i * 3 + 1] = p.y; this.pos[i * 3 + 2] = p.z;
     this.vel[i * 3] = p.vx; this.vel[i * 3 + 1] = p.vy; this.vel[i * 3 + 2] = p.vz;
+    this.kind[i] = p.kind ?? (this.hot ? (p.s0 < .2 ? 3 : 1) : 0);
+    this.delay[i] = p.delay || 0;
     this.life[i] = this.maxLife[i] = p.life;
     this.size0[i] = p.s0; this.size1[i] = p.s1;
     this.rot[i] = Math.random() * 6.283; this.spin[i] = (Math.random() - 0.5) * (p.spin ?? 1.2);
@@ -1716,11 +1660,18 @@ class SpriteSystem {
   }
 
   update(delta, wind) {
+    let visible = false;
     const pa = this.aPos.array, da = this.aData.array, ca = this.aCol.array;
     for (let i = 0; i < this.count; i++) {
       if (!this.alive[i]) continue;
+      if (this.delay[i]>0) {
+        this.delay[i]-=delta;
+        ca[i*4+3]=0;
+        if (this.delay[i]>0) continue;
+      }
       this.life[i] -= delta;
       if (this.life[i] <= 0) { this.alive[i] = 0; ca[i * 4 + 3] = 0; continue; }
+      visible = true;
       const prog = 1 - this.life[i] / this.maxLife[i];
       const k = Math.pow(this.drag[i], delta);
       const i3 = i * 3;
@@ -1732,42 +1683,62 @@ class SpriteSystem {
       pa[i3] = this.pos[i3]; pa[i3 + 1] = this.pos[i3 + 1]; pa[i3 + 2] = this.pos[i3 + 2];
       // size eases out (fast growth first, like a real plume)
       const e = 1 - Math.pow(1 - prog, 2);
-      da[i * 2] = this.size0[i] + (this.size1[i] - this.size0[i]) * e;
-      da[i * 2 + 1] = this.rot[i];
+      da[i * 4] = this.size0[i] + (this.size1[i] - this.size0[i]) * e;
+      da[i*4+1] = this.rot[i];
+      da[i*4+2] = prog;
+      da[i*4+3] = this.kind[i];
       for (let c = 0; c < 3; c++) ca[i * 4 + c] = this.col0[i3 + c] + (this.col1[i3 + c] - this.col0[i3 + c]) * prog;
       // fade in over the first 12 %, out over the rest
-      const fin = Math.min(1, prog / 0.12), fout = 1 - Math.pow(prog, 1.6);
+      const fin = Math.min(1, prog / (this.hot ? .045 : .09)), fout = 1 - Math.pow(prog, this.hot ? 3 : 1.6);
       ca[i * 4 + 3] = this.alpha[i] * fin * fout;
     }
+    this.mesh.visible = visible;
+    if (!visible) return;
+    if (this.hot) this.velocity.needsUpdate = true;
     this.aPos.needsUpdate = this.aData.needsUpdate = this.aCol.needsUpdate = true;
   }
 
   dispose() {
     this.scene.remove(this.mesh);
     this.mesh.geometry.dispose();
-    this.mat.uniforms.uMap.value.dispose();
+
     this.mat.dispose();
   }
 }
 
+const fireOrange = new THREE.Color(0xff690e);
 export class VehicleFX {
   constructor(scene) {
     this.scene = scene;
-    this.smoke = new SpriteSystem(scene, 260, makePuffTexture('smoke'), false);
-    this.fire = new SpriteSystem(scene, 160, makePuffTexture('flame'), true);
+    this.flow = turbulenceMap();
+    this.scorch = new ScorchMarks(scene,this.flow);
+    this.smoke = new SpriteSystem(scene, 260, this.flow, false);
+    this.fire = new SpriteSystem(scene, 192, this.flow, true);
     this.flashLight = new THREE.PointLight(0xff7b22, 0, 42);
     this.flashLight.position.set(0, -30, 0);
     this.scene.add(this.flashLight);
     this.fireLight = new THREE.PointLight(0xff8a2a, 0, 16);
     this.fireLight.position.set(0, -30, 0);
     this.scene.add(this.fireLight);
-    this._fireT = 0;
+    this.rain = 0;
+    this.wind = .2;
+    this.wrecks = new WeakMap();
     this._t = 0;
     this._fireAge = 99;
   }
 
   // called every ~0.05-0.14 s per damaged car. isBlack = heavy (dark) smoke, isFire = engine fire
-  emitEngineSmoke(carMesh, isBlack = false, isFire = false) {
+  emitEngineSmoke(carMesh, isBlack = false, isFire = false, wreck = false) {
+    if (wreck) {
+      let burn = this.wrecks.get(carMesh);
+      if (!burn || burn.id !== carMesh.userData.burnId) {
+        burn = {id:carMesh.userData.burnId, start:this._t};
+        this.wrecks.set(carMesh,burn);
+      }
+      const age = this._t - burn.start;
+      isFire = age < 7 - this.rain*3;
+      if (age>16 || (age>9 && Math.random()<.55)) return;
+    } else this.wrecks.delete(carMesh);
     const h = carMesh.rotation.y;
     const fx = -Math.sin(h), fz = -Math.cos(h);          // forward (hood side)
     const rx = Math.cos(h), rz = -Math.sin(h);            // right
@@ -1778,13 +1749,13 @@ export class VehicleFX {
     if (isFire) {
       this._fireAge = 0;
       this.fireLight.position.set(sx, sy + 0.8, sz);
-      // 2 flame tongues + an ember now and then, then thick dark smoke above them
-      for (let k = 0; k < 2; k++) {
+      // Turbulent tongues with a second, low layer of fuel burning at the source.
+      for (let k = 0; k < (wreck ? 5 : 3); k++) {
         const hot = Math.random();
         this.fire.spawn({
           x: sx + (Math.random() - 0.5) * 0.6, y: sy + Math.random() * 0.25, z: sz + (Math.random() - 0.5) * 0.6,
           vx: (Math.random() - 0.5) * 0.5, vy: 1.6 + Math.random() * 1.6, vz: (Math.random() - 0.5) * 0.5,
-          life: 0.38 + Math.random() * 0.28, s0: 0.7 + Math.random() * 0.4, s1: 0.45, spin: 0.4, drag: 0.4, rise: 2.2,
+          life:.4+hot*.32, s0:1+hot*.7, s1:.65, spin:.65, drag:.4, rise:2.2,
           c0: hot > 0.5 ? [1.0, 0.86, 0.38] : [1.0, 0.62, 0.16], c1: [0.9, 0.16, 0.02], alpha: 0.95,
         });
       }
@@ -1820,18 +1791,48 @@ export class VehicleFX {
     });
   }
 
-  spawnExplosion(pos) {
+  spawnExplosion(pos, rocket = false) {
+    const scale = rocket ? 1.22 : 1;
     this.flashLight.position.set(pos.x, pos.y + 2.4, pos.z);
-    this.flashLight.intensity = 95;
+    this.flashLight.intensity = 700 * scale;
+    this.flashLight.color.setHex(0xffe4ae);
     this._fireAge = 0;
     this.fireLight.position.set(pos.x, pos.y + 1.4, pos.z);
-    // fireball core + billowing flames
+    const floor = window.__SURFACE_HEIGHT__?.(pos.x,pos.z,pos.y) ?? pos.y;
+    // A blast near the ground kicks up a low radial wave of grit.
+    if (Math.abs(pos.y-floor)<2.4) {
+      this.scorch.add(pos.x,floor,pos.z,3.7*scale,this._t);
+      for (let i=0;i<12;i++) {
+        const a=i*2.4, r=Math.random()*1.5;
+        this.fire.spawn({
+          x:pos.x+Math.cos(a)*r, y:floor+.46, z:pos.z+Math.sin(a)*r,
+          vx:Math.cos(a)*.45, vz:Math.sin(a)*.45, vy:.95+Math.random(),
+          life:.64+Math.random()*.57, delay:.14+Math.random()*.56, s0:1.72, s1:.48,
+          spin:.6, drag:.42, rise:.9, c0:[1,.7,.3], c1:[.7,.1,0], alpha:.85,
+        });
+      }
+    }
+    if (Math.abs(pos.y-floor)<2.4 && this.rain < .7) {
+      for (let i=0;i<17;i++) {
+        const a=(i+Math.random()*.65)*6.283/17, speed=(13+Math.random()*9)*scale;
+        this.smoke.spawn({
+          kind:4, x:pos.x, y:floor+.26, z:pos.z,
+          vx:Math.cos(a)*speed, vz:Math.sin(a)*speed, vy:.35+Math.random()*.65,
+          life:.78+Math.random()*.85, s0:.46, s1:2.2+Math.random()*1.8,
+          spin:1.4, drag:.055, rise:.16, delay:Math.random()*.065,
+          c0:[.29,.21,.14], c1:[.46,.42,.37], alpha:.48*(1-this.rain),
+        });
+      }
+    }
+    // Fast central ignition, then staggered turbulent lobes.
+
     for (let i = 0; i < 20; i++) {
-      const a = Math.random() * 6.283, r = Math.random() * 1.2, sp = 1.5 + Math.random() * 6.5;
+      const a = i*2.4, r = Math.random()*.52, sp = (i<4 ? 1 : 3+Math.random()*6)*scale;
       this.fire.spawn({
         x: pos.x + Math.cos(a) * r, y: pos.y + 0.6 + Math.random() * 1.0, z: pos.z + Math.sin(a) * r,
         vx: Math.cos(a) * sp, vy: 2 + Math.random() * 6.5, vz: Math.sin(a) * sp,
-        life: 0.5 + Math.random() * 0.5, s0: 1.6 + Math.random() * 1.0, s1: 3.4 + Math.random() * 2.0, spin: 1.0, drag: 0.22, rise: 3.0,
+        kind:2, delay:i<4?0:Math.random()*.16, life:.68+Math.random()*.55,
+        s0:.9, s1:(3.5+Math.random()*2.3)*scale, spin:1.3, drag:.075, rise:2.2,
         c0: i % 3 === 0 ? [1.0, 0.95, 0.6] : [1.0, 0.66, 0.2], c1: [0.8, 0.12, 0.02], alpha: 0.9,
       });
     }
@@ -1841,17 +1842,17 @@ export class VehicleFX {
       this.smoke.spawn({
         x: pos.x + (Math.random() - 0.5) * 1.8, y: pos.y + 0.8 + Math.random() * 1.2, z: pos.z + (Math.random() - 0.5) * 1.8,
         vx: Math.cos(a) * sp, vy: 2.2 + Math.random() * 4.5, vz: Math.sin(a) * sp,
-        life: 2.6 + Math.random() * 2.4, s0: 1.4, s1: 6.5 + Math.random() * 4.0, spin: 0.5, drag: 0.3, rise: 1.2,
-        c0: [0.04, 0.04, 0.05], c1: [0.22, 0.22, 0.24], alpha: 0.7,
+        delay:.13+Math.random()*.53, life:3.6+Math.random()*3, s0:1.65, s1:6+Math.random()*3, spin:.66, drag:.33, rise:1.55,
+        c0: [.027,.022,.021], c1: [.13,.135,.14], alpha: .81,
       });
     }
     // sparks
-    for (let i = 0; i < 22; i++) {
-      const a = Math.random() * 6.283, sp = 3 + Math.random() * 11;
+    for (let i = 0; i < 42; i++) {
+      const a = Math.random() * 6.283, sp = 5 + Math.random() * 19;
       this.fire.spawn({
         x: pos.x, y: pos.y + 0.9, z: pos.z,
         vx: Math.cos(a) * sp, vy: 4 + Math.random() * 9, vz: Math.sin(a) * sp,
-        life: 0.8 + Math.random() * 0.9, s0: 0.11, s1: 0.04, spin: 0, drag: 0.7, rise: -9,
+        life:.44+Math.random()*1.1, s0:.04+Math.random()*.052, s1:.012, spin:0, drag:.38, rise:-12,
         c0: [1.0, 0.85, 0.4], c1: [1.0, 0.3, 0.05], alpha: 1.0,
       });
     }
@@ -1859,23 +1860,30 @@ export class VehicleFX {
 
   update(delta) {
     this._t += delta;
-    if (this.flashLight.intensity > 0.1) this.flashLight.intensity = Math.max(0, this.flashLight.intensity - delta * 140);
+    this.scorch.update(this._t);
+    if (this.flashLight.intensity > 0) {
+      this.flashLight.intensity *= Math.exp(-delta*9.5);
+      if (this.flashLight.intensity < .1) this.flashLight.intensity = 0;
+      this.flashLight.color.lerp(fireOrange,1-Math.exp(-delta*13));
+    }
     // burning light: flickers while fire was emitted in the last 0.25 s
     this._fireAge += delta;
     const burning = this._fireAge < 0.25;
-    const target = burning ? 14 + Math.sin(this._t * 31) * 3 + Math.sin(this._t * 17.3) * 2.5 : 0;
+    const target = burning ? 34 + Math.sin(this._t * 31) * 3 + Math.sin(this._t * 17.3) * 2.5 : 0;
     this.fireLight.intensity += (target - this.fireLight.intensity) * Math.min(1, delta * 10);
     // smoke is unlit: tint it by how bright the sky is so it is not glowing white at night
     const bg = this.scene.background;
     const lum = bg && bg.isColor ? bg.r * 0.3 + bg.g * 0.59 + bg.b * 0.11 : 0.6;
     this.smoke.mat.uniforms.uLight.value = Math.max(0.28, Math.min(1.0, 0.25 + lum * 1.2));
-    this.smoke.update(delta, 0.8);
-    this.fire.update(delta, 0.3);
+    this.smoke.update(delta, .35 + this.wind*1.8);
+    this.fire.update(delta, .18 + this.wind*.9);
   }
 
   destroy() {
     this.smoke.dispose();
     this.fire.dispose();
+    this.scorch.dispose();
+    this.flow.dispose();
     this.scene.remove(this.flashLight, this.fireLight);
   }
 }

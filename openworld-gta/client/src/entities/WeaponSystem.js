@@ -9,7 +9,7 @@ import { getPuffTexture } from './MuzzleFX';
 import { drawLive } from '../engine/DrawCull';
 
 export class WeaponSystem {
-  constructor(scene, camera) {
+  constructor(scene, camera, flow) {
     this.scene = scene;
     this.camera = camera;
     this.lastShot = 0;
@@ -93,7 +93,7 @@ export class WeaponSystem {
     this.muzzlePartMesh = new THREE.InstancedMesh(mg, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, fog: false,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-      uniforms: { map: { value: getPuffTexture() } },
+      uniforms: { map: { value: getPuffTexture() }, flow: { value: flow } },
       vertexShader: `
         attribute vec3 aP; varying vec2 vUv; varying vec3 vP, vC; varying float vN;
         void main(){
@@ -106,10 +106,21 @@ export class WeaponSystem {
           gl_Position = projectionMatrix * c;
         }`,
       fragmentShader: `
-        uniform sampler2D map; varying vec2 vUv; varying vec3 vP, vC; varying float vN;
+        uniform sampler2D map, flow; varying vec2 vUv; varying vec3 vP, vC; varying float vN;
         void main(){
           if (vP.z > 1.5) { float y = vUv.y; gl_FragColor = vec4(vC * (0.25 + 1.3 * exp(-pow((y - 0.68) * 5.0, 2.0))) * (vUv.x > 0.9 ? 0.5 : 1.0), 1.0); return; }
-          vec2 q = vUv - 0.5; float r = length(q) * 2.0, soft = smoothstep(1.0, 0.1, r);
+          vec2 q = vUv - 0.5; float r = length(q) * 2.0, soft = 1.0-smoothstep(.1,1.,r);
+          if (vP.z < -.5) {
+            vec2 uv = q + vec2(vP.y*.43,-vP.x*.55);
+            float n1 = texture2D(flow,uv).r;
+            float n2 = texture2D(flow,uv*2.4+n1*.29).r;
+            float h = 1.45-r*r-vP.x*1.1+(n1-.5)*1.4+(n2-.5)*.75;
+            float opacity = soft*smoothstep(-.18,.39,h)*vN;
+            vec3 gas = mix(vec3(.75,.044,.002),vec3(2.1,.48,.015),smoothstep(.13,.75,h));
+            gas = mix(gas,vec3(3.3,2.4,1.),smoothstep(.85,1.45,h));
+            gl_FragColor = vec4(gas*opacity,opacity*.83);
+            return;
+          }
           float n = texture2D(map, fract(vUv * 0.7 + vP.yx * vec2(0.37, 0.25))).a * 0.6 + texture2D(map, vUv).a * 0.7;
           float a = soft * smoothstep(vP.x * 0.75, vP.x * 0.75 + 0.55, n * (0.35 + soft)) * vN;
           if (a < 0.004) discard;
@@ -211,7 +222,7 @@ export class WeaponSystem {
   spawnMuzzleParticle({
     x, y, z, vx, vy, vz,
     colorHex = 0xffaa22, life = 0.25, startScale = 0.4, endScale = 1.1,
-    gravity = 0, drag = 0.15, isFlameDmg = false, damage = 0,
+    gravity = 0, drag = 0.15, jet = false, isFlameDmg = false, damage = 0,
   }) {
     const idx = this.muzzleIdx;
     this.muzzleIdx = (this.muzzleIdx + 1) % this.maxMuzzleParts;
@@ -230,7 +241,7 @@ export class WeaponSystem {
 
     this.color.setHex(colorHex);
     p.spin = gravity > 10 ? 26 : (Math.random() - 0.5) * 2;
-    this.partP.setXYZ(idx, 0, Math.random() * 6.283, gravity > 10 ? 2 : this.color.r > this.color.b * 1.5 || this.color.r + this.color.g + this.color.b > 2 ? 0 : 1);
+    this.partP.setXYZ(idx, 0, Math.random() * 6.283, jet ? -1 : gravity > 10 ? 2 : this.color.r > this.color.b * 1.5 || this.color.r + this.color.g + this.color.b > 2 ? 0 : 1);
     this.muzzlePartMesh.setColorAt(idx, this.color);
     if (this.muzzlePartMesh.instanceColor) this.muzzlePartMesh.instanceColor.needsUpdate = true;
   }
@@ -504,7 +515,7 @@ export class WeaponSystem {
           endScale: 3.1,
           gravity: -2.4, // Fire rises!
           drag: 0.35,
-          isFlameDmg: f === 0,
+          jet: true, isFlameDmg: f === 0,
           damage: def.damage,
         });
       }

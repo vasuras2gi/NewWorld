@@ -162,6 +162,7 @@ export class TrafficManager {
     this.damageCar(car, car.maxHp * 0.78, onExplode);
     if (!car.destroyed) {
       car.destroyed = true;
+      car.mesh.userData.burnId = (car.mesh.userData.burnId || 0) + 1;
       car.wreckTimer = 12;
     }
     car.currentSpeed = 0;
@@ -353,6 +354,7 @@ export class TrafficManager {
 
     if (car.hp <= 0) {
       car.destroyed = true;
+      car.mesh.userData.burnId = (car.mesh.userData.burnId || 0) + 1;
       car.currentSpeed = 0;
       car.wreckTimer = 14;
       if (onExplode) onExplode(car.mesh.position);
@@ -686,7 +688,7 @@ export class TrafficManager {
         c.smokeTimer -= delta;
         if (c.smokeTimer <= 0 && vehicleFX) {
           c.smokeTimer = 0.16;
-          vehicleFX.emitEngineSmoke(c.mesh, true, false);
+          vehicleFX.emitEngineSmoke(c.mesh, true, false, true);
         }
         if (c.wreckTimer <= 0) {
           this.placeNearPlayer(c, playerPos.x, playerPos.z, false, i);

@@ -366,7 +366,7 @@ export class GameEngine {
     this.birds = new Birds(this.scene);
     this.animals = new Animals(this);
     this.skidMarks = new SkidMarkManager(this.scene);
-    this.weapons = new WeaponSystem(this.scene, this.camera);
+    this.weapons = new WeaponSystem(this.scene, this.camera, this.vehicleFX.flow);
     {
       const w = this.weapons, muzzle = w.emitWeaponMuzzleFX.bind(w), burst = w.spawnBurst.bind(w), blood = w.spawnBlood.bind(w);
       w.emitWeaponMuzzleFX = (def, o, f) => { if (def?.muzzleFX) this.audio?.gunshot(def.id, null, !!w.silencedNow); return muzzle(def, o, f); };
@@ -1119,7 +1119,7 @@ export class GameEngine {
 
   // ==================== EXPLOSIONS & ROCKET SHOCKWAVE FLIPS ====================
   triggerExplosion(pos, isRocketShockwave = false) {
-    this.vehicleFX.spawnExplosion(pos);
+    this.vehicleFX.spawnExplosion(pos, isRocketShockwave);
     this.weapons.spawnBurst(pos.x, pos.y + 1.1, pos.z, 26);
     this.camShake = Math.max(this.camShake, isRocketShockwave ? 0.68 : 0.55);
     this.triggerSlowMo(0.26, 0.70);
@@ -4366,6 +4366,8 @@ export class GameEngine {
     this.car.updateVisuals(delta, this.vehicleFX, (p) =>
       this.triggerExplosion(p, false)
     );
+    this.vehicleFX.wind = weatherState.wind;
+    this.vehicleFX.rain = weatherState.rain;
     this.vehicleFX.update(delta);
     this.chunkManager.calm = this.governor.calm > 0;
     const stage = this.missions.focus() || activePos;
