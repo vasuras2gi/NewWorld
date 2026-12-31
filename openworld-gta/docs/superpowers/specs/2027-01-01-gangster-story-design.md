@@ -1,4 +1,4 @@
-# Gangster: Raakh ka Khaata (story plan, draft 1)
+# Gangster: Raakh ka Khaata (story plan, draft 2)
 
 ## Ek line me
 Bhasma ne shehar ke raja banaye. Unhi rajaon ne uska ghar jala diya. Ab woh ek-ek ko girata hai, par har jeet par ek apna khota hai, aur aakhir me pata chalta hai ki ranjish ki pehli goli hi galat aadmi par chali thi.
@@ -26,6 +26,7 @@ Bhasma ne shehar ke raja banaye. Unhi rajaon ne uska ghar jala diya. Ab woh ek-e
 | Imran Naik (bachpan ka dost) | dosti | zinda bach gaya |
 | Zoya Naik (Imran ki behen) | apne parivaar ka hisaab | |
 | Vidhayak Harnam | kursi | aag lagwayi |
+| Moti | Chhotu ka kutta | |
 | Seth Girdhari | saamrajya | 25 saal ka khaata likh kar rakha hai |
 | Kaalu Kasai | shikaar | asli maalik Rathore nahi |
 | Pappu, Jaggi, Lala | Raakh ke teen haath | inme se ek mukhbir hai |
@@ -36,26 +37,62 @@ Bhasma ne shehar ke raja banaye. Unhi rajaon ne uska ghar jala diya. Ab woh ek-e
 3. **Khaata.** Seth ki kitaab ke panne har chapter me milte hain. Poore hone par pata chalta hai ki hadtaal ki goli, pehla khoon aur aag, teeno ek hi haath se jude hain.
 
 ## Chapters
-| # | Missions | Bada scene | Naya hunar | Aakhri jhatka |
+| # | Missions | Gang war / bada scene | Naya hunar | Aakhri jhatka |
 |---|---|---|---|---|
 | 0 Aag | election ka jashn; raat ka phone; jalta ghar | Tara ko nikaalna, bike se peecha | bike se goli | Baba nahi bache |
-| Flashback A: Pehla khoon (17 saal) | hadtaal; goli; bazaar | chhaton se farar | parkhour | Rathore ki kasam |
-| 1 Bandargah | Naik ki khabar; godown; Imran | containers me gunfight | bam | Naik bekasoor tha |
-| Flashback B: Raakh ka janm | dukaan bachana; ilaaka; election | bazaar ki jung | gang bulana | Vidhayak ki nazar |
-| 2 Highway | Chhotu ki zid; ghaat; kafila | chalti gaadiyon par ladai | gaadi se gaadi par chhalaang | Chhotu nahi raha |
-| 3 Mandap | shaanti ki baat; shaadi; haveli | shaadi me gunfight, akele haveli | talwar | Meera mari, Noor Tara ko le gayi |
-| 4 Jail | pakde jaana; danga; farar | bina hathiyar ladai | rod aur haath ke combo | awaaz Imran ki, gaddar, Amma ka sach |
-| 5 Tower | Amma ki talash; rally; tower | manzil-dar-manzil chadhai | chhat se chhat | Amma nahi bachti; khaata poora |
-| 6 Ginti ki raat | booth; jalta shehar; helicopter | shehar bhar me jung | sab | Arjun goli rokne gaya tha |
+| Flashback A: Pehla khoon (17 saal) | slum ki hadtaal; goli; bazaar | chhaton se farar | parkhour | Rathore ki kasam |
+| 1 Bandargah | khabri; godown; Imran | containers me gunfight | bam | Naik bekasoor tha |
+| Flashback B: Raakh ka janm | dukaan bachana; bhartiyan; pehli supari | **Slum war:** galiyon me chaaku, rod, haath | gang bulana | Vidhayak ki nazar |
+| 2 Highway | Chhotu ki zid; ghaat; kafila | chalti gaadiyon par ladai | gaadi se gaadi par chhalaang | **Chhotu goliyon se chhalni** |
+| 3 Rangpur aur Mandap | bazaar par kabza; shaanti ki baat; shaadi | **Rangpur war:** dukaan-dukaan, chhat-chhat | talwar | Meera mari; akele haveli |
+| 4 Jail | pakde jaana; danga; farar | bina hathiyar ladai | rod aur haath ke combo | awaaz Imran ki, gaddar |
+| 5 Noor | chhupa hua ghar; supari wale; aakhri raat | pahadi gaon me ghat | stealth | **Noor maari jaati hai** |
+| 6 Tower | Amma ki talash; rally; tower | manzil-dar-manzil chadhai | chhat se chhat | Amma ka sach, Amma nahi bachti; khaata poora |
+| 7 Ginti ki raat | booth; jalta shehar; helicopter | **Shehar war:** teeno parivaar aur police | sab | Arjun goli rokne gaya tha |
 
-**Kaalu Kasai** se teen ladai: bazaar (jeetna namumkin), chalti metro (barabar), haveli ya tower (aakhri). Har shikaar ke ghar raakh ki pudiya chhodta hai.
+## Do sabse bhaari mautein
+**Chhotu (22 saal).** Highway ke dhabe par Bhasma ke saamne gaadiyan ghirti hain. Kaalu aur uske aadmi goliyan chalate rehte hain, uske girne ke baad bhi, gaadi chhalni, sharir goliyon se phat jaata hai. Bhasma ek deewar ke peeche ghira hai aur sirf dekh sakta hai: player control me hota hai par pahunch nahi sakta. Awaaz band, sirf goliyon ki. Agle mission me Bhasma bina cover ke chalta hai.
+
+**Noor.** Bhasma chhup kar Tara ke janamdin par milne jaata hai. Uske peeche supari wale pahunch jaate hain. Noor Tara ko almari me chhupa kar darwaze par khadi ho jaati hai. Yeh maut Bhasma ki apni wajah se hui, aur yahi use todti hai. Tara ko Zoya le jaati hai.
+
+## Bhasma par hamle
+1. Jashn ke julus me chhat se sniper (Chapter 0).
+2. Naai ki dukaan me chehre par tauliya, tabhi do shooter (Chapter 1).
+3. Chalti metro me Kaalu ka chaaku (Chapter 3).
+4. Jail ke nahane ghar me paanch aadmi, hath khaali (Chapter 4).
+5. Gaadi me bam, `F` dabate hi aawaz; bhaagne ke 3 second (Chapter 6).
+
+Har hamle ke baad sharir par zakhm rehta hai aur kuch der chaal badalti hai.
+
+## Supari (side missions)
+Chapters ke beech paise ke liye: bheed me chaaku, chhat se goli, gaadi me bam, hadse jaisa dikhana, dukaan me ghus kar. Har paanchvi supari ek raaz kholti hai, aur kabhi target koi aisa nikalta hai jise maarna Bhasma ko bhaari padta hai.
+
+## Game ki har cheez kahan lagegi
+| Cheez | Mission me |
+|---|---|
+| Car drift, bike, auto, scooty | peecha, getaway, auto me chhup kar supari, scooty se gali ka peecha |
+| Helicopter, plane | ginti ki raat, maal girana |
+| Metro | Kaalu se doosri ladai |
+| Parkhour, wall climb, tin ki chhat tootna | slum aur Rangpur ki bhagam-bhaag |
+| Haath ke fighting style, talwar, rod | slum war, jail, haveli |
+| Cover, sniper, bam | bandargah, julus, kafila |
+| Robbery, hold up | Raakh ke shuruaati din, Seth ke locker |
+| Business, dukaan khareedna, turf | war ke liye paisa aur aadmi |
+| Gang recruit | har war me apne ladke; gaddar inhi me |
+| Police aur wanted stars | Harnam ke ishare par |
+| Kutte, gaay, saand | Moti (Chhotu ka kutta) ghar ka pehredaar; gali me saand se peecha rukna |
+| Baarish, raat, bheed | maut ke scene |
+| Time trial | getaway ki riyaaz |
+
+## Ek seema
+Mission me ek saath lagbhag 26 zinda log hi aa sakte hain. Isliye badi war lehron me aayegi: ek gali saaf, to agli se naye aadmi.
 
 ## Jagah
 Pehle se: bazaar, slums, bandargah, downtown, Rangpur, pahadi gaon, registaan, jungle, neon ilaaka, metro, airport.
 Naye: Bhasma ka ghar (jalne se pehle aur baad), jail, Rathore haveli, Seth ki tower ke andar ke floor.
 
 ## Berehmi aur chunav
-Raakh Meter: berehmi se khauf badhta hai aur dushman bhaagte hain, par Noor, Zoya aur apne ladke door hote hain. Tara ko kahani me kabhi chot nahi dikhayi jayegi.
+Raakh Meter: berehmi se khauf badhta hai aur dushman bhaagte hain, par Zoya aur apne ladke door hote hain. Tara ko kahani me kabhi chot nahi dikhayi jayegi. Parivaar ki mautein khel ke scene hain, player inhe skip kar sakta hai.
 
 ## Teen ant
 - **Raja:** kursi Bhasma ki; Tara use pehchanne se mana kar deti hai. (Meter zyada)
