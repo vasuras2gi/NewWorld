@@ -29,8 +29,8 @@ const COAT = {
   bull: [{ a: 0xcfc8be, b: 0x6c655f, patch: 0.5, size: 1.3, pale: 0.1 }, { a: 0x2c2523, b: 0x15110f, patch: 0.5, size: 1.6, pale: 0 }, { a: 0x5f493c, b: 0x2c211b, patch: 0.48, size: 1.4, pale: 0.05 }],
 };
 const GAIT = {
-  dog: [[1.7, 1.25, 0.45, 0.64, 0.05, [0, 0.5, 0.25, 0.75]], [4.6, 1.7, 0.28, 0.46, 0.08, [0, 0.5, 0.5, 1]], [99, 2.6, 0.11, 0.28, 0.12, [0, 0.1, 0.5, 0.6]]],
-  big: [[1.9, 0.55, 0.3, 0.66, 0.08, [0, 0.5, 0.25, 0.75]], [3.8, 1, 0.16, 0.5, 0.13, [0, 0.5, 0.5, 1]], [99, 1.5, 0.1, 0.3, 0.22, [0, 0.12, 0.5, 0.62]]],
+  dog: [[1.7, 1.25, 0.45, 0.64, 0.05, [0, 0.5, 0.75, 0.25]], [4.6, 1.7, 0.28, 0.46, 0.08, [0, 0.5, 0.5, 0]], [99, 2.6, 0.11, 0.28, 0.12, [0, 0.1, 0.5, 0.6]]],
+  big: [[1.9, 0.55, 0.3, 0.66, 0.08, [0, 0.5, 0.75, 0.25]], [3.8, 1, 0.16, 0.5, 0.13, [0, 0.5, 0.5, 0]], [99, 1.5, 0.1, 0.3, 0.22, [0, 0.12, 0.5, 0.62]]],
 };
 
 class Animal {
@@ -118,6 +118,17 @@ class Animal {
   }
 
   // --------------------------------------------------------------------------------- body
+  /** what it does without thinking: watches him, flicks its ears, pants, chews, swats flies */
+  habits(T, still, act, now, dist) {
+    const p = this.sys.player, dog = this.dog;
+    if (still && p && dist < (dog ? 9 : 6) && /^(stand|sit|lie)$/.test(act)) {
+      const da = wrap(atan2(-(p.x - this.pos.x), -(p.z - this.pos.z)) - this.yaw);
+      if (abs(da) < 2.1) { T.turn = clamp(da, -0.85, 0.85); T.head += dog ? 0.12 : 0.05; T.ear += dog ? 0.25 : 0; }
+    } else if (still && /^(stand|sit|lie)$/.test(act)) T.turn = sin(now * 0.43) * sin(now * 0.17) * 0.8; // looking about
+    const flick = max(0, sin(now * 1.9) * sin(now * 0.77)) ** 14; T.ear -= flick * 0.6; T.earOut += flick * (dog ? 0.25 : 0.55);
+    if (dog) { if ((act === "stand" || act === "sit") && sin(now * 0.23) > 0.35) { T.jaw = max(T.jaw, 0.2 + sin(now * 19) * 0.06); T.y += sin(now * 19) * 0.0025; } }
+    else if (still && act !== "sniff" && act !== "paw") { if (sin(now * 0.21) > -0.2) T.jaw = max(T.jaw, 0.05 + max(0, sin(now * 5.5)) * 0.09); const sw = max(0, sin(now * 0.6)) ** 6; T.wag += sin(now * 7) * 0.75 * sw; T.curl += 0.12 * sw; }
+  }
   draw(dt, dist) {
     const T = this.T, P = this.P, dog = this.dog, k = dog ? 1 : 2.35, v = this.v / this.size, a = this.actT, now = this.sys.time + this.uid * 7.3;
     Object.assign(T, { y: 0, pitch: 0, roll: 0, chest: 0, neck: 0, head: 0, turn: clamp(this.turn || 0, -0.8, 0.8), jaw: 0, ear: 0, tail: dog ? (this.look.tail ? -0.95 : 0.55) : 1.32, curl: dog ? (this.look.tail ? -0.8 : -0.12) : 0.07, wag: sin(now * (dog ? 2 : 1.3)) * (dog ? 0.12 : 0.22), sway: 0, tilt: 0, toe: 0 });
@@ -146,6 +157,7 @@ class Animal {
       case "pet": T.y = -0.27; T.pitch = 0.78; T.chest = -0.08; T.tail = 1.2; T.curl = -0.1; T.wag = sin(now * 17) * 0.7; T.f[0].z = T.f[1].z = -0.1; T.f[2].z = T.f[3].z = 0.09; T.neck = 0.3; T.head = 0.35; T.tilt = sin(now * 1.7) * 0.3; T.jaw = 0.28; T.ear = -0.55; break;
       case "eat": T.pitch = -0.14; T.neck = -1.35; T.head = -0.6; T.jaw = 0.2 + sin(now * 14) * 0.18; T.wag = sin(now * 15) * 0.6; break;
     }
+    if (!this.dead && this.act !== "lie" || !this.sleepy) this.habits(T, still, act, now, dist);
     if (this.barkT > 0) { this.barkT -= dt; const u = max(0, sin((0.42 - this.barkT) * 15)); T.jaw = 0.65 * u; T.head += 0.28 * u; T.neck += 0.12 * u; T.pitch += 0.04 * u; rate = 24; }
     if (this.hitT > 0) { // a bite, or horns going in and up
       this.hitT -= dt; const u = 1 - max(0, this.hitT) / 0.55, s = sin(PI * min(1, u * 1.15)); rate = 26;
@@ -242,9 +254,12 @@ export class Animals {
     const free = e.mode === "foot" && !e.carjackSeq && !e.finisherSeq && !e.isWasted && !e.currentInterior && !e.player.inCover && !e.player.flyMode && !e.missions?.cut && e.player.isGrounded !== false;
     if (free && !/\[E\]/.test(e.currentPrompt || "")) {
       let best = null, bd = 2.1; for (const a of this.list) if (a.active && a.dog && !a.dead && a.downT <= 0 && a.group.visible && a.state !== "flee" && !(a.state === "attack" && a.foe?.kind !== "player")) { const d = hypot(a.pos.x - p.x, a.pos.z - p.z) + (a.friend && !a.stay ? 0.6 : 0); if (d < (a.state === "warn" || a.state === "attack" ? bd + 1.6 : bd) && abs(a.pos.y - p.y) < 1.3) { best = a; bd = min(bd, d); } }
+      const drop = e.input.isPressed("Backslash") && !typing;
+      if (drop && !this.wasDrop && best?.friend) { this.release(best); best = null; }
+      this.wasDrop = drop;
       if (best && best.state !== "pet") {
         this.near = best; const feed = !best.friend && best.temper !== "kind";
-        e.currentPrompt = best.friend ? `[E] Pet ${best.name} · [,] ${best.stay ? "Come" : "Stay"}` : feed ? `[E] Give a biscuit · $5${best.temper === "mean" ? " (angry dog)" : ""}` : "[E] Pet the dog";
+        e.currentPrompt = best.friend ? `[E] Pet ${best.name} · [,] ${best.stay ? "Come" : "Stay"} · [\\] Chhod do` : feed ? `[E] Give a biscuit · $5${best.temper === "mean" ? " (angry dog)" : ""}` : "[E] Pet the dog";
         if (down && !this.was) { if (feed) e.biz.spend(5, () => this.befriend(best, true)); else this.befriend(best, false); }
       }
     }
@@ -262,6 +277,13 @@ export class Animals {
   }
   adopt(a) { a.friend = true; a.trust = 3; a.maxHp = 160; a.hp = 160; a.stay = false; a.temper = "kind"; }
   unfriend(a) { a.friend = false; a.temper = "wary"; a.trust = 0; a.maxHp = 60; a.hp = min(a.hp, 60); this.e.showToast(`${a.name.toUpperCase()} TUMSE NAARAZ HO KAR BHAAG GAYA`); a.name = ""; this.save(); }
+  /** he lets it go: no hard feelings, it is a street dog again and can be won back */
+  release(a) {
+    const name = a.name, p = this.player, w = atan2(-(a.pos.x - p.x), -(a.pos.z - p.z)), s = this.spot(a.pos.x - sin(w) * 9, a.pos.z - cos(w) * 9, a.radius);
+    Object.assign(a, { friend: false, temper: "kind", trust: 0, name: "", maxHp: 60, stay: false, sleepy: false, foe: null, cool: 45, happy: 0 }); a.hp = min(a.hp, 60); a.home = { x: a.pos.x, z: a.pos.z };
+    a.go("walk", 9); a.act = "stand"; a.pace = 1.3; a.goal = s; a.say("yelp", 600);
+    this.e.showToast(`${name.toUpperCase()} KO TUMNE CHHOD DIYA`); this.save();
+  }
   save() { try { localStorage.setItem(SAVE, JSON.stringify(this.friends.map((a) => ({ name: a.name, look: a.look })))); } catch { /* storage full or blocked */ } }
   load() { try { for (const s of (JSON.parse(localStorage.getItem(SAVE) || "[]") || []).slice(0, FRIENDS)) if (s?.look && typeof s.name === "string") { const p = this.beside(); const a = this.make("dog"); a.born(p.x, p.y, p.z, { coat: s.look.coat | 0, seed: +s.look.seed || 0, size: clamp(+s.look.size || 1, 0.8, 1.2), ear: +s.look.ear || 0, dirt: +s.look.dirt || 0.2, tail: !!s.look.tail }); a.name = s.name.slice(0, 12); this.adopt(a); } } catch { /* nothing saved */ } }
   beside() { const p = this.player, y = this.e.camYaw; for (const [r, w] of [[3, 0], [3, 0.8], [3, -0.8], [2, 1.5], [2, -1.5]]) { const x = p.x + sin(y + w) * r, z = p.z + cos(y + w) * r; if (!this.e.chunkManager.resolveCollision(x, z, 0.35, p.y).hit) return { x, y: window.__SURFACE_HEIGHT__(x, z, p.y + 0.4), z }; } return { x: p.x, y: p.y, z: p.z }; }
@@ -325,8 +347,9 @@ export class Animals {
     // a place of its own at his heel
     const i = this.friends.indexOf(a), h = this.e.mode === "foot" ? this.e.player.heading : this.e.car.heading, s = i % 2 ? -1 : 1, back = this.e.mode === "foot" ? 1 + i * 0.5 : 3.6, side = this.e.mode === "foot" ? 1.3 : 2.4;
     const tx = p.x + sin(h) * back + cos(h) * side * s, tz = p.z + cos(h) * back - sin(h) * side * s, g = hypot(tx - a.pos.x, tz - a.pos.z);
-    a.go2 = g > (a.go2 ? 0.7 : 2.2);
-    if (a.go2 && (g > 1.2 || this.speed > 0.7)) { a.rest = 0; a.steer(tx, tz, clamp(max(this.speed * (g > 1.6 ? 1.25 : 1), g * 1.5), 0.9, 12.5), dt, 7); if (a.stuck > 1.2 && d > 9) { const q = this.beside(); a.pos.set(q.x, q.y, q.z); a.stuck = 0; } }
+    const moving = this.speed > 0.6, fx = -sin(h), fz = -cos(h), along = (tx - a.pos.x) * fx + (tz - a.pos.z) * fz, lead = g < 3 && moving ? 2 : 0;
+    a.go2 = moving ? g > 0.3 : g > (a.go2 ? 0.7 : 2.2);
+    if (a.go2 && (g > 1.2 || moving)) { a.rest = 0; a.steer(tx + fx * lead, tz + fz * lead, clamp(g < 3 && moving ? this.speed + along * 1.2 : max(this.speed * 1.25, g * 1.5), 0.9, 12.5), dt, 7); if (a.stuck > 1.2 && d > 9) { const q = this.beside(); a.pos.set(q.x, q.y, q.z); a.stuck = 0; } }
     else { a.rest = (a.rest || 0) + dt; if (a.rest < 1.2) a.face(p.x, p.z, dt, 3); a.act = a.happy > 0 && a.rest < 2.5 ? "bow" : a.rest > 14 ? "lie" : a.rest > 2 ? "sit" : "stand"; a.sleepy = a.rest > 30; if (R() < dt * 0.05) a.happy = 2; }
   }
 
