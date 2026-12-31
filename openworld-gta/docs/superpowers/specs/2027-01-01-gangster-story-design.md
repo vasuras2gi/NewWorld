@@ -1,4 +1,4 @@
-# Gangster: Raakh ka Khaata (story plan, draft 3)
+# Gangster: Raakh ka Khaata (story plan, draft 4)
 
 ## Ek line me
 Bhasma ne shehar ke raja banaye. Unhi rajaon ne uska ghar jala diya. Ab woh ek-ek ko girata hai, par har jeet par ek apna khota hai, aur aakhir me pata chalta hai ki ranjish ki pehli goli hi galat aadmi par chali thi.
@@ -103,6 +103,39 @@ Har mission kuch **bota hai** jo baad me lautta hai.
 
 ### Bharosa
 Seth, Harnam aur parivaar, teeno ka alag bharosa meter. Seth aur Harnam ka kaam paisa aur hathiyar deta hai, par unke zyada kaam karne par ghar ka meter girta hai: Baba baat band karte hain, Noor darti hai. Player ko lagta hai woh aage badh raha hai, asal me ghar kho raha hota hai.
+
+## Gangs aur unki ranjish
+| Gang | Ilaaka | Ladne ka tareeka | Kisse dushmani |
+|---|---|---|---|
+| Raakh (Bhasma) | slums | rod, chaaku, parkhour ghaat | sabse, ek-ek karke |
+| Rathore | transport, highway | gaadiyon ke kafile, bandook | Raakh (khoon), Naik (sadak ka maal) |
+| Naik | bandargah | naav, container, bam | Rathore; baad me Raakh |
+| Kasai (Kaalu) | Rangpur ke boochad-khaane | talwar, chaaku, dehshat | jo paisa de, par Rathore ka wafadaar |
+| Langda Sattar ke ladke | bazaar | bheed, pathar, desi katta | Raakh aur Kasai, hafte ki vasooli par |
+| Harnam ki police | poora shehar | gaadi, helicopter, fake encounter | jo uske kaam ka na rahe |
+
+## Gang war missions
+| Mission | Kaun banaam kaun | Khel | Nateeja / ranjish |
+|---|---|---|---|
+| Hafta | Raakh vs Sattar | bazaar me haathapai | Sattar ki taang tootti hai, badle ki kasam |
+| Gali number 7 | Raakh vs Sattar | galiyon me rod aur chaaku | pehla ilaaka Raakh ka |
+| Sadak ka raja | Rathore vs Naik | dono ke beech phans kar maal nikaalna | player chunta hai kiska saath |
+| Kasai bazaar | Raakh vs Kasai | talwar ki ladai, latakte maas ke beech | Kaalu pehli baar saamne; jeetna namumkin |
+| Juaa-ghar | Raakh vs Sattar | band kamre me bina bandook | Jaggi ka karz khulta hai |
+| Pul par ghaat | Raakh vs Rathore | dono taraf se raasta band | Raakh ke do ladke pul se latke milte hain |
+| Godown ki raat | Raakh vs Naik | andhere me stealth, phir khuli jung | Imran "mar" jaata hai |
+| Teen taraf | Raakh, Rathore, Sattar | chauraahe par ek saath teeno | police aa jaati hai, sab bhaagte hain |
+| Chhat ki jung | Raakh vs Kasai | Rangpur ki tin chhaton par | chhatein toot-ti hain, gali me girkar ladai jaari |
+| Shav yatra | Rathore vs Raakh | Chhotu ke janaze par hamla | pehli baar Amma bandook uthati dikhti hain |
+| Jail ke teen barrack | har gang ke qaidi | chammach, belt, khaali haath | kabhi Sattar se haath milana padta hai |
+| Dushman ka dushman | Raakh + Naik (Zoya) vs Rathore | do gang ek saath dhava | purani dushmani dosti me |
+| Sab ke khilaaf | Harnam, Rathore, Seth | shehar bhar, lehron me | ginti ki raat |
+
+## Ranjish kaise zinda rahegi
+- **Jawabi hamla:** jis gang ko maara, woh baad me Raakh ke ilaake, dukaan ya aadmi par hamla karti hai.
+- **Ilaaka haath se jaana:** bachane na pahunche to business band aur kamai kam.
+- **Pehchaan wale dushman:** jo sardar zinda bacha, woh zakhm ke nishaan ke saath lautta hai.
+- **Samjhauta:** kuch gangs se haath milaya ja sakta hai, aur koi ek baad me dhoka deta hai.
 
 ## Do sabse bhaari mautein
 **Chhotu (22 saal).** Highway ke dhabe par Bhasma ke saamne gaadiyan ghirti hain. Kaalu aur uske aadmi goliyan chalate rehte hain, uske girne ke baad bhi, gaadi chhalni, sharir goliyon se phat jaata hai. Bhasma ek deewar ke peeche ghira hai aur sirf dekh sakta hai: player control me hota hai par pahunch nahi sakta. Awaaz band, sirf goliyon ki. Agle mission me Bhasma bina cover ke chalta hai.
