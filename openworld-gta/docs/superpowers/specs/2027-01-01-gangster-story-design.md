@@ -1,4 +1,4 @@
-# Gangster: Raakh ka Khaata (story plan, draft 2)
+# Gangster: Raakh ka Khaata (story plan, draft 3)
 
 ## Ek line me
 Bhasma ne shehar ke raja banaye. Unhi rajaon ne uska ghar jala diya. Ab woh ek-ek ko girata hai, par har jeet par ek apna khota hai, aur aakhir me pata chalta hai ki ranjish ki pehli goli hi galat aadmi par chali thi.
@@ -49,6 +49,60 @@ Bhasma ne shehar ke raja banaye. Unhi rajaon ne uska ghar jala diya. Ab woh ek-e
 | 5 Noor | chhupa hua ghar; supari wale; aakhri raat | pahadi gaon me ghat | stealth | **Noor maari jaati hai** |
 | 6 Tower | Amma ki talash; rally; tower | manzil-dar-manzil chadhai | chhat se chhat | Amma ka sach, Amma nahi bachti; khaata poora |
 | 7 Ginti ki raat | booth; jalta shehar; helicopter | **Shehar war:** teeno parivaar aur police | sab | Arjun goli rokne gaya tha |
+
+## Uthaan: rishte banane wale missions
+**Kram:** khel aag ki raat se khulta hai (10 minute ka hook: ghar jal raha hai). Phir "7 saal pehle". Player khud Bhasma ko utha kar raja banata hai, aur kahani aag par lautti hai. Tab player jaanta hai ki kya jal raha hai aur kisne jalaya. Yeh hissa Flashback B ko bada karke banta hai.
+
+Har mission kuch **bota hai** jo baad me lautta hai.
+
+### Seth Girdhari: paisa
+| Mission | Khel | Baad me kya lautta hai |
+|---|---|---|
+| Pehli vasooli | dukaandaar se paisa, maar ya baat | wahi dukaandaar jail me madad karta hai |
+| Tijori | raat ko hisaab ki kitaab chori, stealth | wahi kitaab **Khaata** hai |
+| Mill khaali karao | mazdooron ko hatana | Baba bheed me khade hain, bete ko dekhte hain |
+| Bandargah ka theka | Naik ke truck rokna | Imran ko pehla dhoka |
+| Tower ki neev | rival builder ko gaayab karna | isi tower me aakhri chadhai, raasta player ko yaad hai |
+
+### Vidhayak Harnam: kursi
+| Mission | Khel | Baad me kya lautta hai |
+|---|---|---|
+| Parche aur jhande | rally bachana, haathapai | rally wala maidan Chapter 6 me |
+| Booth | booth par kabza | aakhri raat me wahi booth, ulti taraf se |
+| Gawah | gawah ka peecha aur khatma | gawah ka beta baad me supari wala banta hai |
+| Virodhi ummeedvaar | julus me sniper | **usi tarah Bhasma par goli chalti hai** |
+| Raaz ki file | patrakar ki gaadi me bam | patrakar ki behen Harnam ke raaz deti hai |
+| Jeet ka jashn | poore shehar me bike julus | usi raat ghar jalta hai |
+
+### Parivaar: dil
+| Mission | Khel | Baad me kya lautta hai |
+|---|---|---|
+| Baba ki cycle | mill se ghar chhodna, baatein | Baba ki aakhri awaaz yahi baatein |
+| Amma ki dawai | raat me auto se daud | Amma ka darr, jis wajah se woh khabar deti hai |
+| Meera ko lene jaana | Rathore ke ladke ka peecha | Bhasma use maarta hai, Meera yaad rakhti hai |
+| Chhotu ko sikhana | gaadi drift aur nishana | **highway par Chhotu wahi drift karke bachne ki koshish karta hai** |
+| Moti | Chhotu ke saath zakhmi kutta uthana | Chhotu ke baad Moti uski kabar ke paas baithta hai |
+| Noor se mulakaat | bazaar me gundon se bachana, scooty ki sawari | usi bazaar me Rangpur war |
+| Tara ka janamdin | gubbare, khilona, ek dhamki wala phone | yahi din Noor ki maut ka din |
+
+### Raakh: gang
+| Mission | Khel | Baad me kya lautta hai |
+|---|---|---|
+| Pappu | jail se chhudana | wafadaari |
+| Jaggi | juaa-ghar ka karz chukana | karz, yaani gaddari ki ek wajah |
+| Lala | uske bhai ka badla | gusse me woh war shuru kar deta hai |
+| Pehla ilaaka | slum ki galiyan jeetna | Chapter 1 ke baad wahi galiyan haath se jaati hain |
+
+**Gaddar har khel me alag ho sakta hai** (teeno me se ek), aur suraag inhi missions me chhupe honge.
+
+### Imran aur Zoya
+| Mission | Khel | Baad me kya lautta hai |
+|---|---|---|
+| Samundar ki dosti | Imran ke saath naav se maal | woh jagah jahan Imran chhupa rehta hai |
+| Zoya ko chhudana | agwa karne walon se | isi karz ki wajah se woh Tara ko bachati hai |
+
+### Bharosa
+Seth, Harnam aur parivaar, teeno ka alag bharosa meter. Seth aur Harnam ka kaam paisa aur hathiyar deta hai, par unke zyada kaam karne par ghar ka meter girta hai: Baba baat band karte hain, Noor darti hai. Player ko lagta hai woh aage badh raha hai, asal me ghar kho raha hota hai.
 
 ## Do sabse bhaari mautein
 **Chhotu (22 saal).** Highway ke dhabe par Bhasma ke saamne gaadiyan ghirti hain. Kaalu aur uske aadmi goliyan chalate rehte hain, uske girne ke baad bhi, gaadi chhalni, sharir goliyon se phat jaata hai. Bhasma ek deewar ke peeche ghira hai aur sirf dekh sakta hai: player control me hota hai par pahunch nahi sakta. Awaaz band, sirf goliyon ki. Agle mission me Bhasma bina cover ke chalta hai.
