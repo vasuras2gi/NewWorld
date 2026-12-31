@@ -1334,8 +1334,8 @@ export class Car {
 
     if (this.isBike()) {
       // the rider throws it over first and the turn follows; hard on the front brake the back wheel comes up
-      const sp = Math.abs(this.speed), into = steerIn * Math.min(1, sp / 12) * 0.34;
-      const targetLean = THREE.MathUtils.clamp(Math.atan((this.speed * (this.yawR || 0)) / 34) * (this.drifting ? 0.6 : 0.85) + into, -0.8, 0.8);
+      const sp = Math.abs(this.speed), into = steerIn * Math.min(1, sp / 12) * 0.08;
+      const targetLean = THREE.MathUtils.clamp(Math.atan((this.speed * (this.yawR || 0)) / 34) * (this.drifting ? 0.3 : 0.42) + into, -0.42, 0.42);
       this.wheelieT = boost && !handbrake && this.speed > 8 && fwd > 0 ? (this.wheelieT || 0) + dt : 0;
       const targetWheelie = this.wheelieT ? 0.46 + Math.sin(this.wheelieT * 2.6) * 0.07
         : fwd > 0 && !burn && this.speed > 2 && this.speed < 13 && Math.abs(steerIn) < 0.3 ? 0.075
@@ -1343,7 +1343,7 @@ export class Car {
       this.bikeLean = THREE.MathUtils.lerp(
         this.bikeLean,
         targetLean,
-        1 - Math.exp(-22 * dt)
+        1 - Math.exp(-14 * dt)
       );
       this.wheeliePitch = THREE.MathUtils.lerp(
         this.wheeliePitch,
@@ -1358,7 +1358,7 @@ export class Car {
       this.roll = THREE.MathUtils.lerp(
         this.roll,
         slope.roll + this.bikeLean,
-        1 - Math.exp(-24 * dt)
+        1 - Math.exp(-18 * dt)
       );
     } else {
       // the body leans out by how hard the tyres are pushing
