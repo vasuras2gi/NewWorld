@@ -896,6 +896,23 @@ export class AudioManager {
     if (k >= 1) for (let i = 0; i < 4; i++) this._noise(v, t + 0.12 + Math.random() * 0.45, 0.12, 0.35, { type: "bandpass", f: 900 + Math.random() * 2600, q: 9, attack: 0.001 });
   }
 
+  /** street animals: k = bark | growl | snarl | yelp | pant | sniff | moo | snort | whistle; size changes the voice */
+  animal(k, pos = null, size = 1) {
+    if (!this.ctx) return;
+    const v = this._voice(pos, { vol: k === "moo" ? 0.75 : k === "bark" ? 0.9 : 0.6, wet: 0.22, maxDist: k === "bark" || k === "moo" ? 90 : 35 });
+    if (!v) return;
+    const t = v.when, p = (1.25 - (size - 1) * 2) * (0.94 + Math.random() * 0.12);
+    switch (k) {
+      case "bark": for (let i = 0, n = Math.random() < 0.45 ? 2 : 1; i < n; i++) { const s = t + i * 0.2; this._osc(v, s, 0.13, 0.4, 560 * p, 250 * p, "sawtooth", 0.008); this._osc(v, s, 0.11, 0.3, 840 * p, 420 * p, "square", 0.006); this._noise(v, s, 0.12, 1.1, { type: "bandpass", f: 1150 * p, f2: 620 * p, q: 1.6, attack: 0.004, sat: true }); } break;
+      case "growl": case "snarl": { const d = k === "growl" ? 1.1 : 0.4; for (let i = 0; i < d * 26; i++) this._noise(v, t + i / 26 + Math.random() * 0.006, 0.045, 0.75, { type: "bandpass", f: (k === "growl" ? 230 : 420) * p + Math.random() * 60, q: 2.2, attack: 0.004, pink: true, sat: true }); this._osc(v, t, d, 0.16, 92 * p, 78 * p, "sawtooth", 0.08); break; }
+      case "yelp": this._osc(v, t, 0.1, 0.4, 820 * p, 1500 * p, "triangle", 0.01); this._osc(v, t + 0.09, 0.2, 0.4, 1480 * p, 640 * p, "triangle", 0.01); if (Math.random() < 0.5) this._osc(v, t + 0.34, 0.16, 0.25, 1200 * p, 700 * p, "triangle", 0.01); break;
+      case "pant": case "sniff": for (let i = 0; i < 5; i++) this._noise(v, t + i * (k === "pant" ? 0.24 : 0.13), k === "pant" ? 0.14 : 0.07, 0.4, { type: "bandpass", f: i % 2 ? 1500 : 2100, q: 0.9, attack: 0.03 }); break;
+      case "moo": this._osc(v, t, 0.5, 0.3, 118, 158, "sawtooth", 0.18); this._osc(v, t + 0.4, 1.15, 0.34, 160, 104, "sawtooth", 0.12); this._noise(v, t, 1.5, 0.3, { type: "bandpass", f: 330, f2: 520, q: 5, attack: 0.25, pink: true }); break;
+      case "snort": this._noise(v, t, 0.3, 1, { type: "bandpass", f: 620, f2: 260, q: 1.1, attack: 0.02, pink: true }); break;
+      case "whistle": this._osc(v, t, 0.16, 0.16, 1500, 2500, "sine", 0.03); this._osc(v, t + 0.22, 0.24, 0.16, 2500, 1700, "sine", 0.03); break;
+    }
+  }
+
   glass(pos = null, at = null) {
     if (!this.ctx) return;
     const v = this._voice(pos, { vol: 0.5, wet: 0.3 });

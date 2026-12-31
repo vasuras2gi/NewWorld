@@ -713,7 +713,7 @@ export class Player {
       const list = this.fallbackGetTargets ? this.resolveTargetList(this.fallbackGetTargets) : [], p = this.mesh.position;
       for (let i = 0; i < list.length; i++) {
         const t = list[i], r = t && t.ref;
-        if (!r || !t.pos || t.type === "corpse" || t.type === "driven" || r.dead) continue;
+        if (!r || !t.pos || t.type === "corpse" || t.type === "driven" || r.dead || (r.kind === "animal" && r.calm)) continue;
         if (t.type !== "extra" && r.state !== "aggro" && r.state !== "blocking" && r.state !== "stagger") continue;
         if (Math.hypot(t.pos.x - p.x, t.pos.z - p.z) < 7.5) { this.guardT = Math.max(this.guardT, 1.2); break; }
       }

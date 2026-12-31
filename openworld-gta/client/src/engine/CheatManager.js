@@ -50,6 +50,10 @@ export const CHEAT_LIST = [
   { code: 'COLLAPSE',   label: 'Building Collapse', desc: 'Collapse the nearest building',          category: 'World' },
   { code: 'FIGHT',      label: 'Street Brawl',   desc: 'Two fighters brawl nearby - watch or join', category: 'World' },
   { code: 'DOJO',       label: 'Martial Arts',   desc: 'Sparring partners + a shadow boxer nearby', category: 'World' },
+  { code: 'KUTTA',      label: 'Friendly Dog',   desc: 'A friendly street dog comes up - pet it with [E]', category: 'World' },
+  { code: 'GAAY',       label: 'Cow',            desc: 'A cow nearby',                             category: 'World' },
+  { code: 'SAAND',      label: 'Angry Bull',     desc: 'A bull that charges you - dodge it!',      category: 'World' },
+  { code: 'JANWARFIGHT', label: 'Animal Fight',  desc: 'Two dogs or two bulls fight nearby',       category: 'World' },
   { code: 'CRIME',      label: 'Crime Scene',    desc: 'Spawn a random gang crime nearby',         category: 'World' },
   { code: 'TPDESERT',   label: 'Teleport: Sunstrip', desc: 'Desert casino city',            category: 'Teleport' },
   { code: 'TPRANGPUR',  label: 'Teleport: Rangpur',  desc: 'Old Indian city, galis & flyover', category: 'Teleport' },
@@ -382,6 +386,20 @@ export class CheatManager {
       case 'DOJO': {
         const sc = e.life.spawnCrimeScene(activePos, e.chunkManager, code === 'FIGHT' ? 6 : code === 'DUEL' ? 8 : 7);
         this.onToast(sc ? `${sc.name} nearby!` : 'No open spot found - move to open ground');
+        return true;
+      }
+
+      case 'KUTTA': case 'GAAY': case 'SAAND': case 'JANWARFIGHT': {
+        const A = e.animals; if (!A?.ready) { this.onToast('Animals are still loading'); return true; }
+        const f = (r, s) => { const x = activePos.x - Math.sin(e.camYaw) * r + Math.cos(e.camYaw) * s, z = activePos.z - Math.cos(e.camYaw) * r - Math.sin(e.camYaw) * s; return A.spot(x, z, 0.4, true) || e.chunkManager.freeNear(x, z, 0.7, activePos.y) || { x, z }; };
+        if (code === 'JANWARFIGHT') {
+          const sp = Math.random() < 0.5 ? 'dog' : 'bull', g = sp === 'dog' ? 2 : 4, p = f(9, -g), q = f(9, g);
+          A.quarrel(A.spawn(sp, p.x, p.z), A.spawn(sp, q.x, q.z)); this.onToast(sp === 'dog' ? 'KUTTE LAD RAHE HAIN' : 'SAAND LAD RAHE HAIN'); return true;
+        }
+        const p = f(code === 'KUTTA' ? 4 : code === 'GAAY' ? 7 : 14, 0);
+        const a = A.spawn(code === 'KUTTA' ? 'dog' : code === 'GAAY' ? 'cow' : 'bull', p.x, p.z, code === 'SAAND' ? { temper: 'mean' } : { temper: 'kind' });
+        if (code === 'SAAND') { a.foe = { kind: 'player' }; a.go('warn', 2.2); }
+        this.onToast(code === 'KUTTA' ? 'KUTTA AAYA - [E] SE PYAAR KARO' : code === 'GAAY' ? 'GAAY MATA' : 'SAAND GUSSE ME HAI - BACHO!');
         return true;
       }
 

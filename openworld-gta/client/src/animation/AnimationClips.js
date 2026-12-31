@@ -1535,6 +1535,26 @@ const DEFAULT_CLIPS = {
     ],
   },
 
+  // down on one knee, stroking a dog's head
+  pet_animal: {
+    id: "pet_animal",
+    name: "Pet an animal",
+    category: "action",
+    mask: "full",
+    duration: 2.7,
+    loop: false,
+    keys: [
+      { t: 0.0, pose: { pelvisY: 0.84, spine: [0, 0, 0] } },
+      { t: 0.17, pose: { pelvisY: 0.5, spine: [-0.3, 0.12, 0], head: [-0.12, 0, 0], leftLeg: [1.5, 0, -0.08], lKnee: [-1.5, 0, 0], rightLeg: [0.06, 0, 0.06], rKnee: [-1.52, 0, 0], leftArm: [0.55, 0, -0.1], lElbow: [0.95, 0, 0], rightArm: [1.25, -0.1, 0], rElbow: [0.2, 0, 0] } },
+      { t: 0.3, pose: { pelvisY: 0.5, spine: [-0.3, 0.12, 0], head: [-0.12, 0, 0], leftLeg: [1.5, 0, -0.08], lKnee: [-1.5, 0, 0], rightLeg: [0.06, 0, 0.06], rKnee: [-1.52, 0, 0], leftArm: [0.55, 0, -0.1], lElbow: [0.95, 0, 0], rightArm: [1.0, -0.02, 0], rElbow: [0.5, 0, 0] } },
+      { t: 0.42, pose: { pelvisY: 0.5, spine: [-0.3, 0.12, 0], head: [-0.12, 0, 0], leftLeg: [1.5, 0, -0.08], lKnee: [-1.5, 0, 0], rightLeg: [0.06, 0, 0.06], rKnee: [-1.52, 0, 0], leftArm: [0.55, 0, -0.1], lElbow: [0.95, 0, 0], rightArm: [1.3, -0.14, 0], rElbow: [0.15, 0, 0] } },
+      { t: 0.54, pose: { pelvisY: 0.5, spine: [-0.3, 0.12, 0], head: [-0.12, 0, 0], leftLeg: [1.5, 0, -0.08], lKnee: [-1.5, 0, 0], rightLeg: [0.06, 0, 0.06], rKnee: [-1.52, 0, 0], leftArm: [0.55, 0, -0.1], lElbow: [0.95, 0, 0], rightArm: [1.0, 0, 0], rElbow: [0.5, 0, 0] } },
+      { t: 0.66, pose: { pelvisY: 0.5, spine: [-0.3, 0.12, 0], head: [-0.12, 0, 0], leftLeg: [1.5, 0, -0.08], lKnee: [-1.5, 0, 0], rightLeg: [0.06, 0, 0.06], rKnee: [-1.52, 0, 0], leftArm: [0.55, 0, -0.1], lElbow: [0.95, 0, 0], rightArm: [1.3, -0.14, 0], rElbow: [0.15, 0, 0] } },
+      { t: 0.78, pose: { pelvisY: 0.5, spine: [-0.3, 0.12, 0], head: [-0.12, 0, 0], leftLeg: [1.5, 0, -0.08], lKnee: [-1.5, 0, 0], rightLeg: [0.06, 0, 0.06], rKnee: [-1.52, 0, 0], leftArm: [0.55, 0, -0.1], lElbow: [0.95, 0, 0], rightArm: [1.05, 0, 0], rElbow: [0.45, 0, 0] } },
+      { t: 1.0, pose: { pelvisY: 0.84, spine: [0, 0, 0] } },
+    ],
+  },
+
   pickup_crouch: {
     id: "pickup_crouch",
     name: "Pickup Weapon",

@@ -2,6 +2,7 @@ import { Navigation } from "../world/Navigation";
 import { BusinessSystem } from "../world/BusinessSystem";
 import { GangSystem } from "../world/GangSystem";
 import { Birds } from "../world/Birds";
+import { Animals } from "../world/Animals";
 import { executeMonster, canExecute } from "../world/MonsterBrain";
 import * as THREE from "three";
 import { FarShadow } from "./ShaderPatch.js"; // must come before anything that compiles a material
@@ -361,6 +362,7 @@ export class GameEngine {
     };
     this.police = new PoliceManager(this.scene, this.ragdolls);
     this.birds = new Birds(this.scene);
+    this.animals = new Animals(this);
     this.skidMarks = new SkidMarkManager(this.scene);
     this.weapons = new WeaponSystem(this.scene, this.camera);
     {
@@ -380,7 +382,7 @@ export class GameEngine {
       // every shot, whoever fires it, puts the birds up
       const bang = this.audio.gunshot.bind(this.audio);
       this.audio.gunshot = (kind, pos, silenced) => {
-        if (!silenced) this.birds?.scare(pos, 28);
+        if (!silenced) { this.birds?.scare(pos, 28); this.animals?.scare(pos, 26); }
         if (!pos && this.missions?.run) this.missions.actors.noise(this.mode === "car" ? this.car.mesh.position : this.player.mesh.position, silenced ? 7 : 48, !silenced); // the player's own gun
         return bang(kind, pos, silenced);
       };
@@ -1123,6 +1125,7 @@ export class GameEngine {
     this.npcs.applyExplosion(pos, blastRad, this.pickups);
     this.police.applyExplosion(pos, blastRad, this.pickups);
     this.life?.applyExplosion(pos, blastRad);
+    this.animals?.blast(pos, blastRad);
     this.chunkManager.tins.blast(pos.x, pos.y, pos.z, blastRad * 0.55);
     this.chunkManager.destruction.damageBuildings(pos.x, pos.z, pos.y, blastRad + 2, isRocketShockwave ? 520 : 220);
     if (this.traffic) this.traffic.threat = { x: pos.x, z: pos.z, t: this.traffic.time };
@@ -1512,12 +1515,12 @@ export class GameEngine {
   getLifeTargets() {
     const a = this.life.getTargets();
     const b = this.gang ? this.gang.targets : null, c = this.biz?.life.targets;
-    if (!b?.length && !c?.length) return a;
     const out = this._lifeBuf || (this._lifeBuf = []);
     out.length = 0;
     for (let i = 0; i < a.length; i++) out.push(a[i]);
     if (b) for (let i = 0; i < b.length; i++) out.push(b[i]);
     if (c) for (let i = 0; i < c.length; i++) out.push(c[i]);
+    this.animals?.shootable(out);
     return out;
   }
 
@@ -3546,7 +3549,7 @@ export class GameEngine {
     {
       const typing = /INPUT|TEXTAREA/.test(document.activeElement?.tagName || "");
       const pkL = !typing && this.input.isPressed("KeyQ");
-      const pkR = !typing && this.input.isPressed("KeyE") && !this.pickups.findNearest(this.player.mesh.position);
+      const pkR = !typing && this.input.isPressed("KeyE") && !this.animals.near && !this.pickups.findNearest(this.player.mesh.position);
       const pt = this.mode !== "foot" || this.player.inCover || isHijacking || isFinisher ? 0 : (pkR ? 1 : 0) - (pkL ? 1 : 0);
       this._peek = (this._peek || 0) + (pt - (this._peek || 0)) * (1 - Math.exp(-11 * rawDelta));
       if (Math.abs(this._peek) < 0.003) this._peek = 0;
@@ -3588,7 +3591,7 @@ export class GameEngine {
           1,
           Math.abs(this.car.speed) / (this.car.specs?.maxSpeed || 48)
         );
-        targetFov += boostRatio * (this.car.vehicleType === "plane" ? 15 : 8);
+        targetFov += boostRatio * boostRatio * (this.car.vehicleType === "plane" ? 15 : 11);
       }
       if (this.mode === "foot" && this.player.flyMode) {
         this.flightFovKick = Math.max(0, this.flightFovKick - rawDelta * 1.6);
@@ -3724,9 +3727,9 @@ export class GameEngine {
         this.currentPrompt =
           "CHOPPER: [Space] Up | [C] Down | [W/S] Pitch | [Q/E] Strafe | [Tab] View";
       } else if (this.car.isBike()) {
-        this.currentPrompt = `${gTag} | [Space] Slide | [Shift] Wheelie | [M] Auto/Man | [Q/E] Shift | [Tab] ${isCarFirstPerson ? "3rd" : "1st"} Person`;
+        this.currentPrompt = `${gTag} | [Space] Slide | [W+Space] Burnout | [Shift] Wheelie | [M] Auto/Man | [Q/E] Shift | [Tab] ${isCarFirstPerson ? "3rd" : "1st"} Person`;
       } else {
-        this.currentPrompt = `${gTag} | [Space] Drift | [Q/E] Shift | [Tab] ${isCarFirstPerson ? "3rd" : "1st"} Person Cockpit`;
+        this.currentPrompt = `${gTag} | [Space] Drift | [W+Space] Burnout | [Q/E] Shift | [Tab] ${isCarFirstPerson ? "3rd" : "1st"} Person Cockpit`;
       }
 
       if (isCarFirstPerson) {
@@ -3799,9 +3802,14 @@ export class GameEngine {
               : this.car.vehicleType === "monster"
                 ? 13.0
                 : this.car.isBike()
-                  ? 7.8
-                  : 11.5;
-        const dist = baseDist * this.easeCamZoom(rawDelta, 0.45) * (this.camCine ? 0.92 : 1) + spdR * (this.camCine ? 3.2 : 1.6);
+                  ? 7.2
+                  : 11;
+        // the lens opens with speed, so the camera moves in by as much: the car keeps its size on the screen
+        const lens = Math.min(1, Math.tan(THREE.MathUtils.degToRad(32.5)) / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
+        // pulling away it hangs back for a moment, braking brings it closer
+        const pull = THREE.MathUtils.clamp((this.car.push || 0) * 0.022, -0.55, 0.45);
+        this._camPull = THREE.MathUtils.lerp(this._camPull || 0, this.car.isAirVehicle() ? 0 : pull, 1 - Math.exp(-4 * rawDelta));
+        const dist = (baseDist * this.easeCamZoom(rawDelta, 0.45) * (this.camCine ? 0.92 : 1) + spdR * (this.camCine ? 1.1 : 0.4)) * lens + this._camPull;
         const lookYOff = this.car.isAirVehicle()
           ? 2.1
           : this.car.isBike()
@@ -3823,6 +3831,13 @@ export class GameEngine {
           camZ
         );
         this.clipCamera(activePos.x, activePos.y + lookYOff, activePos.z, this.tempCamPos);
+        // it rides along with the car and only eases its place around it: easing the place in the world
+        // left it further behind the faster the car went, and the car shrank to half its size
+        if (this._carCamAt) {
+          const mx = activePos.x - this._carCamAt.x, my = activePos.y - this._carCamAt.y, mz = activePos.z - this._carCamAt.z;
+          if (mx * mx + my * my + mz * mz < 36) this.camera.position.set(this.camera.position.x + mx, this.camera.position.y + my * 0.8, this.camera.position.z + mz);
+          this._carCamAt.copy(activePos);
+        } else this._carCamAt = activePos.clone();
         this.camera.position.lerp(
           this.tempCamPos,
           1 - Math.exp(-(this.camCine ? 6.5 : 10) * rawDelta)
@@ -3838,6 +3853,7 @@ export class GameEngine {
       }
     } else {
       // ON-FOOT MODE (Supports Third-Person, First-Person FPS & Seamless Walk-In Interiors!)
+      this._carCamAt = null;
       this.car.setFirstPersonView(false);
       if (this.player.rig?.head) {
         this.player.rig.head.visible = !fpCam;
@@ -4375,6 +4391,7 @@ export class GameEngine {
     this.traffic.obstacles = allCarMeshes;
     this.strikes = this.strikes || new VehicleStrikes(this, carHalf);
     this.traffic.people = this.strikes.onRoad();
+    this.animals.road(this.traffic.people);
     this._safe("traffic", () => this.traffic.update(
       delta,
       activePos,
@@ -4474,6 +4491,7 @@ export class GameEngine {
     ));
 
     this._safe("strikes", () => this.strikes.update(delta));
+    this._safe("animals", () => this.animals.update(delta, activePos));
     this.ragdollCars(allCarMeshes);
     this.resolveEntityCollisions(allCarMeshes);
 
@@ -4716,6 +4734,7 @@ export class GameEngine {
   }
 
   destroy() {
+    this.animals?.destroy();
     this.missions?.destroy();
     this.editor?.destroy();
     this.biz?.destroy();

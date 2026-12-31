@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { stepTyres, regrip } from "./DrivePhysics";
+import { stepTyres, regrip, tuneOf } from "./DrivePhysics";
 import { VehicleFactory, VEHICLE_SPECS } from './VehicleFactory';
 import { CarCabin, dentFrom } from './RealVehicle';
 import { REAL_SEAT, REAL_RIDE, WHEEL_TURN, bikeEye } from './SeatPose';
@@ -413,7 +413,7 @@ export class Car {
     const c = getDriveY(x, z, refY);
     const cosH = Math.cos(this.heading);
     const sinH = Math.sin(this.heading);
-    const halfW = this.isBike() ? 0.30 : 0.88;
+    const halfW = this.isBike() ? 0.08 : 0.88; // a bike leans over on one narrow line of tyre
     const halfL = this.isBike() ? 0.90 : 1.70;
 
     const hFL = getDriveY(
@@ -643,6 +643,7 @@ export class Car {
         else if (spdRatio > 0.38) targetGear = '3';
         else if (spdRatio > 0.20) targetGear = '2';
         if (targetGear !== this.gear) {
+          if (targetGear > this.gear) this.shiftCut = 0.13; // the clutch is in for a moment
           this.gear = targetGear;
           this.shiftKick = 0.032;
         }
@@ -664,6 +665,7 @@ export class Car {
       );
       targetRpm = 1100 + bandProgress * 6200 + (fwd > 0 ? 350 : 0);
     }
+    if (this.burning) targetRpm = 6900 + Math.random() * 500;
     this.rpm = THREE.MathUtils.lerp(
       this.rpm,
       THREE.MathUtils.clamp(targetRpm, 820, 7850),
@@ -999,8 +1001,8 @@ export class Car {
     {
       const spdN = Math.min(1, Math.abs(this.speed || 0) / 40);
       const rate = steerRaw === 0 || Math.sign(steerRaw) !== Math.sign(this.steerSmooth) && this.steerSmooth !== 0
-        ? 14
-        : 11 - 4.5 * spdN;
+        ? 11
+        : 8 - 3.6 * spdN;
       const diff = steerRaw - this.steerSmooth;
       const step = rate * dt;
       this.steerSmooth += Math.abs(diff) <= step ? diff : Math.sign(diff) * step;
@@ -1196,8 +1198,15 @@ export class Car {
     this.brakeInput = fwd < 0 || handbrake;
 
     this.updateTransmission(dt, input, fwd);
+    const tune = tuneOf(this), grip = this.surfaceGrip ?? 1, speedWas = this.speed;
+    this.shiftCut = Math.max(0, (this.shiftCut || 0) - dt);
+    // throttle against the handbrake: the rear tyres spin where they stand (steer: donuts)
+    const burn = handbrake && fwd > 0 && Math.abs(this.speed) < 7 && !this.isDestroyed && !this.drifting;
 
-    if (!this.isDestroyed) {
+    if (burn) {
+      const roll = this.isBike() ? 0 : Math.abs(steerIn) * 3.4;
+      this.speed += (roll - this.speed) * (1 - Math.exp(-5 * dt));
+    } else if (!this.isDestroyed) {
       const gSpec = GEAR_SPECS[this.gear] || GEAR_SPECS[1];
       const bikeBoost = boost && this.isBike() ? 1.18 : 1.0;
       const baseMax = this.specs.maxSpeed * bikeBoost;
@@ -1223,38 +1232,44 @@ export class Car {
           } else {
             this.speed = Math.min(0, this.speed + 32 * dt);
           }
+        } else if (fwd > 0) {
+          this.speed = Math.min(0, this.speed + tune.brake * dt); // forwards again: brake first
         } else {
           this.speed *= Math.pow(0.28, dt);
         }
       } else {
         if (fwd > 0) {
           if (this.speed < gearMax) {
-            this.speed = Math.min(gearMax, this.speed + accelPower * dt);
+            // the engine pulls hardest low down; air pushes back harder the faster it goes; wet tyres spin
+            const v = this.speed / baseMax, pull = (1.12 - 0.62 * v * v) * (0.5 + 0.5 * grip) * (this.shiftCut > 0 ? 0.25 : 1) * (this.drifting ? 0.8 : 1 - 0.85 * Math.min(1, (this.speed * (this.yawR || 0)) / tune.grip) ** 2); // tyres busy turning have little left for pushing
+            this.speed = Math.min(gearMax, this.speed + accelPower * pull * dt);
           } else {
             this.speed = Math.max(gearMax, this.speed - 14 * dt);
           }
         } else if (fwd < 0) {
-          if (this.speed > 0.6) this.speed = Math.max(0, this.speed - 38 * dt);
+          if (this.speed > 0.6) this.speed = Math.max(0, this.speed - tune.brake * (0.4 + 0.6 * grip) * dt);
           else if (!this.manualMode) {
             this.speed = Math.max(-13, this.speed - 16 * dt);
           } else {
             this.speed = 0;
           }
         } else {
-          this.speed *= Math.pow(this.isDrifting ? 0.85 : 0.32, dt); // sliding tyres scrub it off themselves
-          if (Math.abs(this.speed) < 0.08) this.speed = 0;
+          // off the throttle it rolls on: engine braking, rolling resistance and air
+          const v = Math.abs(this.speed);
+          this.speed -= Math.sign(this.speed) * Math.min(v, (1.8 + v * 0.07 + v * v * 0.0018) * dt);
         }
       }
 
       if (handbrake && !this.isBike()) {
-        this.speed *= Math.pow(this.isDrifting ? 0.72 : 0.3, dt); // a drift keeps its pace, a parked brake stops
+        this.speed *= Math.pow(this.drifting ? 0.74 : 0.36, dt); // a drift keeps its pace, a parked brake stops
       }
     } else {
       this.speed *= Math.pow(0.12, dt);
     }
 
     const speedFactor = Math.min(1, Math.abs(this.speed) / 6.5);
-    stepTyres(this, dt, { steer: steerIn, throttle: fwd > 0, handbrake }, this.surfaceGrip ?? 1);
+    stepTyres(this, dt, { steer: steerIn, throttle: fwd > 0, brake: fwd < 0, handbrake, burn }, grip);
+    this.push = THREE.MathUtils.lerp(this.push || 0, THREE.MathUtils.clamp((this.speed - speedWas) / dt, -40, 40), 1 - Math.exp(-14 * dt)); // felt acceleration
 
     this.steerAngle = THREE.MathUtils.lerp(
       this.steerAngle,
@@ -1311,8 +1326,13 @@ export class Car {
     }
 
     if (this.isBike()) {
-      const targetLean = THREE.MathUtils.clamp(Math.atan((this.speed * (this.yawR || 0)) / 30), -0.56, 0.56);
-      const targetWheelie = boost && !handbrake && this.speed > 8 && fwd > 0 ? 0.44 : 0;
+      // the rider throws it over first and the turn follows; hard on the front brake the back wheel comes up
+      const sp = Math.abs(this.speed), into = steerIn * Math.min(1, sp / 16) * 0.2;
+      const targetLean = THREE.MathUtils.clamp(Math.atan((this.speed * (this.yawR || 0)) / 34) * (this.drifting ? 0.6 : 0.85) + into, -0.8, 0.8);
+      this.wheelieT = boost && !handbrake && this.speed > 8 && fwd > 0 ? (this.wheelieT || 0) + dt : 0;
+      const targetWheelie = this.wheelieT ? 0.46 + Math.sin(this.wheelieT * 2.6) * 0.07
+        : fwd > 0 && !burn && this.speed > 2 && this.speed < 13 && Math.abs(steerIn) < 0.3 ? 0.075
+        : fwd < 0 && this.speed > 13 && Math.abs(steerIn) < 0.4 ? -0.17 : 0;
       this.bikeLean = THREE.MathUtils.lerp(
         this.bikeLean,
         targetLean,
@@ -1335,10 +1355,8 @@ export class Car {
       );
     } else {
       // the body leans out by how hard the tyres are pushing
-      const bodyRoll = -THREE.MathUtils.clamp((this.speed * (this.yawR || 0)) / 40, -1, 1) * 0.08 * speedFactor * (this.isDrifting ? 1.3 : 1.0);
-      const accelPitch =
-        (fwd < 0 && this.speed > 5 ? -0.045 : fwd > 0 ? 0.025 : 0) +
-        this.shiftKick;
+      const bodyRoll = -THREE.MathUtils.clamp((this.speed * (this.yawR || 0)) / 40, -1, 1) * 0.075 * tune.soft * speedFactor * (this.drifting ? 1.2 : 1.0);
+      const accelPitch = THREE.MathUtils.clamp(this.push * 0.0019 * tune.soft, -0.075, 0.05) + this.shiftKick * 0.6 + (burn ? 0.03 : 0);
       const own = !!this.real; // modelled cars lean on their springs, the wheels stay flat (see updateVisuals)
       this.bodyPitch = accelPitch;
       this.bodyRoll = bodyRoll;
@@ -1359,7 +1377,7 @@ export class Car {
 
   // steering wheel, brake and reversing lamps, body lean and the instruments of a modelled car
   updateReal(delta, ud) {
-    const v = ud.real, k = 1 - Math.exp(-9 * delta);
+    const v = ud.real;
     if (ud.steerNode) ud.steerNode.rotation.z = this.steerAngle * WHEEL_TURN;
     if (!this.isDestroyed) {
       v.brake = this.brakeInput && this.speed > 0.4 ? 1 : 0;
@@ -1367,8 +1385,11 @@ export class Car {
     }
     if (!this.isBike() && !this.isAirVehicle()) {
       const free = this.isAirborne || this.isFlipped;
-      ud.bodyGroup.rotation.x += ((free ? 0 : (this.bodyPitch || 0) * 0.9) - ud.bodyGroup.rotation.x) * k;
-      ud.bodyGroup.rotation.z += ((free ? 0 : (this.bodyRoll || 0) * 0.8) - ud.bodyGroup.rotation.z) * k;
+      // weight on real springs: it dives, squats and leans a touch too far, then settles
+      const B = ud.bodyGroup.rotation, S = (this._sprung ||= { x: 0, z: 0 }), dt = Math.min(delta, 0.033);
+      S.x += (((free ? 0 : this.bodyPitch || 0) - B.x) * 95 - S.x * 10.5) * dt;
+      S.z += (((free ? 0 : this.bodyRoll || 0) - B.z) * 80 - S.z * 9.5) * dt;
+      B.x += S.x * dt; B.z += S.z * dt;
     }
     if (this.firstPersonActive && v.type.cab) {
       this.cabin.draw(delta, {
@@ -1387,7 +1408,8 @@ export class Car {
       const spin =
         this.speed * delta * (this.vehicleType === 'monster' ? 1.3 : 2.8);
       for (let i = 0; i < ud.wheels.length; i++) {
-        ud.wheels[i].rotation.x -= spin;
+        const w = ud.wheels[i];
+        w.rotation.x -= spin + (this.burning && (w.position.z || w.parent?.position.z || 0) > 0 ? 45 * delta : 0);
       }
     }
 
