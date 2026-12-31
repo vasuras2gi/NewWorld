@@ -1,4 +1,6 @@
 import { Navigation } from "../world/Navigation";
+import { TrialGate } from "../world/TrialGate";
+import { nearbyCounter, orderAt } from "../world/StreetRoutine";
 import { BusinessSystem } from "../world/BusinessSystem";
 import { GangSystem } from "../world/GangSystem";
 import { Birds } from "../world/Birds";
@@ -489,7 +491,9 @@ export class GameEngine {
     this._mirrorTarget = new THREE.Vector3();
     this._mirrorUp = new THREE.Vector3();
 
+    this.trial = new TrialGate(this);
     window.__GAME_STATE__ = {
+      trial: this.trial,
       x: 0,
       z: 35,
       heading: 0,
@@ -2166,43 +2170,11 @@ export class GameEngine {
         else if (!this.car.isAirVehicle() && !this.car.isBike() && this.cameraMode !== "first" && !this.car.isDestroyed) startCarExit(this);
       } else {
         const pPos = this.player.mesh.position;
-        const ownRange = this.car.isAirVehicle() ? 6.5 : 4.6;
-        const distOwn = !this.car.isDestroyed
-          ? pPos.distanceTo(this.car.mesh.position)
-          : 999;
-        const nearTraffic = this.traffic.findNearestHijackable(pPos, 4.6);
-        const nearCop = this.police.findNearestHijackable(pPos, 4.6);
-        const nearParked = this.parked.findNearestHijackable(pPos, 4.6);
-        let nearProp = null; // cars of crime scenes (thieves' / dealers' / kidnappers' cars)
-        {
-          let bd = 4.6 * 4.6;
-          for (const v of this.life.vehicles) {
-            if (!v.active || !v.mesh.visible || v.locked) continue;
-            const ddx = v.mesh.position.x - pPos.x, ddz = v.mesh.position.z - pPos.z, dd = ddx * ddx + ddz * ddz;
-            if (dd < bd && Math.abs(v.mesh.position.y - pPos.y) < 2.6) { bd = dd; nearProp = v; }
-          }
+        const target = this.nearestVehicle(pPos);
+        if (target?.kind === "traffic" || target?.kind === "police") {
+          target.ref.isHijackFrozen = true;
+          if (target.kind === "traffic") target.ref.currentSpeed = 0;
         }
-
-        let target = null;
-        if (distOwn < ownRange) {
-          target = { kind: "own", carMesh: this.car.mesh, ref: this.car };
-        } else if (nearTraffic) {
-          nearTraffic.isHijackFrozen = true;
-          nearTraffic.currentSpeed = 0;
-          target = {
-            kind: "traffic",
-            carMesh: nearTraffic.mesh,
-            ref: nearTraffic,
-          };
-        } else if (nearCop) {
-          nearCop.isHijackFrozen = true;
-          target = { kind: "police", carMesh: nearCop.car, ref: nearCop };
-        } else if (nearParked) {
-          target = { kind: "parked", carMesh: nearParked.mesh, ref: nearParked };
-        } else if (nearProp) {
-          target = { kind: "prop", carMesh: nearProp.mesh, ref: nearProp };
-        }
-
         if (target) {
           if (this.player.rig?.head) this.player.rig.head.visible = true;
           const h = target.carMesh.rotation.y;
@@ -2499,6 +2471,24 @@ export class GameEngine {
     return true;
   }
 
+  nearestVehicle(pos) {
+    let best = null, dist = Infinity;
+    const consider = (kind, ref, mesh, range = 4.6) => {
+      if (!mesh || Math.abs(mesh.position.y-pos.y) > 2.6 && kind !== "own") return;
+      const d = mesh.position.distanceToSquared(pos);
+      if (d < range*range && d < dist) { best = {kind,ref,carMesh:mesh}; dist = d; }
+    };
+    if (!this.car.isDestroyed) consider("own",this.car,this.car.mesh,this.car.isAirVehicle()?6.5:4.6);
+    const traffic = this.traffic.findNearestHijackable(pos,4.6);
+    const cop = this.police.findNearestHijackable(pos,4.6);
+    const parked = this.parked.findNearestHijackable(pos,4.6);
+    consider("traffic",traffic,traffic?.mesh);
+    consider("police",cop,cop?.car);
+    consider("parked",parked,parked?.mesh);
+    for (const v of this.life.vehicles) if (v.active && v.mesh.visible && !v.locked) consider("prop",v,v.mesh);
+    return best;
+  }
+
   completeCarjack(seq) {
     if (seq.kind !== "own") this.missions?.actors.left();
     if (seq.kind === "traffic") {
@@ -2521,7 +2511,8 @@ export class GameEngine {
       this.car.mesh.position.copy(info.pos);
       this.car.heading = info.heading;
       this.car.mesh.rotation.y = info.heading;
-      this.car.swapVehicle(info.type, info.colorHex, info.hp);
+      this.car.swapVehicle(info.type, info.colorHex, info.hp, info.variant);
+      if (info.type === "police") this.police.reportCrime(info.pos, 60, "minor");
     } else if (seq.kind === "prop") {
       const v = seq.ref;
       this.car.mesh.position.copy(v.mesh.position);
@@ -2979,6 +2970,10 @@ export class GameEngine {
         e.preventDefault();
         this.toggleCameraView();
       } else if (e.code === "BracketLeft") this.adjustCamZoom(-0.12);
+      else if (e.code === "F4" && !e.altKey && !e.repeat) {
+        e.preventDefault();
+        this.trial.toggle();
+      }
       else if (e.code === "BracketRight") this.adjustCamZoom(0.12);
       else if (e.code === "KeyO") this.toggleCinematic();
       else if (e.code === "Backquote" && !e.repeat) {
@@ -3389,6 +3384,7 @@ export class GameEngine {
   }
 
   update(delta, rawDelta = delta) {
+    if (this.trial.run && (this.isWasted || this.studioOpen || this.editor.active)) this.trial.stop();
     if (this.mapOpen) {
       this.input.consumeMouseDelta();
       return;
@@ -3545,11 +3541,14 @@ export class GameEngine {
     const fpAdsFov = fpCam && isAiming ? this.fpView.adsFov(wDef.id, curOptic) : null;
     const lookSens = fpAdsFov ? 0.0028 * Math.max(0.16, fpAdsFov / 74) : sensitivity;
 
-    // PUBG-style peek: Q = lean left, E = lean right (works in 1st and 3rd person; disabled in cover / next to a pickup)
+    const counter = this.mode === "foot" && !isHijacking && !isFinisher && !isAiming &&
+      !this.player.inCover && !this.currentInterior && !this.missions.run && !this.player.flyMode &&
+      nearbyCounter(this.chunkManager, this.player.mesh.position);
+    // Leave E available for buying food and collecting items.
     {
       const typing = /INPUT|TEXTAREA/.test(document.activeElement?.tagName || "");
       const pkL = !typing && this.input.isPressed("KeyQ");
-      const pkR = !typing && this.input.isPressed("KeyE") && !this.animals.near && !this.pickups.findNearest(this.player.mesh.position);
+      const pkR = !typing && !counter && this.input.isPressed("KeyE") && !this.animals.near && !this.pickups.findNearest(this.player.mesh.position);
       const pt = this.mode !== "foot" || this.player.inCover || isHijacking || isFinisher ? 0 : (pkR ? 1 : 0) - (pkL ? 1 : 0);
       this._peek = (this._peek || 0) + (pt - (this._peek || 0)) * (1 - Math.exp(-11 * rawDelta));
       if (Math.abs(this._peek) < 0.003) this._peek = 0;
@@ -3968,22 +3967,20 @@ export class GameEngine {
         this.currentPrompt = this.finisherSeq.duo ? "" : `BRUTAL FINISHER: ${this.finisherSeq.kind}`;
       } else if (nearPickup) {
         this.currentPrompt = `[E] Pick up ${nearPickup.name}`;
+      } else if (counter && !execMonster && !gDown) {
+        // Another customer in the queue can also be in range for G.
+        const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "");
+        this.currentPrompt = orderAt(this, counter, !typing && eDown && !this.eKeyWasPressed);
       } else if (nearFinisher) {
         this.currentPrompt = nearFinisher.isGround
           ? `[G] FINISHER (HEAD STOMP / GROUND & POUND)`
           : `[G] FINISHER (NECK RIP / GUT RIP / ARM SNAP / SPINE BREAKER)`;
       } else if (!isHijacking) {
-        const nearT = this.traffic.findNearestHijackable(activePos, 4.6);
-        const nearC = this.police.findNearestHijackable(activePos, 4.6);
-        const ownRange = this.car.isAirVehicle() ? 6.5 : 4.6;
-        if (nearT) {
-          this.currentPrompt = `[F] Steal ${nearT.name}`;
-        } else if (nearC) {
-          this.currentPrompt = `[F] Steal POLICE CRUISER`;
-        } else if (
-          !this.car.isDestroyed &&
-          activePos.distanceTo(this.car.mesh.position) < ownRange
-        ) {
+        const vehicle = this.nearestVehicle(activePos);
+        if (vehicle && vehicle.kind !== "own") {
+          const name = vehicle.kind === "police" ? "POLICE CRUISER" : vehicle.ref.name || vehicle.ref.type;
+          this.currentPrompt = `[F] ${vehicle.ref.variant === "scooter" ? "Ride" : "Steal"} ${name}`;
+        } else if (vehicle) {
           this.currentPrompt = `[F] Enter ${this.car.specs.name} | [Tab] ${isFootFirstPerson ? "3rd" : "1st"} Person`;
         } else if (this.player.inCover) {
           this.currentPrompt = isGun
@@ -4392,6 +4389,7 @@ export class GameEngine {
     this.strikes = this.strikes || new VehicleStrikes(this, carHalf);
     this.traffic.people = this.strikes.onRoad();
     this.animals.road(this.traffic.people);
+    this.traffic.rain = weatherState.rain || 0;
     this._safe("traffic", () => this.traffic.update(
       delta,
       activePos,
@@ -4422,6 +4420,8 @@ export class GameEngine {
     ));
 
     this.npcs.nightFactor = this.dayNight.nightFactor || 0;
+    this.npcs.hour = this.dayNight.time * 24;
+    this.npcs.rain = weatherState.rain || 0;
     this.npcs.playerAttacking = this.mode === "foot" && this.player.anim.isActionPlaying();
     this._safe("npcs", () => this.npcs.update(
       delta,
@@ -4460,7 +4460,7 @@ export class GameEngine {
         }
       }
     }
-    this.pickups.update(delta);
+    this.pickups.update(delta, activePos, this.mode === "foot");
     if (!this.car.isAirVehicle() && !this.car.isAirborne) {
       this.skidMarks.update(this.car);
       this.tyreEffects(delta);
@@ -4500,6 +4500,7 @@ export class GameEngine {
     this._safe("gang", () => this.gang.update(delta, activePos));
     this._safe("duo", () => { for (const d of [...this.duos]) d.update(delta); });
     this._safe("missions", () => this.missions.update(delta));
+    if (this.trial.run) this._safe("time trial", () => this.trial.update(activePos));
     this._safe("birds", () => this.birds.update(delta, activePos, this.chunkManager));
     this.applyHitFlinch(delta);
     if (this.missions.prompt) this.currentPrompt = this.missions.prompt;
@@ -4507,6 +4508,8 @@ export class GameEngine {
     if (this.biz.prompt && !this.currentPrompt) this.currentPrompt = this.biz.prompt;
     const gs = window.__GAME_STATE__;
     gs.route = this.nav.route;
+    gs.streetChunks = this.chunkManager.chunkMeta;
+    gs.hour = this.dayNight.time * 24;
     gs.waypoint = this.nav.waypoint;
     gs.mode = this.mode;
     gs.fp = this.mode === "car" ? this.cameraMode === "first" : this.cameraMode === "first";
@@ -4734,7 +4737,9 @@ export class GameEngine {
   }
 
   destroy() {
+    this.trial?.destroy();
     this.animals?.destroy();
+    if (window.__GAME_STATE__?.trial === this.trial) delete window.__GAME_STATE__.trial;
     this.missions?.destroy();
     this.editor?.destroy();
     this.biz?.destroy();

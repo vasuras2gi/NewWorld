@@ -1,5 +1,6 @@
 import { makeRng } from "./DistrictBuilders";
 import { getTerrainHeight, getTown } from "./Terrain";
+import { streetSpots } from "./StreetRoutine";
 
 // Each row is a small grouping in metres. Negative local Z faces the street.
 const layouts = {
@@ -49,7 +50,7 @@ export function* dressStreet(cm, ctx, district, geo, slots, spots) {
   const dry = district === "desert" || theme === "westgulch" || theme === "souk";
   const cold = ["frost", "alptown", "mountains"].includes(district) || theme === "nordic";
   const menu = menus[district] || city;
-  const blocked = [...colliders];
+  const blocked = [...colliders, ...ctx.parkingBounds];
   for (const b of slots) {
     const x = worldX + b.lx, z = worldZ + b.lz;
     blocked.push({ minX: x - b.w/2 - 1.6, maxX: x + b.w/2 + 1.6, minZ: z - b.d/2 - 1.6, maxZ: z + b.d/2 + 1.6 });
@@ -105,7 +106,7 @@ export function* dressStreet(cm, ctx, district, geo, slots, spots) {
       });
       if (items.some(o => Math.abs(o.py-y)>0.12)) continue;
       for (const {kind,px,pz,py} of items) prop(kind,px,py,pz,{ry,tint:pick(colors)});
-      if (["news","lunch","corner"].includes(name)) ctx.activity("street_phone",lx-s*2.35,lz-c*2.35,ry+Math.PI,"phone");
+      if (!coastal) streetSpots(name,x,y,z,ry,spots,ctx.counters);
       groundShade(geo,lx,lz,s?0.7:2,c?0.7:2,0.34);
       groups++;
     } else if (trees < treeLimit) {

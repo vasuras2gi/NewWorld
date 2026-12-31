@@ -1,4 +1,6 @@
 import { feetOn } from "../animation/Locomotion";
+import { routineWeight } from "./StreetRoutine";
+import { RainUmbrellas } from "./RainUmbrellas";
 import { worldFlash } from "../entities/MuzzleFX";
 import * as THREE from "three";
 import { CharacterFactory } from "../entities/CharacterFactory";
@@ -150,6 +152,9 @@ export class NPCManager {
     this.ragdollSystem = ragdollSystem;
     this.sidewalkOffset = ROAD_CONFIG.sidewalkCenter;
     this.maxDist = 105;
+    this.umbrellas = new RainUmbrellas(scene);
+    this.hour = 12;
+    this.rain = 0;
     this.npcs = [];
     this.tempMuzzle = new THREE.Vector3();
     this.turfScanTimer = 1.2;
@@ -510,11 +515,14 @@ export class NPCManager {
       const dz = s.z - refPos.z;
       const dist = Math.hypot(dx, dz);
       if (dist > maxRadius) continue;
+      if (s.street && npc.gang) continue;
+      const priority = routineWeight(s.street, this.hour, this.rain);
+      if (priority === -Infinity) continue;
 
       const prefIdx = prefs.indexOf(s.type);
       const rolePenalty = prefIdx === -1 ? 42 : prefIdx * 6;
       const indoorBonus = s.buildingType !== "outdoor" ? -10 : 0;
-      const score = dist + rolePenalty + indoorBonus + Math.random() * 14;
+      const score = dist + rolePenalty + indoorBonus + Math.random() * 14 - priority;
       if (score < bestScore) {
         bestScore = score;
         best = s;
@@ -643,6 +651,12 @@ export class NPCManager {
       r.rElbow.rotation.x = 0.9 + inspect * 0.6 - reach * 0.4;
       r.leftArm.rotation.set(0.25 + Math.sin(t * 2.2) * 0.05, -0.1, -0.08);
       r.lElbow.rotation.x = 0.5;
+    } else if (mode === "bus_wait") {
+      const check = Math.max(0, Math.sin(t * 0.88)) ** 3;
+      r.head.rotation.y += Math.sin(t * 0.74) * 0.68 * (1 - check);
+      r.head.rotation.x -= check * 0.45;
+      r.leftArm.rotation.set(0.12 + check * 0.7, -check * 0.6, -0.08);
+      r.lElbow.rotation.x = 0.13 + check * 1.02;
     } else if (mode === "phone") {
       // talking on the phone: one hand at the ear, other on the hip, slow pacing sway
       r.pelvis.rotation.y += Math.sin(t * 0.8) * 0.12;
@@ -3006,7 +3020,8 @@ export class NPCManager {
       if (n.state === "go_activity") {
         const spot = n.activitySpot;
         n.activityTravelTimer -= delta;
-        if (!spot || n.activityTravelTimer <= 0 || distToPlayer > this.maxDist) {
+        if (!spot || spot.removed || n.activityTravelTimer <= 0 || distToPlayer > this.maxDist ||
+            routineWeight(spot.street, this.hour, this.rain) === -Infinity) {
           this.releaseActivity(n);
           n.state = "walk";
           n.activityCooldown = 5 + Math.random() * 5;
@@ -3048,7 +3063,8 @@ export class NPCManager {
       if (n.state === "do_activity") {
         const spot = n.activitySpot;
         n.activityTimer -= delta;
-        if (!spot || n.activityTimer <= 0 || distToPlayer > this.maxDist || (spot.dayOnly && this.nightFactor > 0.45)) {
+        if (!spot || spot.removed || n.activityTimer <= 0 || distToPlayer > this.maxDist || (spot.dayOnly && this.nightFactor > 0.45) ||
+            routineWeight(spot.street, this.hour, this.rain) === -Infinity) {
           this.releaseActivity(n);
           if (distToPlayer > this.maxDist) {
             this.placeNearPlayer(n, playerPos.x, playerPos.z, false, chunkManager);
@@ -3085,7 +3101,8 @@ export class NPCManager {
       }
 
       // NORMAL SIDEWALK WALK / JOG
-      const activeSpeed = n.legInjured ? n.baseSpeed * 0.4 : n.baseSpeed;
+      const activeSpeed = n.baseSpeed * (n.legInjured ? 0.4 : 1 + this.rain * 0.18);
+      n.mesh.rotation.y = n.axis === "z" ? (n.dir === 1 ? Math.PI : 0) : -n.dir * Math.PI / 2;
       if (n.axis === "z") n.mesh.position.z += n.dir * activeSpeed * delta;
       else n.mesh.position.x += n.dir * activeSpeed * delta;
 
@@ -3102,15 +3119,17 @@ export class NPCManager {
         if ((this.frameIdx + i) % stride === 0) {
           n.anim.setBase(
             n.legInjured ? "limp_walk" : n.job === "jogger" ? "run" : "walk",
-            n.legInjured ? 0.9 : 0.85
+            n.legInjured ? 0.9 : 0.85 * (1 + this.rain * 0.18)
           );
           n.anim.update(delta * stride);
         }
       }
     }
+    this.umbrellas.update(this.npcs, playerPos, chunkManager, this.rain, this.clock);
   }
 
   destroy() {
+    this.umbrellas.dispose();
     this.npcs.forEach((n) => {
       this.releaseLiveRagdoll(n);
       this.releaseActivity(n);

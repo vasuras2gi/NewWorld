@@ -17,7 +17,7 @@ export class PickupManager {
     this.scene = scene;
     this.pickups = [];
     this.time = 0;
-    this.ringGeo = new THREE.RingGeometry(0.42, 0.56, 20);
+    this.ringGeo = new THREE.RingGeometry(0.48, 0.51, 32);
     this.ringGeo.rotateX(-Math.PI / 2);
   }
 
@@ -32,16 +32,20 @@ export class PickupManager {
     group.position.set(pos.x, gy, pos.z);
 
     const { group: model } = buildWeaponMesh(weaponId);
-    const scale = ['pistol', 'glock', 'smg', 'mauser', 'revolver'].includes(weaponId) ? 1.85 : 1.35;
+    const scale = ['pistol', 'glock', 'smg', 'mauser', 'revolver'].includes(weaponId) ? 1.2 : 1.05;
     model.scale.setScalar(scale);
-    model.position.y = 0.72;
+    model.rotation.z = Math.PI / 2;
+    const bounds = new THREE.Box3().setFromObject(model);
+    model.position.set(-(bounds.min.x + bounds.max.x)/2, 0.018 - bounds.min.y, -(bounds.min.z + bounds.max.z)/2);
+    group.rotation.y = Math.random() * Math.PI * 2;
     group.add(model);
 
     const ringMat = new THREE.MeshBasicMaterial({
       color: RING_COLORS[weaponId] || 0x38bdf8,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0,
+      depthWrite: false,
       toneMapped: false,
     });
     const ring = new THREE.Mesh(this.ringGeo, ringMat);
@@ -74,7 +78,7 @@ export class PickupManager {
       const dx = p.group.position.x - pos.x;
       const dz = p.group.position.z - pos.z;
       const dSq = dx * dx + dz * dz;
-      if (dSq < bestSq) {
+      if (dSq < bestSq && Math.abs(pos.y - p.baseY) < 1.8) {
         bestSq = dSq;
         best = p;
       }
@@ -90,16 +94,18 @@ export class PickupManager {
     this.pickups.splice(idx, 1);
   }
 
-  update(delta) {
+  update(delta, pos, onFoot) {
     this.time += delta;
     for (let i = this.pickups.length - 1; i >= 0; i--) {
       const p = this.pickups[i];
       p.age = (p.age || 0) + delta;
       if (p.age > 60) { this.collect(p); continue; }
-      p.model.rotation.y += delta * 2.1;
-      p.model.position.y = 0.68 + Math.sin(this.time * 3.0 + p.phase) * 0.12;
-      const pulse = 0.92 + Math.sin(this.time * 4.0 + p.phase) * 0.12;
-      p.ring.scale.set(pulse, 1, pulse);
+      const dSq = p.group.position.distanceToSquared(pos);
+      p.group.visible = dSq < 55 * 55;
+      p.ring.visible = onFoot && dSq < 14 * 14 && Math.abs(pos.y - p.baseY) < 1.8;
+      if (p.ring.visible) {
+        p.ringMat.opacity = (1 - dSq / 196) * (0.45 + Math.sin(this.time * 3 + p.phase) * 0.12);
+      }
     }
   }
 

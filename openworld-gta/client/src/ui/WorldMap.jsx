@@ -175,6 +175,25 @@ export default function WorldMap() {
         ctx.strokeStyle = "#4a044e"; ctx.lineWidth = 8; ctx.stroke();
         ctx.strokeStyle = "#e879f9"; ctx.lineWidth = 4.5; ctx.stroke();
       }
+      const trial = gs.trial?.run;
+      if (trial?.target) {
+        ctx.save();
+        const points = trial.course.gates.map(([x,z]) => toScreen(x,z));
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        for (const [x,y] of points) ctx.lineTo(x,y);
+        ctx.strokeStyle = "#072832"; ctx.lineWidth = 6; ctx.stroke();
+        ctx.strokeStyle = "#43ecd4"; ctx.lineWidth = 3; ctx.stroke();
+        const [x,y] = points[trial.index];
+        ctx.beginPath(); ctx.arc(x,y,7,0,Math.PI*2);
+        ctx.fillStyle = "#122332"; ctx.fill();
+        ctx.strokeStyle = trial.turn === "Finish" ? "#ffc76a" : "#43ecd4"; ctx.stroke();
+        ctx.textAlign = "center"; ctx.font = "bold 13px system-ui";
+        ctx.strokeStyle = "#091c26"; ctx.fillStyle = "#fff";
+        const label = trial.course.name + (trial.index ? " · Gate " + trial.index : " · Start");
+        ctx.strokeText(label,x,y-14); ctx.fillText(label,x,y-14);
+        ctx.restore();
+      }
       for (const m of window.__MISSIONS__?.marks || []) {
         const [a, b] = toScreen(m.x, m.z), big = m.kind === "goal" || m.kind === "car" || m.kind === "start";
         drawMission(ctx, a, b, m.kind, big ? 9 : 5);

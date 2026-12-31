@@ -6,7 +6,9 @@ import { solveArm, IKOut } from './ArmIK';
 /** Seats of the modelled vehicles: type -> { x, y, z, s, cab } (filled by RealVehicle.registerSeats). */
 export const REAL_SEAT = {};
 /** Riding positions of the modelled bikes: variant -> { seat, grip, gripDir, peg, lean, head, rake }. */
-export const REAL_RIDE = {};
+export const REAL_RIDE = {
+  scooter: { seat: [.875,.17], grip: [.29,1.02,-.38], gripDir: [1,0,.28], head: [0,.93,-.46], rake: .2, lean: .19, peg: [.125,.345,-.21] },
+};
 /** Passenger place i of a modelled vehicle (0 = beside the driver, 1 = rear left, 2 = rear right), or null. */
 export function passengerSeat(type, i) {
   const s = REAL_SEAT[type], c = s?.cab;
@@ -35,6 +37,7 @@ export const WHEEL_TURN = 2.4; // steering wheel angle per unit of road wheel an
 
 export function seatSpec(type, liftY = 0) {
   if (REAL_SEAT[type]) return REAL_SEAT[type];
+  if (type === 'auto') return { x: 0, y: .8, z: -.19, s: .93 };
   if (type === 'sports') return { x: -0.45, y: 0.56, z: 0.45, s: 0.7 };
   if (type === 'suv') return { x: -0.45, y: 0.78, z: 0.4, s: 0.84 };
   if (type === 'monster') return { x: -0.45, y: 0.78 + liftY, z: 0.4, s: 0.84 };

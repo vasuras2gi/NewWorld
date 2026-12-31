@@ -318,19 +318,8 @@ export function buildCompound(kind, ctx, spawnEnterable, cx, cz) {
     G(0x3b82f6, 0, cy + 6.2, -7.4, 8, 0.8, 0.1); G(0xef4444, 0, cy + 5.4, -7.38, 8, 0.15, 0.1);
     block(0xd6d3d1, -20, -14, 8, 10, 4.2); B(0x374151, -20, cy + 4.3, -14, 8.6, 0.3, 10.6);
     block(0xd6d3d1, 20, -14, 8, 10, 4.2); B(0x374151, 20, cy + 4.3, -14, 8.6, 0.3, 10.6);
-    const car = (x, z, yaw, swat = false) => {
-      const w = swat ? 2.4 : 2.0, l = swat ? 6.2 : 4.4;
-      B(swat ? 0x111827 : 0xf8fafc, x, cy + 0.65, z, w, 0.8, l, [0, yaw, 0]);
-      B(swat ? 0x1f2937 : 0x111827, x, cy + 1.2, z, w - 0.2, 0.7, l * 0.5, [0, yaw, 0]);
-      const s = Math.sin(yaw), c = Math.cos(yaw);
-      B(0x1d4ed8, x, cy + 0.66, z, w + 0.02, 0.3, l * 0.5, [0, yaw, 0]);
-      G(0xef4444, x - c * 0.5, cy + 1.62, z + s * 0.5, 0.5, 0.14, 0.3, [0, yaw, 0]);
-      G(0x3b82f6, x + c * 0.5, cy + 1.62, z - s * 0.5, 0.5, 0.14, 0.3, [0, yaw, 0]);
-      solid(x, z, Math.max(w, l) * 0.5 * 0.85, Math.max(w, l) * 0.5 * 0.85, cy + 1.3);
-    };
-    for (let i = 0; i < 5; i++) car(-18 + i * 6.5, 6, Math.PI / 2 + 0.0 * i);
-    for (let i = 0; i < 3; i++) car(-18 + i * 6.5, 21, 0);
-    car(22, 20, 0.3, true);
+    for (const x of [-17.5,-12.5,-7.5,7.5,12.5,17.5]) ctx.park(x,14,Math.PI,"police",undefined,cy+.07);
+    for (const x of [-16,16]) ctx.park(x,3,Math.PI/2,"police",undefined,cy+.07);
     // yard fence, flagpole, comms mast, barrier
     for (const [x0, z0, x1, z1] of [[-28, -28, 28, -28], [-28, -28, -28, 28], [28, -28, 28, 28], [-28, 28, -6, 28], [6, 28, 28, 28]]) {
       const horiz = z0 === z1, len = Math.abs(horiz ? x1 - x0 : z1 - z0), mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;

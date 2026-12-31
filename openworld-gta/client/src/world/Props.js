@@ -62,6 +62,42 @@ const parasol = (k, r, y, h, c = TINT) => { // eight ribs, sagging cloth between
   k.ball('plastic', 0xe5e7eb, 0, y + h + 0.03, 0, 0.03, 0.05, 0.03, { seg: 8 });
 };
 const planks = (k, c, x, y, z, w, d, n, t = 0.03, o = {}) => { for (let i = 0; i < n; i++) k.box('wood', c, x, y, z + ((i + 0.5) / n - 0.5) * d, w, t, d / n - 0.012, { c: 0.006, ...o }); };
+// Bake lettering into the near truck mesh, without a texture or extra draw calls.
+function rollSign(k) {
+  const glyphs = {
+    K:[5,5,6,5,5], A:[2,5,7,5,5], T:[7,2,2,2,2], H:[5,5,7,5,5],
+    I:[7,2,2,2,7], R:[6,5,6,5,5], O:[7,5,5,5,7], L:[4,4,4,4,7], S:[7,4,7,1,7],
+  };
+  const verts = [];
+  [...'KATHI ROLLS'].forEach((letter,i) => {
+    glyphs[letter]?.forEach((row,j) => {
+      for (let bit=0;bit<3;bit++) {
+        if (!(row & (4 >> bit))) continue;
+        const x = (21.5-i*4-bit)*.035, y = (2.5-j)*.026;
+        verts.push(x,y,0, x,y-.026,0, x-.035,y,0, x-.035,y,0, x,y-.026,0, x-.035,y-.026,0);
+      }
+    });
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));
+  g.computeVertexNormals();
+  k.box('paint',0x962118,-.75,2.72,-1.14,2.19,.21,.018);
+  k.put(g,'glow',0xffedbe,-.75,2.72,-1.152);
+  // Three chalk menus under the awning and a stack of paper cups on the sill.
+  for (let i = 0; i < 3; i++) {
+    const x = -.75 + (i-1)*.73;
+    k.box('wood',0x71472d,x,2.04,-1.136,.68,.41,.03);
+    k.box('wall',0x1c2927,x,2.04,-1.154,.63,.36,.012);
+    k.box('card',0xffc363,x,2.15,-1.165,.32,.03,.006);
+    for (let j=0; j<3; j++) {
+      const width = .24 + ((i+j)%3)*.06;
+      k.box('card',0xeee4ca,x+.245-width/2,2.06-j*.07,-1.165,width,.014,.006);
+      k.box('card',0xeee4ca,x-.2,2.06-j*.07,-1.165,.08,.017,.006);
+    }
+  }
+  for (let i=0; i<3; i++) k.cyl('card',0xf5e9d2,-1.83,1.41+i*.034,-1.31,.042,.056,.13,{seg:10});
+}
+
 const wheel = (k, x, y, z, r, w, spokes = 0, tyre = 0x15161a) => {
   k.put(new THREE.TorusGeometry(r - w / 2, w / 2, k.lod ? 5 : 8, k.lod ? 10 : 22), 'rubber', tyre, x, y, z, { ry: Math.PI / 2 });
   if (spokes) for (let i = 0; i < spokes; i++) k.box(spokes > 10 ? 'steel' : 'wood', spokes > 10 ? 0xb8bcc2 : 0x7a4a28, x, y, z, spokes > 10 ? 0.008 : 0.03, (r - w) * 2, spokes > 10 ? 0.008 : 0.04, { rx: (i * Math.PI) / spokes, fine: spokes > 10 && i % 2 === 1 }); else k.cyl('steel', 0x9aa1a9, x, y, z, r * 0.62, r * 0.62, w * 0.6, { rz: Math.PI / 2 });
@@ -202,7 +238,7 @@ export const PROPS = {
   mailbox: { size: [0.3, 1.3, 0.55], f(k) { k.box('wood', 0x7b5a3c, 0, 0.5, 0, 0.09, 1.0, 0.09); k.box('wood', 0x7b5a3c, 0, 1.0, 0, 0.2, 0.03, 0.46); k.plate('paint', TINT, 0, 0, 0, [[-0.11, 1.02, 0.005], [0.11, 1.02, 0.005], [0.11, 1.2, 0.1], [-0.11, 1.2, 0.1]].map((p) => [p[0], p[1] + (p[1] > 1.1 ? 0.05 : 0), p[2]]), 0.5, { ry: Math.PI / 2, bevel: 0.008 }); k.box('paint', 0xc62828, 0.122, 1.22, 0.08, 0.012, 0.16, 0.03); k.box('steel', 0xb7bcc2, 0, 1.2, -0.262, 0.05, 0.02, 0.02, { fine: true }); } },
   hoop: { size: [1.3, 3.6, 1.2], far: 160, f(k) { k.cyl('iron', 0x4b525a, 0, 1.6, 0, 0.065, 0.055, 3.2, { seg: 12 }); k.rod('iron', 0x4b525a, [[0, 2.9, 0], [0, 3.15, 0.25], [0, 3.15, 0.42]], 0.035, { n: 6 }); k.box('paint', 0xeceae3, 0, 3.15, 0.45, 1.2, 0.8, 0.035); for (const [y, w, h] of [[3.02, 0.5, 0.03], [3.38, 0.5, 0.03]]) k.box('paint', 0xc62828, 0, y, 0.472, w, h, 0.006); for (const x of [-0.24, 0.24]) k.box('paint', 0xc62828, x, 3.2, 0.472, 0.03, 0.38, 0.006); k.put(new THREE.TorusGeometry(0.225, 0.011, 6, 24), 'paint', 0xe4571b, 0, 2.88, 0.73, { rx: Math.PI / 2 }); for (let i = 0; i < 12; i++) { const a = i * 0.5236, b = a + 0.5236; k.rod('cloth', 0xe9e7e0, [[Math.cos(a) * 0.22, 2.87, 0.73 + Math.sin(a) * 0.22], [Math.cos(b) * 0.16, 2.66, 0.73 + Math.sin(b) * 0.16], [Math.cos(a) * 0.13, 2.46, 0.73 + Math.sin(a) * 0.13]], 0.005, { n: 4, fine: true }); } } },
   scooter: { size: [0.65, 1.1, 1.7], far: 120, f(k) {
-    wheel(k, 0, 0.24, -0.6, 0.24, 0.09); wheel(k, 0, 0.24, 0.55, 0.24, 0.1); k.plate('paint', TINT, 0, 0, 0, [[0.05, 0.3, 0.06], [0.72, 0.38, 0.1], [0.82, 0.62, 0.08], [0.72, 0.74, 0.08], [0.12, 0.7, 0.1]], 0.36, { soft: true, bevel: 0.1 }); k.plate('paint', TINT, 0, 0, 0, [[-0.4, 0.26, 0.05], [0.12, 0.26, 0.04], [0.12, 0.33, 0.04], [-0.32, 0.34, 0.06], [-0.48, 0.92, 0.04], [-0.56, 0.9, 0.04]], 0.34, { soft: true, bevel: 0.03 }); k.plate('paint', TINT, 0, 0, 0, [[-0.86, 0.36, 0.08], [-0.75, 0.52, 0.1], [-0.5, 0.52, 0.08], [-0.36, 0.38, 0.08], [-0.42, 0.46, 0.06], [-0.6, 0.47, 0.08], [-0.78, 0.42, 0.08]], 0.16, { soft: true, bevel: 0.03 });
+    if (!k.mobile) { wheel(k, 0, 0.24, -0.6, 0.24, 0.09); wheel(k, 0, 0.24, 0.55, 0.24, 0.1); } k.plate('paint', TINT, 0, 0, 0, [[0.05, 0.3, 0.06], [0.72, 0.38, 0.1], [0.82, 0.62, 0.08], [0.72, 0.74, 0.08], [0.12, 0.7, 0.1]], 0.36, { soft: true, bevel: 0.1 }); k.plate('paint', TINT, 0, 0, 0, [[-0.4, 0.26, 0.05], [0.12, 0.26, 0.04], [0.12, 0.33, 0.04], [-0.32, 0.34, 0.06], [-0.48, 0.92, 0.04], [-0.56, 0.9, 0.04]], 0.34, { soft: true, bevel: 0.03 }); k.plate('paint', TINT, 0, 0, 0, [[-0.86, 0.36, 0.08], [-0.75, 0.52, 0.1], [-0.5, 0.52, 0.08], [-0.36, 0.38, 0.08], [-0.42, 0.46, 0.06], [-0.6, 0.47, 0.08], [-0.78, 0.42, 0.08]], 0.16, { soft: true, bevel: 0.03 });
     k.plate('rubber', 0x1b1c1f, 0, 0, 0, [[0.0, 0.72, 0.04], [0.02, 0.8, 0.05], [0.35, 0.8, 0.05], [0.7, 0.86, 0.05], [0.8, 0.78, 0.04], [0.72, 0.72, 0.04]], 0.28, { soft: true, bevel: 0.05 }); k.rod('steel', 0x8b9299, [[0, 0.26, -0.6], [0, 0.95, -0.46]], 0.028, { n: 2 }); k.plate('paint', TINT, 0, 0, 0, [[-0.62, 0.9, 0.05], [-0.56, 1.05, 0.05], [-0.42, 1.04, 0.05], [-0.42, 0.92, 0.04]], 0.26, { soft: true, bevel: 0.05 }); k.ball('glow', 0xf1ede0, 0, 0.98, -0.59, 0.075, 0.065, 0.03); k.rod('rubber', 0x17181b, [[-0.34, 1.02, -0.36], [-0.14, 1.03, -0.45], [0.14, 1.03, -0.45], [0.34, 1.02, -0.36]], 0.018, { n: 10 }); for (const s of [-1, 1]) { k.rod('steel', 0x8b9299, [[s * 0.24, 1.03, -0.4], [s * 0.3, 1.2, -0.42]], 0.006, { n: 2, fine: true }); k.ball('plastic', 0x15171a, s * 0.31, 1.23, -0.42, 0.055, 0.04, 0.012, { seg: 8, fine: true }); } k.box('glow', 0xa01818, 0, 0.62, 0.8, 0.14, 0.05, 0.03); k.cyl('steel', 0x6b7280, 0.16, 0.24, 0.5, 0.045, 0.04, 0.42, { rx: Math.PI / 2, seg: 10 });
   } },
   picket: { size: [3.6, 1.0, 0.08], f(k) { for (let i = 0; i < 9; i++) k.plate('paint', 0xe9e6dc, -1.6 + i * 0.4, 0, 0, [[-0.05, 0, 0.004], [0.05, 0, 0.004], [0.05, 0.88, 0.01], [0, 1.0, 0.01], [-0.05, 0.88, 0.01]], 0.025, { ry: Math.PI / 2, bevel: 0.004 }); for (const y of [0.28, 0.72]) k.box('paint', 0xdedace, 0, y, 0.03, 3.6, 0.07, 0.03); } },
@@ -218,7 +254,20 @@ export const PROPS = {
   foodtruck: { size: [5.3, 3.2, 2.3], far: 320, f(k) { // serving window towards -z, cab at +x
     k.plate('paint', TINT, 0, 0, 0, [[-2.6, 0.55, 0.06], [1.35, 0.55, 0.04], [1.35, 2.95, 0.12], [-2.6, 2.95, 0.12]], 2.2, { ry: Math.PI / 2 * -1 + Math.PI, bevel: 0.05 }); k.plate('paint', TINT, 0, 0, 0, [[1.38, 0.5, 0.03], [2.62, 0.5, 0.1], [2.65, 1.15, 0.12], [2.45, 1.3, 0.1], [1.95, 2.25, 0.12], [1.38, 2.3, 0.05]], 2.05, { ry: Math.PI / 2, bevel: 0.07 });
     k.plate('glass', 0x18232b, 0, 0, 0, [[1.6, 1.3, 0.05], [2.3, 1.3, 0.05], [1.9, 2.1, 0.06], [1.6, 2.12, 0.05]], 2.07, { ry: Math.PI / 2, bevel: 0.01 }); k.box('glass', 0x18232b, 2.225, 1.76, 0, 0.03, 0.85, 1.75, { rz: 0.49 }); k.box('steel', 0xc3c8cd, 2.63, 0.62, 0, 0.12, 0.2, 2.0); for (const z of [-0.75, 0.75]) k.box('glow', 0xf3ead0, 2.65, 0.95, z, 0.04, 0.18, 0.3); k.box('plastic', 0x15181c, 2.655, 0.93, 0, 0.03, 0.16, 0.9);
-    for (const x of [-1.75, 1.85]) for (const z of [-0.93, 0.93]) wheel(k, x, 0.42, z, 0.42, 0.24); k.box('iron', 0x23272c, -0.2, 0.5, 0, 4.9, 0.14, 1.7);
+    k.box('iron', 0x23272c, -0.2, 0.5, 0, 4.9, 0.14, 1.7);
+    for (const side of [-1,1]) {
+      for (const x of [-1.75, 1.85]) {
+        const axis = { rx: Math.PI/2, seg: 20 };
+        k.cyl('rubber', 0x1b1b1c, x,.42,side*.985,.42,.42,.28,axis);
+        k.cyl('steel', 0x959899, x,.42,side*1.13,.245,.245,.03,axis);
+        k.cyl('iron', 0x363636, x,.42,side*1.15,.16,.16,.03,axis);
+        k.cyl('steel', 0xadafb1, x,.42,side*1.17,.093,.093,.05,axis);
+      }
+      k.box('plastic',0x1a1c21,2.18,1.49,side*1.15,.04,.04,.32);
+      k.box('iron',0x383939,2.18,1.59,side*1.3,.12,.26,.1);
+      k.box('steel',0x979797,1.7,1.19,side*1.04,.16,.04,.04);
+    }
+    if (!k.lod) rollSign(k);
     k.box('plastic', 0x15181c, -0.75, 1.85, -1.09, 2.5, 1.0, 0.06); k.box('glow', 0xffe7b8, -0.75, 1.9, -1.105, 2.34, 0.86, 0.04); const R = rng(8); for (let i = 0; i < 9; i++) k.box('card', [0xb3261e, 0xe0a11c, 0x2e7d46, 0x7a4a28][i % 4], -1.75 + i * 0.25, 1.62 + R() * 0.1, -1.13, 0.17, 0.26, 0.03, { fine: true }); k.box('steel', 0xaeb4ba, -0.75, 1.32, -1.28, 2.6, 0.04, 0.42); for (let i = 0; i < 3; i++) k.cyl('plastic', [0xb3261e, 0xe0a11c, 0x7a4a28][i], -0.2 + i * 0.1, 1.42, -1.3, 0.03, 0.022, 0.18, { seg: 8, fine: true });
     const o = new PropKit(k.lod); awning(o, 2.7, 0.95, 0, 0, 9); graft(k, o.build(), -0.75, 2.42, -1.55); for (const x of [-2.05, 0.55]) k.rod('steel', 0xaeb4ba, [[x, 1.9, -1.1], [x, 2.38, -1.95]], 0.014, { n: 1 });
     k.box('paint', 0xf3efe6, -0.75, 2.72, -1.115, 2.3, 0.24, 0.02); k.box('paint', 0xb3261e, -0.75, 2.72, -1.128, 1.7, 0.11, 0.01); k.box('paint', 0xf3efe6, -0.6, 0.95, -1.112, 3.7, 0.12, 0.01); k.box('steel', 0x9aa1a9, -1.6, 3.05, 0.3, 0.7, 0.22, 0.7); k.cyl('steel', 0xaeb4ba, -0.4, 3.12, 0.4, 0.13, 0.13, 0.35, { seg: 14 }); k.cyl('steel', 0xaeb4ba, -0.4, 3.33, 0.4, 0.2, 0.05, 0.1, { seg: 14 }); k.box('paint', TINT, -0.6, 1.8, 1.11, 3.6, 1.6, 0.03, { shade: 0.9 });
@@ -231,9 +280,9 @@ export const PROPS = {
     k.plate('paint', Y, 0, 0, 0, [[-1.12, 0.5, 0.05], [-1.0, 1.02, 0.08], [-0.82, 1.08, 0.04], [-0.5, 0.42, 0.05], [-0.5, 0.3, 0.03], [-0.98, 0.42, 0.05]], 0.78, { soft: true, bevel: 0.06 });
     for (const x of [-0.6, 0.6]) { k.plate('cloth', K, x, 0, 0, [[0.62, 0.9, 0.02], [1.25, 0.9, 0.04], [1.24, 1.52, 0.1], [0.66, 1.66, 0.04]], 0.03, { bevel: 0.008 }); k.rod('iron', K, [[x * 0.66, 1.05, -0.92], [x * 0.96, 1.62, -0.6], [x, 1.68, 0.1], [x, 1.62, 0.9]], 0.022, { n: 10 }); k.rod('iron', K, [[x, 0.4, -0.35], [x, 1.68, -0.3]], 0.018, { n: 2 }); }
     k.sheet('cloth', Y, (u, v) => [(u - 0.5) * 1.3, 1.64 + 0.09 * Math.sin(Math.min(1, v * 1.15 + 0.1) * 3.0) - 0.035 * (2 * u - 1) ** 2, -0.72 + v * 1.4], 6, 8); k.sheet('cloth', K, (u, v) => [(u - 0.5) * 1.28, 1.69 - 0.77 * v ** 1.7 - 0.03 * (2 * u - 1) ** 2, 0.66 + 0.62 * Math.sin(Math.min(1, v * 1.5) * 1.57)], 6, 8);
-    k.box('glass', 0x9fb6bd, 0, 1.34, -0.78, 1.0, 0.5, 0.012, { rx: 0.5 }); k.box('plastic', 0x2a2320, 0, 0.62, 0.42, 1.12, 0.14, 0.42, { c: 0.04 }); k.box('plastic', 0x2a2320, 0, 0.98, 0.68, 1.12, 0.5, 0.1, { c: 0.04 }); k.box('plastic', 0x1d1b1a, 0, 0.66, -0.2, 0.62, 0.12, 0.32, { c: 0.04 });
+    if (!k.mobile) k.box('glass', 0x9fb6bd, 0, 1.34, -0.78, 1.0, 0.5, 0.012, { rx: 0.5 }); k.box('plastic', 0x2a2320, 0, 0.62, 0.42, 1.12, 0.14, 0.42, { c: 0.04 }); k.box('plastic', 0x2a2320, 0, 0.98, 0.68, 1.12, 0.5, 0.1, { c: 0.04 }); k.box('plastic', 0x1d1b1a, 0, 0.66, -0.2, 0.62, 0.12, 0.32, { c: 0.04 });
     k.rod('steel', 0x9a9ea2, [[-0.32, 1.02, -0.62], [0, 1.0, -0.72], [0.32, 1.02, -0.62]], 0.016, { n: 6, fine: true }); k.ball('glass', 0xe9ecec, 0, 0.8, -1.12, 0.1, 0.1, 0.05, { seg: 12 }); k.box('paint', 0xe5e1d2, 0, 0.42, 1.27, 0.5, 0.13, 0.015); for (const x of [-0.5, 0.5]) k.box('plastic', 0x9c1f18, x, 0.72, 1.27, 0.1, 0.16, 0.02);
-    for (const [x, z] of [[0, -0.92], [-0.52, 0.82], [0.52, 0.82]]) { k.cyl('rubber', 0x121314, x, 0.22, z, 0.22, 0.22, 0.13, { rz: Math.PI / 2, seg: 18 }); k.cyl('steel', 0x8b8f94, x, 0.22, z, 0.11, 0.11, 0.14, { rz: Math.PI / 2, seg: 12 }); } } },
+    if (!k.mobile) for (const [x, z] of [[0, -0.92], [-0.52, 0.82], [0.52, 0.82]]) { k.cyl('rubber', 0x121314, x, 0.22, z, 0.22, 0.22, 0.13, { rz: Math.PI / 2, seg: 18 }); k.cyl('steel', 0x8b8f94, x, 0.22, z, 0.11, 0.11, 0.14, { rz: Math.PI / 2, seg: 12 }); } } },
   posters: { size: [2.2, 1.6, 0.03], far: 60, f(k, seed = 3) { // bills pasted over each other, half of them torn off
     const R = rng(seed); for (let i = 0; i < (k.lod ? 7 : 13); i++) { const w = 0.3 + R() * 0.3, h = w * (1.1 + R() * 0.5), x = (R() - 0.5) * (2.1 - w), y = h / 2 + R() * (1.55 - h), c = [0xcfc4a6, 0xb9ad92, 0xa8432f, 0xc0902c, 0xd6cfbc, 0x8a9a9c, 0xc4b48c][Math.floor(R() * 7)], a = (R() - 0.5) * 0.22, z = -0.004 - i * 0.0012; if (R() < 0.3) { k.box('card', 0xb5ab95, x, y, z, w * (0.3 + R() * 0.4), h * 0.4, 0.002, { rz: a * 4, c: 0.0004 }); continue; } k.box('card', c, x, y, z, w, h, 0.002, { rz: a, c: 0.0004 }); k.box('card', [0x7a1f18, 0x23282d, 0x1f3f66][i % 3], x, y + h * 0.27, z - 0.0015, w * 0.8, h * 0.17, 0.001, { rz: a, c: 0.0002 }); k.box('card', 0x4a443a, x, y - h * 0.08, z - 0.0015, w * 0.55, h * 0.32, 0.001, { rz: a, fine: true, c: 0.0002 }); for (let j = 0; j < 2; j++) k.box('card', 0x3a352c, x, y - h * (0.32 + j * 0.08), z - 0.0015, w * 0.7, h * 0.025, 0.001, { rz: a, fine: true, c: 0.0002 }); } } },
   channel: { size: [1.4, 2.3, 0.14], far: 75, f(k) { // collapsible steel gate
@@ -330,6 +379,12 @@ function graft(k, g, x, y, z) { const P = g.attributes.position.array; for (let 
 export function buildProp(kind, lod = 0) { const k = new PropKit(lod); PROPS[kind].f(k); if (PROPS[kind].lift) for (let i = 1; i < k.P.length; i += 3) k.P[i] += PROPS[kind].lift; return k.build(); }
 
 /** A prop that moves on its own: the tint is baked in, draw it with furnitureMaterial(). */
+export function streetVehicleBody(kind, tint) {
+  const k = new PropKit(0);
+  k.mobile = true;
+  PROPS[kind].f(k);
+  return bakeTint(k.build(), tint);
+}
 export const tintedProp = (kind, tint, lod = 0) => bakeTint(buildProp(kind, lod), tint);
 /** A corrugated sheet with enough points along its length to be dented (TinRoofs.js). */
 export function tinSheet(tint) { const k = new PropKit(0); PROPS.tinroof.f(k, 12); for (let i = 1; i < k.P.length; i += 3) k.P[i] += 1; return weldGeometry(bakeTint(k.build(), tint ?? 0xffffff)); }

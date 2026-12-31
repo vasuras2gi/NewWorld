@@ -1,3 +1,4 @@
+import { streetVehicle } from './StreetVehicle';
 import { COP_UNIFORM } from './HumanLooks';
 import * as THREE from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -7,6 +8,8 @@ import { seatSpec, applySeatPose, applyBikePose, REAL_SEAT, REAL_RIDE } from './
 import { buildReal, realDamage, realGlassHit, seatDriver } from './RealVehicle';
 
 export const VEHICLE_SPECS = {
+  auto: { name: 'AUTO RICKSHAW', category: 'car', maxSpeed: 19, accel: 9, handling: 3.4, maxHp: 85, radius: 1.32 },
+  scooter: { name: 'CITY SCOOTY', category: 'bike', maxSpeed: 24, accel: 13, handling: 4, maxHp: 60, radius: .85 },
   sports:  { name: 'SPORTS COUPE',   category: 'car',   maxSpeed: 48, accel: 25, handling: 3.1, maxHp: 110, radius: 1.9 },
   sedan:   { name: 'CITY SEDAN',     category: 'car',   maxSpeed: 35, accel: 17, handling: 2.7, maxHp: 120, radius: 1.9 },
   suv:     { name: 'HEAVY SUV',      category: 'car',   maxSpeed: 32, accel: 15, handling: 2.3, maxHp: 175, radius: 2.0 },
@@ -1088,6 +1091,10 @@ export class VehicleFactory {
   static batch = null; // their VehicleBatch
 
   static createVehicle(type, colorHex, opts = {}) {
+    if (type === 'auto' || type === 'scooter' || (type === 'bike' && opts.variant === 'scooter')) {
+      this.initAssets();
+      return streetVehicle(type === 'auto', colorHex, type === 'auto' && opts.traffic ? this.makeDriver('auto') : null);
+    }
     const real = buildReal(this.batch, type, colorHex, opts, () => (type === 'bike' || type === 'plane' || type === 'heli' ? null : this.makeDriver(type, type === 'police')));
     if (real) return real;
     const root = this._buildVehicle(type, colorHex, opts);

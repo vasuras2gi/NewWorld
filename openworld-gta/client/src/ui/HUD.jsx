@@ -9,6 +9,7 @@ import OnlinePanel from "./OnlinePanel";
 import { useOnline } from "../entities/store/useOnline";
 import TouchControls from "./TouchControls";
 import MissionHUD from "./MissionHUD.jsx";
+import TrialHUD from "./TrialHUD.jsx";
 import { useMissions } from "../missions/store";
 import { lazy, Suspense } from "react";
 // Animation Studio is a PC-only dev tool: on phones it is never loaded or mounted (saves memory + CPU)
@@ -22,6 +23,8 @@ const MissionMaker = IS_TOUCH ? null : lazy(() => import("./MissionMaker.jsx"));
 
 const BTN = { padding: "3px 9px", background: "rgba(15,23,42,0.72)", color: "#e2e8f0", border: "1px solid rgba(148,163,184,0.35)", borderRadius: 999, cursor: "pointer", fontSize: 11, fontFamily: "system-ui, sans-serif", backdropFilter: "blur(4px)" };
 const HELP = [
+  ["STREET FOOD", [["Cup on radar", "Walk up to a café, food truck or drink machine. Cafés open 06:00–21:00, trucks 11:00–02:00."], ["E", "Buy food or a drink to restore health. Stop aiming to order."]]],
+  ["TIME TRIALS", [["F4", "Start or cancel in free roam. Drive for Central Circuit or go on foot for Alley Sprint."], ["Teal ring", "Enter to start the clock. Follow the radar through each gate. Gold marks the finish."], ["Personal best", "Beat your saved splits. Switching travel mode ends the run. The clock keeps running on the map."]]],
   ["DRIVING", [["W / S", "Gas / brake, reverse"], ["Space + turn", "Handbrake drift. Keep gas and steering to hold it, let go of steering to straighten"], ["W + Space", "Burnout from standstill (steer: donuts)"], ["Shift (bike)", "Wheelie"], ["S at speed (bike)", "Front brake lifts the back wheel"], ["Q / E", "Gear down / up"], ["N", "Automatic / manual"]]],
   ["ANIMALS", [["E", "Pet a street dog. Shy and angry ones want a biscuit first ($5)"], [",", "Your dog: stay / come. Looking at an enemy: attack"], ["Growling dog", "Walk away in time and it leaves you alone"], ["Bull", "It paws the ground, then charges: roll or side-step"]]],
   ["ON FOOT", [["W A S D", "Move"], ["Shift", "Sprint"], ["Space", "Jump"], ["C", "Crouch / slide"], ["X", "Roll"], ["Q / E", "Peek left / right (Q next to cover = take cover)"], ["E", "Pick up (near item)"], ["F", "Enter / steal car"]]],
@@ -161,6 +164,7 @@ export default function HUD() {
         {showStats && <div style={{ color: "#86efac", fontFamily: "monospace", fontSize: 11, marginTop: 2, textShadow: "0 1px 2px #000" }}>FPS {fps} · draw calls {drawCalls}</div>}
         <div style={{ display: "flex", gap: 5, marginTop: 6, flexWrap: "wrap" }}>
           <button onClick={() => setShowHelp((v) => !v)} style={BTN}>Controls [F1]</button>
+          <button style={BTN} title="Start or cancel a driving or running time trial" onClick={e => { window.__GAME_STATE__?.trial?.toggle(); e.currentTarget.blur(); }}>Time trial{!IS_TOUCH && " [F4]"}</button>
           <button onClick={(e) => { window.__BAG__?.toggle(); e.currentTarget.blur(); }} style={BTN} title="Wear or put away the side bag">Bag [F2]</button>
           {!IS_TOUCH && <button onClick={() => toggleStudio()} style={BTN}>{studioOpen ? "Close Studio [B]" : "Anim Studio [B]"}</button>}
           {!IS_TOUCH && <button onClick={(e) => { toggleMaker(); e.currentTarget.blur(); }} style={BTN}>Mission Maker [F8]</button>}
@@ -395,6 +399,7 @@ export default function HUD() {
       )}
       {MissionMaker && makerOpen && !studioOpen && <Suspense fallback={null}><MissionMaker /></Suspense>}
       <MissionHUD />
+      <TrialHUD />
       <Minimap />
       <WorldMap />
       <BusinessPanel />

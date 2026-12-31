@@ -4,10 +4,11 @@ import { dentFrom, carColor } from '../entities/RealVehicle';
 import { getTerrainHeight, ROAD_CONFIG } from './Terrain';
 import { setPartHidden } from '../engine/RigidBatcher';
 
+const AUTO_SHAPE = { r: .68, o: [.64, 0, -.64] };
 const CAR_SHAPE = { r: 1.05, o: [1.3, 0, -1.3] };
 const TRUCK_SHAPE = { r: 1.25, o: [2.6, 1.0, -1.0, -2.6] };
 const BIKE_SHAPE = { r: 0.6, o: [0.55, -0.55] };
-const TRAFFIC_TYPES = ['sedan', 'bike', 'suv', 'truck', 'taxi', 'sedan', 'bike', 'truck', 'sports', 'suv', 'bike', 'sedan'];
+const TRAFFIC_TYPES = ['sedan', 'bike', 'suv', 'truck', 'taxi', 'auto', 'bike', 'truck', 'sports', 'suv', 'bike', 'auto'];
 const getDriveY = (x, z, refY = 0) =>
   window.__SURFACE_HEIGHT__
     ? window.__SURFACE_HEIGHT__(x, z, refY)
@@ -51,11 +52,11 @@ export class TrafficManager {
   spawnCar(index) {
     const type = TRAFFIC_TYPES[index % TRAFFIC_TYPES.length];
     const colorHex =
-      type === 'taxi' ? 0xf5b800 : carColor(index * 7 + 3, type);
+      type === 'auto' ? 0x2c5a35 : type === 'taxi' ? 0xf5b800 : carColor(index * 7 + 3, type);
     const spec = VEHICLE_SPECS[type];
     // bikes come in three real-world styles (sport / cruiser / classic roadster)
     const mesh = VehicleFactory.createVehicle(type, colorHex, {
-      sharedLights: false,
+      sharedLights: false, traffic: true,
       variant: ['sport', 'cruiser', 'classic'][(Math.floor(index / 12) + Math.floor((index % 12) / 4)) % 3],
     });
     if (type === 'bike') VehicleFactory.addBikeRider(mesh);
@@ -86,7 +87,7 @@ export class TrafficManager {
       route: null,
       routeIdx: 0,
       routeDir: 1, // Always +1 forward progression along route stations
-      baseSpeed: (12 + Math.random() * 8.5) * (type === 'truck' ? 0.8 : type === 'bike' ? 1.12 : 1),
+      baseSpeed: (12 + Math.random() * 8.5) * (type === 'auto' ? 0.68 : type === 'truck' ? 0.8 : type === 'bike' ? 1.12 : 1),
       currentSpeed: 13,
       driverHostile: index % 3 === 0,
       isHijackFrozen: false,
@@ -572,7 +573,7 @@ export class TrafficManager {
   // traffic that is knocked about (or driving free of the route splines) must not pass through walls, buildings or
   // lamp posts: push it back out, kill the closing speed, and bounce a knocked car off the obstacle
   collideWorld(c, delta) {
-    const shape = c.type === 'bike' ? BIKE_SHAPE : c.type === 'truck' ? TRUCK_SHAPE : CAR_SHAPE;
+    const shape = c.type === 'auto' ? AUTO_SHAPE : c.type === 'bike' ? BIKE_SHAPE : c.type === 'truck' ? TRUCK_SHAPE : CAR_SHAPE;
     const p = c.mesh.position;
     const sin = Math.sin(c.mesh.rotation.y), cos = Math.cos(c.mesh.rotation.y);
     let sx = 0, sz = 0, hit = false;
@@ -647,6 +648,8 @@ export class TrafficManager {
   }
 
   update(delta, playerPos, playerCar, vehicleFX, onExplode, onPlayerCrash) {
+    const rain = this.rain || 0;
+    const cruise = 1 - rain * 0.24;
     this.updateLod(delta, playerPos);
     for (let i = 0; i < this.cars.length; i++) if (this.cars[i].worldBump > 0) this.cars[i].worldBump -= delta;
     this.signalClock = (this.signalClock || 0) + delta;
@@ -756,7 +759,7 @@ export class TrafficManager {
       const aheadDot = (dxP / distP) * fwdX + (dzP / distP) * fwdZ;
 
       // how far ahead a driver reacts: the nose of the vehicle, thinking distance and what the brakes need
-      const brakeAt = (c.type === 'truck' ? 5.3 : c.type === 'bike' ? 2.4 : 3.7) + c.currentSpeed * 0.25 + (c.currentSpeed * c.currentSpeed) / 22;
+      const brakeAt = (c.type === 'truck' ? 5.3 : c.type === 'bike' ? 2.4 : 3.7) + c.currentSpeed * (0.25 + rain * 0.24) + (c.currentSpeed * c.currentSpeed) / (22 * cruise);
       const inPath = (x, z) => {
         const dx = x - c.mesh.position.x, dz = z - c.mesh.position.z, ahead = dx * fwdX + dz * fwdZ;
         return ahead > 0 && ahead < brakeAt && Math.abs(dz * fwdX - dx * fwdZ) < 1.6;
@@ -790,7 +793,7 @@ export class TrafficManager {
         ) {
           c.laneSlot = (c.laneSlot + 1) % 3;
           c.laneChangeCooldown = 3.5;
-        } else if (aheadInfo.dist < 9.5) {
+        } else if (aheadInfo.dist < 9.5 + rain * 3) {
           blockedByCar = true;
         }
       }
@@ -815,8 +818,8 @@ export class TrafficManager {
         : creep
           ? 1.8
           : c.route?.isServiceRoad
-            ? c.baseSpeed * 0.76
-            : c.baseSpeed;
+            ? c.baseSpeed * 0.76 * cruise
+            : c.baseSpeed * cruise;
       if (shouldStop && !c.isHijackFrozen && !blockedByCar && !signalStop) {
         c.currentSpeed = Math.max(0, c.currentSpeed - 11 * delta); // braking for a person takes road
       } else {
@@ -909,7 +912,7 @@ export class TrafficManager {
         }
 
         if (ud?.wheels) {
-          const spin = c.currentSpeed * delta * 2.8;
+          const spin = c.currentSpeed * delta * (ud.wheelRadius ? 1 / ud.wheelRadius : 2.8);
           for (let w = 0; w < ud.wheels.length; w++) {
             ud.wheels[w].rotation.x -= spin;
           }
@@ -961,7 +964,7 @@ export class TrafficManager {
         if (cdx0 * cdx0 + cdz0 * cdz0 < 64) {
           // body shapes: rows of circles along each vehicle's length -> noses / tails / sides touch for real
           const ps = playerCar.getCollisionShape();
-          const cs = c.type === 'bike' ? BIKE_SHAPE : c.type === 'truck' ? TRUCK_SHAPE : CAR_SHAPE;
+          const cs = c.type === 'auto' ? AUTO_SHAPE : c.type === 'bike' ? BIKE_SHAPE : c.type === 'truck' ? TRUCK_SHAPE : CAR_SHAPE;
           const pfx = -Math.sin(playerCar.heading), pfz = -Math.cos(playerCar.heading);
           const cfx = -Math.sin(c.mesh.rotation.y), cfz = -Math.cos(c.mesh.rotation.y);
           let best = 0, bnx = 0, bnz = 0;

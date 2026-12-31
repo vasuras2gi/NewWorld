@@ -157,6 +157,7 @@ export class Car {
   // so the nose/tail stop at walls and the sides slide instead of snagging.
   getCollisionShape() {
     if (this.isAirVehicle()) return { r: 1.55, offsets: [0] };
+    if (this.vehicleType === 'auto') return { r: .67, offsets: [.65, 0, -.65] };
     if (this.isBike()) return { r: 0.6, offsets: [0.55, -0.55] };
     if (this.vehicleType === 'monster') return { r: 1.7, offsets: [1.0, 0, -1.0] };
     if (this.vehicleType === 'truck') return { r: 1.2, offsets: [2.6, 1.0, -1.0, -2.6] };
@@ -189,6 +190,7 @@ export class Car {
         node: this.modelRoot.userData.bodyGroup,
       };
     }
+    if (this.vehicleType === 'auto') return { x: 0, y: 1.34, z: -.31 };
     if (this.isBike()) return bikeEye(REAL_RIDE[this.bikeVariant], this) || { x: 0, y: 1.50, z: -0.02 };
     if (this.vehicleType === 'plane') return { x: 0, y: 1.94, z: -0.25 };
     if (this.vehicleType === 'heli') return { x: 0, y: 1.76, z: -0.92 };
@@ -206,7 +208,7 @@ export class Car {
 
     const inside = enabled && !!this.real && !!REAL_SEAT[this.vehicleType];
     this.cabin.enter(this.modelRoot, inside, activeTex);
-    if (inside) { // the car itself is modelled inside: nothing to swap
+    if (inside || this.vehicleType === "auto") { // the car itself is modelled inside: nothing to swap
       this.cockpit.group.visible = false;
       this.modelRoot.visible = true;
       return;
@@ -250,9 +252,10 @@ export class Car {
       this.mesh.remove(this.modelRoot);
     }
 
+    if (type === 'scooter') { type = 'bike'; variant = 'scooter'; }
     this.vehicleType = VEHICLE_SPECS[type] ? type : 'sports';
     this.colorHex = colorHex;
-    this.specs = VEHICLE_SPECS[this.vehicleType];
+    this.specs = this.vehicleType === 'bike' && variant === 'scooter' ? VEHICLE_SPECS.scooter : VEHICLE_SPECS[this.vehicleType];
     this.maxHp = this.specs.maxHp;
     this.hp = hp !== null ? Math.min(this.maxHp, hp) : this.maxHp;
     this.isDestroyed = this.hp <= 0;
@@ -413,17 +416,19 @@ export class Car {
     const c = getDriveY(x, z, refY);
     const cosH = Math.cos(this.heading);
     const sinH = Math.sin(this.heading);
-    const halfW = this.isBike() ? 0.08 : 0.88; // a bike leans over on one narrow line of tyre
-    const halfL = this.isBike() ? 0.90 : 1.70;
+    const threeWheeler = this.vehicleType === 'auto';
+    const halfW = this.isBike() ? 0.08 : threeWheeler ? .52 : .88; // a bike leans over on one narrow line of tyre
+    const halfL = this.isBike() ? (this.bikeVariant === 'scooter' ? .58 : .90) : threeWheeler ? .87 : 1.70;
+    const frontW = threeWheeler ? 0 : halfW;
 
     const hFL = getDriveY(
-      x - sinH * halfL - cosH * halfW,
-      z - cosH * halfL + sinH * halfW,
+      x - sinH * halfL - cosH * frontW,
+      z - cosH * halfL + sinH * frontW,
       refY
     );
     const hFR = getDriveY(
-      x - sinH * halfL + cosH * halfW,
-      z - cosH * halfL - sinH * halfW,
+      x - sinH * halfL + cosH * frontW,
+      z - cosH * halfL - sinH * frontW,
       refY
     );
     const hRL = getDriveY(
@@ -1406,7 +1411,7 @@ export class Car {
 
     if (ud.wheels && ud.wheels.length > 0 && !this.isAirborne) {
       const spin =
-        this.speed * delta * (this.vehicleType === 'monster' ? 1.3 : 2.8);
+        this.speed * delta * (ud.wheelRadius ? 1 / ud.wheelRadius : this.vehicleType === 'monster' ? 1.3 : 2.8);
       for (let i = 0; i < ud.wheels.length; i++) {
         const w = ud.wheels[i];
         w.rotation.x -= spin + (this.burning && (w.position.z || w.parent?.position.z || 0) > 0 ? 45 * delta : 0);

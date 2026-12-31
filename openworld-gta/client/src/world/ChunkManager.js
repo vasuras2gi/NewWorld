@@ -594,6 +594,18 @@ export class ChunkManager {
     this.trees.clear(r);
     this.tins.clear(r);
     this.props.clear(r);
+    // Some walk-in stores are built after the street furniture has streamed in.
+    const inside = p => p.originX > r.minX && p.originX < r.maxX && p.originZ > r.minZ && p.originZ < r.maxZ;
+    for (const meta of this.chunkMeta.values()) {
+      if (meta.counters?.length) meta.counters = meta.counters.filter(p => !inside(p));
+    }
+    for (const spots of this.chunkActivities.values()) {
+      for (let i = spots.length - 1; i >= 0; i--) {
+        if (!spots[i].street || !inside(spots[i])) continue;
+        spots[i].removed = true;
+        spots.splice(i, 1);
+      }
+    }
     for (const boxes of this.chunkColliders.values()) this.clearColliders(boxes);
     this._colVer++;
   }
@@ -1156,7 +1168,24 @@ export class ChunkManager {
 
     // modelled street furniture (Props.js): the box it stands for only carries the collider, plant() swaps it for the model
     const tins = [];
+    const parkingBounds = [];
+    const park = (lx, lz, yaw, type, tint, base) => {
+        const wx = worldX + lx, wz = worldZ + lz, id = Math.round(wx * 2) + "_" + Math.round(wz * 2);
+        if (this.stolenSpots.has(id)) return true;
+        const y = base ?? getTerrainHeight(wx, wz), h = Math.abs(Math.round(wx * 7.3 + wz * 13.1)) | 0;
+        const [w,d] = type === "scooter" ? [.32,.84] : type === "auto" ? [.65,1.32] : [1,2.28];
+        const c = Math.abs(Math.cos(yaw)), r = Math.abs(Math.sin(yaw));
+        const long = [w*c+d*r, w*r+d*c];
+        const collider = { minX: wx - long[0], maxX: wx + long[0], minZ: wz - long[1], maxZ: wz + long[1], maxY: y + 1.6 };
+
+        parkingBounds.push(collider);
+        let l = this.parkingSpots.get(key);
+        if (!l) this.parkingSpots.set(key, (l = []));
+        l.push({ id, key, chunk: key, x: wx, y, z: wz, yaw, h, collider, type, tint });
+        return true;
+      };
     const prop = (kind, lx, y, lz, { ry = 0, rx = 0, rz = 0, tint, s = 1, fit, soft = false, tin = "awning" } = {}) => { // fit: [w, h, d] it is stretched to
+      if (kind === "auto" || kind === "scooter") return park(lx,lz,ry,kind,tint,y);
       const [w, h, d] = PROPS[kind].size;
       if (fit) {
         const q = { kind, y, ry, rx, rz, tint, s: fit.map((v, i) => (v ? v / PROPS[kind].size[i] : 1)) };
@@ -1392,6 +1421,8 @@ export class ChunkManager {
         );
       }
       spawnEnterable({ type: "police_station", lx: 11, lz: -4, baseY: cy, w: 14, h: 5.4, d: 12, doorSide: "S" });
+      park(7, 7, Math.PI, "police");
+      park(15, 7, Math.PI, "police");
       addOutdoorActivity("crowd_gather", -4.5, 12, -Math.PI / 2, "social_talk");
       addOutdoorActivity("crowd_gather",  4.5, 12,  Math.PI / 2, "social_talk");
     } else if (district === "park") {
@@ -1413,6 +1444,7 @@ export class ChunkManager {
     const vendors = [];
     this.chunkVendors.set(key, vendors);
     const lifeCtx = {
+      counters: [],
       p,
       poster: (x, y, z, ry, w, h, i) => posters.push({ x, y, z, ry, w, h, i }),
       arch: archParts,
@@ -1425,18 +1457,7 @@ export class ChunkManager {
       height: getTerrainHeight,
       activity: addOutdoorActivity,
       vendor: (o) => vendors.push({ ...o, x: worldX + o.x, z: worldZ + o.z }),
-      park: (lx, lz, yaw) => {
-        const wx = worldX + lx, wz = worldZ + lz, id = Math.round(wx * 2) + "_" + Math.round(wz * 2);
-        if (this.stolenSpots.has(id)) return true;
-        const y = getTerrainHeight(wx, wz), h = Math.abs(Math.round(wx * 7.3 + wz * 13.1)) | 0;
-        const long = Math.abs(Math.cos(yaw)) > 0.7 ? [0.95, 2.15] : [2.15, 0.95];
-        const collider = { minX: wx - long[0], maxX: wx + long[0], minZ: wz - long[1], maxZ: wz + long[1], maxY: y + 1.6 };
-        colliders.push(collider);
-        let l = this.parkingSpots.get(key);
-        if (!l) this.parkingSpots.set(key, (l = []));
-        l.push({ id, key, chunk: key, x: wx, y, z: wz, yaw, h, collider });
-        return true;
-      },
+      park, parkingBounds,
       prop,
       smash: (o) => this.smash.add(key, { ...o, x: worldX + o.x, z: worldZ + o.z }),
       palm: addPalmTree,
@@ -1632,6 +1653,7 @@ export class ChunkManager {
           }
           if (district === "downtown" && bx === 3 && bz === 3 && Math.abs(cx + cz) % 2 === 0) {
             spawnEnterable({ type: "police_station", lx, lz, baseY, w: 12.2, h: 5.2, d: 11.4, doorSide: "S" });
+            if (!this.roadNetwork.isNearCurvedRoad(worldX+lx+4,worldZ+lz+9,2)) park(lx+4,lz+9,Math.PI,"police");
             continue;
           }
 
@@ -2252,7 +2274,7 @@ export class ChunkManager {
     this.activeChunks.set(key, group);
     this.chunkColliders.set(key, colliders);
     this.chunkLamps.set(key, worldLampList);
-    this.chunkMeta.set(key, { cx, cz, detailMesh, dressing });
+    this.chunkMeta.set(key, { cx, cz, detailMesh, dressing, counters: lifeCtx.counters });
     this.chunkInteriors.set(key, interiors);
     this.chunkActivities.set(key, activitySpots);
     if (buildingSlots.length > 0) {

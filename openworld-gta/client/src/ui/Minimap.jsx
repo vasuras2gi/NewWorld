@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { isServing } from '../world/StreetRoutine';
 import { getMapArt, drawGroundAndRoads, drawPin, drawMission } from './mapArt';
 
 export default function Minimap() {
@@ -76,6 +77,19 @@ export default function Minimap() {
         ctx.strokeStyle = '#e879f9'; ctx.lineWidth = 3.5; ctx.stroke();
       }
 
+      const trial = state.trial?.run;
+      if (trial?.target) {
+        const gates = trial.course.gates;
+        ctx.beginPath();
+        if (!trial.index) ctx.moveTo(0, 0);
+        for (let i = Math.max(0, trial.index - 1); i < Math.min(gates.length, trial.index + 2); i++) {
+          ctx.lineTo((gates[i][0]-state.x)*scale, (gates[i][1]-state.z)*scale);
+        }
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = '#123438'; ctx.lineWidth = 5; ctx.stroke();
+        ctx.strokeStyle = '#44ffe3'; ctx.lineWidth = 2.5; ctx.stroke();
+      }
+
       // gang crew + turfs
       const gg = window.__GANG__;
       if (gg) {
@@ -114,6 +128,24 @@ export default function Minimap() {
           ctx.fillRect(half + rx - 4, half + ry - 4, 8, 8); ctx.strokeRect(half + rx - 4, half + ry - 4, 8, 8);
         }
       }
+      // Only show nearby open counters. Keep the cup upright as the map rotates.
+      if (!trial?.target && state.streetChunks && state.mode === 'foot') {
+        ctx.save();
+        for (const meta of state.streetChunks.values()) {
+          if (!meta.counters) continue;
+          for (const p of meta.counters) {
+            const dx = (p.x-state.x)*scale, dz = (p.z-state.z)*scale;
+            const x = dx*cos-dz*sin, y = dx*sin+dz*cos;
+            if (Math.abs(x)>half-8 || Math.abs(y)>half-8 || !isServing(p,state.hour)) continue;
+            const a = half+x, b = half+y;
+            ctx.fillStyle = '#16201e'; ctx.beginPath(); ctx.arc(a,b,7,0,Math.PI*2); ctx.fill();
+            ctx.fillStyle = '#ffcf78'; ctx.fillRect(a-4,b-2,6,5);
+            ctx.strokeStyle = '#ffcf78'; ctx.lineWidth = 1; ctx.strokeRect(a+2,b-1,2,2);
+            ctx.fillRect(a-3,b-5,1,2); ctx.fillRect(a,b-5,1,2);
+          }
+        }
+        ctx.restore();
+      }
       // the mission: where to go, who is against and who is with him; missions waiting to be started
       const ms = window.__MISSIONS__?.marks;
       if (ms) {
@@ -134,6 +166,16 @@ export default function Minimap() {
       const [ax, ay] = onRim(sin * 1000, -cos * 1000, half - 11);
       ctx.fillStyle = 'rgba(10,12,18,0.75)'; ctx.beginPath(); ctx.arc(ax, ay, 8, 0, 7); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.font = '800 10px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('N', ax, ay + 0.5);
+
+      if (trial?.target) {
+        const dx = (trial.target[0]-state.x)*scale, dz = (trial.target[1]-state.z)*scale;
+        const [x,y] = onRim(dx*cos-dz*sin, dx*sin+dz*cos, half-11);
+        ctx.beginPath(); ctx.arc(x,y,7,0,Math.PI*2);
+        ctx.fillStyle = '#0c1b22'; ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = trial.turn === 'Finish' ? '#ffb138' : '#44ffe3';
+        ctx.stroke();
+      }
 
       // Player directional arrow (always pointing UP)
       ctx.save();
