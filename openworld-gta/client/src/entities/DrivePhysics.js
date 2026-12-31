@@ -22,7 +22,7 @@ export const TUNE = {
   suv:     { grip: 34, angle: 0.42, answer: 15,   tight: 4.0, soft: 1.5,  brake: 26 },
   monster: { grip: 37, angle: 0.56, answer: 15,   tight: 3.8, soft: 1.6,  brake: 26 },
   truck:   { grip: 25, angle: 0.28, answer: 11, tight: 5.5, soft: 1.5,  brake: 21 },
-  bike:    { grip: 43, angle: 0.40, answer: 18, tight: 2.6, soft: 1,    brake: 29 },
+  bike:    { grip: 76, angle: 0.40, answer: 18, tight: 2.6, soft: 1,    brake: 29 },
 };
 export const tuneOf = (car) => TUNE[car.vehicleType] || TUNE.sedan;
 
@@ -62,7 +62,7 @@ export function stepTyres(car, dt, { steer, throttle, brake = false, handbrake, 
   car.heading += r * dt;
 
   // rubber dragged sideways costs speed
-  const scrub = (d ? Math.abs(Math.sin(slip)) * 9 : Math.max(0, Math.abs(vf * r) - 14) * 0.11) * dt;
+  const scrub = (d ? Math.abs(Math.sin(slip)) * 9 : Math.max(0, Math.abs(vf * r) - (bike ? 45 : 14)) * 0.11) * dt; // a leaning bike carries its speed through
   if (!burn && sp > 4) car.speed -= Math.sign(vf) * Math.min(scrub, sp * 0.5);
 
   car.yawR = r;
