@@ -1,4 +1,4 @@
-import { canGuard, duckAvoids, incomingHigh, receiveBlow } from "./MeleeBalance";
+import { canGuard, duckAvoids, incomingHigh, receiveBlow, reelFrom } from "./MeleeBalance";
 import { Navigation } from "../world/Navigation";
 import { TrialGate } from "../world/TrialGate";
 import { nearbyCounter, orderAt } from "../world/StreetRoutine";
@@ -49,6 +49,7 @@ import { CheatManager } from "./CheatManager";
 import { VehicleFX, VehicleFactory } from "../entities/VehicleFactory";
 import { registerSeats, dentFrom, vehicleOf } from "../entities/RealVehicle";
 import { VehicleBatch } from "./VehicleBatch";
+import { HeadBeams } from "./HeadBeams";
 import { GLASS, ReflectionCube } from "./ReflectionCube";
 import { ColorGrade } from "./ColorGrade";
 import { getDistrict, DISTRICT_NAMES, getTerrainHeight, getAreaName } from "../world/Terrain";
@@ -83,6 +84,8 @@ function carHalf(car, bike) {
   if (b) return [Math.max(b[3], -b[0]) * 0.97, Math.max(b[5], -b[2]) * 0.98];
   return bike ? [0.55, 1.25] : [1.12, 2.25];
 }
+
+const AUTO_LAMP = [[0, 0.8, -1.17]]; // the rickshaw is not a batched model
 
 export class GameEngine {
   constructor(container) {
@@ -217,6 +220,9 @@ export class GameEngine {
     this.ragdolls = new RagdollSystem(this.scene, 14);
     this.audio = new AudioManager();
     this.voice = new VoiceFX(this.audio);
+    if (this.vehicles) this.headBeams = new HeadBeams(this.scene, this.vehicles, (out) => {
+      for (const c of this.traffic.cars) if (c.type === "auto" && !c.destroyed && c.mesh.visible) out.push({ root: c.mesh, lamps: AUTO_LAMP, power: this.vehicles.night });
+    });
     this.traffic.onPlayerBikeHit = (closing) => this.crashPlayerBike(this.car.vx || 0, this.car.vz || 0, closing);
     this.traffic.onBikerDown = (c, vx, vz, killed) => this.spawnBikerRagdoll(c, vx, vz, killed);
 
@@ -1400,6 +1406,7 @@ export class GameEngine {
     if (c.slidOut) { c.slidOut = false; this.crashPlayerBike(c.vx, c.vz, Math.hypot(c.vx, c.vz) * 0.6); }
   }
 
+  /** True when the blow landed. God mode only keeps the health: he still flinches, reels and falls. */
   damagePlayer(amount, shot, guardable = true) {
     if (this.mode === "foot" && this.player.isRolling() && !this.isWasted && !this.finisherSeq) {
       // perfect dodge: rolled right into an incoming hit -> brief bullet-time
@@ -1413,7 +1420,6 @@ export class GameEngine {
     }
     if (
       this.isWasted ||
-      this.cheats?.godMode ||
       this.missions?.cut ||
       this.finisherSeq
     ) {
@@ -1452,7 +1458,7 @@ export class GameEngine {
         6
       );
     }
-    this.playerHealth = Math.max(0, this.playerHealth - amount);
+    if (!this.cheats?.godMode) this.playerHealth = Math.max(0, this.playerHealth - amount);
     this.gang?.playerHurt();
     const hole = shot && this.mode === "foot" && this.player.rig?.spine && !this.carjackSeq ? this.bulletWound(shot) : null;
     if (hole) { // the wound, the spurt and the jerk are all at the place the bullet went in
@@ -1496,6 +1502,7 @@ export class GameEngine {
       }
     }
     this.syncCombatHUD();
+    return amount > 0;
   }
 
   getAllCarMeshes() {
@@ -2332,11 +2339,10 @@ export class GameEngine {
     const P = this.player;
     if (info && ["fall", "getup"].includes(this.carjackSeq?.kind)) return;
     if (info && this.mode === "foot" && duckAvoids(P.anim, info.hitZone, info.moveId)) return;
-    const before = this.playerHealth;
     const front = !info || canGuard(P.heading, info.dirX, info.dirZ);
-    this.damagePlayer(dmg, shot, front);
+    const landed = this.damagePlayer(dmg, shot, front);
     if (!info || this.mode !== "foot" || this.isWasted || this.carjackSeq || this.finisherSeq) return;
-    if (this.playerHealth >= before) return;
+    if (!landed) return;
     if (front && P.blocking && dmg < 40) {
       P.vx += info.dirX;
       P.vz += info.dirZ;
@@ -2349,14 +2355,25 @@ export class GameEngine {
     this.camShake = Math.max(this.camShake, reaction.back || reaction.dazed ? 0.26 : 0.13);
     const vx = info.dirX * reaction.speed, vz = info.dirZ * reaction.speed;
     if (reaction.drop) {
+      P.anim.dizzy = null;
       this.startPlayerRagdoll(vx, vz, reaction.lift);
       if (this.carjackSeq) return;
     }
     P.vx = P.vx * 0.25 + vx;
     P.vz = P.vz * 0.25 + vz;
     P.hitStun = reaction.duration;
-    P.dazed = reaction.dazed;
-    P.anim.playImpact(reaction.clip, reaction.dazed ? 0.72 : 1.15);
+    P.collapse = reaction.collapse ? { x: info.dirX, z: info.dirZ } : null;
+    reelFrom(P.anim, info, reaction);
+    P.anim.playImpact(reaction.clip, reaction.dazed ? 0.8 : 1);
+  }
+
+  // he reeled as long as he could: now the legs give way, in the direction he was stumbling
+  updateCollapse() {
+    const P = this.player, c = P.collapse;
+    if (!c || P.hitStun > 0) return;
+    P.collapse = P.anim.dizzy = null;
+    if (P.balance) Object.assign(P.balance, { load: 0, dizzyUntil: 0, recoverAt: (this.npcs.clock || 0) + 4.5 });
+    this.startPlayerRagdoll(c.x * 2, c.z * 2, 0.5);
   }
 
   startPlayerRagdoll(vx, vz, vy = 3.2, dmg = 0) {
@@ -3525,6 +3542,7 @@ export class GameEngine {
         this.playerHealth = 100;
         this.player.balance = null;
         this.player.hitStun = 0;
+        this.player.collapse = this.player.anim.dizzy = null;
         this.network?.notifyRespawned();
         if (this.playerBody?.drive?.rig === this.player.rig) this.ragdolls.release(this.playerBody);
         this.playerBody = null;
@@ -4302,6 +4320,7 @@ export class GameEngine {
       }
       this.rainFX.update(delta, weatherState.rain, activePos, em);
       this.updateRoadDust(delta, activePos, weatherState.rain);
+      this.updateCollapse();
       {
         const rn2 = this.chunkManager.roadNetwork;
         for (let i = 0; i < em.length; i++) em[i].onRoad = this.snowFX.k > 0.05 && rn2.isNearCurvedRoad(em[i].x, em[i].z, -1.0);
@@ -4670,7 +4689,7 @@ export class GameEngine {
     if (this._hd || !this._gpuMs || !this.usePostFX || (this._drs ?? 1) <= 0.75) return;
     this._drsTrial = null;
     this._scaleT = 0;
-    this._drs = Math.max(0.72, this._drs * 0.88);
+    this._drs = Math.max(0.72, (this._drs ?? 1) * 0.88); // not set yet when the very first seconds stutter
     this._applyRatio();
   }
 
@@ -4819,6 +4838,7 @@ export class GameEngine {
     this.humans?.dispose();
     VehicleFactory.wheelBatch = null;
     VehicleFactory.batch = null;
+    this.headBeams?.dispose();
     this.vehicles?.dispose();
     this.reflections?.dispose();
     this.bodyBatch?.dispose();

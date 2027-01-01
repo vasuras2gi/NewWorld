@@ -1,4 +1,4 @@
-import { canGuard, dazedPose, duckAvoids, isDucking, meleeContact, receiveBlow } from "../engine/MeleeBalance";
+import { canGuard, duckAvoids, isDucking, meleeContact, receiveBlow, reelFrom, stumble } from "../engine/MeleeBalance";
 import { worldFlash } from "../entities/MuzzleFX";
 import * as THREE from 'three';
 import { animLibrary } from '../animation/AnimationClips';
@@ -257,7 +257,7 @@ export class PoliceManager {
     u.armInjured = false;
     u.isUnconscious = false;
     u.balance = null;
-    u.dazed = false;
+    u.collapse = u.anim.dizzy = null;
     u.duckUntil = 0;
     u.koTimer = 0;
     u.downedAfterKnockdown = false;
@@ -344,6 +344,7 @@ export class PoliceManager {
 
   // Live Rig-Driven Ragdoll (Officer keeps Police Cap, Uniform & Badge intact during entire fall!)
   enterLiveKnockdown(u, hitDir, knockback, hitZone, goDownedAfter = false, unconscious = false, reaction = null) {
+    u.collapse = u.anim.dizzy = null;
     u.officerState = 'knockdown';
     u.downedAfterKnockdown = goDownedAfter;
     u.isUnconscious = unconscious;
@@ -897,12 +898,14 @@ export class PoliceManager {
     const wasDowned = unit.officerState === 'downed';
     const reaction = goreOpts?.hold && !wasDowned && unit.hp > 0 ? receiveBlow(unit,
       this.clock || 0, unit.officer.rotation.y, { ...goreOpts, knockdown: goreOpts.launch,
+        weak: unit.hp <= 36 || (unit.lLegDisabled && unit.rLegDisabled),
         hitZone, knockback, dirX: hitDir.x, dirZ: hitDir.z }, 2.8) : null;
-    if (!wasDowned) {
+    if (!wasDowned && !reaction) {
       unit.officer.rotation.y = Math.atan2(hitDir.x, hitDir.z) + (Math.random() - 0.5) * 0.45;
     }
 
-    const slideSpeed = wasDowned ? Math.min(4.5, knockback * 0.3) : Math.min(11, Math.max(4.5, knockback * 0.65));
+    const slideSpeed = wasDowned ? Math.min(4.5, knockback * 0.3)
+      : reaction && !reaction.drop ? Math.min(3.6, 1.2 + knockback * 0.13) : Math.min(11, Math.max(4.5, knockback * 0.65));
     unit.vx = hitDir.x * slideSpeed;
     unit.vz = hitDir.z * slideSpeed;
 
@@ -927,7 +930,7 @@ export class PoliceManager {
     } else if (isKnockoutHit && !wasDowned) {
       // UNCONSCIOUS KO -> Completely limp live physics ragdoll for 3.5-5.2s, then groggily recovers!
       this.enterLiveKnockdown(unit, hitDir, Math.max(9, knockback), hitZone, unit.hp <= 24 || bothLegsBroken, true);
-    } else if ((unit.hp <= 36 || bothLegsBroken) && !wasDowned) {
+    } else if ((unit.hp <= 36 || bothLegsBroken) && !wasDowned && !reaction?.dizzy) {
       // CRITICAL LOW HP OR BOTH LEGS SHOT -> Conscious Euphoria Ragdoll -> Settles into Downed Last-Stand!
       unit.downedPose = this.pickDownedPose(unit, hitZone);
       this.enterLiveKnockdown(unit, hitDir, Math.max(8, knockback), hitZone, true, false);
@@ -944,8 +947,9 @@ export class PoliceManager {
     } else {
       unit.anim.stopOverlays();
       const reactClip = impactClip || (hitZone === 'head' ? 'impact_head_snap' : hitZone === 'torso' ? 'impact_gut_fold' : 'impact_stagger_left');
-      unit.dazed = !!reaction?.dazed;
-      unit.anim.playImpact(reaction?.clip || reactClip, unit.dazed ? 0.72 : 1);
+      unit.collapse = reaction?.collapse ? { x: hitDir.x, z: hitDir.z } : null;
+      if (reaction) reelFrom(unit.anim, { dirX: hitDir.x, dirZ: hitDir.z }, reaction);
+      unit.anim.playImpact(reaction?.clip || reactClip, reaction?.dazed ? 0.8 : 1);
       unit.officerState = 'stagger';
       unit.staggerTimer = Math.max(0.34, reaction?.duration || 0);
       unit.anim.setBase('idle', 1.0);
@@ -1464,9 +1468,23 @@ export class PoliceManager {
 
       if (u.officerState === 'stagger') {
         u.staggerTimer -= delta;
+        const reel = stumble(u.anim);
+        if (reel) {
+          const k = Math.min(1, 9 * delta);
+          u.vx += (reel.x - u.vx) * k;
+          u.vz += (reel.z - u.vz) * k;
+          u.anim.setBase('loco', 1.0);
+        }
         u.anim.update(delta);
-        if (u.dazed) dazedPose(u.rig, u.staggerTimer);
         this.applyProceduralJointPhysics(u, delta);
+        if (u.staggerTimer <= 0 && u.collapse) {
+          const c = u.collapse, beaten = u.hp <= 36 || (u.lLegDisabled && u.rLegDisabled);
+          u.collapse = u.anim.dizzy = null;
+          if (u.balance) Object.assign(u.balance, { load: 0, dizzyUntil: 0, recoverAt: this.clock + 2.8 });
+          if (beaten) u.downedPose = this.pickDownedPose(u, 'torso');
+          this.enterLiveKnockdown(u, c, 0, 'torso', beaten, false, { speed: 2, lift: 0.5 });
+          continue;
+        }
         if (u.staggerTimer <= 0) u.officerState = 'combat';
         continue;
       }

@@ -1,4 +1,4 @@
-import { dazedPose, duckAvoids, duckDepth, isDucking } from "../engine/MeleeBalance";
+import { duckAvoids, duckDepth, isDucking, stumble } from "../engine/MeleeBalance";
 import { feetOn } from "../animation/Locomotion";
 import { makeFlashMaterial, getFlashGeometry } from "./MuzzleFX";
 import { seatSpec, applySeatPose, applyBikePose, REAL_RIDE } from './SeatPose';
@@ -753,7 +753,8 @@ export class Player {
     this.attackTrackTimer = this.comboCount = this.comboResetTimer = this.parryT = 0;
     this.chainStep = this.chainTimer = this.sinceFin = this.lungeBurst = 0;
     this.demo = null;
-    this.blocking = this.critNext = this.dazed = false;
+    this.blocking = this.critNext = false;
+    this.collapse = null;
     this.hitStun = 0;
     if (this.airMove?.type === "kick") this.airMove = null;
   }
@@ -2252,6 +2253,8 @@ export class Player {
         tvz = (fwdZ * nf + rightZ * nr) * maxSpd;
       }
 
+      const reel = this.hitStun && this.isGrounded ? stumble(this.anim) : null;
+      if (reel) { tvx = reel.x; tvz = reel.z; }
       const accelRate = this.hitStun ? 6 : !this.isGrounded
         ? 4.5
         : hasInput
@@ -2276,7 +2279,7 @@ export class Player {
       const foe = !isGun && !hasInput && this.guardT > 0.6 && this.lockedTarget, fr = foe && foe.ref;
       const fdx = foe && foe.pos ? foe.pos.x - this.mesh.position.x : 9, fdz = foe && foe.pos ? foe.pos.z - this.mesh.position.z : 9;
       const onFoe = fdx * fdx + fdz * fdz < 16 && !(fr && (fr.dead || (fr.hp !== undefined && fr.hp <= 0)));
-      const targetYaw = this.gestureFace != null ? this.gestureFace : freeOrient ? Math.atan2(-this.vx, -this.vz) : onFoe ? Math.atan2(-fdx, -fdz) : camYaw;
+      const targetYaw = reel ? this.heading : this.gestureFace != null ? this.gestureFace : freeOrient ? Math.atan2(-this.vx, -this.vz) : onFoe ? Math.atan2(-fdx, -fdz) : camYaw;
       const angleDiff = Math.atan2(
         Math.sin(targetYaw - this.heading),
         Math.cos(targetYaw - this.heading),
@@ -2388,7 +2391,6 @@ export class Player {
     feetOn(this.anim, this.mesh, chunkManager, this.isGrounded && this.rollTimer <= 0);
     this.anim.update(delta);
     this.parkour.applyAirPose(delta);
-    if (this.hitStun && this.dazed) dazedPose(this.rig, this.hitStun);
     if (this.flyBlend > 0.01) this.applyFlightPose(delta, 0);
 
     // Guard (hold Z): hands up, chin tucked. GameEngine.damagePlayer reduces incoming damage.

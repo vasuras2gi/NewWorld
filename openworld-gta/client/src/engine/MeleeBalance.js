@@ -49,8 +49,10 @@ export function meleeContact(from, to, moveId, clip = {}, index = 0) {
 
 // Game time freezes during pauses. A short flurry builds instability even if
 // each hit deals very little HP damage. Individual beats of one move weigh less.
-export function receiveBlow(actor, now, yaw, hit, recovery) {
-  const { dirX, dirZ, moveId = "", hitZone, heavy, knockdown, followThrough } = hit;
+// A blow that would floor him has two outcomes: he goes straight down, or he reels away
+// the way he was pushed and then catches himself or collapses. hit.weak: nearly beaten.
+export function receiveBlow(actor, now, yaw, hit, recovery, roll = Math.random) {
+  const { dirX, dirZ, moveId = "", hitZone, heavy, knockdown, followThrough, weak } = hit;
   const back = Math.sin(yaw) * dirX + Math.cos(yaw) * dirZ < -0.3;
   const side = Math.cos(yaw) * dirX - Math.sin(yaw) * dirZ;
   const sweep = moveId === "kick_sweep";
@@ -62,25 +64,70 @@ export function receiveBlow(actor, now, yaw, hit, recovery) {
     (hitZone === "head" ? 5 : 0) + (back ? 16 : 0);
   const load = residual + weight * (followThrough ? 0.45 : 1);
   const ready = now >= (last?.recoverAt ?? 0);
-  const drop = ready && !followThrough && (sweep || knockdown || load >= 100);
-  const dazed = ready && (load >= 60 || drop);
-  actor.balance = { at: now, load: drop ? 0 : Math.min(100, load),
-    recoverAt: drop ? now + recovery : last?.recoverAt ?? 0 };
+  const reeling = Math.max(0, (last?.dizzyUntil ?? 0) - now);
+  const falls = weak || (ready && !followThrough && (sweep || knockdown || reeling > 0 || load >= 100));
+  const dizzy = falls && !sweep && !reeling && roll() < (rising ? 0.35 : 0.58);
+  const drop = falls && !dizzy;
+  const collapse = dizzy ? !!weak || roll() < 0.45 : !drop && reeling > 0 && !!last.collapse;
+  const dazed = dizzy || drop || reeling > 0 || (ready && load >= 60);
+  const duration = dizzy ? 1.5 + roll() * 0.7 : Math.max(reeling, dazed ? 0.9 : back || heavy ? 0.42 : 0.3);
+  actor.balance = { at: now, load: drop ? 0 : Math.min(dizzy ? 70 : 100, load),
+    recoverAt: drop ? now + recovery : last?.recoverAt ?? 0,
+    dizzyUntil: drop ? 0 : dizzy ? now + duration : last?.dizzyUntil ?? 0, collapse };
   return {
-    drop, dazed, back,
-    duration: dazed ? 0.72 : back || heavy ? 0.34 : 0.18,
+    drop, dizzy, collapse, dazed, back, reeling: reeling > 0, duration,
     speed: drop ? (sweep ? 3.2 : 3.8 + power * 0.17) : 1.4 + power * 0.09 + (back ? 1 : 0),
     lift: sweep ? 0.8 : rising ? 4.1 : knockdown ? 2.9 : 1.8,
     clip: Math.abs(side) > 0.6 ? (side > 0 ? "impact_stagger_right" : "impact_stagger_left")
-      : back || hitZone === "torso" ? "impact_gut_fold" : "impact_head_snap",
+      : !back && hitZone === "torso" ? "impact_gut_fold" : "impact_head_snap",
   };
 }
 
-// Applied after sampling the base pose each frame.
-export function dazedPose(rig, remaining) {
-  const t = Math.min(1, Math.max(0, remaining / 0.72));
-  const amount = Math.sin(Math.PI * t);
-  rig.spine.rotation.z += Math.sin(t * 8) * 0.23 * amount;
-  rig.head.rotation.x += 0.26 * amount;
-  rig.head.rotation.z -= Math.sin(t * 8 + 0.7) * 0.15 * amount;
+// ---- reeling: one state on the AnimationController, used by the player, NPCs, police and gangs
+export function startDizzy(anim, { dirX, dirZ }, { duration, collapse }) {
+  const d = Math.hypot(dirX, dirZ) || 1;
+  anim.dizzy = { t: 0, dur: duration, x: dirX / d, z: dirZ / d, fall: !!collapse, side: Math.random() < 0.5 ? 1 : -1 };
+}
+
+/** Starts, keeps or clears the reeling after a blow. */
+export function reelFrom(anim, hit, reaction) {
+  if (reaction.drop) anim.dizzy = null;
+  else if (reaction.dazed && !(reaction.reeling && anim.dizzy)) startDizzy(anim, hit, reaction);
+}
+
+const strength = (d) => {
+  const k = Math.max(0, Math.min(1, d.t / 0.2, d.fall ? 1 : (d.dur - d.t) / 0.35));
+  return k * k * (3 - 2 * k) * Math.min(1, 0.55 + d.dur * 0.25);
+};
+
+/** Ground velocity of the stumbling feet: away from the blow, in lurches, weaving from side to side. */
+export function stumble(anim) {
+  const d = anim.dizzy;
+  if (!d) return null;
+  const v = (1.15 + 0.5 * Math.sin(d.t * 6.2)) * Math.min(1, (d.dur - d.t) / 0.35 + (d.fall ? 1 : 0));
+  const w = d.side * 0.75 * Math.sin(d.t * 3.6), c = Math.cos(w), s = Math.sin(w);
+  return { x: (d.x * c - d.z * s) * v, z: (d.x * s + d.z * c) * v };
+}
+
+/** Adds the reeling to a sampled pose. (fx, fz) is the way he faces. */
+export function dizzyLayer(p, anim, dt, fx, fz) {
+  const d = anim.dizzy;
+  if (!d) return;
+  d.t += dt;
+  if (d.t >= d.dur) { anim.dizzy = null; return; }
+  const k = strength(d), a = d.t * 5.2, sway = Math.sin(a) * d.side, roll = Math.cos(a) * d.side;
+  const f = d.x * fx + d.z * fz, r = -d.x * fz + d.z * fx; // the push, seen from his body
+  const sink = d.fall ? Math.max(0, 1 - (d.dur - d.t) / 0.5) : 0; // he tips over before he drops
+  const add = (b, x, y, z) => { p[b][0] += x * k; p[b][1] += y * k; p[b][2] += z * k; };
+  const pitch = -f * (0.17 + 0.12 * sink), bank = -r * (0.17 + 0.12 * sink) + sway * 0.09;
+  add("pelvis", pitch, 0, bank);
+  add("spine", -0.3 - f * 0.12 + roll * 0.1, sway * 0.22, -r * 0.12 + sway * 0.24);
+  add("head", -0.3 + roll * 0.34, sway * 0.2, -sway * 0.36);
+  add("leftArm", 0.25 + roll * 0.4, 0, -0.34 - sway * 0.22);
+  add("rightArm", 0.25 - roll * 0.4, 0, 0.34 - sway * 0.22);
+  add("lElbow", 0.4, 0, 0); add("rElbow", 0.4, 0, 0);
+  const bend = 0.2 + 0.1 * roll + 0.12 * sink;
+  add("leftLeg", bend - pitch, 0, -0.1 - bank); add("rightLeg", bend - pitch, 0, 0.1 - bank);
+  add("lKnee", -bend * 1.9, 0, 0); add("rKnee", -bend * 1.9, 0, 0);
+  p.pelvisY -= (0.05 + 0.02 * roll + 0.04 * sink) * k;
 }

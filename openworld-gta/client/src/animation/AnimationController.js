@@ -3,7 +3,7 @@ import { BONE_LIST, BONE_MASKS, animLibrary, evalCubicBezier } from './Animation
 import { mocap, sampleDense, rootAt } from './Mocap';
 import { LocoState, setFeet } from './Locomotion';
 import { strikeContact } from './Reach';
-import { isDucking } from '../engine/MeleeBalance';
+import { dizzyLayer, isDucking } from '../engine/MeleeBalance';
 import { addTurn, gapOf, mixTurn, toE, toQ } from './Rot';
 
 const TWO_PI = Math.PI * 2;
@@ -117,6 +117,7 @@ export class AnimationController {
     this.ragdollSnapPose = createEmptyPose();
     this.ragdollBlend = 0;
     this.ragdollBlendDur = 0.42;
+    this.dizzy = null; // reeling from a blow, see MeleeBalance.startDizzy
 
     // measured ground speed (from the rig's world position) drives gait choice + stride match
     this.groundSpeed = 0;
@@ -334,6 +335,7 @@ export class AnimationController {
 
   // Snapshots the exact resting ragdoll pose & smoothly blends into Get-Up or Downed animation!
   beginRagdollBlendOut(pose, duration = 0.42) {
+    this.dizzy = null;
     this.ragdollSnapPose.pelvisX = pose.pelvisX ?? 0;
     this.ragdollSnapPose.pelvisY = pose.pelvisY ?? 0.2;
     this.ragdollSnapPose.pelvisZ = pose.pelvisZ ?? 0;
@@ -809,6 +811,10 @@ export class AnimationController {
     // A slow transition to the guard stance must not swallow the duck.
     this.rig.ducking = isDucking(this);
     if (this.rig.ducking) this.inertAsk = Math.min(0.065, this.inertAsk);
+    // Nor may the legs, changing from standing to stepping under a shove, smooth the blow itself away.
+    if (imp.playing) this.inertAsk = Math.min(0.07, this.inertAsk);
+    const yaw = this._yaw || 0;
+    dizzyLayer(fp, this, delta, Math.sin(yaw), Math.cos(yaw));
     this._inertia(delta);
     if (this.yawOff) {
       this.yawOff *= Math.exp(-15 * delta);

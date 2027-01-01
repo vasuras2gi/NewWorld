@@ -46,10 +46,26 @@ export async function loadVehicles({ base = "/vehicles/", decalSize = 2048, onPr
     t.part = Object.fromEntries(t.parts.map((p, i) => [p.n, i]));
     t.radius = Math.hypot(Math.max(-t.box[0], t.box[3]), t.box[4], Math.max(-t.box[2], t.box[5]));
     t.hull = hull(t, V, I, info.mats);
+    t.lamps = t.rig && !t.ride ? [] : headlamps(t, V, I, info.mats); // not for aircraft
     types.set(name, t);
   }
   onProgress(1);
   return { info, geo, types, mats: info.mats, decals: vehicleDecals(decalSize) };
+}
+
+// Where the headlights sit: [[x, y, z], ...], two for a car, one in the middle for a bike.
+function headlamps(t, V, I, mats) {
+  const side = [[], []];
+  for (const r of t.lods[0].o) for (let i = r[0]; i < r[0] + r[1]; i++) {
+    const v = I[i] * 8;
+    if (mats[V[v + 3] >> 8][6] === 3) side[V[v] < 0 ? 0 : 1].push([V[v] * t.k, V[v + 1] * t.k, V[v + 2] * t.k]);
+  }
+  const mid = (L) => [0, 1, 2].map((a) => (a === 2 ? L.reduce((m, p) => Math.min(m, p[2]), 9) : L.reduce((s, p) => s + p[a], 0) / L.length));
+  const all = [...side[0], ...side[1]];
+  if (!all.length) return [];
+  if (t.ride) return [mid(all)];
+  const [x, y, z] = mid(all.map((p) => [Math.abs(p[0]), p[1], p[2]]));
+  return [[-x, y, z], [x, y, z]];
 }
 
 // Closed low-detail shell of a type on the CPU: what bullets hit.

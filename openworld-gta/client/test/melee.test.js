@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canGuard, duckAvoids, incomingHigh, meleeContact, receiveBlow } from '../src/engine/MeleeBalance.js';
+import { canGuard, dizzyLayer, duckAvoids, incomingHigh, meleeContact, receiveBlow, startDizzy, stumble } from '../src/engine/MeleeBalance.js';
 
 const jab = { dirX: 0, dirZ: 1, knockback: 8, hitZone: 'torso', moveId: 'punch_jab' };
-const hit = (actor, time, extra = {}) => receiveBlow(actor, time, 0, { ...jab, ...extra }, 4.5);
+const hit = (actor, time, extra = {}, roll = () => 0.99) => receiveBlow(actor, time, 0, { ...jab, ...extra }, 4.5, roll);
 
 test('duck evades high strikes only during the low part of the pose', () => {
   const action = { id: 'dodge_duck', time: 0, playing: true };
@@ -72,4 +72,43 @@ test('a lone attacker swinging every two seconds still dazes, then drops', () =>
   assert.ok(hits.some(h => h.drop));
   const b = {};
   assert.equal([0, 5, 10, 15, 20].some(t => hit(b, t).dazed), false);
+});
+
+test('a knockdown blow either drops him or sends him reeling, and reeling can end in a fall', () => {
+  const rolls = (...r) => () => r.shift() ?? 0.99;
+  const ko = { knockdown: true };
+  assert.equal(hit({}, 0, ko, rolls(0.99)).drop, true);
+  const reel = hit({}, 0, ko, rolls(0, 0.99, 0.5));
+  assert.deepEqual([reel.drop, reel.dizzy, reel.collapse], [false, true, false]);
+  assert.ok(reel.duration > 1.4);
+  assert.equal(hit({}, 0, ko, rolls(0, 0, 0.5)).collapse, true);
+  // the next solid blow finishes a man who is still reeling; the middle of a string does not wake him up
+  const a = {};
+  hit(a, 0, ko, rolls(0, 0.99, 0.5));
+  const mid = hit(a, 0.5, { followThrough: true }, rolls(0));
+  assert.ok(!mid.drop && !mid.dizzy && mid.duration > 1);
+  assert.equal(hit(a, 0.8, {}, rolls(0)).drop, true);
+  assert.equal(hit({}, 0, { moveId: 'kick_sweep' }, rolls(0)).drop, true);
+  // both outcomes really turn up in play
+  const seen = Array.from({ length: 200 }, () => receiveBlow({}, 0, 0, { ...jab, ...ko }, 4.5));
+  assert.ok(seen.some(r => r.drop) && seen.some(r => r.dizzy && r.collapse) && seen.some(r => r.dizzy && !r.collapse));
+});
+
+test('he reels the way the blow pushed him and ends where the pose began', () => {
+  const pose = () => ({ pelvisY: 0.84, pelvis: [0, 0, 0], spine: [0, 0, 0], head: [0, 0, 0], leftArm: [0, 0, 0], rightArm: [0, 0, 0],
+    lElbow: [0, 0, 0], rElbow: [0, 0, 0], leftLeg: [0, 0, 0], rightLeg: [0, 0, 0], lKnee: [0, 0, 0], rKnee: [0, 0, 0] });
+  for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const anim = {}; let px = 0, pz = 0, tilt = 0;
+    startDizzy(anim, { dirX: x, dirZ: z }, { duration: 1.8, collapse: false });
+    for (let i = 0; i < 53; i++) {
+      const v = stumble(anim); px += v.x / 30; pz += v.z / 30;
+      const p = pose(); dizzyLayer(p, anim, 1 / 30, 0, -1);
+      tilt += x ? -p.pelvis[2] * x : p.pelvis[0] * z;
+    }
+    assert.ok(px * x + pz * z > 0.8);
+    assert.ok(tilt > 0);
+    dizzyLayer(pose(), anim, 1, 0, -1);
+    assert.equal(anim.dizzy, null);
+    assert.equal(stumble(anim), null);
+  }
 });

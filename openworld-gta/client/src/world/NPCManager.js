@@ -1,4 +1,4 @@
-import { canGuard, dazedPose, duckAvoids, isDucking, meleeContact, receiveBlow } from "../engine/MeleeBalance";
+import { canGuard, duckAvoids, isDucking, meleeContact, receiveBlow, reelFrom, stumble } from "../engine/MeleeBalance";
 import { feetOn } from "../animation/Locomotion";
 import { routineWeight } from "./StreetRoutine";
 import { RainUmbrellas } from "./RainUmbrellas";
@@ -764,6 +764,7 @@ export class NPCManager {
   resetHealthAndLimbs(npc) {
     npc.balance = null;
     npc.dazed = false;
+    npc.collapse = npc.anim.dizzy = null;
     npc.dodgeUntil = npc.slipUntil = npc.slipCd = 0;
     npc.slipCounter = false;
     BloodFX.clear(npc.rig);
@@ -884,6 +885,7 @@ export class NPCManager {
     reaction = null
   ) {
     this.releaseActivity(npc);
+    npc.collapse = npc.anim.dizzy = null;
     npc.state = "knockdown";
     npc.downedAfterKnockdown = goDownedAfter;
     npc.isUnconscious = unconscious;
@@ -1490,13 +1492,14 @@ export class NPCManager {
     const hold = isMelee && !!goreOpts?.hold;
     const reaction = hold && !wasDowned && npc.hp > 0 ? receiveBlow(npc, this.clock || 0,
       npc.mesh.rotation.y, { ...goreOpts, knockdown: goreOpts.launch, hitZone,
+        weak: npc.hp <= 32 || (npc.lLegDisabled && npc.rLegDisabled),
         knockback, dirX: hitDir.x, dirZ: hitDir.z }, 2.8) : null;
     const drop = reaction?.drop;
     npc.pendingRoll = false;
     npc.comboQueue = 0;
     npc.dodgeUntil = npc.slipUntil = 0;
     npc.slipCounter = false;
-    if (!wasDowned) {
+    if (!wasDowned && !reaction) { // fists push him the way he stands: back, forward or sideways
       const y0 = npc.mesh.rotation.y;
       npc.mesh.rotation.y =
         Math.atan2(hitDir.x, hitDir.z) + (Math.random() - 0.5) * 0.38;
@@ -1557,7 +1560,7 @@ export class NPCManager {
         npc.hp <= 22 || bothLegsBroken,
         true
       );
-    } else if ((npc.hp <= 32 || bothLegsBroken) && !wasDowned) {
+    } else if ((npc.hp <= 32 || bothLegsBroken) && !wasDowned && !reaction?.dizzy) {
       npc.downedPose = this.pickDownedPose(npc, hitZone);
       this.enterLiveKnockdown(
         npc,
@@ -1589,7 +1592,9 @@ export class NPCManager {
             ? "impact_gut_fold"
             : "impact_stagger_left");
       npc.dazed = !!reaction?.dazed;
-      npc.anim.playImpact(reaction?.clip || reactClip, npc.dazed ? 0.72 : 1);
+      npc.collapse = reaction?.collapse ? { x: hitDir.x, z: hitDir.z } : null;
+      if (reaction) reelFrom(npc.anim, { dirX: hitDir.x, dirZ: hitDir.z }, reaction);
+      npc.anim.playImpact(reaction?.clip || reactClip, npc.dazed ? 0.8 : 1);
       npc.state = "stagger";
       npc.staggerTimer = hold ? Math.max(0.42, reaction?.duration || 0) : 0.34;
       npc.anim.setBase("idle", 1.0);
@@ -2504,11 +2509,25 @@ export class NPCManager {
 
       if (n.state === "stagger") {
         n.staggerTimer -= delta;
+        const reel = stumble(n.anim);
+        if (reel) {
+          const k = Math.min(1, 9 * delta);
+          n.vx += (reel.x - n.vx) * k;
+          n.vz += (reel.z - n.vz) * k;
+          n.anim.setBase("loco", 1.0);
+        }
         this.snapToGround(n, chunkManager);
         this.setShadow(n, distToPlayer < 34);
         n.anim.update(delta);
-        if (n.dazed) dazedPose(n.rig, n.staggerTimer);
         this.applyProceduralJointPhysics(n, delta);
+        if (n.staggerTimer <= 0 && n.collapse) {
+          const c = n.collapse, beaten = n.hp <= 32 || (n.lLegDisabled && n.rLegDisabled);
+          n.collapse = n.anim.dizzy = null;
+          if (n.balance) Object.assign(n.balance, { load: 0, dizzyUntil: 0, recoverAt: this.clock + 2.8 });
+          if (beaten) n.downedPose = this.pickDownedPose(n, "torso");
+          this.enterLiveKnockdown(n, c, 0, "torso", beaten, false, { speed: 2, lift: 0.5 });
+          continue;
+        }
         if (n.staggerTimer <= 0) {
           if (n.isArmed && !n.rArmDisabled && n.gunMesh)
             n.gunMesh.visible = true;

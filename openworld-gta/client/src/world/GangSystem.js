@@ -16,7 +16,7 @@ import { probeVault, startVault, stepVault } from "./Vault";
 import { GANGS } from "./WorldLifeManager";
 import { useGang } from "../entities/store/useGang";
 import { useBiz } from "../entities/store/useBiz";
-import { meleeContact } from "../engine/MeleeBalance";
+import { meleeContact, receiveBlow, reelFrom, stumble } from "../engine/MeleeBalance";
 
 // =====================================================================================
 //  GangSystem — build your own crew.
@@ -205,7 +205,15 @@ export class GangSystem {
       p.kx += p.lastDir.x * kb * 0.5; p.kz += p.lastDir.z * kb * 0.5;
       p.stagger = Math.max(p.stagger, heavy ? 0.8 : melee ? 0.5 : 0.22);
       p.rollT = 0; p.jumpT = 0; p.cs = "none";
-      try { p.anim.playImpact(zone === "head" ? "impact_head_snap" : heavy ? "impact_heavy_launch" : zone === "torso" ? "impact_gut_fold" : "impact_stagger_left"); } catch { /* ignore */ }
+      let clip = null;
+      if (melee && opts) { // gang members have no living ragdoll: what would floor another man makes them reel
+        const hit = { ...opts, dirX: p.lastDir.x, dirZ: p.lastDir.z, hitZone: p.lastZone, knockback: kb, heavy, knockdown: opts.launch };
+        const r = receiveBlow(p, this.clock, p.heading, hit, 2.8);
+        if (r.drop) r.duration = 1.9;
+        reelFrom(p.anim, hit, { ...r, drop: false, collapse: false, reeling: r.reeling && !r.drop });
+        if (r.dazed) { p.stagger = Math.max(p.stagger, r.duration); clip = r.clip; }
+      }
+      try { p.anim.playImpact(clip || (zone === "head" ? "impact_head_snap" : heavy ? "impact_heavy_launch" : zone === "torso" ? "impact_gut_fold" : "impact_stagger_left")); } catch { /* ignore */ }
     }
     const gp = p.group.position;
     this.hooks.blood?.(gp.x, gp.y + 1.2, gp.z, dir || { x: 0, y: 0, z: 0 }, zone === "head" ? 10 : 6);
@@ -657,7 +665,12 @@ export class GangSystem {
       this.move(p, g.x + p.kx, g.z + p.kz, Math.hypot(p.kx, p.kz), dt);
       const f = Math.exp(-5 * dt); p.kx *= f; p.kz *= f;
     }
-    if (p.stagger > 0) { p.stagger -= dt; p.anim.setBase("idle", 1); p.anim.update(dt); return true; }
+    if (p.stagger > 0) {
+      const reel = stumble(p.anim), g = p.group.position;
+      if (reel) this.move(p, g.x + reel.x, g.z + reel.z, Math.hypot(reel.x, reel.z), dt);
+      p.stagger -= dt; p.anim.setBase(reel ? "loco" : "idle", 1); p.anim.update(dt);
+      return true;
+    }
     return false;
   }
 
@@ -744,7 +757,8 @@ export class GangSystem {
       this.hooks.damagePlayer?.(Math.round(dmg), melee ? undefined : { dir, zone },
         move ? meleeContact(g, tp, move.id, move.clip, move.i) : undefined);
     } else {
-      this.hitPerson(tgt.ref, dmg, dir, zone, melee);
+      const last = move && move.i >= (move.clip.hits?.length || 1) - 1;
+      this.hitPerson(tgt.ref, dmg, dir, zone, melee, move && { moveId: move.id, launch: last && move.clip.knockdown, followThrough: !last });
       if (tgt.ref.dead && p.side === "crew") p.kills++;
     }
   }
