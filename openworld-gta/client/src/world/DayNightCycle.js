@@ -2,6 +2,7 @@ import { inRangpur } from './maps/BayMap';
 import * as THREE from 'three';
 import { GFX } from '../engine/GfxShared';
 import { SkyDome } from './SkyDome';
+import { advanceClock } from './DayClock';
 
 const col = (h) => new THREE.Color(h);
 // [sun height, horizon, zenith]
@@ -74,7 +75,7 @@ export class DayNightCycle {
 
   update(delta, playerX, playerZ, fastForward = false, weatherState = null) {
     const mult = fastForward ? 60 : 1;
-    this.time = (this.time + this.cycleSpeed * mult * delta) % 1;
+    this.time = advanceClock(this.time, this.cycleSpeed * mult * delta);
 
     const angle = (this.time - 0.25) * Math.PI * 2;
     const sunHeight = Math.sin(angle);
