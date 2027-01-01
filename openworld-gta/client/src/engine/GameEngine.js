@@ -48,7 +48,7 @@ import { CheatManager } from "./CheatManager";
 import { VehicleFX, VehicleFactory } from "../entities/VehicleFactory";
 import { registerSeats, dentFrom, vehicleOf } from "../entities/RealVehicle";
 import { VehicleBatch } from "./VehicleBatch";
-import { ReflectionCube } from "./ReflectionCube";
+import { GLASS, ReflectionCube } from "./ReflectionCube";
 import { ColorGrade } from "./ColorGrade";
 import { getDistrict, DISTRICT_NAMES, getTerrainHeight, getAreaName } from "../world/Terrain";
 import { WorldLifeManager } from "../world/WorldLifeManager";
@@ -3281,6 +3281,14 @@ export class GameEngine {
     {
       const ws = this._weatherState;
       this.camera.updateMatrixWorld();
+      // Project underbody occlusion onto the road itself, including ramps.
+      const car = this.car, type = car.vehicleType;
+      const width = car.isBike() ? 0.33 : type === "auto" ? 0.71 : type === "truck" ? 1.19 : type === "monster" ? 1.47 : 0.98;
+      const length = car.isBike() ? 1.02 : type === "auto" ? 1.36 : type === "truck" ? 3.62 : 2.24;
+      GFX.u.uCarOrigin.value.copy(car.mesh.position);
+      GFX.u.uCarFootprint.value.set(Math.cos(car.heading), Math.sin(car.heading),
+        car.mesh.visible && !car.isAirVehicle() ? width : 0, length);
+      GFX.u.uRoadWet.value = Math.max(this.rainFX?.wet || 0, (ws?.rain || 0) * 0.82);
       GFX.update({
         time: performance.now() * 0.001,
         camera: this.camera,
@@ -3335,7 +3343,9 @@ export class GameEngine {
   // what the cars mirror: one side of a small cube every couple of frames, the whole cube after a jump across the map
   _updateReflections() {
     const R = this.reflections;
-    if (!R || this.chunkManager.activeInterior) return;
+    GLASS.uCityMix.value = R && GFX.localReflections && !this.chunkManager.activeInterior ? 1 : 0;
+    // Don't leave a one-frame lightning flash baked into just one side of the cube.
+    if (!R || this.chunkManager.activeInterior || this._weatherState?.lightningFlash > 0.01) return;
     const p = this.mode === "car" ? this.car.mesh.position : this.player.mesh.position;
     const at = (this._reflAt = this._reflAt || new THREE.Vector3(1e6, 0, 0)), jump = at.distanceToSquared(p) > 3600;
     at.set(p.x, p.y + 1.6, p.z);

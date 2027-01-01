@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { chainCompile } from '../engine/GfxShared';
 import { GLSL_NZ } from '../engine/NoiseTex.js';
+import { GLASS } from '../engine/ReflectionCube.js';
 
 // Procedural building facades for the instanced city blocks.
 // One material, one draw call per chunk, but every building gets its own architecture: windows are laid out in real
@@ -308,7 +309,9 @@ export function createFacadeMaterial() {
   };
   mat.customProgramCacheKey = () => 'facade-v2';
   // window panes sit back from the wall, mullions / frames stand proud: relief from the existing masks
-  chainCompile(mat, 'facadeNormals2', (shader) => {
+  chainCompile(mat, 'facadeGlass3', (shader) => {
+    Object.assign(shader.uniforms, GLASS);
+    shader.fragmentShader = 'uniform samplerCube uCityCube;\nuniform float uCityMix;\n' + shader.fragmentShader;
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <normal_fragment_maps>',
@@ -332,7 +335,14 @@ export function createFacadeMaterial() {
           float ridge = 0.05 + 0.20 * fHash(vec2(floor(az), 4.0)) + 0.05 * fHash(vec2(floor(az * 3.0), 9.0));
           float blg = 1.0 - smoothstep(ridge - 0.01, ridge + 0.01, Rw.y);
           skyR = mix(skyR, mix(vec3(0.05), vec3(0.24, 0.235, 0.225), uGDay) * (0.7 + 0.6 * fHash(vec2(floor(az), 1.0))), blg);
-          skyR = mix(skyR, vec3(0.10, 0.10, 0.105) * (0.2 + 0.8 * uGDay), smoothstep(0.0, -0.12, Rw.y));
+          skyR = mix(skyR, vec3(0.10, 0.10, 0.105) * (0.2 + 0.8 * uGDay), 1.0 - smoothstep(-0.12, 0.0, Rw.y));
+          // Reuse the car's city capture for nearby panes; fade to the distant skyline.
+          float city = uCityMix * (1.0 - smoothstep(16.0, 52.0, length(vViewPosition)));
+          if (city > 0.01 && uGQ > 1.5) {
+            vec3 reflected = min(textureLod(uCityCube, Rw, 1.1 + 0.8 * uGRain).rgb, vec3(3.5));
+            skyR = mix(skyR, reflected, city * 0.77 * smoothstep(-0.36, 0.04, Rw.y));
+            fr += (1.0 - fr) * city * (0.13 + 0.07 * uGRain);
+          }
           float glint = pow(max(dot(Rw, uGSunW), 0.0), 700.0) * uGSunI * 5.0;
           outgoingLight = mix(outgoingLight, skyR * mix(0.55, 0.9, uGDay), clamp(fr, 0.0, 1.0) * fGlass) + uGSunCol * glint * fGlass;
         }

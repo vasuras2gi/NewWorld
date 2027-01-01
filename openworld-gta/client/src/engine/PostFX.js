@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLSL_GRADE } from './ColorGrade';
+import { GFX } from './GfxShared';
 
 // =====================================================================================
 //  PostFX
@@ -24,6 +25,26 @@ const VERT = `
   }
 `;
 
+// Test the solar disc at the quad's vertices instead of at every screen pixel.
+const GRADE_VERT = `
+  varying vec2 vUv;
+  varying float sunVisible;
+  uniform sampler2D tDepth;
+  uniform vec2 uSunScreen;
+  uniform float uAspect, uSunAmt;
+  void main() {
+    vUv = uv;
+    sunVisible = 1.0;
+    if (uSunAmt > 0.01 && all(lessThan(abs(uSunScreen - 0.5), vec2(0.5)))) {
+      vec2 a = vec2(0.004 / uAspect, 0.004), b = vec2(a.x, -a.y);
+      sunVisible = 0.25 * (step(0.99999, texture2D(tDepth, uSunScreen + a).r)
+                         + step(0.99999, texture2D(tDepth, uSunScreen - a).r)
+                         + step(0.99999, texture2D(tDepth, uSunScreen + b).r)
+                         + step(0.99999, texture2D(tDepth, uSunScreen - b).r));
+    }
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`;
 const px = (n) => Math.max(1, Math.floor(n));
 
 export class PostFX {
@@ -160,10 +181,13 @@ export class PostFX {
         float ao = 1.0;
         float n0 = ign(gl_FragCoord.xy);
         if (uAO > 0.01 && d < 0.99999 && z < 70.0) {
-          vec3 C = vec3((vUv * 2.0 - 1.0) * uTan * z, z);
+          // Half-res fragment centres lie between depth texels. Reconstruct at the
+          // actual sample centre so flat paving doesn't self-occlude at grazing angles.
+          vec2 uv = (floor(vUv / uTexel) + 0.5) * uTexel;
+          vec3 C = vpos(uv);
           // surface normal from the nearer neighbour on each axis (no halos along silhouettes)
-          vec3 l = C - vpos(vUv - vec2(uTexel.x, 0.0)), r = vpos(vUv + vec2(uTexel.x, 0.0)) - C;
-          vec3 b = C - vpos(vUv - vec2(0.0, uTexel.y)), t = vpos(vUv + vec2(0.0, uTexel.y)) - C;
+          vec3 l = C - vpos(uv - vec2(uTexel.x, 0.0)), r = vpos(uv + vec2(uTexel.x, 0.0)) - C;
+          vec3 b = C - vpos(uv - vec2(0.0, uTexel.y)), t = vpos(uv + vec2(0.0, uTexel.y)) - C;
           vec3 ddx = abs(l.z) < abs(r.z) ? l : r;
           vec3 ddy = abs(b.z) < abs(t.z) ? b : t;
           vec3 N = normalize(cross(ddy, ddx));      // faces the camera (view space here has +z away from it)
@@ -174,8 +198,8 @@ export class PostFX {
           for (int i = 0; i < 7; i++) {
             float a = (float(i) + 0.5) / 7.0;
             float ang = (n0 + float(i) * 0.7182818) * 6.2831853 ;
-            vec2 o = vec2(cos(ang) / uAspect, sin(ang)) * a * rs;
-            vec3 v = vpos(vUv + o) - C;
+            vec2 o = vec2(cos(ang) / uAspect, sin(ang)) * a * (0.60 + 0.40 * a) * rs;
+            vec3 v = vpos(uv + floor(o / uTexel + 0.5) * uTexel) - C;
             float vv = dot(v, v), vn = dot(v, N) - (0.012 + z * 0.0016);
             float f = max(R * R - vv, 0.0);
             sum += f * f * f * max(vn / (0.012 + vv), 0.0);
@@ -266,9 +290,12 @@ export class PostFX {
       uAdaptAmt: { value: 0.55 },
       uAdaptMin: { value: 0.72 },
       uAdaptMax: { value: 2.0 },
+      uWetRoads: { value: false },
     }, `
       uniform sampler2D tScene, tDepth, tFx, tBloom, tAdapt, tLum;
       uniform float uLocal, uNeon;
+      uniform bool uWetRoads;
+      varying float sunVisible;
       uniform vec2 uFxTexel, uTan, uSunScreen;
       uniform mat3 uCamRot;
       uniform vec3 uSunTint, uHazeColor, uSunW;
@@ -281,6 +308,39 @@ export class PostFX {
       float luma0(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
       float linZ(float d) { return uNear * uFar / (uFar - d * (uFar - uNear)); }
 
+      // Follow a reflected ray on wet paving. The scene and depth already exist,
+      // so no reflection camera or extra render targets are needed. Reject hits
+      // behind silhouettes and fade to the material's own specular at the edges.
+      vec3 wetReflection(vec3 base, vec3 rd, float z, float wet) {
+        vec3 origin = vec3((vUv * 2.0 - 1.0) * uTan, -1.0) * z;
+        vec3 ray = vec3(rd.x, -rd.y, rd.z) * uCamRot;
+        float travel = max(0.22, z * 0.046);
+        float last = 0.0;
+        for (int i = 0; i < 9; ++i) {
+          vec3 p = origin + ray * travel;
+          if (p.z >= -uNear) break;
+          vec2 uv = 0.5 - 0.5 * p.xy / (p.z * uTan);
+          vec2 edge = min(uv, 1.0 - uv);
+          float border = min(edge.x, edge.y);
+          if (border <= 0.0) break;
+          float sceneZ = linZ(texture2D(tDepth, uv).r);
+          if (-p.z > sceneZ) {
+            // Reproject to the estimated intersection, then verify depth again.
+            float t = clamp((origin.z + sceneZ) / max(-ray.z, 0.01), last, travel);
+            p = origin + ray * t;
+            uv = 0.5 - 0.5 * p.xy / (p.z * uTan);
+            float errorZ = abs(linZ(texture2D(tDepth, uv).r) + p.z);
+            float valid = (1.0 - smoothstep(0.16, 0.65 + travel * 0.065, errorZ))
+                        * smoothstep(0.0, 0.06, border) * smoothstep(0.02, 0.32, t);
+            float fresnel = pow(clamp(1.0 + rd.y, 0.0, 1.0), 4.0);
+            vec3 light = min(texture2D(tScene, uv).rgb, vec3(3.0));
+            return mix(base, light, valid * wet * (0.13 + 0.56 * fresnel));
+          }
+          last = travel;
+          travel *= 1.72;
+        }
+        return base;
+      }
       float avgLog(sampler2D t) { return texture2D(t, vec2(0.5)).r; }
       // ACES filmic, fitted RRT + ODT (Stephen Hill): highlights lose saturation the way film does, instead of
       // turning into flat neon like the per-channel approximation
@@ -327,11 +387,16 @@ export class PostFX {
           // occlusion keeps a little of the surface colour (light bounces between coloured walls, it is not pure black)
           // (alpha < 1: the surface carries its own baked occlusion, so it takes only that share of this one; what the
           // sun reaches is lit by the sun and not by the sky, so it takes less as well)
-          float ao = mix(1.0, fx.r, clamp(texture2D(tScene, vUv).a, 0.0, 1.0) * (1.0 - 0.45 * smoothstep(0.35, 1.1, luma0(col))));
+          float surface = texture2D(tScene, vUv).a;
+          float ao = mix(1.0, fx.r, clamp(surface, 0.0, 1.0) * (1.0 - 0.45 * smoothstep(0.35, 1.1, luma0(col))));
           vec3 alb = clamp(col / (luma0(col) + 0.05), 0.0, 1.6);
           col *= mix(vec3(ao), vec3(1.0), (1.0 - ao) * 0.22 * alb);
 
           vec3 rd = uCamRot * normalize(vec3((vUv * 2.0 - 1.0) * uTan, -1.0));
+          if (uWetRoads && surface > 1.035 && z < 34.0 && rd.y < -0.025) {
+            float wet = smoothstep(1.03, 1.96, surface) * (1.0 - smoothstep(18.0, 34.0, z));
+            col = wetReflection(col, rd, z, wet);
+          }
           float tt = z / max(dot(rd, uCamRot * vec3(0.0, 0.0, -1.0)), 1e-3);
 
           // aerial perspective: distance washes out contrast first, colour second
@@ -363,7 +428,8 @@ export class PostFX {
           float core = exp(-sdl * 9.0) * 0.42 + exp(-sdl * 2.6) * 0.16;
           vec2 gh = (0.5 - uSunScreen) * 0.55;
           float ghost = exp(-length((vUv - (0.5 + gh)) * vec2(uAspect, 1.0)) * 11.0) * 0.10;
-          col += uSunTint * (core + ghost) * uSunAmt * uGlare;
+          // A building over the sun blocks lens glare. Retain shafts around its silhouette.
+          col += uSunTint * (core + ghost) * uSunAmt * uGlare * sunVisible;
         }
 
         // eye adaptation is partial, so dark places still feel dark
@@ -392,13 +458,13 @@ export class PostFX {
 
         col = gradeFilm(col, uWarm); // the film look of this hour, weather and place (ColorGrade.js)
 
-        col *= mix(1.0 - 0.24 * uSel.z, 1.0, smoothstep(0.95, 0.34, dist)); // vignette
+        col *= 1.0 - 0.20 * uSel.z * smoothstep(0.34, 0.95, dist);
         col = max(col, mix(vec3(0.006, 0.007, 0.009), vec3(0.012, 0.015, 0.026), uNight)); // never crush to pure black
 
         col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
         gl_FragColor = vec4(col, dot(col, vec3(0.299, 0.587, 0.114)));
       }
-    `);
+    `, GRADE_VERT);
 
     // ---- output: edge anti-aliasing where there is contrast, contrast-adaptive sharpening everywhere else
     this.outPass = this._pass({ tLdr: { value: this.ldrRT.texture }, uTexel: { value: new THREE.Vector2() }, uSharp: { value: 0.6 }, uTime: { value: 0 }, uGrain: { value: 0.011 } }, `
@@ -437,8 +503,8 @@ export class PostFX {
     this._resizeTargets();
   }
 
-  _pass(uniforms, fragmentShader) {
-    const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader, depthTest: false, depthWrite: false });
+  _pass(uniforms, fragmentShader, vertexShader = VERT) {
+    const mat = new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, depthTest: false, depthWrite: false });
     const scene = new THREE.Scene();
     scene.matrixWorldAutoUpdate = false;
     const mesh = new THREE.Mesh(this.quadGeo, mat);
@@ -561,6 +627,7 @@ export class PostFX {
     // 5. half-resolution AO + rays
     const fxOn = !this.lite && (!L || L.ao > 0.01 || sunAmt > 0.01);
     U.uFx.value = fxOn ? 1 : 0;
+    U.uWetRoads.value = !this.lite && GFX.localReflections && GFX.u.uRoadWet.value > 0.035;
     if (fxOn) {
       F.uNear.value = cam.near;
       F.uFar.value = cam.far;
@@ -574,7 +641,7 @@ export class PostFX {
     }
 
     // 6. grade
-    U.uChroma.value = damageFlash * 0.018 + Math.max(0, speedRatio - 0.75) * 0.004;
+    U.uChroma.value = Math.min(0.004, damageFlash * 0.003 + Math.max(0, speedRatio - 0.75) * 0.0015);
     U.uNight.value = nightFactor;
     U.uSpeed.value = Math.max(0, speedRatio - 0.7) * 0.9;
     U.uNear.value = cam.near;

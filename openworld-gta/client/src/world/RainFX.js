@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { addWorldPos, chainCompile } from '../engine/GfxShared';
+import { GLSL_NZ } from '../engine/NoiseTex';
 
 // Rain aftermath on the streets:
 //  - roads / pavements get darker and glossier while it rains and dry out slowly afterwards
@@ -23,7 +25,7 @@ export class RainFX {
     this.puddleMat = new THREE.MeshStandardMaterial({
       color: 0x0c1118,
       roughness: 0.04,
-      metalness: 0.65,
+      metalness: 0.12,
       transparent: true,
       opacity: 0.0,
       depthWrite: false,
@@ -31,13 +33,44 @@ export class RainFX {
       polygonOffsetFactor: -6,
       polygonOffsetUnits: -6,
     });
+    chainCompile(this.puddleMat, 'rainPools', shader => {
+      addWorldPos(shader);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec2 poolPos;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\npoolPos = position.xz;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec2 poolPos;\n' + GLSL_NZ)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          vec4 bank = nz(gWP.xz * 2.4);
+          float edge = dot(poolPos, poolPos) + (bank.r - 0.5) * 0.42 + (bank.b - 0.5) * 0.28;
+          diffuseColor.a *= 1.0 - smoothstep(0.36, 0.69, edge);
+          if (diffuseColor.a < 0.006) discard;`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          // Each patch of the road gets an independent expanding raindrop ring.
+          float nearPool = 1.0 - smoothstep(5.0, 18.0, distance(cameraPosition, gWP));
+          if (uGQ > 1.5 && nearPool * uGRain > 0.01) {
+            vec2 cell = gWP.xz * 2.8;
+            float seed = gHash(floor(cell));
+            vec2 delta = fract(cell) - 0.5 - (vec2(seed, fract(seed * 71.0)) - 0.5) * 0.25;
+            float radius = length(delta);
+            float age = fract(uGTime * 1.85 + seed);
+            float wave = (radius - age * 0.37) * 24.0;
+            float ring = wave * exp(-wave * wave) * (1.0 - age);
+            vec2 slope = delta * ring / max(radius, 0.001);
+            normal = normalize(normal + mat3(viewMatrix) * vec3(slope.x, 0.0, slope.y) * nearPool * uGRain * 0.25);
+          }`);
+    });
+    this.poolBatch = new THREE.InstancedMesh(pg, this.puddleMat, MAX_PUDDLES);
+    this.poolBatch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.poolBatch.renderOrder = 3;
+    this.poolBatch.frustumCulled = false;
+    this.poolBatch.visible = false;
+    this.scene.add(this.poolBatch);
     this.puddles = [];
     for (let i = 0; i < MAX_PUDDLES; i++) {
-      const m = new THREE.Mesh(pg, this.puddleMat);
+      const m = new THREE.Object3D();
       m.visible = false;
-      m.renderOrder = 3;
       m.userData = { r: 1, ready: false, x: 0, z: 0 };
-      this.scene.add(m);
       this.puddles.push(m);
     }
 
@@ -108,7 +141,7 @@ export class RainFX {
     // puddles: keep a ring of them around the player, re-seed any that drift out of range
     const show = w > 0.22;
     const n = Math.floor(MAX_PUDDLES * Math.min(1, (w - 0.15) * 1.3));
-    let fixes = 0;
+    let fixes = 0, count = 0;
     for (let i = 0; i < this.puddles.length; i++) {
       const p = this.puddles[i];
       const on = show && i < n;
@@ -118,7 +151,14 @@ export class RainFX {
         if (fixes < 4) { fixes++; this._placePuddle(p, playerPos.x, playerPos.z, playerPos.y); }
       }
       p.visible = p.userData.ready;
+      if (p.visible) {
+        p.updateMatrix();
+        this.poolBatch.setMatrixAt(count++, p.matrix);
+      }
     }
+    this.poolBatch.count = count;
+    this.poolBatch.visible = count > 0;
+    if (count) this.poolBatch.instanceMatrix.needsUpdate = true;
 
     // spray from wheels
     if (w > 0.2) {
@@ -181,7 +221,9 @@ export class RainFX {
   }
 
   destroy() {
-    for (const p of this.puddles) this.scene.remove(p);
+    this.scene.remove(this.poolBatch);
+    this.poolBatch.geometry.dispose();
+    this.poolBatch.dispose();
     this.scene.remove(this.drops);
     this.puddleMat.dispose();
     this.dropMat.dispose();

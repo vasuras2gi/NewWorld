@@ -907,6 +907,7 @@ export function meerutLandmarks(ctx) {
   // GHANTAGHAR (clock tower) on a paved chowk
   if (inChunk(-1115 + OX, 1040 + OZ, 10)) {
     const { lx, lz, y } = at(-1115 + OX, 1040 + OZ);
+    ctx.lots.push({ x: lx, z: lz, hx: 7.35, hz: 7.35, gap: 5.4, base: y + 0.4, style: "meerut" });
     C(p.cyl, 0xcfc3a8, lx, y + 0.12, lz, 34, 0.24, 34);
     C(p.cyl, 0xb9ad92, lx, y + 0.3, lz, 22, 0.2, 22);
     B(0xb4533a, lx, y + 3, lz, 9, 6, 9);
@@ -933,6 +934,7 @@ export function meerutLandmarks(ctx) {
   // SURAJ KUND: stepped water tank with a small shrine
   if (inChunk(-1030 + OX, 1115 + OZ, 10)) {
     const { lx, lz, y } = at(-1030 + OX, 1115 + OZ);
+    ctx.lots.push({ x: lx, z: lz, hx: 10.8, hz: 7.8, gap: 6, base: y + 0.7, style: "meerut" });
     B(0xd6c7a1, lx, y + 0.3, lz, 26, 0.6, 20);
     B(0xc7b68a, lx, y + 0.55, lz, 23, 0.3, 17);
     B(0xb9a679, lx, y + 0.75, lz, 20, 0.3, 14);
@@ -946,6 +948,7 @@ export function meerutLandmarks(ctx) {
   // DARGAH / JAMA MASJID style dome complex
   if (inChunk(-1260 + OX, 1040 + OZ, 12)) {
     const { lx, lz, y } = at(-1260 + OX, 1040 + OZ);
+    ctx.lots.push({ x: lx, z: lz, hx: 10.4, hz: 8.6, gap: 6, style: "meerut" });
     B(0xf1ead8, lx, y + 3.4, lz, 17, 6.8, 13);
     B(0x15803d, lx, y + 7.0, lz, 17.4, 0.4, 13.4);
     C(p.dome, 0xf8fafc, lx, y + 7.0, lz, 5.8, 6.0, 5.8);
@@ -1183,72 +1186,6 @@ export function realismDetails(ctx, lx, lz, seed, district) {
 }
 
 // ------------------------------------------------------------------------------------
-//  BOUNDARY WALLS / FENCES - compound walls, chain-link, picket fences, hedges with gates.
-//  Solid (collidable) and kept clear of roads; every side has gate gaps so lanes stay walkable.
-// ------------------------------------------------------------------------------------
-const WALL_STYLE = {
-  meerut: { h: 1.9, col: 0xe7d9b8, cap: 0x9a3412, pillar: 0xd6c39a, p: 0.55 },
-  slums: { h: 2.2, col: 0x8a8f86, cap: 0x475569, pillar: 0x64748b, p: 0.5, vary: [0x9a8f7e, 0x8a6f5a, 0x7d8f8c, 0xa9714f, 0x8b93a0, 0x6f7f6a] },
-  industrial: { h: 2.4, col: 0x6b7280, cap: 0x1f2937, pillar: 0x4b5563, p: 0.6, mesh: true },
-  cyberpunk: { h: 1.15, col: 0x1e293b, cap: 0x22d3ee, pillar: 0x0f172a, p: 0.4, glow: true },
-  desert: { h: 1.6, col: 0xd9b382, cap: 0xb98f5f, pillar: 0xc9a06c, p: 0.5 },
-  grove: { h: 1.1, col: 0xf8fafc, cap: 0xe2e8f0, pillar: 0xe2e8f0, p: 0.6, picket: true },
-  downtown: { h: 0.95, col: 0x166534, cap: 0x14532d, pillar: 0x14532d, p: 0.3, hedge: true },
-  civic: { h: 0.95, col: 0x166534, cap: 0x14532d, pillar: 0x14532d, p: 0.35, hedge: true },
-};
-
-export function boundaryWalls(ctx, lx, lz, seed, district) {
-  const st = WALL_STYLE[district];
-  if (!st) return;
-  const rnd = makeRng(seed ^ 0x51ed27);
-  const { worldX, worldZ, clear, height } = ctx;
-  const { B, G, solid } = helpers(ctx);
-  const OFF = 7.7, SEG = 3.4;
-  for (let side = 0; side < 4; side++) {
-    if (rnd() > st.p) continue;
-    const alongX = side < 2; // side 0/1: wall runs along X at z = lz -/+ OFF ; 2/3: runs along Z
-    const sgn = side % 2 === 0 ? -1 : 1;
-    const gate = Math.floor(rnd() * 4);
-    for (let i = 0; i < 4; i++) {
-      if (i === gate || (rnd() < 0.12)) continue; // gate / broken section
-      const t = -SEG * 1.5 + i * SEG;
-      const x = alongX ? lx + t : lx + sgn * OFF;
-      const z = alongX ? lz + sgn * OFF : lz + t;
-      if (Math.abs(x) > 33 || Math.abs(z) > 33) continue;
-      const wx = worldX + x, wz = worldZ + z;
-      const hw = alongX ? SEG * 0.5 : 0.35, hd = alongX ? 0.35 : SEG * 0.5;
-      if (!clear(wx, wz, hw * 2 + 0.6, hd * 2 + 0.6, 0.5)) continue;
-      const y = height(wx, wz);
-      const col = st.vary ? st.vary[Math.floor(rnd() * st.vary.length)] : st.col;
-      const sx = alongX ? SEG : 0.28, sz = alongX ? 0.28 : SEG;
-      if (st.mesh) { // chain-link: thin low plinth + posts + fine wire panel
-        B(st.pillar, x, y + 0.25, z, sx, 0.5, sz);
-        B(col, x, y + st.h * 0.5 + 0.25, z, alongX ? SEG : 0.05, st.h - 0.5, alongX ? 0.05 : SEG);
-        B(st.cap, x, y + st.h, z, sx, 0.1, sz);
-      } else if (st.picket) {
-        B(col, x, y + 0.75, z, alongX ? SEG : 0.06, 0.08, alongX ? 0.06 : SEG);
-        B(col, x, y + 0.45, z, alongX ? SEG : 0.06, 0.08, alongX ? 0.06 : SEG);
-        for (let k = 0; k < 6; k++) {
-          const o = -SEG / 2 + (k + 0.5) * (SEG / 6);
-          B(col, alongX ? x + o : x, y + 0.55, alongX ? z : z + o, 0.09, 1.1, 0.09);
-        }
-      } else if (st.hedge) {
-        B(st.col, x, y + st.h / 2, z, sx + 0.5, st.h, sz + 0.5);
-        B(0x22c55e, x, y + st.h, z, sx + 0.3, 0.2, sz + 0.3);
-      } else {
-        B(col, x, y + st.h / 2, z, sx, st.h, sz);
-        B(st.cap, x, y + st.h + 0.06, z, sx + 0.14, 0.12, sz + 0.14);
-        if (st.glow) G(st.cap, x, y + st.h - 0.12, z, sx + 0.02, 0.08, sz + 0.02);
-      }
-      // pillar at the start of each segment
-      const px = alongX ? x - SEG / 2 : x, pz = alongX ? z : z - SEG / 2;
-      B(st.pillar, px, y + st.h / 2 + 0.07, pz, 0.42, st.h + 0.14, 0.42);
-      solid(x, z, hw, hd, y + st.h + (st.mesh ? 0.05 : st.hedge || st.picket ? 0 : 0.12)); // he stands on the coping, not in it
-    }
-  }
-}
-
-// ------------------------------------------------------------------------------------
 //  PARKOUR PLAYGROUND - rooftop bridges / gaps / floating platforms, roof props, scaffold towers,
 //  concrete obstacle courses and climbable rock towers + cliff faces.
 //  Everything here is built from walkable-top colliders ("top" / "minY") the Parkour system reads.
@@ -1333,6 +1270,9 @@ export function parkourExtras(ctx, district, cx, cz, slots) {
     for (let k = 0; k < 8; k++) {
       const x = (rnd() - 0.5) * 50, z = (rnd() - 0.5) * 50;
       if (Math.abs(x) + w / 2 > 33 || Math.abs(z) + d / 2 > 33) continue;
+      if (district === "meerut" && MEERUT_SITES.some(([dx, dz, r]) =>
+        Math.abs(worldX + x - MEERUT_BOX.x - dx) < r + w / 2 &&
+        Math.abs(worldZ + z - MEERUT_BOX.z - dz) < r + d / 2)) continue;
       if (slots.some((s) => Math.abs(x - s.lx) < s.w / 2 + w / 2 + 1 && Math.abs(z - s.lz) < s.d / 2 + d / 2 + 1)) continue;
       if (!clear(worldX + x, worldZ + z, w + 2, d + 2, 1.2)) continue;
       return { x, z, y: height(worldX + x, worldZ + z) };

@@ -11,6 +11,8 @@ const SKY_LAYER = 5;
 
 /** Shared uniforms: bind with Object.assign(shader.uniforms, REFL). */
 export const REFL = { uRefl: { value: null }, uReflGround: { value: new THREE.Color(0.08, 0.08, 0.08) } };
+// The buildings themselves are in the cube, so unbind this sampler during capture.
+export const GLASS = { uCityCube: { value: null }, uCityMix: { value: 0 } };
 
 export const GLSL_REFL = /* glsl */ `
 uniform samplerCube uRefl;
@@ -75,20 +77,35 @@ export class ReflectionCube {
     s.overrideMaterial = null;
     s.children = this.list; // three walks this short list instead of the whole city
     if (this.face === 0 || force) { cam.position.copy(at); cam.updateMatrixWorld(true); }
-    for (let n = force ? 6 : 1; n > 0; n--) {
-      this.rt.texture.mipmapsAutoUpdate = this.face === 5;
-      r.setRenderTarget(this.rt, this.face);
-      r.render(s, cam.children[this.face]);
-      this.face = (this.face + 1) % 6;
+    const mix = GLASS.uCityMix.value;
+    GLASS.uCityMix.value = 0;
+    GLASS.uCityCube.value = null;
+    try {
+      for (let n = force ? 6 : 1; n > 0; n--) {
+        this.rt.texture.mipmapsAutoUpdate = this.face === 5;
+        r.setRenderTarget(this.rt, this.face);
+        r.render(s, cam.children[this.face]);
+        this.face = (this.face + 1) % 6;
+      }
+    } finally {
+      s.children = keep;
+      s.overrideMaterial = ov;
+      s.fog = fog;
+      r.shadowMap.autoUpdate = auto;
+      r.shadowMap.needsUpdate = need;
+      r.setRenderTarget(rt);
+      GLASS.uCityCube.value = this.rt.texture;
+      GLASS.uCityMix.value = mix;
     }
-    s.children = keep;
-    s.overrideMaterial = ov;
-    s.fog = fog;
-    r.shadowMap.autoUpdate = auto;
-    r.shadowMap.needsUpdate = need;
-    r.setRenderTarget(rt);
   }
 
-  dispose() { this.rt.dispose(); if (REFL.uRefl.value === this.rt.texture) REFL.uRefl.value = null; }
+  dispose() {
+    this.rt.dispose();
+    if (REFL.uRefl.value === this.rt.texture) REFL.uRefl.value = null;
+    if (GLASS.uCityCube.value === this.rt.texture) {
+      GLASS.uCityCube.value = null;
+      GLASS.uCityMix.value = 0;
+    }
+  }
 }
 const _c = new THREE.Color();

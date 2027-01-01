@@ -20,7 +20,8 @@ import { airportChunk } from "./AirportBuilder";
 import { landmarkChunk } from "./Landmarks";
 import { rangpurChunk, cityPlan } from "./IndianCity";
 import { isCourseRoof, roofCourse } from "./RoofCourse";
-import { bazaarStall, makeRng, lotFiller, miniLot, slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutLandmarks, cityClutter, realismDetails, boundaryWalls, parkourExtras } from "./DistrictBuilders";
+import { bazaarStall, makeRng, lotFiller, miniLot, slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutLandmarks, cityClutter, realismDetails, parkourExtras } from "./DistrictBuilders";
+import { buildBoundaries } from "./Boundaries";
 import { RoadNetwork } from "./RoadNetwork";
 import { dressStreet } from "./StreetLife";
 import { compoundKind, buildCompound } from "./Compounds";
@@ -134,16 +135,22 @@ export class ChunkManager {
             float gs = (gmx - gmn) / max(gmx, 1e-3);
             bool green = diffuseColor.g > diffuseColor.r * 1.08 && diffuseColor.g > diffuseColor.b * 1.15;
             diffuseColor.rgb = mix(vec3(gl), diffuseColor.rgb, mix(1.0, 0.62, smoothstep(0.2, 0.85, gs)));
-            if (green) diffuseColor.rgb *= vec3(0.84, 0.80, 0.64);
-          }
-          if (gdFade > 0.001) {
-            gn0 = nz(gWP.xz * 0.05);
-            gn1 = nz(gWP.xz * 1.1);
-            vec3 tint = mix(vec3(0.84, 0.88, 0.82), vec3(1.12, 1.07, 0.96), gn0.b);
-            diffuseColor.rgb *= mix(vec3(1.0), tint * (0.86 + 0.28 * gn1.b) * (0.94 + 0.12 * gn1.r), gdFade);
-            // Damp soil collects in the same low patches as the roughness variation.
-            float damp = smoothstep(0.28, 0.78, gn0.r * 0.8 + gn1.g * 0.2);
-            diffuseColor.rgb *= 1.0 - gdFade * damp * (0.12 + 0.38 * uGRain);
+            if (green) diffuseColor.rgb *= vec3(0.76, 0.79, 0.68);
+            if (gdFade > 0.001) {
+              gn0 = nz(gWP.xz * 0.05);
+              gn1 = nz(gWP.xz * 1.1);
+              vec3 tint = mix(vec3(0.84, 0.88, 0.82), vec3(1.12, 1.07, 0.96), gn0.b);
+              diffuseColor.rgb *= mix(vec3(1.0), tint * (0.86 + 0.28 * gn1.b) * (0.94 + 0.12 * gn1.r), gdFade);
+              // Damp soil collects in the same low patches as the roughness variation.
+              float damp = smoothstep(0.28, 0.78, gn0.r * 0.8 + gn1.g * 0.2);
+              diffuseColor.rgb *= 1.0 - gdFade * damp * (0.12 + 0.38 * uGRain);
+              if (green) {
+                // Dry straw between darker clumps, using the existing ground noise.
+                float straw = smoothstep(0.48, 0.73, 0.55 * gn0.g + 0.45 * gn1.b);
+                vec3 clumps = mix(vec3(0.73, 0.86, 0.82), vec3(1.42, 1.10, 0.81), straw);
+                diffuseColor.rgb *= mix(vec3(1.0), clumps * (0.68 + 0.64 * gn1.r), gdFade);
+              }
+            }
           }`
         )
         .replace(
@@ -1319,7 +1326,7 @@ export class ChunkManager {
     }
 
     if (district === "coast") {
-      const dressing = yield* dressStreet(this, { worldX, worldZ, colliders, arch: archParts, prop, p }, district, terrainGeo, [], activitySpots);
+      const dressing = yield* dressStreet(this, { worldX, worldZ, colliders, parkingBounds, arch: archParts, prop, p }, district, terrainGeo, [], activitySpots);
       autoSolidify([archParts, detailParts], colliders, worldX, worldZ, p, getTerrainHeight);
       this.plant(key, archParts, worldX, worldZ);
       this.plant(key, detailParts, worldX, worldZ);
@@ -1443,7 +1450,14 @@ export class ChunkManager {
 
     const vendors = [];
     this.chunkVendors.set(key, vendors);
+    const lots = [];
+    if (district === "park") lots.push({ x: 0, z: -8, hx: 18, hz: 9, gap: 7, style: "park" });
+    if (district === "civic") {
+      lots.push({ x: 11, z: -2, hx: 9.2, hz: 10, gap: 6, style: "police", openSouth: true });
+      lots.push({ x: -10, z: -4, hx: 9.4, hz: 9, gap: 6, style: "civic" });
+    }
     const lifeCtx = {
+      lots,
       counters: [],
       p,
       poster: (x, y, z, ry, w, h, i) => posters.push({ x, y, z, ry, w, h, i }),
@@ -1519,7 +1533,9 @@ export class ChunkManager {
         const streetSide = bz === 0 ? "N" : bz === 3 ? "S" : bx === 0 ? "W" : "E";
 
         if (district !== "jungle") realismDetails(lifeCtx, lx, lz, seed, district);
-        boundaryWalls(lifeCtx, lx, lz, seed, district);
+        const station = district === "downtown" && bx === 3 && bz === 3 && Math.abs(cx + cz) % 2 === 0;
+        lots.push({ x: lx, z: lz, seed, style: station ? "police" : district,
+          gap: district === "industrial" || station ? 6.4 : 5, openSouth: station });
         if (furnitureDistricts.has(district)) {
           addStreetFurniture(lx, lz, r1, r2, r3, district === "cyberpunk");
         }
@@ -1651,7 +1667,7 @@ export class ChunkManager {
             const sd = Math.abs(cx * 73856093 ^ cz * 19349663) + 11;
             if (spawnEnterable({ type: "tower", lx, lz, baseY, w: 14.5, h: 0, d: 14, doorSide: "S", tower: { floors: 4 + (sd % 4), seed: sd } })) continue;
           }
-          if (district === "downtown" && bx === 3 && bz === 3 && Math.abs(cx + cz) % 2 === 0) {
+          if (station) {
             spawnEnterable({ type: "police_station", lx, lz, baseY, w: 12.2, h: 5.2, d: 11.4, doorSide: "S" });
             if (!this.roadNetwork.isNearCurvedRoad(worldX+lx+4,worldZ+lz+9,2)) park(lx+4,lz+9,Math.PI,"police");
             continue;
@@ -2185,6 +2201,7 @@ export class ChunkManager {
     this.roadPropsRemoved = (this.roadPropsRemoved || 0) + clearRoadProps([archParts, detailParts], colliders, worldX, worldZ, p, getTerrainHeight, this.roadNetwork);
     yield;
     autoSolidify([archParts, detailParts], colliders, worldX, worldZ, p, getTerrainHeight);
+    const boundaries = yield* buildBoundaries(lifeCtx, lots, activitySpots, this.clearings);
     const a0 = archParts.length, d0 = detailParts.length;
     const dressing = yield* dressStreet(this, lifeCtx, district, terrainGeo, buildingSlots, activitySpots);
     if (dressing) {
@@ -2274,7 +2291,7 @@ export class ChunkManager {
     this.activeChunks.set(key, group);
     this.chunkColliders.set(key, colliders);
     this.chunkLamps.set(key, worldLampList);
-    this.chunkMeta.set(key, { cx, cz, detailMesh, dressing, counters: lifeCtx.counters });
+    this.chunkMeta.set(key, { cx, cz, detailMesh, dressing, boundaries, counters: lifeCtx.counters });
     this.chunkInteriors.set(key, interiors);
     this.chunkActivities.set(key, activitySpots);
     if (buildingSlots.length > 0) {

@@ -110,7 +110,8 @@ export class DayNightCycle {
     const haze = weatherState ? 1 - THREE.MathUtils.smoothstep(weatherState.fogFar, 75, 170) : 0; // how far up the fog swallows the sky
     if (weatherState) {
       sunMult = weatherState.sunMult;
-      lightning = weatherState.lightningFlash || 0;
+      lightning = (weatherState.lightningFlash || 0) ** 2;
+      if (lightning && weatherState.strike) this.skyDome.uniforms.uStrike.value.copy(weatherState.strike);
 
       if (weatherState.skyDarken > 0.01) {
         this.currentSky.lerp(weatherState.skyTint, weatherState.skyDarken * (0.4 + dayFactor * 0.6));
@@ -123,8 +124,8 @@ export class DayNightCycle {
         S.setRGB(S.r + (l * 0.96 - S.r) * grey, S.g + (l - S.g) * grey, S.b + (l * 1.07 - S.b) * grey);
       }
       if (lightning > 0.01) {
-        this.currentSky.lerp(this.lightningColor, lightning * 0.72);
-        this.curZenith.lerp(this.lightningColor, lightning * 0.6);
+        this.currentSky.lerp(this.lightningColor, lightning * 0.32);
+        this.curZenith.lerp(this.lightningColor, lightning * 0.24);
       }
       this.scene.fog.near = weatherState.fogNear;
       this.scene.fog.far = weatherState.fogFar;
@@ -165,9 +166,10 @@ export class DayNightCycle {
     this.scene.environmentIntensity = 0.26 + dayFactor * 0.86 * sunMult * L.env;
 
     const moonFloor = nightFactor * 0.40; // moonlight: a cool key light, not a flat blue wash
-    this.sunLight.intensity = (dayFactor * 1.65 * L.sun + moonFloor) * sunMult + lightning * 2.8;
+    this.sunLight.color.lerp(this.lightningColor, lightning);
+    this.sunLight.intensity = (dayFactor * 1.65 * L.sun + moonFloor) * sunMult + lightning * 1.65;
     this.hemiLight.intensity = (0.44 + dayFactor * 0.50) * (0.62 + sunMult * 0.38) * (1 + (L.hemi - 1) * dayFactor) + lightning * 1.2;
-    this.hemiLight.color.lerpColors(this.nightHemiSky, this.dayHemiSky, dayFactor);
+    this.hemiLight.color.lerpColors(this.nightHemiSky, this.dayHemiSky, dayFactor).lerp(this.lightningColor, lightning);
     this.hemiLight.groundColor.lerpColors(this.nightHemiGround, this.dayHemiGroundWarm, dayFactor);
 
     const lampFactor = Math.max(nightFactor, weatherState ? weatherState.rain * 0.75 : 0);
@@ -189,7 +191,11 @@ export class DayNightCycle {
         const lamp = nearest[i];
         if (lamp && i < cap) {
           this.streetLights[i].position.set(lamp.x, (lamp.y || 0) + 5.8, lamp.z);
-          this.streetLights[i].intensity = intensity * (inRangpur(lamp.x, lamp.z) ? 0.4 : 1); // walls and paving stand close to the lamps there
+          const oldCity = inRangpur(lamp.x, lamp.z);
+          // A stable mixture of amber sodium lamps and cooler LEDs, even as the pool is reassigned.
+          const warm = oldCity || ((Math.round(lamp.x) ^ Math.round(lamp.z)) & 2);
+          this.streetLights[i].color.setHex(oldCity ? 0xffb465 : warm ? 0xffce8c : 0xd5e7ff);
+          this.streetLights[i].intensity = intensity * (oldCity ? 0.4 : warm ? 1 : 0.84);
         } else {
           this.streetLights[i].intensity = 0;
         }

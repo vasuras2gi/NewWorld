@@ -1,5 +1,5 @@
-import { makeRng } from "./DistrictBuilders";
-import { getTerrainHeight, getTown } from "./Terrain";
+import { makeRng, MEERUT_SITES } from "./DistrictBuilders";
+import { getTerrainHeight, getTown, MEERUT_BOX } from "./Terrain";
 import { streetSpots } from "./StreetRoutine";
 
 // Each row is a small grouping in metres. Negative local Z faces the street.
@@ -51,6 +51,22 @@ export function* dressStreet(cm, ctx, district, geo, slots, spots) {
   const cold = ["frost", "alptown", "mountains"].includes(district) || theme === "nordic";
   const menu = menus[district] || city;
   const blocked = [...colliders, ...ctx.parkingBounds];
+  // Later street dressing must not fill the openings with a tree or kiosk.
+  for (const lot of ctx.lots || []) {
+    if (!lot.fenced) continue;
+    const x = worldX + lot.x, z = worldZ + lot.z;
+    const hx = lot.hx ?? 7.45, hz = lot.hz ?? 7.45;
+    const lane = Math.min(2.5, (lot.gap ?? 5) / 2);
+    blocked.push({ minX:x-lane, maxX:x+lane, minZ:z-hz-1, maxZ:z+hz+1 },
+      { minX:x-hx-1, maxX:x+hx+1, minZ:z-lane, maxZ:z+lane });
+  }
+  // The tank, steps and clock square extend past the landmark's own chunk.
+  if (district === "meerut") {
+    for (const [dx, dz, r] of MEERUT_SITES) {
+      const x = MEERUT_BOX.x + dx, z = MEERUT_BOX.z + dz;
+      blocked.push({ minX:x-r, maxX:x+r, minZ:z-r, maxZ:z+r });
+    }
+  }
   for (const b of slots) {
     const x = worldX + b.lx, z = worldZ + b.lz;
     blocked.push({ minX: x - b.w/2 - 1.6, maxX: x + b.w/2 + 1.6, minZ: z - b.d/2 - 1.6, maxZ: z + b.d/2 + 1.6 });

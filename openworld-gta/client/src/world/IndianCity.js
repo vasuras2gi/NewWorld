@@ -135,6 +135,7 @@ function storeys(q, rnd) {
 function tower(ctx, q, lx, lz, rnd) {
   const { B, solid } = helpers(ctx), w = 13, d = 12.5, h = q.h, c = pick(rnd, [[0.72, 0.62, 0.5], [0.62, 0.6, 0.56], [0.7, 0.55, 0.45], [0.55, 0.58, 0.6]]), top = q.y + h;
   ctx.slot({ lx, lz, baseY: q.y, w, h, d, r: c[0], g: c[1], b: c[2] });
+  ctx.lots.push({ x: lx, z: lz, seed: q.seed, style: "meerut" });
   solid(lx, lz, w / 2, d / 2, top);
   B(0x8a8782, lx, top + 1.5, lz + 2, 4.4, 3, 4); B(0x77746f, lx, top + 3.1, lz + 2, 4.9, 0.2, 4.5);
   for (const sx of [-1, 1]) ctx.prop("sintex", lx + sx * 4.4, top, lz - 3, { tint: 0x15181c, soft: true });

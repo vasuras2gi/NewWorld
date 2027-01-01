@@ -22,7 +22,7 @@ export function applySurface(mat, kind, crossings = false) {
         rc *= 1.0 - 0.22 * smoothstep(0.55, 0.85, n0.r);
         rc *= mix(1.0, 0.74 + 0.36 * n1.a + 0.16 * n1.g, sfNear); // aggregate: filtered white noise, no squares up close
         // Worn aggregate and tar vary together. Rain pools in the smoother patches.
-        sfWet = uGRain * smoothstep(0.18, 0.74, n0.g * 0.85 + n1.b * 0.15);
+        sfWet = uRoadWet * smoothstep(0.13, 0.62, n0.g * 0.77 + n1.b * 0.23);
         rc *= mix(vec3(1.0), vec3(0.52, 0.56, 0.61), sfWet * (1.0 - paint * 0.6));
         sfRough = n0.r;
         ${crossings ? `
@@ -32,6 +32,13 @@ export function applySurface(mat, kind, crossings = false) {
         vec2 junction = clamp(floor(roadPos / 120.0 + 0.5), vec2(-2.0,-1.0), vec2(2.0)) * 120.0;
         vec2 offsetJ = abs(roadPos - junction);
         float across = min(offsetJ.x, offsetJ.y), along = max(offsetJ.x, offsetJ.y);
+        // Wheel paths polish the tar and leave a dusty strip near the kerb.
+        float lane = abs(fract(across / 3.4) - 0.5) * 3.4;
+        float track = 1.0 - smoothstep(0.05, 0.43, abs(lane - 0.82 + 0.12 * (n0.g - 0.5)));
+        track *= smoothstep(9.0, 14.0, along) * (1.0 - paint) * (1.0 - smoothstep(18.0, 58.0, sfDist));
+        rc *= 1.0 - track * (0.09 + 0.15 * n0.b);
+        sfRough -= track * 0.48;
+        rc *= mix(vec3(1.0), vec3(1.22, 1.13, 1.04), smoothstep(5.84, 6.84, across) * n0.r * sfNear);
         vec2 fw = clamp(fwidth(vec2(across, along)), vec2(0.012), vec2(0.48));
         float stripe = 1.0 - smoothstep(0.22 - fw.x, 0.22 + fw.x, abs(fract(across) - 0.5));
         float band = 1.0 - smoothstep(1.25 - fw.y, 1.25 + fw.y, abs(along - 9.75));
@@ -47,7 +54,7 @@ export function applySurface(mat, kind, crossings = false) {
         rc *= 0.78 + 0.42 * n0.b;
         rc *= 1.0 - 0.30 * smoothstep(0.62, 0.86, n0.r * 0.7 + n1.b * 0.3); // spills, damp
         rc *= mix(1.0, 0.87 + 0.18 * n1.a + 0.08 * n1.g, sfNear);
-        sfWet = uGRain * smoothstep(0.24, 0.78, n0.g);
+        sfWet = uRoadWet * smoothstep(0.24, 0.78, n0.g);
         rc *= 1.0 - 0.35 * sfWet;
         sfRough = n0.r;
         diffuseColor.rgb = rc;`,
@@ -72,7 +79,11 @@ export function applySurface(mat, kind, crossings = false) {
         diffuseColor.rgb = rc;`,
     }[kind];
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + GLSL_NZ)
+      .replace('#include <common>', `#include <common>
+        uniform vec3 uCarOrigin;
+        uniform vec4 uCarFootprint;
+        uniform float uRoadWet;
+        ${GLSL_NZ}`)
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -94,10 +105,26 @@ export function applySurface(mat, kind, crossings = false) {
         if (uGQ > 1.5 && uGDetail > 0.01 && sfNear > 0.01) {
           vec2 grain = nzGrad(gWP.xz * 4.3).xy;
           vec3 nw = inverseTransformDirection(normal, viewMatrix);
-          nw = gTiltUp(nw, grain, sfNear * uGDetail * (0.042 - 0.026 * sfWet));
+          nw = gTiltUp(nw, grain, sfNear * uGDetail * (0.064 - 0.052 * sfWet));
           normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz);
         }`
       );
+    if (kind !== 'concrete') {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+        vec3 deltaCar = gWP - uCarOrigin;
+        if (uCarFootprint.z > 0.0 && dot(deltaCar, deltaCar) < 25.0) {
+          vec2 axis = uCarFootprint.xy;
+          vec2 localCar = abs(vec2(dot(deltaCar.xz, vec2(axis.x, -axis.y)), dot(deltaCar.xz, axis.yx)));
+          vec2 edgeCar = localCar - uCarFootprint.zw;
+          float occ = 1.0 - smoothstep(-0.33, 0.51, max(edgeCar.x, edgeCar.y));
+          float heightFade = 1.0 - smoothstep(0.15, 1.04, abs(deltaCar.y));
+          outgoingLight *= 1.0 - 0.69 * occ * heightFade;
+        }
+        #include <opaque_fragment>
+        // The HDR target stores wetness above 1.0, separate from baked AO in [0,1].
+        if (uGQ > 1.5) gl_FragColor.a += sfWet * ${kind === 'road' ? '1.0' : '0.36'};
+      `);
+    }
   });
   return mat;
 }

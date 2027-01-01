@@ -14,6 +14,7 @@ export class SkyDome {
       uCloud: { value: 0.35 }, // 0 clear .. 1 overcast
       uDeck: { value: new THREE.Vector3(0, 0, 0) }, // closed grey cloud deck: how closed, how dark (rain, storm), how far up the fog reaches
       uFlash: { value: 0 },
+      uStrike: { value: new THREE.Vector3(0, -1, 0) },
     };
 
     const mat = new THREE.ShaderMaterial({
@@ -39,6 +40,7 @@ export class SkyDome {
         uniform float uCloud;
         uniform vec3 uDeck;
         uniform float uFlash;
+        uniform vec3 uStrike;
         varying vec3 vDir;
 
         float hash(vec3 p) {
@@ -58,6 +60,16 @@ export class SkyDome {
           return v;
         }
 
+        // Piecewise linear displacement gives a kinked channel that stays
+        // fixed in world space throughout a strike, including when turning.
+        float zig(float t, float seed) {
+          float i = floor(t);
+          return mix(h2(vec2(i, seed)), h2(vec2(i + 1.0, seed)), fract(t)) - 0.5;
+        }
+        float pathX(float h) {
+          return 0.118 * zig(h * 9.0, uStrike.z) + 0.038 * zig(h * 41.0, uStrike.z + 3.0)
+               + 0.012 * zig(h * 163.0, uStrike.z + 7.0);
+        }
         void main() {
           vec3 d = normalize(vDir);
           vec3 sd = normalize(uSunDir);
@@ -118,10 +130,30 @@ export class SkyDome {
             float b = fbm(q + fbm(q * 0.7) * 0.9), belly = smoothstep(0.25, 0.72, b);
             vec3 deck = mix(vec3(0.46, 0.49, 0.53), vec3(0.13, 0.15, 0.175), uDeck.y) * mix(0.62, 1.3, belly) * mix(0.07, 1.0, day);
             deck = mix(deck, vec3(0.34, 0.24, 0.19) * (1.0 - uDeck.y * 0.6), golden * 0.35);
-            deck += uFlash * vec3(0.5, 0.56, 0.7) * (0.35 + belly * 0.65);
+            deck += uFlash * vec3(0.19, 0.22, 0.31) * (0.35 + belly * 0.65);
             sky = mix(sky, mix(uHorizonColor, deck, smoothstep(uDeck.z * 0.35, 0.22 + uDeck.z * 1.6, d.y)), uDeck.x);
           }
           sky += vec3(0.88, 0.93, 1.0) * stars * (1.0 - cov) * (1.0 - uDeck.x);
+          if (uFlash > 0.002 && d.y > 0.0 && dot(d.xz, uStrike.xy) > 0.5) {
+            float x = dot(d.xz, vec2(-uStrike.y, uStrike.x));
+            float halo = exp(-14.0 * (x*x + (h-0.48)*(h-0.48)));
+            float bolt = 0.0;
+            if (abs(x) < 0.25 && h < 0.68) {
+              float dist = abs(x - pathX(h));
+              bolt = 3.6 * exp(-550.0 * dist) + 0.68 * exp(-76.0 * dist);
+              for (int i = 0; i < 2; i++) {
+                float side = i == 0 ? -1.0 : 1.0;
+                float joinH = i == 0 ? 0.48 : 0.33;
+                float len = joinH - h;
+                if (len > 0.0 && len < 0.205) {
+                  float branch = pathX(joinH) + len * (side * 0.56 + zig(h * 49.0, uStrike.z) * 0.25);
+                  bolt += 1.9 * exp(-720.0 * abs(x - branch)) * (1.0 - len / 0.205);
+                }
+              }
+            }
+            float fade = smoothstep(0.01, 0.11, h) * (1.0 - smoothstep(0.46, 0.66, h));
+            sky += vec3(0.64, 0.78, 1.0) * (halo * uFlash * 1.3 + bolt * fade * sqrt(uFlash));
+          }
 
           gl_FragColor = vec4(sky, 1.0);
         }

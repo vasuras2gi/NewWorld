@@ -10,7 +10,7 @@
 //  Down quickly, up slowly, and slower still when the last step up turned out to be too early.
 // =====================================================================================
 import * as THREE from "three";
-import { GFX } from "./GfxShared";
+import { GFX } from "./GfxShared.js";
 
 //                 car mirror  water  shadow  traffic  people  detail  model  parked  smallest object (x)
 const LEVELS = [
@@ -40,6 +40,7 @@ export class LoadGovernor {
     this.freezes = 0;
     this._t = 0;
     this.now = LEVELS[0];
+    GFX.reflectionBudget = true;
   }
 
   /** Every frame, with the real time since the last one. */
@@ -99,6 +100,9 @@ export class LoadGovernor {
   apply() {
     const L = (this.now = LEVELS[this.level]), e = this.e, b = e._lodBase;
     GFX.detail = L.detail;
+    // At sustained load retain material specular and the existing car cube,
+    // but stop tracing wet streets and sampling the cube on every window.
+    GFX.reflectionBudget = this.level < 2;
     if (b && e.humans) e.humans.lodBias = b.humans * L.lod;
     if (b && e.vehicles) e.vehicles.lodBias = b.vehicles * L.lod;
     if (e.parked) e.parked.show = L.park;

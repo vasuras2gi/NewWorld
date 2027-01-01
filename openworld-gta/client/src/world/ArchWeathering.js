@@ -76,6 +76,14 @@ export function applyArchWeathering(mat) {
             if (top) {
               tone *= 0.90 + 0.18 * n1.r;
               c = mix(c, vec3(dot(c, vec3(0.333))) * vec3(1.02, 1.0, 0.95), 0.25);
+              if (code < 0.5 && wn.y > 0.6 && uGDetail > 0.01) {
+                // Dust and water collect in low patches of exposed roof slabs.
+                float basin = smoothstep(0.44, 0.72, n0.g * 0.74 + n1.b * 0.26);
+                float dust = smoothstep(0.38, 0.72, big) * (1.0 - basin);
+                c *= mix(vec3(1.0), vec3(1.16, 1.08, 0.95), uGDetail * dust);
+                tone *= 1.0 - basin * (0.24 + 0.28 * uGRain) * uGDetail;
+                h = 0.003 * n1.r - basin * 0.012;
+              }
             } else {
               bool reddish = code < 0.5 && L > 0.05 && base.r > base.g * 1.45 && base.r > base.b * 1.5 && L < 0.30;
               bool grey = sat < 0.22;
@@ -133,7 +141,7 @@ export function applyArchWeathering(mat) {
         }`
       );
   };
-  mat.customProgramCacheKey = () => 'archWeather6';
+  mat.customProgramCacheKey = () => 'archWeather7';
   // real relief from the same masks: mortar reads as grooves under the sun (normal mapping from a height function)
   chainCompile(mat, 'archNormals2', (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(

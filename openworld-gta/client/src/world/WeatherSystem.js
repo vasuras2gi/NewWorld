@@ -69,12 +69,12 @@ export class WeatherSystem {
       cloudColor: new THREE.Color(0xffffff),
       roadRoughness: 0.90,
       lightningFlash: 0.0,
+      strike: new THREE.Vector3(0, -1, 0), // horizontal direction and bolt seed
     };
 
     this.targetTintColor = new THREE.Color(0x87ceeb);
     this.targetCloudColor = new THREE.Color(0xffffff);
     this.lightningTimer = 4.5;
-    this.lightningBurst = 0;
 
     this.dummy = new THREE.Object3D();
     this.initRain();
@@ -83,7 +83,7 @@ export class WeatherSystem {
 
   initRain() {
     this.rainCount = 300;
-    const rainGeo = new THREE.BoxGeometry(0.018, 1.25, 0.018);
+    const rainGeo = new THREE.BoxGeometry(0.014, 0.84, 0.014);
     this.rainMat = new THREE.MeshBasicMaterial({
       color: 0xb8dcff,
       transparent: true,
@@ -92,8 +92,15 @@ export class WeatherSystem {
     });
     // a drop right in front of the lens would be a thick white bar: leave those out
     this.rainMat.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader.replace("#include <project_vertex>", `#include <project_vertex>
-        if ( length( ( modelViewMatrix * instanceMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ) ).xyz ) < 3.4 ) gl_Position = vec4( 0.0, 0.0, 2.0, 1.0 );`);
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying float rainFade, rainHeight;")
+        .replace("#include <project_vertex>", `#include <project_vertex>
+          rainHeight = position.y / 0.42;
+          rainFade = smoothstep(2.6, 6.0, -mvPosition.z) * (1.0 - smoothstep(19.0, 32.0, -mvPosition.z));`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying float rainFade, rainHeight;")
+        .replace("#include <color_fragment>", `#include <color_fragment>
+          diffuseColor.a *= rainFade * (1.0 - abs(rainHeight));`);
     };
     this.rainMesh = new THREE.InstancedMesh(rainGeo, this.rainMat, this.rainCount);
     this.rainMesh.frustumCulled = false;
@@ -190,16 +197,15 @@ export class WeatherSystem {
       this.chunkManager.groundMat.metalness = 0.06 + this.state.rain * 0.24;
     }
 
+    this.state.lightningFlash = Math.max(0, this.state.lightningFlash - delta * 3.6);
     if (cfg.lightning && this.state.rain > 0.65) {
       this.lightningTimer -= delta;
       if (this.lightningTimer <= 0) {
-        this.state.lightningFlash = 1.0;
-        this.lightningBurst = Math.random() > 0.45 ? 1 : 0;
-        this.lightningTimer = this.lightningBurst ? 0.16 : 4.0 + Math.random() * 6.5;
+        const angle = Math.random() * Math.PI * 2;
+        this.state.strike.set(Math.sin(angle), Math.cos(angle), Math.random() * 91);
+        this.state.lightningFlash = 1;
+        this.lightningTimer = 5 + Math.random() * 8;
       }
-    }
-    if (this.state.lightningFlash > 0) {
-      this.state.lightningFlash = Math.max(0, this.state.lightningFlash - delta * 6.5);
     }
 
     this.cloudMat.opacity = this.state.cloudOpacity * (1 - nightFactor * 0.25);
@@ -247,7 +253,7 @@ export class WeatherSystem {
 
         this.dummy.position.set(playerPos.x + d.ox, d.y, playerPos.z + d.oz);
         this.dummy.rotation.set(0, 0, slantZ);
-        this.dummy.scale.set(1, 0.7 + this.state.rain * 0.6, 1);
+        this.dummy.scale.set(1, (0.6 + this.state.rain * 0.46) * d.speed / 38, 1);
         this.dummy.updateMatrix();
         this.rainMesh.setMatrixAt(i, this.dummy.matrix);
       }
