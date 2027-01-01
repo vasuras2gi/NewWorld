@@ -102,7 +102,7 @@ function levelSole(p, v0, n, scale) {
 export async function loadHumans({ base = "/humans/", name = "humans", size = 512, onProgress = () => {} } = {}) {
   const info = await (await fetch(base + name + ".json")).json();
   let done = 1;
-  const step = (v) => { onProgress(++done / (info.atlas.length + 2)); return v; };
+  const step = (v) => { onProgress(++done / (info.atlas.files.length + 2)); return v; };
   const [buf, tex] = await Promise.all([inflate(base + name + ".bin").then(step), atlas(base, info.atlas, size, step)]);
   const n = info.verts;
   let o = 0;
