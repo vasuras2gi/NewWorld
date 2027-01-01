@@ -1024,6 +1024,7 @@ export class RagdollSystem {
     const isUnconscious = !!goreOpts.isUnconscious;
 
     r.active = true;
+    r.impactDust = false;
     // rigDriven: the dead body is the NPC's OWN character model posed from these physics nodes (same face, hair,
     // clothes); only gore pieces and severed limbs are drawn from this ragdoll's generic meshes
     r.rigDriven = !!goreOpts.rigDriven;

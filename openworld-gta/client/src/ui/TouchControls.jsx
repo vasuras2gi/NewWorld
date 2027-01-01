@@ -386,6 +386,7 @@ export default function TouchControls() {
             <Btn label="MELEE" size={46} style={{ right: 214, bottom: 140 }} {...K("KeyV")} />
             <Btn label="COVER" size={46} style={{ right: 28, bottom: 216 }} {...T("KeyQ")} />
             <Btn label="GUARD" size={46} style={{ right: 84, bottom: 224 }} {...K("KeyZ")} />
+            <Btn label="DUCK" size={46} style={{ right: 208, bottom: 202 }} {...T("CombatDuck")} />
             {gs.prompt.startsWith("[E]") && <Btn label={gs.prompt.startsWith("[E] Buy") ? "BUY" : "PICK UP"} size={62} hot style={{ right: 140, bottom: 196, borderColor: "#facc15", background: "rgba(161,98,7,0.7)" }} {...T("KeyE")} />}
             {gs.prompt.startsWith("[F]") && <Btn label={/Steal/.test(gs.prompt) ? "STEAL CAR" : "GET IN CAR"} size={68} style={{ right: 262, bottom: 150, fontSize: 11, borderColor: "#4ade80", background: "rgba(21,128,61,0.7)" }} {...T("KeyF")} />}
             {gs.prompt.startsWith("[G]") && <Btn label="FINISH" size={62} hot style={{ right: 262, bottom: 224 }} {...T("KeyG")} />}

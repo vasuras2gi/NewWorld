@@ -53,6 +53,11 @@ export function* dressStreet(cm, ctx, district, geo, slots, spots) {
   const blocked = [...colliders, ...ctx.parkingBounds];
   // Later street dressing must not fill the openings with a tree or kiosk.
   for (const lot of ctx.lots || []) {
+    if (lot.style === "plot") {
+      blocked.push({ minX: worldX + lot.x - lot.hx, maxX: worldX + lot.x + lot.hx,
+        minZ: worldZ + lot.z - lot.hz, maxZ: worldZ + lot.z + lot.hz });
+      continue;
+    }
     if (!lot.fenced) continue;
     const x = worldX + lot.x, z = worldZ + lot.z;
     const hx = lot.hx ?? 7.45, hz = lot.hz ?? 7.45;

@@ -281,7 +281,7 @@ export class WorldLifeManager {
         kind: "human",
         onHit: null,
       };
-      h.onHit = (dmg, dir, zone, melee) => this.hitHuman(h, dmg, dir, zone, !!melee);
+      h.onHit = (dmg, dir, zone, melee, hit) => this.hitHuman(h, dmg, dir, zone, !!melee, null, hit);
       this.humans.push(h);
     }
     if (h.ragdoll && this.hooks.ragdolls) this.hooks.ragdolls.release(h.ragdoll);
@@ -354,10 +354,10 @@ export class WorldLifeManager {
     return false;
   }
 
-  hitHuman(h, dmg, dir, zone, melee = false, attacker = null) {
+  hitHuman(h, dmg, dir, zone, melee = false, attacker = null, hit = null) {
     if (h.dead) return null;
     if (melee && h.fs) {
-      const res = fighterReceiveMelee(this, h, dmg, dir || { x: 0, z: -1 });
+      const res = fighterReceiveMelee(this, h, dmg, dir || { x: 0, z: -1 }, zone, hit?.moveId);
       if (res) {
         if (!attacker && !res.dodged) this.provoke(h);
         return res;
@@ -368,7 +368,9 @@ export class WorldLifeManager {
       if (n) {
         const npcs = this.hooks.getNPCs();
         npcs.markPlayerHit(n);
-        npcs.damageNPC(n, dmg * (zone === "head" ? 2.6 : 1), dir || { x: 0, z: -1 }, melee ? 8 : 12, this.hooks.getPickups?.(), zone || "torso", null, 0.12, melee, { byPlayer: true });
+        npcs.damageNPC(n, dmg * (!melee && zone === "head" ? 2.6 : 1), dir || { x: 0, z: -1 },
+          melee ? hit?.kb ?? 8 : 12, this.hooks.getPickups?.(), zone || "torso", null,
+          0.12, melee, { ...hit, byPlayer: true });
         if (fights) npcs.enrage(n, { armed });
         return { dodged: false, blocked: false };
       }

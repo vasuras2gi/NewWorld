@@ -21,7 +21,7 @@ import { landmarkChunk } from "./Landmarks";
 import { rangpurChunk, cityPlan } from "./IndianCity";
 import { isCourseRoof, roofCourse } from "./RoofCourse";
 import { bazaarStall, makeRng, lotFiller, miniLot, slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutLandmarks, cityClutter, realismDetails, parkourExtras } from "./DistrictBuilders";
-import { buildBoundaries } from "./Boundaries";
+import { buildBoundaries, addCityPlot } from "./Boundaries";
 import { RoadNetwork } from "./RoadNetwork";
 import { dressStreet } from "./StreetLife";
 import { compoundKind, buildCompound } from "./Compounds";
@@ -1532,6 +1532,10 @@ export class ChunkManager {
         const baseY = getTerrainHeight(wx, wz);
         const streetSide = bz === 0 ? "N" : bz === 3 ? "S" : bx === 0 ? "W" : "E";
 
+        // Preserve the south row of enterable buildings and police parking.
+        if ((district === "downtown" || district === "civic") && bz !== 3 &&
+            r3 >= 0.1 && r3 < 0.25 && !lots.some(l => l.style === "plot") &&
+            addCityPlot(lifeCtx, lx, lz, streetSide, seed, this.clearings)) continue;
         if (district !== "jungle") realismDetails(lifeCtx, lx, lz, seed, district);
         const station = district === "downtown" && bx === 3 && bz === 3 && Math.abs(cx + cz) % 2 === 0;
         lots.push({ x: lx, z: lz, seed, style: station ? "police" : district,
@@ -1680,6 +1684,9 @@ export class ChunkManager {
             continue;
           }
 
+          if ((district === "downtown" || district === "civic" || district === "mall") && r3 > 0.49) {
+            Object.assign(lots[lots.length - 1], { style: "courtyard", gap: 4.4, gate: streetSide });
+          }
           const w = 10.6 + r2 * 2.6;
           const d = 10.6 + r1 * 2.6;
           const isMegaTower = r1 > 0.62;
@@ -1852,6 +1859,7 @@ export class ChunkManager {
           if (hasCenterLandmark && (bx === 1 || bx === 2) && (bz === 1 || bz === 2)) continue;
           const lx = offsets[bx], lz = offsets[bz], wx = worldX + lx, wz = worldZ + lz;
           const busy =
+            lots.some(l => l.style === "plot" && l.x === lx && l.z === lz) ||
             buildingSlots.some((sl) => Math.abs(sl.lx - lx) < 9.5 && Math.abs(sl.lz - lz) < 9.5) ||
             colliders.some((cl) => (cl.maxX - cl.minX > 2.2 || cl.maxZ - cl.minZ > 2.2) && Math.abs((cl.minX + cl.maxX) / 2 - wx) < 9.5 && Math.abs((cl.minZ + cl.maxZ) / 2 - wz) < 9.5);
           if (busy) continue;
@@ -1863,14 +1871,24 @@ export class ChunkManager {
           if (import.meta.env?.DEV) (window.__LOTS = window.__LOTS || []).push([wx, wz, big ? 1 : 0]);
           const sd = (cx * 73856093) ^ (cz * 19349663) ^ ((bx * 4 + bz) * 2654435761);
           cell.lotted = true;
+          if (!big && (district === "town" || district === "downtown") && (sd & 3) === 1 &&
+              !lots.some(l => l.style === "plot") &&
+              addCityPlot(lifeCtx, lx, lz, bz < 2 ? "N" : "S", sd, this.clearings, 3.05)) continue;
           if (big) lotFiller(lifeCtx, lx, lz, sd); else miniLot(lifeCtx, lx, lz, sd);
         }
       }
       // ground that nothing was built on turns into lawn (soft-edged), with trees: no more bare grey plazas next to the parks
-      if (greens.length) {
+      const plots = lots.filter(l => l.style === "plot");
+      if (greens.length || plots.length) {
         const gc = terrainGeo.attributes.color, gp = terrainGeo.attributes.position;
         for (let i = 0; i < gp.count; i++) {
           const x = gp.getX(i), z = gp.getZ(i);
+          const plot = plots.find(l => Math.max(Math.abs(x - l.x), Math.abs(z - l.z)) <= l.hx + 0.18);
+          if (plot) {
+            const n = 0.91 + 0.1 * Math.sin(x * 5.7 + z * 3.9);
+            gc.setXYZ(i, 0.46 * n, 0.31 * n, 0.17 * n);
+            continue;
+          }
           let t = 0;
           for (const g of greens) { const dd = Math.max(Math.abs(x - g.lx), Math.abs(z - g.lz)); const k = 1 - Math.min(1, Math.max(0, (dd - 6.6) / 2.4)); t = Math.max(t, k * k * (3 - 2 * k)); }
           if (t <= 0) continue;

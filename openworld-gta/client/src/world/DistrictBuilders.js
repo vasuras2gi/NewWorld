@@ -1274,6 +1274,8 @@ export function parkourExtras(ctx, district, cx, cz, slots) {
         Math.abs(worldX + x - MEERUT_BOX.x - dx) < r + w / 2 &&
         Math.abs(worldZ + z - MEERUT_BOX.z - dz) < r + d / 2)) continue;
       if (slots.some((s) => Math.abs(x - s.lx) < s.w / 2 + w / 2 + 1 && Math.abs(z - s.lz) < s.d / 2 + d / 2 + 1)) continue;
+      if (ctx.lots?.some(l => l.style === "plot" && Math.abs(x - l.x) < l.hx + w / 2 + 1 &&
+        Math.abs(z - l.z) < l.hz + d / 2 + 1)) continue;
       if (!clear(worldX + x, worldZ + z, w + 2, d + 2, 1.2)) continue;
       return { x, z, y: height(worldX + x, worldZ + z) };
     }

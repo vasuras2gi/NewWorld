@@ -14,7 +14,7 @@
 //  A recorded clip takes the place of the hand-keyed one with the same id and keeps its damage,
 //  reach and hit data; until the file has arrived the keyed clips play.
 // =====================================================================================
-import { blowsOf } from "./MocapMoves";
+import { blowsOf, mirrored } from "./MocapMoves";
 
 const CH = 34, HX = 14, K = 1 / 3400;
 export const mocap = { ready: false, clips: {} };
@@ -106,6 +106,10 @@ export async function loadMocap(lib, edited = {}) {
       const d = (mocap.clips[id] = { id, data, off: m.o, n: m.n, ch: m.c || CH, hands: !!m.k, loop: !!m.l, duration: m.d, stride: m.s || 0 });
       if (edited[id]) continue; // the player's own edit from the animation studio wins
       const old = lib.clips[id];
+      if (old?.authored) { // drawn on purpose: stays, with a mirror twin for the other stance
+        Object.defineProperty(lib.clips, id + "~m", { value: mirrored(old, id, old.name), enumerable: false, configurable: true });
+        continue;
+      }
       const c = { category: "action", mask: "full", name: id, keys: lib.clips.idle.keys, ...old, id, duration: m.d, loop: !!m.l };
       if (m.h) { c.hitTime = m.h; c.hits = blowsOf(c, m.hs || [m.h], m.lb, m.g); }
       if (m.s) c.stride = m.s; else delete c.stride;

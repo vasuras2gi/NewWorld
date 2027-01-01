@@ -48,15 +48,18 @@ export class DestructionSystem {
 
     // soft camera-facing puffs, lit by the time of day, thinner near the lens
     const pGeo = new THREE.PlaneGeometry(2.9, 2.9);
-    this.dustA = new THREE.InstancedBufferAttribute(new Float32Array(MAX_DUST), 1).setUsage(THREE.DynamicDrawUsage);
+    // Opacity and height above the emitting surface share one small GPU upload.
+    this.dustA = new THREE.InstancedBufferAttribute(new Float32Array(MAX_DUST * 2), 2).setUsage(THREE.DynamicDrawUsage);
     pGeo.setAttribute("aA", this.dustA);
     this.dustMesh = new THREE.InstancedMesh(pGeo, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, uniforms: { map: { value: getPuffTexture() }, day: GFX.u.uGDay },
-      vertexShader: `attribute float aA; varying vec2 vU; varying float vA;
+      vertexShader: `attribute vec2 aA; varying vec2 vU; varying float vA, vGround;
         void main() { vec4 c = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0); float s = length(instanceMatrix[0].xyz), r = float(gl_InstanceID) * 2.4, k = cos(r), n = sin(r);
-          vU = uv; c.xy += vec2(position.x * k - position.y * n, position.x * n + position.y * k) * s; vA = aA * smoothstep(0.8, 4.0, -c.z); gl_Position = projectionMatrix * c; }`,
-      fragmentShader: `uniform sampler2D map; uniform float day; varying vec2 vU; varying float vA;
-        void main() { float a = texture2D(map, vU).a * vA; if (a < 0.004) discard; gl_FragColor = vec4(vec3(0.42, 0.385, 0.335) * (0.12 + 0.88 * day) * (0.85 + 0.3 * vU.y), a); }`,
+          vec2 offset = vec2(position.x * k - position.y * n, position.x * n + position.y * k) * s;
+          vGround = aA.y < 0.0 ? 1.0 : aA.y + dot(offset, viewMatrix[1].xy);
+          vU = uv; c.xy += offset; vA = aA.x * smoothstep(0.8, 4.0, -c.z); gl_Position = projectionMatrix * c; }`,
+      fragmentShader: `uniform sampler2D map; uniform float day; varying vec2 vU; varying float vA, vGround;
+        void main() { float a = texture2D(map, vU).a * vA * smoothstep(0.0, 0.19, vGround); if (a < 0.004) discard; gl_FragColor = vec4(vec3(0.42, 0.385, 0.335) * (0.12 + 0.88 * day) * (0.85 + 0.3 * vU.y), a); }`,
     }), MAX_DUST);
     this.dustMesh.frustumCulled = false;
     this.dust = [];
@@ -104,6 +107,39 @@ export class DestructionSystem {
     if (this.debrisMesh.instanceColor) this.debrisMesh.instanceColor.needsUpdate = true;
   }
 
+  // Ambient puffs never evict debris clouds during a collapse or explosion.
+  groundPuff(x, y, z, vx, vz, size, opacity) {
+    if (!this.dryGround || y < -0.25) return;
+    for (let i = 0; i < 5; i++) {
+      const p = this.dust[this.pIdx];
+      this.pIdx = (this.pIdx + 1) % MAX_DUST;
+      if (p.active) continue;
+      p.active = true;
+      p.x = x; p.y = y + 0.08; p.z = z;
+      p.vx = vx + rnd(-0.22, 0.42);
+      p.vz = vz + rnd(-0.26, 0.26);
+      p.vy = rnd(0.24, 0.52) * (0.45 + size);
+      p.s = size * rnd(0.85, 1.18);
+      p.floor = y;
+      p.opacity = opacity;
+      p.life = p.max = rnd(0.36, 0.52) + 0.48 * size;
+      return;
+    }
+  }
+
+  fallDust(ragdoll, elapsed, pelvisY, pos, viewer) {
+    if (ragdoll.impactDust || elapsed < 0.24 || pelvisY - pos.y > 0.59) return;
+    ragdoll.impactDust = true;
+    if (Math.hypot(pos.x - viewer.x, pos.z - viewer.z) < 30) this.impactDust(pos);
+  }
+
+  impactDust(pos) {
+    for (let i = 0; i < 5; i++) {
+      const a = i * 1.257;
+      this.groundPuff(pos.x, pos.y, pos.z, Math.sin(a) * 1.45, Math.cos(a) * 1.45, 0.86, 0.32);
+    }
+  }
+
   spawnDust(x, y, z, n, size = 3, rise = 2) {
     n = Math.max(1, Math.ceil(n * 0.45)); // keep clouds thin so combat stays readable
     size *= 0.7;
@@ -112,6 +148,8 @@ export class DestructionSystem {
       this.pIdx = (this.pIdx + 1) % MAX_DUST;
       p.active = true;
       p.x = x + rnd(-1, 1) * size * 0.4;
+      p.floor = null;
+      p.opacity = 0.55;
       p.y = y + rnd(0, 1);
       p.z = z + rnd(-1, 1) * size * 0.4;
       const a = Math.random() * Math.PI * 2;
@@ -368,6 +406,7 @@ export class DestructionSystem {
     drawLive(dm, this.debris);
 
     const pm = this.dustMesh;
+    const dragXZ = Math.pow(0.985, dt * 60), dragY = Math.pow(0.99, dt * 60);
     let anyP = false;
     for (let i = 0; i < MAX_DUST; i++) {
       const p = this.dust[i];
@@ -377,16 +416,17 @@ export class DestructionSystem {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.z += p.vz * dt;
-      p.vx *= 0.985;
-      p.vz *= 0.985;
-      p.vy *= 0.99;
+      p.vx *= dragXZ;
+      p.vz *= dragXZ;
+      p.vy *= dragY;
       const t = 1 - p.life / p.max;
       const sc = p.life <= 0 ? 0.0001 : p.s * (0.35 + Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.5) * 0.9) * 1;
       if (p.life <= 0) p.active = false;
       this.dummy.position.set(p.x, p.y, p.z);
       this.dummy.rotation.set(0, 0, 0);
       this.dummy.scale.setScalar(Math.max(0.0001, sc));
-      this.dustA.setX(i, 0.55 * Math.min(1, t * 9) * Math.max(0, 1 - t) ** 1.2);
+      this.dustA.setXY(i, p.opacity * Math.min(1, t * 9) * Math.max(0, 1 - t) ** 1.2,
+        p.floor === null ? -1 : p.y - p.floor);
       this.dummy.updateMatrix();
       pm.setMatrixAt(i, this.dummy.matrix);
     }

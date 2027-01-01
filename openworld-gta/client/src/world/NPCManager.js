@@ -1,3 +1,4 @@
+import { canGuard, dazedPose, duckAvoids, isDucking, meleeContact, receiveBlow } from "../engine/MeleeBalance";
 import { feetOn } from "../animation/Locomotion";
 import { routineWeight } from "./StreetRoutine";
 import { RainUmbrellas } from "./RainUmbrellas";
@@ -761,6 +762,10 @@ export class NPCManager {
   }
 
   resetHealthAndLimbs(npc) {
+    npc.balance = null;
+    npc.dazed = false;
+    npc.dodgeUntil = npc.slipUntil = npc.slipCd = 0;
+    npc.slipCounter = false;
     BloodFX.clear(npc.rig);
     this.releaseLiveRagdoll(npc);
     this.releaseActivity(npc);
@@ -875,7 +880,8 @@ export class NPCManager {
     knockback,
     hitZone,
     goDownedAfter = false,
-    unconscious = false
+    unconscious = false,
+    reaction = null
   ) {
     this.releaseActivity(npc);
     npc.state = "knockdown";
@@ -892,13 +898,13 @@ export class NPCManager {
     if (this.ragdollSystem) {
       this.releaseLiveRagdoll(npc);
       npc.ragdollRootYaw = npc.mesh.rotation.y;
-      const kb = Math.min(13.5, Math.max(5.5, knockback * 0.72));
+      const kb = reaction?.speed ?? Math.min(13.5, Math.max(5.5, knockback * 0.72));
       npc.liveRagdoll = this.ragdollSystem.spawn(
         npc.mesh.position,
         npc.mesh.rotation.y,
         {
           x: (hitDir.x || 0) * kb,
-          y: hitZone === "lLeg" || hitZone === "rLeg" ? 2.8 : 2.2,
+          y: reaction?.lift ?? (hitZone === "lLeg" || hitZone === "rLeg" ? 2.8 : 2.2),
           z: (hitDir.z || 0) * kb,
         },
         this.getAppearance(npc),
@@ -1327,14 +1333,16 @@ export class NPCManager {
     if (isMelee && npc.state === "evade_roll" && npc.rollTimer > 0.14 && hitZone !== "car") {
       return { blocked: false, dodged: true };
     }
-    if (isMelee && (npc.dodgeUntil || 0) > (this.clock || 0)) {
+    const facing = isMelee && canGuard(npc.mesh.rotation.y, hitDir.x, hitDir.z);
+    if (isMelee && duckAvoids(npc.anim, hitZone, goreOpts?.moveId)) {
+      return { blocked: false, dodged: true };
+    }
+    if (facing && (npc.dodgeUntil || 0) > (this.clock || 0)) {
       return { blocked: false, dodged: true };
     }
 
-    if (npc._woundHandled) npc._woundHandled = false;
-    else if (amount > 2 && hitZone !== "car") BloodFX.wound(npc.rig, hitZone, amount);
     const canBlock = !npc.lArmDisabled && !npc.rArmDisabled;
-    if (isMelee && npc.state === "blocking" && canBlock && npc.hp > 32) {
+    if (facing && npc.state === "blocking" && canBlock && npc.hp > 32) {
       npc.hp = Math.max(15, npc.hp - amount * 0.22);
       npc.vx = hitDir.x * 2.8;
       npc.vz = hitDir.z * 2.8;
@@ -1345,7 +1353,7 @@ export class NPCManager {
     }
 
     if (
-      isMelee &&
+      facing &&
       npc.state === "aggro" &&
       !npc.anim.isActionPlaying() &&
       npc.hp > 34
@@ -1386,6 +1394,8 @@ export class NPCManager {
       }
     }
 
+    if (npc._woundHandled) npc._woundHandled = false;
+    else if (amount > 2 && hitZone !== "car") BloodFX.wound(npc.rig, hitZone, amount);
     const zoneKey = npc.zoneTrauma[hitZone] !== undefined ? hitZone : "torso";
     npc.zoneTrauma[zoneKey] += amount;
     const zTrauma = npc.zoneTrauma[zoneKey];
@@ -1426,16 +1436,6 @@ export class NPCManager {
       zoneTrauma: zTrauma,
     };
 
-    // bare-handed string: he staggers and keeps his feet until the guard breaks (or a finisher lands)
-    const hold = isMelee && !!goreOpts?.hold;
-    let drop = false;
-    if (hold) {
-      const now = this.clock || 0;
-      npc.poise = (now - (npc.poiseAt ?? -9) > 2.6 ? 0 : npc.poise || 0) + amount;
-      npc.poiseAt = now;
-      drop = !!goreOpts.launch || npc.poise > 92;
-      if (drop) npc.poise = 0;
-    }
     npc.hp -= amount;
     npc.rollTimer = 0;
     this.voice?.hurt(npc, amount, hitZone, isMelee);
@@ -1487,6 +1487,15 @@ export class NPCManager {
     this.injectHitSpring(npc, hitZone, hitDir, knockback);
 
     const wasDowned = npc.state === "downed";
+    const hold = isMelee && !!goreOpts?.hold;
+    const reaction = hold && !wasDowned && npc.hp > 0 ? receiveBlow(npc, this.clock || 0,
+      npc.mesh.rotation.y, { ...goreOpts, knockdown: goreOpts.launch, hitZone,
+        knockback, dirX: hitDir.x, dirZ: hitDir.z }, 2.8) : null;
+    const drop = reaction?.drop;
+    npc.pendingRoll = false;
+    npc.comboQueue = 0;
+    npc.dodgeUntil = npc.slipUntil = 0;
+    npc.slipCounter = false;
     if (!wasDowned) {
       const y0 = npc.mesh.rotation.y;
       npc.mesh.rotation.y =
@@ -1566,7 +1575,7 @@ export class NPCManager {
         hitZone === "car" ||
         (isMelee && amount >= 34))
     ) {
-      this.enterLiveKnockdown(npc, hitDir, knockback, hitZone, false, false);
+      this.enterLiveKnockdown(npc, hitDir, knockback, hitZone, false, false, reaction);
     } else if (wasDowned) {
       npc.groundRecoil = 0.45;
       npc.shootCooldown = Math.max(npc.shootCooldown, 0.6);
@@ -1579,12 +1588,13 @@ export class NPCManager {
           : hitZone === "torso"
             ? "impact_gut_fold"
             : "impact_stagger_left");
-      npc.anim.playImpact(reactClip);
+      npc.dazed = !!reaction?.dazed;
+      npc.anim.playImpact(reaction?.clip || reactClip, npc.dazed ? 0.72 : 1);
       npc.state = "stagger";
-      npc.staggerTimer = hold ? 0.52 : 0.34;
+      npc.staggerTimer = hold ? Math.max(0.42, reaction?.duration || 0) : 0.34;
       npc.anim.setBase("idle", 1.0);
       if (
-        !npc.legInjured &&
+        !npc.dazed && !npc.legInjured &&
         npc.rollCooldown <= 0 &&
         (npc.isArmed || npc.isFighter) &&
         Math.random() < npc.skill * 0.48
@@ -2330,6 +2340,7 @@ export class NPCManager {
           if (info) {
             const gy = (window.__BODY_FLOOR__ || getWalkY)(info.x, info.z, info.y);
             n.mesh.position.set(info.x, gy, info.z);
+            chunkManager.destruction.fallDust(n.liveRagdoll, n.knockdownElapsed, info.y, n.mesh.position, playerPos);
             n.mesh.rotation.set(0, n.ragdollRootYaw, 0);
             n.mesh.visible = true;
 
@@ -2496,6 +2507,7 @@ export class NPCManager {
         this.snapToGround(n, chunkManager);
         this.setShadow(n, distToPlayer < 34);
         n.anim.update(delta);
+        if (n.dazed) dazedPose(n.rig, n.staggerTimer);
         this.applyProceduralJointPhysics(n, delta);
         if (n.staggerTimer <= 0) {
           if (n.isArmed && !n.rArmDisabled && n.gunMesh)
@@ -2581,7 +2593,7 @@ export class NPCManager {
                 playerPos.x - n.mesh.position.x,
                 playerPos.z - n.mesh.position.z
               );
-              if (dNow < 2.55 && onPlayerHit) onPlayerHit(11);
+              if (dNow < 2.55 && onPlayerHit) onPlayerHit(11, meleeContact(n.mesh.position, playerPos, "downed_kick"));
             },
           });
         } else if (n.isArmed && !n.rArmDisabled && policeManager) {
@@ -2789,7 +2801,7 @@ export class NPCManager {
                     null,
                     0.22,
                     true,
-                    { sourceType: "melee" }
+                    { sourceType: "melee", hold: true, moveId, launch: animLibrary.getClip(moveId).knockdown }
                   );
                 }
               },
@@ -2913,17 +2925,24 @@ export class NPCManager {
             (n.slipCd || 0) <= this.clock &&
             !n.anim.isActionPlaying() &&
             !n.legInjured &&
-            Math.random() < n.skill * (n.fightStyle ? 0.075 : 0.03)
+            canGuard(n.mesh.rotation.y, -toPx, -toPz) &&
+            Math.random() < 1 - Math.exp(-delta * n.skill * (n.fightStyle ? 4.6 : 1.9))
           ) {
-            // trained fighters read the wind-up: slip, duck or step back - then counter
-            if (n.fightStyle) n.anim.playAction(["dodge_slip_l", "dodge_slip_r", "dodge_duck", "dodge_back"][Math.floor(Math.random() * 4)], { speed: 1.15 });
-            n.dodgeUntil = this.clock + 0.4;
-            n.slipUntil = this.clock + 0.4;
+            // A duck stays planted. Only a sideways slip grants the usual dodge window.
+            if (this.highIncoming) {
+              n.anim.playAction("dodge_duck");
+              n.dodgeUntil = n.slipUntil = 0;
+            } else {
+              if (n.fightStyle) n.anim.playAction(["dodge_slip_l", "dodge_slip_r", "dodge_back"][Math.floor(Math.random() * 3)], { speed: 1.15 });
+              n.dodgeUntil = n.slipUntil = this.clock + 0.4;
+            }
             n.slipCd = this.clock + 1.3;
             n.slipSide = Math.random() < 0.5 ? 1 : -1;
             n.slipCounter = true;
           }
-          if ((n.dodgeUntil || 0) > this.clock) {
+          if (isDucking(n.anim)) {
+            n.attackCooldown = Math.max(n.attackCooldown, 0.1);
+          } else if ((n.dodgeUntil || 0) > this.clock) {
             const sx = -toPz / distToPlayer;
             const sz = toPx / distToPlayer;
             n.mesh.position.x += sx * (n.slipSide || 1) * 3.4 * delta;
@@ -2973,19 +2992,14 @@ export class NPCManager {
                   playerPos.z - n.mesh.position.z
                 );
                 const clip = animLibrary.getClip(moveId);
-                const many = (clip.hits?.length || 1) > 1, lastBlow = blowN >= (clip.hits?.length || 1) - 1;
+                const many = (clip.hits?.length || 1) > 1;
                 const reach = Math.min(3.2, (clip.reach || 2.4) + 0.25);
                 if (dNow < reach && onPlayerHit) {
                   const dmg = sty
                     ? Math.max(6, Math.min(13, Math.round((clip.damage || 30) * 0.2)))
                     : moveId === "kick_front" || moveId === "kick_roundhouse" ? 13 : moveId === "punch_uppercut" || moveId === "knee_strike" || moveId === "knee_flying" || moveId === "palm_strike" ? 11 : moveId === "punch_overhand" || moveId === "kick_axe" ? 12 : 9;
-                  const dl = dNow || 1;
-                  onPlayerHit(many ? Math.max(2, Math.round(dmg * 0.4)) : dmg, {
-                    dirX: (playerPos.x - n.mesh.position.x) / dl,
-                    dirZ: (playerPos.z - n.mesh.position.z) / dl,
-                    knockdown: !!clip.knockdown && lastBlow,
-                    body: (clip.hits?.[blowN] || clip).hitZone === "torso",
-                  });
+                  onPlayerHit(many ? Math.max(2, Math.round(dmg * 0.4)) : dmg,
+                    meleeContact(n.mesh.position, playerPos, moveId, clip, blowN));
                 }
               },
             });

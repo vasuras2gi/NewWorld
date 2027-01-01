@@ -201,11 +201,18 @@ export function buildPremiumClips(C, GUARD) {
     id: "dodge_duck",
     name: "Duck Under",
     category: "action",
+    authored: true, // timed to MeleeBalance.duckDepth, so the recording must not replace it
     duration: 0.46,
     keys: [
       K(0, SNAP),
-      K(0.32, SNAP, { pelvisY: 0.45, pelvisZ: 0.05, spine: [0.95, 0, 0], head: [-0.25, 0.3, 0], leftArm: [1.0, 0.2, -0.3], lElbow: [1.9, 0, 0], rightArm: [0.95, -0.2, 0.3], rElbow: [1.95, 0, 0], leftLeg: [0.95, 0, 0], lKnee: [-1.55, 0, 0], rightLeg: [0.35, 0, 0], rKnee: [-1.45, 0, 0] }),
-      K(0.66, SMOOTH, { pelvisY: 0.55, spine: [0.6, 0, 0], leftLeg: [0.7, 0, 0], lKnee: [-1.2, 0, 0], rightLeg: [0.2, 0, 0], rKnee: [-1.1, 0, 0] }),
+      K(0.30, SMOOTH, { pelvisY: 0.49, pelvisZ: 0.17, pelvisX: -0.065,
+        spine: [-0.74, -0.34, 0.21], head: [0.52, 0.3, -0.12],
+        leftArm: [1.54, 0.22, -0.22], lElbow: [2.04, 0, 0], rightArm: [1.4, -0.24, 0.2], rElbow: [2.14, 0, 0],
+        leftLeg: [1.38, 0.12, -0.18], lKnee: [-1.93, 0, 0], rightLeg: [0.96, -0.24, 0.22], rKnee: [-2.04, 0, 0] }),
+      K(0.66, SMOOTH, { pelvisY: 0.51, pelvisZ: 0.14, pelvisX: 0.055,
+        spine: [-0.68, 0.28, -0.2], head: [0.44, -0.22, 0.14],
+        leftArm: [1.38, 0.24, -0.2], lElbow: [2.09, 0, 0], rightArm: [1.5, -0.18, 0.22], rElbow: [2.04, 0, 0],
+        leftLeg: [1.28, 0.12, -0.18], lKnee: [-1.96, 0, 0], rightLeg: [0.93, -0.18, 0.22], rKnee: [-1.92, 0, 0] }),
       K(1.0),
     ],
   });

@@ -3,6 +3,7 @@ import { BONE_LIST, BONE_MASKS, animLibrary, evalCubicBezier } from './Animation
 import { mocap, sampleDense, rootAt } from './Mocap';
 import { LocoState, setFeet } from './Locomotion';
 import { strikeContact } from './Reach';
+import { isDucking } from '../engine/MeleeBalance';
 import { addTurn, gapOf, mixTurn, toE, toQ } from './Rot';
 
 const TWO_PI = Math.PI * 2;
@@ -805,6 +806,9 @@ export class AnimationController {
     }
     const hd = Math.min(delta, 0.033);
     this.dipV += (-210 * this.dip - 21 * this.dipV) * hd; this.dip += this.dipV * hd;
+    // A slow transition to the guard stance must not swallow the duck.
+    this.rig.ducking = isDucking(this);
+    if (this.rig.ducking) this.inertAsk = Math.min(0.065, this.inertAsk);
     this._inertia(delta);
     if (this.yawOff) {
       this.yawOff *= Math.exp(-15 * delta);

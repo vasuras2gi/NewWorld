@@ -4,6 +4,7 @@
 //  shortest way at the shoulder / hip, so the recorded shape of the blow stays.
 // =====================================================================================
 import * as THREE from "three";
+import { highStrike } from "../engine/MeleeBalance";
 const _t = new THREE.Vector3(), _e = new THREE.Vector3(), _v = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _i = new THREE.Quaternion();
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -51,6 +52,8 @@ export function strikeContact(r, foe, clip, t) {
   for (let i = 0; i < clip.hits.length; i++) {
     const h = clip.hits[i], d = t - h.t * clip.duration;
     if (d < -0.15 || d > 0.14 || !h.limb) continue;
+    // Let a missed swing carry on at head height instead of steering the fist down.
+    if (foe.ducking && highStrike(h.hitZone, clip.id)) return;
     const left = h.limb[0] === "L", hand = h.limb[1] === "W";
     if (h.limb[1] === "K") { clinch(r, foe, sm(1 - Math.abs(d) / 0.15)); return; }
     if (!hand && h.limb[1] !== "A") return; // elbows land by distance alone

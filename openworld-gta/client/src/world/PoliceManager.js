@@ -1,3 +1,4 @@
+import { canGuard, dazedPose, duckAvoids, isDucking, meleeContact, receiveBlow } from "../engine/MeleeBalance";
 import { worldFlash } from "../entities/MuzzleFX";
 import * as THREE from 'three';
 import { animLibrary } from '../animation/AnimationClips';
@@ -255,6 +256,9 @@ export class PoliceManager {
     u.rArmDisabled = false;
     u.armInjured = false;
     u.isUnconscious = false;
+    u.balance = null;
+    u.dazed = false;
+    u.duckUntil = 0;
     u.koTimer = 0;
     u.downedAfterKnockdown = false;
     u.knockdownElapsed = 0;
@@ -339,7 +343,7 @@ export class PoliceManager {
   }
 
   // Live Rig-Driven Ragdoll (Officer keeps Police Cap, Uniform & Badge intact during entire fall!)
-  enterLiveKnockdown(u, hitDir, knockback, hitZone, goDownedAfter = false, unconscious = false) {
+  enterLiveKnockdown(u, hitDir, knockback, hitZone, goDownedAfter = false, unconscious = false, reaction = null) {
     u.officerState = 'knockdown';
     u.downedAfterKnockdown = goDownedAfter;
     u.isUnconscious = unconscious;
@@ -354,13 +358,13 @@ export class PoliceManager {
     if (this.ragdollSystem) {
       this.releaseLiveRagdoll(u);
       u.ragdollRootYaw = u.officer.rotation.y;
-      const kb = Math.min(13.5, Math.max(5.5, knockback * 0.72));
+      const kb = reaction?.speed ?? Math.min(13.5, Math.max(5.5, knockback * 0.72));
       u.liveRagdoll = this.ragdollSystem.spawn(
         u.officer.position,
         u.officer.rotation.y,
         {
           x: (hitDir.x || 0) * kb,
-          y: hitZone === 'lLeg' || hitZone === 'rLeg' ? 2.8 : 2.2,
+          y: reaction?.lift ?? (hitZone === 'lLeg' || hitZone === 'rLeg' ? 2.8 : 2.2),
           z: (hitDir.z || 0) * kb,
         },
         COP_APPEARANCE,
@@ -812,6 +816,8 @@ export class PoliceManager {
     )
       return;
 
+    if (goreOpts?.sourceType === 'melee' && duckAvoids(unit.anim, hitZone, goreOpts.moveId))
+      return { dodged: true };
     const zoneKey = unit.zoneTrauma[hitZone] !== undefined ? hitZone : 'torso';
     unit.zoneTrauma[zoneKey] += amount;
     const zTrauma = unit.zoneTrauma[zoneKey];
@@ -889,6 +895,9 @@ export class PoliceManager {
     this.injectHitSpring(unit, hitZone, hitDir, knockback);
 
     const wasDowned = unit.officerState === 'downed';
+    const reaction = goreOpts?.hold && !wasDowned && unit.hp > 0 ? receiveBlow(unit,
+      this.clock || 0, unit.officer.rotation.y, { ...goreOpts, knockdown: goreOpts.launch,
+        hitZone, knockback, dirX: hitDir.x, dirZ: hitDir.z }, 2.8) : null;
     if (!wasDowned) {
       unit.officer.rotation.y = Math.atan2(hitDir.x, hitDir.z) + (Math.random() - 0.5) * 0.45;
     }
@@ -899,7 +908,8 @@ export class PoliceManager {
 
     const bothLegsBroken = unit.lLegDisabled && unit.rLegDisabled;
     const isKnockoutHit =
-      hitZone === 'head' && (amount >= 36 || knockback >= 13.5 || zTrauma >= 58);
+      hitZone === 'head' && (reaction ? reaction.drop && (zTrauma >= 70 || knockback >= 22)
+        : amount >= 36 || knockback >= 13.5 || zTrauma >= 58);
 
     if (unit.hp <= 0) {
       unit.hpBar.group.visible = false;
@@ -924,19 +934,20 @@ export class PoliceManager {
     } else if (
       unit.hp > 36 &&
       !wasDowned &&
-      (knockback >= 11.5 || limbSwept || hitZone === 'car' || amount >= 36)
+      (reaction ? reaction.drop : knockback >= 11.5 || limbSwept || hitZone === 'car' || amount >= 36)
     ) {
       // HEAVY HIT WITH HEALTH LEFT -> Conscious Euphoria Ragdoll -> Smooth Get-Up!
-      this.enterLiveKnockdown(unit, hitDir, knockback, hitZone, false, false);
+      this.enterLiveKnockdown(unit, hitDir, knockback, hitZone, false, false, reaction);
     } else if (wasDowned) {
       unit.groundRecoil = 0.45;
       unit.shootCooldown = Math.max(unit.shootCooldown, 0.55);
     } else {
       unit.anim.stopOverlays();
       const reactClip = impactClip || (hitZone === 'head' ? 'impact_head_snap' : hitZone === 'torso' ? 'impact_gut_fold' : 'impact_stagger_left');
-      unit.anim.playImpact(reactClip);
+      unit.dazed = !!reaction?.dazed;
+      unit.anim.playImpact(reaction?.clip || reactClip, unit.dazed ? 0.72 : 1);
       unit.officerState = 'stagger';
-      unit.staggerTimer = 0.34;
+      unit.staggerTimer = Math.max(0.34, reaction?.duration || 0);
       unit.anim.setBase('idle', 1.0);
       if (!unit.legInjured && Math.random() < 0.55) {
         unit.tactic = 'evade_roll';
@@ -1048,6 +1059,7 @@ export class PoliceManager {
     vehicleFX = null,
     onExplode = null
   ) {
+    this.clock = (this.clock || 0) + delta;
     let bulletsDirty = false;
     const playerHitY = playerIsLow ? 0.65 : 1.1;
 
@@ -1246,6 +1258,7 @@ export class PoliceManager {
           if (info) {
             const gy = (window.__BODY_FLOOR__ || groundAt)(info.x, info.z, info.y || 0);
             u.officer.position.set(info.x, gy, info.z);
+            chunkManager.destruction.fallDust(u.liveRagdoll, u.knockdownElapsed, info.y, u.officer.position, playerPos);
             u.officer.rotation.set(0, u.ragdollRootYaw, 0);
             u.officer.visible = true;
 
@@ -1452,6 +1465,7 @@ export class PoliceManager {
       if (u.officerState === 'stagger') {
         u.staggerTimer -= delta;
         u.anim.update(delta);
+        if (u.dazed) dazedPose(u.rig, u.staggerTimer);
         this.applyProceduralJointPhysics(u, delta);
         if (u.staggerTimer <= 0) u.officerState = 'combat';
         continue;
@@ -1582,7 +1596,7 @@ export class PoliceManager {
             u.anim.playAction('downed_kick', {
               onHit: () => {
                 if (Math.hypot(playerPos.x - u.officer.position.x, playerPos.z - u.officer.position.z) < 2.55 && onPlayerHit) {
-                  onPlayerHit(11);
+                  onPlayerHit(11, meleeContact(u.officer.position, playerPos, 'downed_kick'));
                 }
               },
             });
@@ -1650,7 +1664,15 @@ export class PoliceManager {
           let moveBaseClip = 'idle';
           let moveSpeedAnim = 1.0;
 
-          if (u.tactic === 'evade_roll' && !u.legInjured) {
+          if (isDucking(u.anim)) {
+            allowStandingShoot = false;
+          } else if (!chasingNpc && this.highIncoming && !u.legInjured && oDist < 2.8 &&
+              canGuard(u.officer.rotation.y, -odx, -odz) && !u.anim.isActionPlaying() &&
+              (u.duckUntil || 0) <= this.clock && Math.random() < 1 - Math.exp(-delta * 2.5)) {
+            u.anim.playAction('dodge_duck');
+            u.duckUntil = this.clock + 1.5;
+            allowStandingShoot = false;
+          } else if (u.tactic === 'evade_roll' && !u.legInjured) {
             if (u.rollTimer <= 0) {
               u.rollTimer = 0.8;
               const sideX = -odz / oDist;
@@ -1676,9 +1698,9 @@ export class PoliceManager {
               : COP_MELEE_MOVES[Math.floor(Math.random() * COP_MELEE_MOVES.length)];
             u.anim.playAction(moveId, {
               mesh: u.officer, foe: playerPos,
-              onHit: () => {
+              onHit: (_clip, index = 0) => {
                 if (Math.hypot(playerPos.x - u.officer.position.x, playerPos.z - u.officer.position.z) < 2.8 && onPlayerHit) {
-                  onPlayerHit(11);
+                  onPlayerHit(11, meleeContact(u.officer.position, playerPos, moveId, animLibrary.getClip(moveId), index));
                 }
               },
             });

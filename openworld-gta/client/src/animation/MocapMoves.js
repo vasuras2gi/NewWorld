@@ -174,7 +174,7 @@ const MOVES = {
 
 const SWAP = { leftArm: "rightArm", lElbow: "rElbow", leftLeg: "rightLeg", lKnee: "rKnee" };
 for (const k of Object.keys(SWAP)) SWAP[SWAP[k]] = k;
-function mirrored(src, id, name) {
+export function mirrored(src, id, name) {
   const flip = (p) => {
     const o = {};
     for (const [k, v] of Object.entries(p)) o[SWAP[k] || k] = Array.isArray(v) ? [v[0], -(v[1] || 0), -(v[2] || 0)] : k === "pelvisX" ? -v : v;

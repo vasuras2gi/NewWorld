@@ -1,3 +1,4 @@
+import { dazedPose, duckAvoids, duckDepth, isDucking } from "../engine/MeleeBalance";
 import { feetOn } from "../animation/Locomotion";
 import { makeFlashMaterial, getFlashGeometry } from "./MuzzleFX";
 import { seatSpec, applySeatPose, applyBikePose, REAL_RIDE } from './SeatPose';
@@ -128,6 +129,8 @@ export class Player {
     this.intentZ = 0;
     this.intentT = 0;
     this.parryT = 0;
+    this.hitStun = 0;
+    this.duckCooldown = 0;
     this.critNext = false;
     this.lungeBurst = 0;
     this.chainStep = 0;
@@ -744,7 +747,37 @@ export class Player {
     return [];
   }
 
+  interruptAttack() {
+    this.anim.stopOverlays();
+    this.activeStrike = this.queuedAttack = this.rush = this.combo = null;
+    this.attackTrackTimer = this.comboCount = this.comboResetTimer = this.parryT = 0;
+    this.chainStep = this.chainTimer = this.sinceFin = this.lungeBurst = 0;
+    this.demo = null;
+    this.blocking = this.critNext = this.dazed = false;
+    this.hitStun = 0;
+    if (this.airMove?.type === "kick") this.airMove = null;
+  }
+
+  isDucking() {
+    return isDucking(this.anim);
+  }
+
+  tryDuck() {
+    if (this.duckCooldown > 0 || this.hitStun || !this.isGrounded || this.rollTimer > 0 ||
+        this.inCover || this.flyBlend > 0.1 || this.activeStrike || this.rush ||
+        this.parkour.state !== "none" || this.getActiveWeaponDef().isGun ||
+        (this.anim.isActionPlaying() && !["parry", "sword_parry"].includes(this.anim.layers.action.id))) return false;
+    this.isCrouching = this.blocking = false;
+    this.parryT = this.attackTrackTimer = 0;
+    this.duckCooldown = 0.82;
+    this.guardT = Math.max(this.guardT, 1.5);
+    this.anim.playAction("dodge_duck");
+    return true;
+  }
+
   triggerCustomClip(clipId, camYaw, targetsOrFn, onMeleeImpact) {
+    if (this.hitStun > 0 || this.isDucking()) return false;
+    if (clipId === "dodge_duck") return this.tryDuck();
     if (!clipId || this.rollTimer > 0) return false;
     if (clipId === "backflip") return this.parkour.startBackflip();
     const clip = animLibrary.getClip(clipId);
@@ -834,6 +867,7 @@ export class Player {
   }
 
   tryFreeFlowAttack(isHeavy, camYaw, targetsOrFn, onMeleeImpact) {
+    if (this.hitStun > 0 || this.isDucking()) return false;
     if (this.rollTimer > 0 || this.rush) return false;
 
     if (
@@ -855,6 +889,7 @@ export class Player {
   }
 
   executeCombatClip(clipId, isHeavy, camYaw, targetsOrFn, onMeleeImpact, finisher = false) {
+    if (this.hitStun > 0 || this.isDucking()) return false;
     if (
       this.activeStrike &&
       this.strikeLocked()
@@ -1108,6 +1143,8 @@ export class Player {
           dist < 1.85
         ) {
           s.hitRefs.add(t.ref);
+          const hitZone = blow.hitZone || (s.isHeavy ? "torso" : "head");
+          if (t.ref?.anim?.layers && duckAvoids(t.ref.anim, hitZone, s.clip.id)) continue;
           s.landed = true;
           this.comboCount++;
           this.sinceFin++;
@@ -1123,7 +1160,6 @@ export class Player {
           const kb =
             (blow.knockback || (s.isHeavy ? 16 : 9)) *
             (this.superPunch ? 2.4 : 1.0);
-          const hitZone = blow.hitZone || (s.isHeavy ? "torso" : "head");
           const impactClip =
             blow.impactClip ||
             (s.isHeavy ? "impact_gut_fold" : "impact_head_snap");
@@ -1131,7 +1167,9 @@ export class Player {
 
           // bare hands: an enemy keeps his feet through a string until his guard breaks or a finisher lands
           this.blowInfo.hold = blow.limb !== "BL" && !String(s.clip.id).startsWith("sword") && !this.superPunch;
-          this.blowInfo.launch = s.finisher || (!!s.clip.knockdown && s.hi === s.blows.length - 1) || !this.isGrounded || s.clip.id === "kick_sweep";
+          this.blowInfo.moveId = s.clip.id;
+          this.blowInfo.followThrough = s.hi < s.blows.length - 1;
+          this.blowInfo.launch = s.finisher || !!s.clip.knockdown || !this.isGrounded || s.clip.id === "kick_sweep";
           if (impactCb) {
             impactCb(
               t,
@@ -1713,7 +1751,7 @@ export class Player {
       this.isCrouching ||
       this.rollTimer > 0 ||
       (this.inCover && this.coverData?.type === "low" && !this.isPeeking);
-    return low ? 1.05 : 1.65;
+    return low ? 1.05 : 1.65 - 0.64 * duckDepth(this.anim);
   }
 
   // gun brought up, tucked in or held out blind: the arms travel there instead of jumping
@@ -1737,6 +1775,7 @@ export class Player {
 
   isLowProfile() {
     return (
+      duckDepth(this.anim) > 0.68 ||
       this.isCrouching ||
       this.rollTimer > 0 ||
       (this.inCover && this.coverData?.type === "low" && !this.isPeeking)
@@ -1828,6 +1867,8 @@ export class Player {
     } = {},
   ) {
     updateDrops(delta);
+    this.hitStun = Math.max(0, this.hitStun - delta);
+    this.duckCooldown = Math.max(0, this.duckCooldown - delta);
     if (getMeleeTargets) this.fallbackGetTargets = getMeleeTargets;
     if (onMeleeImpact) this.fallbackOnMeleeImpact = onMeleeImpact;
 
@@ -1908,7 +1949,9 @@ export class Player {
     }
 
     const cJust = this.justPressed(input, "KeyC");
-    if (cJust && this.isGrounded && !this.inCover && this.rollTimer <= 0) {
+    const duckKey = this.justPressed(input, "CombatDuck") || (cJust && input.isPressed("KeyZ") && !isGun);
+    if (duckKey) this.tryDuck();
+    else if (cJust && !this.hitStun && !this.isDucking() && this.isGrounded && !this.inCover && this.rollTimer <= 0) {
       this.isCrouching = !this.isCrouching;
     }
     const shiftDown = input.isPressed("ShiftLeft") || input.isPressed("ShiftRight");
@@ -1916,7 +1959,7 @@ export class Player {
     this._shiftWas = shiftDown;
 
     if (
-      this.justPressed(input, "KeyQ") &&
+      this.justPressed(input, "KeyQ") && !this.hitStun && !this.isDucking() &&
       this.isGrounded &&
       this.rollTimer <= 0
     ) {
@@ -1936,12 +1979,12 @@ export class Player {
       this.updateGesture(delta, input);
     }
     if (this.rollCooldown > 0) this.rollCooldown -= delta;
-    const spaceJust = this.justPressed(input, "Space");
+    const spaceJust = this.justPressed(input, "Space") && !this.hitStun && !this.isDucking();
     const rollKeyJust =
       this.justPressed(input, "KeyX") || this.justPressed(input, "AltLeft");
 
     if (
-      (rollKeyJust || (spaceJust && isAiming)) &&
+      !this.hitStun && !this.isDucking() && (rollKeyJust || (spaceJust && isAiming)) &&
       this.isGrounded &&
       this.rollCooldown <= 0 &&
       this.rollTimer <= 0
@@ -2110,6 +2153,7 @@ export class Player {
       moveRight += 1;
     if (input.isPressed("KeyA") || input.isPressed("ArrowLeft")) moveRight -= 1;
 
+    if (this.hitStun || this.isDucking()) moveFwd = moveRight = 0;
     if (moveFwd !== 0 || moveRight !== 0) {
       const ix = -Math.sin(camYaw) * moveFwd + Math.cos(camYaw) * moveRight;
       const iz = -Math.cos(camYaw) * moveFwd - Math.sin(camYaw) * moveRight;
@@ -2122,7 +2166,7 @@ export class Player {
     }
     if (this.parryT > 0) this.parryT -= delta;
     if (
-      this.justPressed(input, "KeyZ") &&
+      this.justPressed(input, "KeyZ") && !this.hitStun && !this.isDucking() &&
       this.isGrounded &&
       this.rollTimer <= 0 &&
       this.flyBlend < 0.1 &&
@@ -2208,7 +2252,7 @@ export class Player {
         tvz = (fwdZ * nf + rightZ * nr) * maxSpd;
       }
 
-      const accelRate = !this.isGrounded
+      const accelRate = this.hitStun ? 6 : !this.isGrounded
         ? 4.5
         : hasInput
           ? isSprinting
@@ -2289,6 +2333,8 @@ export class Player {
       this.anim.setBase("jump", 1.0);
     } else if (this.inCover && this.coverData) {
       this.anim.setBase(this.cover.base(), 1);
+    } else if (this.isDucking()) {
+      this.anim.setBase(this.moveSet().idle, 1);
     } else if (isMoving || this.isLowProfile()) {
       const cFwdX = -Math.sin(this.heading);
       const cFwdZ = -Math.cos(this.heading);
@@ -2342,11 +2388,12 @@ export class Player {
     feetOn(this.anim, this.mesh, chunkManager, this.isGrounded && this.rollTimer <= 0);
     this.anim.update(delta);
     this.parkour.applyAirPose(delta);
+    if (this.hitStun && this.dazed) dazedPose(this.rig, this.hitStun);
     if (this.flyBlend > 0.01) this.applyFlightPose(delta, 0);
 
     // Guard (hold Z): hands up, chin tucked. GameEngine.damagePlayer reduces incoming damage.
     this.blocking =
-      input.isPressed("KeyZ") &&
+      !this.hitStun && input.isPressed("KeyZ") &&
       this.isGrounded &&
       this.rollTimer <= 0 &&
       this.flyBlend < 0.1 &&

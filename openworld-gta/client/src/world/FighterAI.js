@@ -7,6 +7,7 @@
 //  boxes / runs kata.  All animation is the existing clip library + a procedural overlay.
 // =====================================================================================
 import * as THREE from "three";
+import { canGuard, duckAvoids, meleeContact } from "../engine/MeleeBalance";
 import { buildWeaponMesh } from "../entities/WeaponDefs";
 import { twoHandIK, bladeOffGround } from "../entities/TwoHandIK";
 import { animLibrary } from "../animation/AnimationClips";
@@ -137,7 +138,6 @@ function startDodge(mgr, h, tgt) {
   h.anim.playAction(fs.slipKind === "slip" ? (fs.slipSide > 0 ? "dodge_slip_r" : "dodge_slip_l") : fs.slipKind === "duck" ? "dodge_duck" : "dodge_back");
   fs.counter = Math.random() < 0.35 + fs.st.skill * 0.55;
   fs.combo = null;
-  h.anim.stopOverlays();
   void tgt;
 }
 
@@ -153,12 +153,14 @@ function startBlock(h, now) {
 }
 
 // Called by WorldLifeManager.hitHuman for melee strikes. Returns {dodged, blocked}.
-export function fighterReceiveMelee(mgr, h, dmg, dir) {
+export function fighterReceiveMelee(mgr, h, dmg, dir, zone, moveId) {
   const fs = h.fs;
   if (!fs) return null;
   const now = mgr.time;
-  if (fs.dodgeUntil > now) return { dodged: true, blocked: false };
-  if (fs.blockUntil > now) {
+  const facing = canGuard(h.heading, dir.x, dir.z);
+  if (duckAvoids(h.anim, zone, moveId) || (facing && fs.slipKind !== "duck" && fs.dodgeUntil > now))
+    return { dodged: true, blocked: false };
+  if (facing && fs.blockUntil > now) {
     h.hp = Math.max(1, h.hp - dmg * 0.15);
     const d = Math.hypot(dir.x || 0, dir.z || 0) || 1;
     h.knockX = (dir.x / d) * 2.6;
@@ -301,7 +303,7 @@ export function fightStep(mgr, h, tgt, dt, chunkManager) {
         h.anim.foe = tgt.human ? tgt.human.rig : tgt.isPlayer ? mgr.playerRig || null : null;
         h.anim.playAction(move, {
           mesh: h.mesh, foe: { x: tgt.x, z: tgt.z },
-          onHit: (clip) => landStrike(mgr, h, tgt, move, chunkManager, (clip.hits?.length || 1) > 1 ? 0.6 : 1),
+          onHit: (clip, index) => landStrike(mgr, h, tgt, move, chunkManager, (clip.hits?.length || 1) > 1 ? 0.6 : 1, index),
         });
       }
       break;
@@ -368,7 +370,7 @@ export function fightStep(mgr, h, tgt, dt, chunkManager) {
   void now;
 }
 
-function landStrike(mgr, h, tgt, move, chunkManager, share = 1) {
+function landStrike(mgr, h, tgt, move, chunkManager, share = 1, index = 0) {
   void chunkManager;
   const fs = h.fs;
   const p = h.mesh.position;
@@ -384,9 +386,10 @@ function landStrike(mgr, h, tgt, move, chunkManager, share = 1) {
   if (fs.st.sword) mgr.hooks.burst?.(tgt.x, p.y + 1.2, tgt.z, 7);
   if (tgt.isPlayer) {
     if (fs.spar) return;
-    mgr.hooks.damagePlayer(dmg);
+    mgr.hooks.damagePlayer(dmg, meleeContact(p, tgt, move, animLibrary.getClip(move), index));
   } else if (tgt.human) {
-    mgr.hitHuman(tgt.human, dmg, dir, animLibrary.getClip(move).hitZone || (move.startsWith("kick") ? "torso" : "head"), true, h);
+    const hit = meleeContact(p, tgt, move, animLibrary.getClip(move), index);
+    mgr.hitHuman(tgt.human, dmg, dir, hit.hitZone, true, h, hit);
   }
 }
 

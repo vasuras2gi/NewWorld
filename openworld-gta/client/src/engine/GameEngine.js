@@ -1,3 +1,4 @@
+import { canGuard, duckAvoids, incomingHigh, receiveBlow } from "./MeleeBalance";
 import { Navigation } from "../world/Navigation";
 import { TrialGate } from "../world/TrialGate";
 import { nearbyCounter, orderAt } from "../world/StreetRoutine";
@@ -419,10 +420,10 @@ export class GameEngine {
     this.life = new WorldLifeManager(this.scene, {
       voice: this.voice,
       ragdolls: this.ragdolls,
-      playerAttacking: () => this.mode === "foot" && this.player.anim.isActionPlaying(),
+      playerAttacking: () => this.mode === "foot" && !!this.player.activeStrike,
       getNPCs: () => this.npcs,
       getPickups: () => this.pickups,
-      damagePlayer: (d) => this.damagePlayer(d),
+      damagePlayer: (d, hit) => this.onNpcMeleeHit(d, hit),
       burst: (x, y, z, n) => this.weapons.spawnBurst(x, y, z, n),
       blood: (x, y, z, dir, n) => this.weapons.spawnBlood(x, y, z, dir, n),
       explosionFX: (p) => this.vehicleFX.spawnExplosion(new THREE.Vector3(p.x, p.y, p.z)),
@@ -1399,7 +1400,7 @@ export class GameEngine {
     if (c.slidOut) { c.slidOut = false; this.crashPlayerBike(c.vx, c.vz, Math.hypot(c.vx, c.vz) * 0.6); }
   }
 
-  damagePlayer(amount, shot) {
+  damagePlayer(amount, shot, guardable = true) {
     if (this.mode === "foot" && this.player.isRolling() && !this.isWasted && !this.finisherSeq) {
       // perfect dodge: rolled right into an incoming hit -> brief bullet-time
       if (performance.now() / 1000 - (this._lastPerfectDodge || -9) > 2.5 && amount >= 5) {
@@ -1418,7 +1419,7 @@ export class GameEngine {
     ) {
       return;
     }
-    if (this.mode === "foot" && this.player.parryT > 0 && amount < 70) {
+    if (guardable && this.mode === "foot" && this.player.parryT > 0 && amount < 70) {
       // PERFECT PARRY: negate the blow, spark, bullet-time, then an automatic critical riposte
       const P = this.player;
       P.parryT = 0;
@@ -1432,7 +1433,7 @@ export class GameEngine {
       this.timers.push({
         t: 0.2,
         fn: () => {
-          if (this.mode !== "foot" || this.isWasted || !this._onMeleeHit) return;
+          if (this.mode !== "foot" || this.isWasted || this.carjackSeq || P.hitStun > 0 || !this._onMeleeHit) return;
           P.critNext = true;
           P.activeStrike = null;
           P.triggerCustomClip(P.fresh(P.moveSet().open.L.fwd, "riposte"), this.camYaw, () => this.getMeleeTargets(), this._onMeleeHit);
@@ -1440,7 +1441,7 @@ export class GameEngine {
       });
       return;
     }
-    if (this.mode === "foot" && this.player.blocking && amount < 40) {
+    if (guardable && this.mode === "foot" && this.player.blocking && amount < 40) {
       // guarded: soak 80% of the hit, spark + tiny shake
       amount = Math.max(1, Math.round(amount * 0.2));
       this.camShake = Math.max(this.camShake, 0.06);
@@ -1950,7 +1951,8 @@ export class GameEngine {
     ragdollDelay = 0.24
   ) {
     const bi = this.player.blowInfo;
-    const meleeGore = { sourceType: "melee", hold: bi.hold, launch: bi.launch };
+    const meleeGore = { sourceType: "melee", hold: bi.hold, launch: bi.launch,
+      moveId: bi.moveId, heavy: isHeavy, followThrough: bi.followThrough };
     if (bi.hold && target.type !== "remote") dmg *= 0.55; // fists wear a man down, they do not drop him in two
     if (target?.pos) this.audio?.punch(!!isHeavy, target.pos);
     if (target.type === "remote") {
@@ -2013,7 +2015,7 @@ export class GameEngine {
       const e = target.ref;
       const clipId = this.player.activeStrike?.clip?.id || "";
       const up = /upper|_rise|rising|bolo|fly_knee|knee_flying|gs_drag/.test(clipId);
-      const res = e.onHit(dmg * (this.player.superPunch ? 2.5 : 1.2), dir, hitZone === "head" ? "head" : "torso", true, { kb, heavy: isHeavy, up });
+      const res = e.onHit(dmg * (this.player.superPunch ? 2.5 : 1.2), dir, hitZone === "head" ? "head" : "torso", true, { ...meleeGore, kb, up });
       if (res?.dodged) {
         return;
       }
@@ -2082,6 +2084,9 @@ export class GameEngine {
       );
     } else {
       const wasAlive = target.ref.hp > 0;
+      const res = this.police.damageOfficer(target.ref, dmg, dir, kb, this.pickups,
+        hitZone, impactClip, ragdollDelay, meleeGore);
+      if (res?.dodged) return;
       this.hitStopTimer = isHeavy ? 0.055 : 0.035;
       this.camShake = isHeavy ? 0.22 : 0.11;
       this.weapons.spawnBlood(
@@ -2090,17 +2095,6 @@ export class GameEngine {
         target.pos.z,
         dir,
         isHeavy ? 14 : 8
-      );
-      this.police.damageOfficer(
-        target.ref,
-        dmg,
-        dir,
-        kb,
-        this.pickups,
-        hitZone,
-        impactClip,
-        ragdollDelay,
-        meleeGore
       );
       const killed = wasAlive && target.ref.hp <= 0;
       if (killed && (isHeavy || this.player.comboCount >= 4)) {
@@ -2296,34 +2290,73 @@ export class GameEngine {
     this.police.reportCrime(m.position, killed ? 38 : 14, killed ? "kill" : "minor");
   }
 
-  // Player ragdoll: thrown from a moving car / landing a big fall. Real joints, then a blended get-up.
-  // NPC fists / kicks on the player: the blow pushes you back, heavy finishers (and a beating of
-  // 4 hits in quick succession) knock you off your feet for a moment - never more than once per 7 s,
-  // and nothing lands on you while you're down, so a brawl stays playable
+  updateRoadDust(delta, pos, rain) {
+    const cm = this.chunkManager, fx = cm.destruction, P = this.player, c = this.car;
+    fx.dryGround = !cm.activeInterior && !this.currentInterior && rain < 0.1 &&
+      this.rainFX.wet < 0.16 && this.snowFX.k < 0.05;
+    const driving = this.mode === "car";
+    const landed = this._dustAirborne && P.isGrounded && !driving;
+    this._dustAirborne = !driving && !P.isGrounded && P.vy < -3;
+    if (!fx.dryGround || this.carjackSeq || this.isWasted) return;
+    if (driving ? c.isAirVehicle() || c.isAirborne || c.bikeDown : !P.isGrounded || P.inCover) return;
+    if (landed) fx.impactDust(pos);
+    this._dustWait = (this._dustWait || 0) - delta;
+    if (this._dustWait > 0) return;
+    const speed = driving ? Math.abs(c.speed) : Math.hypot(P.vx, P.vz);
+    if (speed < (driving ? 5 : 3.8)) return;
+    const { x, y, z } = pos;
+    const district = getDistrict(Math.floor(x / cm.chunkSize), Math.floor(z / cm.chunkSize));
+    const loose = district === "desert" || district === "slums" || district === "industrial" ||
+      (!cm.roadNetwork.isNearCurvedRoad(x, z, 0) && Math.abs(y - getTerrainHeight(x, z)) < 0.24);
+    const yaw = driving ? c.heading : P.heading, sx = Math.sin(yaw), sz = Math.cos(yaw);
+    const budget = this.quality === 0 ? 1.6 : 1;
+    if (driving) {
+      this._dustWait = budget * (loose || c.drifting ? 0.075 : 0.16);
+      if (!loose && !c.drifting && speed < 13) return;
+      const bike = c.isBike(), rear = bike ? 0.78 : 1.32;
+      const size = (loose || c.drifting ? 0.86 : 0.45) * Math.min(1.65, 0.6 + speed * 0.034);
+      for (let i = -1; i <= (bike ? -1 : 1); i += 2) {
+        const side = bike ? 0 : i * 0.82;
+        fx.groundPuff(x + sx * rear + sz * side, y, z + sz * rear - sx * side,
+          sx * c.speed * 0.08 + sz * side, sz * c.speed * 0.08 - sx * side, size, loose || c.drifting ? 0.38 : 0.19);
+      }
+    } else {
+      this._dustWait = budget * Math.max(0.16, Math.min(0.29, 1.48 / speed));
+      const foot = this._dustFoot = -(this._dustFoot || 0.15);
+      fx.groundPuff(x + sz * foot - P.vx * 0.045, y, z - sx * foot - P.vz * 0.045,
+        -P.vx * 0.1, -P.vz * 0.1, loose ? 0.59 : 0.36, loose ? 0.4 : 0.23);
+    }
+  }
+
   onNpcMeleeHit(dmg, info, shot) {
     const P = this.player;
-    const down = this.carjackSeq && (this.carjackSeq.kind === "fall" || this.carjackSeq.kind === "getup");
-    if (down && info) return;
+    if (info && ["fall", "getup"].includes(this.carjackSeq?.kind)) return;
+    if (info && this.mode === "foot" && duckAvoids(P.anim, info.hitZone, info.moveId)) return;
     const before = this.playerHealth;
-    this.damagePlayer(dmg, shot);
+    const front = !info || canGuard(P.heading, info.dirX, info.dirZ);
+    this.damagePlayer(dmg, shot, front);
     if (!info || this.mode !== "foot" || this.isWasted || this.carjackSeq || this.finisherSeq) return;
-    if (this.playerHealth >= before) return; // parried / rolled / god mode: no reaction
-    const now = performance.now() / 1000;
-    const log = (P._hitLog = (P._hitLog || []).filter((t) => now - t < 2.2));
-    log.push(now);
-    const ready = now - (this._lastPlayerKD || -99) > 7 && !P.blocking;
-    if (ready && ((info.knockdown && Math.random() < 0.65) || log.length >= 4)) {
-      this._lastPlayerKD = now;
-      log.length = 0;
-      const s = info.knockdown ? 6.2 : 4.4;
-      this.startPlayerRagdoll(info.dirX * s, info.dirZ * s, info.knockdown ? 3.0 : 2.2, 0);
-      this.hitStopTimer = Math.max(this.hitStopTimer, 0.07);
+    if (this.playerHealth >= before) return;
+    if (front && P.blocking && dmg < 40) {
+      P.vx += info.dirX;
+      P.vz += info.dirZ;
       return;
     }
-    // stagger: shoved back along the blow, gut or head reaction
-    P.vx += info.dirX * (P.blocking ? 1.2 : 2.6);
-    P.vz += info.dirZ * (P.blocking ? 1.2 : 2.6);
-    if (!P.blocking) P.anim.playImpact(info.body ? "impact_gut_fold" : Math.random() < 0.5 ? "impact_head_snap" : "impact_stagger_left");
+    const reaction = receiveBlow(P, this.npcs.clock || 0, P.heading, info, 4.5);
+    P.interruptAttack();
+    this.rmbHold = 0;
+    this.hitStopTimer = Math.max(this.hitStopTimer, reaction.dazed ? 0.04 : 0.022);
+    this.camShake = Math.max(this.camShake, reaction.back || reaction.dazed ? 0.26 : 0.13);
+    const vx = info.dirX * reaction.speed, vz = info.dirZ * reaction.speed;
+    if (reaction.drop) {
+      this.startPlayerRagdoll(vx, vz, reaction.lift);
+      if (this.carjackSeq) return;
+    }
+    P.vx = P.vx * 0.25 + vx;
+    P.vz = P.vz * 0.25 + vz;
+    P.hitStun = reaction.duration;
+    P.dazed = reaction.dazed;
+    P.anim.playImpact(reaction.clip, reaction.dazed ? 0.72 : 1.15);
   }
 
   startPlayerRagdoll(vx, vz, vy = 3.2, dmg = 0) {
@@ -2362,6 +2395,7 @@ export class GameEngine {
     }
     const gy = getBodyY(info.x, info.z, info.y);
     P.mesh.position.set(info.x, gy, info.z);
+    this.chunkManager.destruction.fallDust(seq.r, seq.elapsed, info.y, P.mesh.position, P.mesh.position);
     P.mesh.rotation.set(0, seq.yaw, 0);
     this.ragdolls.extractRigPose(seq.r, info.x, gy, info.z, seq.yaw, this._pRagBuf);
     P.anim.applyRagdollPose(this._pRagBuf, delta);
@@ -3489,6 +3523,8 @@ export class GameEngine {
       if (this.wastedTimer <= 0) {
         this.isWasted = false;
         this.playerHealth = 100;
+        this.player.balance = null;
+        this.player.hitStun = 0;
         this.network?.notifyRespawned();
         if (this.playerBody?.drive?.rig === this.player.rig) this.ragdolls.release(this.playerBody);
         this.playerBody = null;
@@ -4095,7 +4131,7 @@ export class GameEngine {
       if (!rmb && !this.prevRmb) this.rmbHold = 0;
       const vDown = this.input.isPressed("KeyV");
 
-      if (!isHijacking && !isFinisher) {
+      if (!isHijacking && !isFinisher && !this.player.hitStun && !this.player.isDucking()) {
         const triggerMelee = (isHeavy) => {
           this.player.tryFreeFlowAttack(
             isHeavy,
@@ -4265,6 +4301,7 @@ export class GameEngine {
         }
       }
       this.rainFX.update(delta, weatherState.rain, activePos, em);
+      this.updateRoadDust(delta, activePos, weatherState.rain);
       {
         const rn2 = this.chunkManager.roadNetwork;
         for (let i = 0; i < em.length; i++) em[i].onRoad = this.snowFX.k > 0.05 && rn2.isNearCurvedRoad(em[i].x, em[i].z, -1.0);
@@ -4434,7 +4471,9 @@ export class GameEngine {
     this.npcs.nightFactor = this.dayNight.nightFactor || 0;
     this.npcs.hour = this.dayNight.time * 24;
     this.npcs.rain = weatherState.rain || 0;
-    this.npcs.playerAttacking = this.mode === "foot" && this.player.anim.isActionPlaying();
+    this.npcs.playerAttacking = this.mode === "foot" && !!this.player.activeStrike;
+    this.npcs.highIncoming = this.police.highIncoming =
+      this.npcs.playerAttacking && incomingHigh(this.player.activeStrike);
     this._safe("npcs", () => this.npcs.update(
       delta,
       activePos,
@@ -4496,7 +4535,7 @@ export class GameEngine {
       allCarMeshes,
       this.weapons,
       this.pickups,
-      (dmg, info, shot) => this.damagePlayer(dmg, shot),
+      (dmg, info, shot) => this.onNpcMeleeHit(dmg, info, shot),
       this.npcs,
       this.vehicleFX,
       (p) => this.triggerExplosion(p, false)

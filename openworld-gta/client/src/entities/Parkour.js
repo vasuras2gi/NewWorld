@@ -260,7 +260,7 @@ export class Parkour {
     const cDown = input.isPressed("KeyC") || input.isPressed("ControlLeft");
     const cEdge = cDown && !this.cWas;
     this.cWas = cDown;
-    if (p.isGrounded && hs > 5.2 && this.cool <= 0 && cEdge) {
+    if (p.isGrounded && !p.hitStun && !p.isDucking() && hs > 5.2 && this.cool <= 0 && cEdge) {
       this.state = "slide";
       this.t = 0;
       this.m = { fx, fz, sp: Math.min(10.5, hs * 1.12) };
