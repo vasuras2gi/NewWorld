@@ -16,6 +16,7 @@ import { probeVault, startVault, stepVault } from "./Vault";
 import { GANGS } from "./WorldLifeManager";
 import { useGang } from "../entities/store/useGang";
 import { useBiz } from "../entities/store/useBiz";
+import { meleeContact } from "../engine/MeleeBalance";
 
 // =====================================================================================
 //  GangSystem — build your own crew.
@@ -636,7 +637,7 @@ export class GangSystem {
     p.cd = clip.duration * (clip.free || 0.74) + (p.strI >= p.str.length ? rr(0.3, 0.6) : 0.02);
     p.anim.playAction(id, {
       mesh: p.group, foe,
-      onHit: (_c, i = 0) => applyHit(st.dmg * (fin ? 1.7 : 1) * (n > 1 ? 0.6 : 1) * rr(0.85, 1.2), (clip.hits?.[i] || clip).hitZone || (Math.random() < 0.2 ? "head" : "torso"), true),
+      onHit: (_c, i = 0) => applyHit(st.dmg * (fin ? 1.7 : 1) * (n > 1 ? 0.6 : 1) * rr(0.85, 1.2), (clip.hits?.[i] || clip).hitZone || (Math.random() < 0.2 ? "head" : "torso"), true, { id, clip, i }),
     });
   }
 
@@ -723,7 +724,7 @@ export class GangSystem {
     if (Math.random() < acc) applyHit(w.dmg * rr(0.8, 1.2), Math.random() < 0.12 ? "head" : "torso", false);
   }
 
-  hitTarget(p, tgt, dmg, zone, melee) {
+  hitTarget(p, tgt, dmg, zone, melee, move = null) {
     const tp = this.targetPos(tgt);
     const g = p.group.position;
     if (melee && Math.hypot(tp.x - g.x, tp.z - g.z) > 3.1) return; // he stepped out of it
@@ -740,7 +741,8 @@ export class GangSystem {
         if ((p.order || this.order) === "KILL") this.hooks.crime?.(tp, 40, "kill");
       }
     } else if (tgt.kind === "player") {
-      this.hooks.damagePlayer?.(Math.round(dmg), melee ? undefined : { dir, zone });
+      this.hooks.damagePlayer?.(Math.round(dmg), melee ? undefined : { dir, zone },
+        move ? meleeContact(g, tp, move.id, move.clip, move.i) : undefined);
     } else {
       this.hitPerson(tgt.ref, dmg, dir, zone, melee);
       if (tgt.ref.dead && p.side === "crew") p.kills++;
@@ -855,9 +857,9 @@ export class GangSystem {
           aiming = gunner && !melee && d < w.range;
           if (p.cd <= 0 && d <= (melee ? (gunner ? 2.4 : w.range) : w.range * 0.95)) {
             if (melee) p.anim.foe = t.ref?.rig || null;
-            if (melee) this.martial(p, (dmg, zone, m) => this.hitTarget(p, t, dmg, zone, m), tp);
+            if (melee) this.martial(p, (dmg, zone, m, move) => this.hitTarget(p, t, dmg, zone, m, move), tp);
             else {
-              this.fire(p, tp, (dmg, zone, m) => this.hitTarget(p, t, dmg, zone, m));
+              this.fire(p, tp, (dmg, zone, m, move) => this.hitTarget(p, t, dmg, zone, m, move));
               p.burst++;
               if (p.cs === "peek") { p.csT -= 0.3; if (p.csT <= 0 || p.burst >= 3) { p.cs = "none"; p.csT = 0; } }
             }
@@ -1066,9 +1068,9 @@ export class GangSystem {
         const wantsToShoot = p.cd <= 0 && d <= w.range * 0.9;
         if (wantsToShoot) {
           if (tgt.kind === "player") {
-            if (this.rivalShooters < 3) { this.rivalShooters++; this.fire(p, tp, (dmg, zone, melee) => this.hitTarget(p, tgt, Math.min(dmg, 9), zone, melee)); }
+            if (this.rivalShooters < 3) { this.rivalShooters++; this.fire(p, tp, (dmg, zone, melee, move) => this.hitTarget(p, tgt, Math.min(dmg, 9), zone, melee, move)); }
             else p.cd = 0.5;
-          } else this.fire(p, tp, (dmg, zone, melee) => this.hitTarget(p, tgt, dmg, zone, melee));
+          } else this.fire(p, tp, (dmg, zone, melee, move) => this.hitTarget(p, tgt, dmg, zone, melee, move));
         }
       }
     }

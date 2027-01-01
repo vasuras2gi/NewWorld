@@ -332,7 +332,7 @@ export class GameEngine {
       waypoint: () => this.nav.waypoint,
       carMeshes: () => this.getAllCarMeshes(),
       get ragdolls() { return eng.ragdolls; },
-      damagePlayer: (d) => this.damagePlayer(d),
+      damagePlayer: (d, shot, hit) => (hit ? this.onNpcMeleeHit(d, hit) : this.damagePlayer(d)),
       blood: (x, y, z, dir, n) => this.weapons?.spawnBlood(x, y, z, dir, n),
       burst: (x, y, z, n) => this.weapons?.spawnBurst(x, y, z, n),
       crime: (pos, sev, type) => this.police?.reportCrime(pos, sev, type),

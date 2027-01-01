@@ -57,7 +57,7 @@ export function receiveBlow(actor, now, yaw, hit, recovery) {
   const rising = moveId.includes("uppercut");
   const power = Math.max(0, Math.min(18, hit.knockback ?? 8));
   const last = actor.balance;
-  const residual = last ? Math.max(0, last.load - Math.max(0, now - last.at - 0.85) * 50) : 0;
+  const residual = last ? Math.max(0, last.load - Math.max(0, now - last.at - 1.5) * 15) : 0;
   const weight = 25 + power * 0.65 + (heavy || rising ? 11 : 0) +
     (hitZone === "head" ? 5 : 0) + (back ? 16 : 0);
   const load = residual + weight * (followThrough ? 0.45 : 1);

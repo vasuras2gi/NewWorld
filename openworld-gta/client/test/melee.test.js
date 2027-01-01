@@ -63,3 +63,13 @@ test('sweep stays low and rising finishers launch on the final beat', () => {
   const last = hit(a, 0.2, beat(1));
   assert.ok(last.drop && last.lift > sweep.lift);
 });
+
+test('a lone attacker swinging every two seconds still dazes, then drops', () => {
+  const a = {};
+  const hits = [0, 1.9, 3.8, 5.7, 7.6].map(t => hit(a, t, { hitZone: 'torso' }));
+  assert.equal(hits[0].dazed, false);
+  assert.ok(hits.slice(1, 3).some(h => h.dazed));
+  assert.ok(hits.some(h => h.drop));
+  const b = {};
+  assert.equal([0, 5, 10, 15, 20].some(t => hit(b, t).dazed), false);
+});
