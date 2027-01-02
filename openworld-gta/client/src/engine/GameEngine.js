@@ -214,7 +214,7 @@ export class GameEngine {
     this.traffic = new TrafficManager(
       this.scene,
       this.chunkManager.chunkSize,
-      30
+      42
     );
     this.parked = new ParkedCars(this.scene, this.chunkManager);
     this.ragdolls = new RagdollSystem(this.scene, 14);

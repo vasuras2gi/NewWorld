@@ -8,7 +8,7 @@ const AUTO_SHAPE = { r: .68, o: [.64, 0, -.64] };
 const CAR_SHAPE = { r: 1.05, o: [1.3, 0, -1.3] };
 const TRUCK_SHAPE = { r: 1.25, o: [2.6, 1.0, -1.0, -2.6] };
 const BIKE_SHAPE = { r: 0.6, o: [0.55, -0.55] };
-const TRAFFIC_TYPES = ['sedan', 'bike', 'suv', 'truck', 'taxi', 'auto', 'bike', 'truck', 'sports', 'suv', 'bike', 'auto'];
+const TRAFFIC_TYPES = ['sedan', 'bike', 'auto', 'suv', 'taxi', 'bike', 'auto', 'truck', 'sedan', 'bike', 'auto', 'sports', 'suv', 'bike', 'auto', 'truck'];
 const getDriveY = (x, z, refY = 0) =>
   window.__SURFACE_HEIGHT__
     ? window.__SURFACE_HEIGHT__(x, z, refY)
@@ -57,7 +57,7 @@ export class TrafficManager {
     // bikes come in three real-world styles (sport / cruiser / classic roadster)
     const mesh = VehicleFactory.createVehicle(type, colorHex, {
       sharedLights: false, traffic: true,
-      variant: ['sport', 'cruiser', 'classic'][(Math.floor(index / 12) + Math.floor((index % 12) / 4)) % 3],
+      variant: ['sport', 'cruiser', 'classic'][index % 3],
     });
     if (type === 'bike') VehicleFactory.addBikeRider(mesh);
     this.scene.add(mesh);

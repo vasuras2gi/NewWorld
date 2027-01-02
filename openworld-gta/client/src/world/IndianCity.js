@@ -2,13 +2,15 @@
 //  RANGPUR - a dense old Indian city on the Southshore: wall-to-wall houses along every road and gali, shops with
 //  shutters, torn posters, wire bundles, tin awnings with tube lights, tanks, dishes and rebar on the roofs, stalls,
 //  parked autos and rubbish in front, a few tall blocks behind.
-//  The plan of the whole city is worked out once (cityPlan); every chunk then builds the houses whose centre it holds.
+//  SHERGARH and MIRZAGANJ mix those bazaar rows with a basti, a quarter of town houses, tall blocks and a monument.
+//  The plan of a whole city is worked out once (cityPlan); every chunk then builds the houses whose centre it holds.
 // ------------------------------------------------------------------------------------
-import { RANGPUR, BUSINESS_SPOTS, GANG_TURFS, TELEPORTS, MEERUT_BOX } from "./maps/BayMap";
+import { CITIES, cityZone, BUSINESS_SPOTS, GANG_TURFS, TELEPORTS, MEERUT_BOX } from "./maps/BayMap";
 import { getTerrainHeight, getDistrict, riverInfluence } from "./Terrain";
 import { roofPiece, PIECE_SIZE } from "./RoofCourse";
 import { PROPS } from "./Props";
-import { helpers, makeRng, bazaarStall, meerutBlock, laundryLine, MEERUT_SITES } from "./DistrictBuilders";
+import { townHouse } from "./Towns";
+import { helpers, makeRng, bazaarStall, meerutBlock, slumBlock, laundryLine, MEERUT_SITES } from "./DistrictBuilders";
 
 const pick = (r, a) => a[Math.floor(r() * a.length) % a.length];
 const CS = 72;
@@ -20,9 +22,16 @@ const SIGN = [0xa8281f, 0xb8891c, 0x2b5288, 0x2f6b3f, 0xb05a1f, 0x5a4684, 0x9634
 const TIN = [0x7d8388, 0x6b5a4a, 0x4f6a80, 0x7a4a34, 0x5f6f64];
 const hit = (a, b, m = 0) => a.x0 < b.x1 + m && a.x1 > b.x0 - m && a.z0 < b.z1 + m && a.z1 > b.z0 - m;
 
-export function cityPlan(rn) {
-  if (rn._rangpur) return rn._rangpur;
-  const rnd = makeRng(0x52414e47), R = RANGPUR;
+/** Plans of all the cities, chunk by chunk. */
+export function planCities(rn) {
+  if (rn._cities) return rn._cities;
+  const byChunk = new Map(), plans = CITIES.map((R) => cityPlan(rn, R));
+  for (const { lots } of plans) for (const q of lots) { const k = Math.floor(q.x / CS) + "," + Math.floor(q.z / CS); let l = byChunk.get(k); if (!l) byChunk.set(k, (l = [])); l.push(q); }
+  return (rn._cities = { plans, byChunk });
+}
+
+function cityPlan(rn, R) {
+  const rnd = makeRng(R.seed), zone = (x, z) => cityZone(R, x, z);
   const roads = [
     ...R.ew.map(([z, half, a, b]) => ({ ax: "x", c: z, half, a, b, r: { x0: a, x1: b, z0: z - half, z1: z + half } })),
     ...R.ns.map(([x, half, a, b]) => ({ ax: "z", c: x, half, a, b, r: { x0: x - half, x1: x + half, z0: a, z1: b } })),
@@ -38,6 +47,7 @@ export function cityPlan(rn) {
   for (const s of BUSINESS_SPOTS) discs.push([s[2], s[3], 4.6]);
   for (const t of GANG_TURFS) discs.push([t.x, t.z, 5.5]);
   for (const k in TELEPORTS) discs.push([TELEPORTS[k][0], TELEPORTS[k][1], 4]);
+  if (R.monument) discs.push([...MONUMENT[R.monument].at, MONUMENT[R.monument].r], ...MONUMENT[R.monument].open); // the square and its open side to the road
   const near = discs.filter(([x, z, r]) => x > R.x0 - r && x < R.x1 + r && z > R.z0 - r && z < R.z1 + r);
   const lots = [], grid = new Map();
   const cells = (q, f) => { for (let i = Math.floor(q.x0 / 24); i <= Math.floor(q.x1 / 24); i++) for (let j = Math.floor(q.z0 / 24); j <= Math.floor(q.z1 / 24); j++) f(i * 4099 + j); };
@@ -54,22 +64,33 @@ export function cityPlan(rn) {
     q.y = hi; q.lo = lo; return hi - lo < 1.6;
   };
   const add = (q) => { q.x = (q.x0 + q.x1) / 2; q.z = (q.z0 + q.z1) / 2; q.seed = (Math.round(q.x * 10) * 73856093) ^ (Math.round(q.z * 10) * 19349663); lots.push(q); cells(q, (k) => { let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push(q); }); return q; };
-  const spots = (n, size, apart, make) => { // big plots first, spread over the city
+  const spots = (n, size, apart, make, where) => { // big plots first, spread over the city
     const got = [];
     for (let t = 0; t < 900 && got.length < n; t++) {
       const x = R.x0 + rnd() * (R.x1 - R.x0), z = R.z0 + rnd() * (R.z1 - R.z0);
+      if (where && !where(x, z)) continue;
       if (got.some((g) => Math.hypot(g.x - x, g.z - z) < apart)) continue;
       const q = { x0: x - size / 2, x1: x + size / 2, z0: z - size / 2, z1: z + size / 2 };
       if (free(q, 1)) got.push(add(Object.assign(q, make(got.length))));
     }
   };
-  spots(9, 16, 95, (i) => ({ kind: "tower", h: 30 + (i * 7.7) % 26 }));
-  spots(4, 17, 130, (i) => ({ kind: "enter", floors: 3 + (i % 3) }));
-  spots(5, 13, 90, (i) => ({ kind: "shrine", r: [0.02, 0.07, 0.12, 0.03, 0.12][i] }));
+  const mid = R.monument && ((x, z) => zone(x, z) === "chowk" || zone(x, z) === "bazaar"); // mixed city: the tall blocks stand in the middle
+  spots(R.towers, 16, mid ? 34 : 95, (i) => ({ kind: "tower", h: 30 + (i * 7.7) % 26, dress: !!mid && i % 2 === 0 }), mid);
+  spots(R.enter, 17, mid ? 60 : 130, (i) => ({ kind: "enter", floors: 3 + (i % 3) }), mid);
+  spots(R.shrines, 13, 90, (i) => ({ kind: "shrine", r: [0.02, 0.07, 0.12, 0.03, 0.12][i] }));
   // rows of houses, wall to wall, facing the road. ry: 0 looks to -z, PI to +z, -PI/2 to +x, PI/2 to -x
   for (const o of roads) for (const side of [-1, 1]) {
     const main = o.half > 5; let set = main ? 1.9 : 0.35, run = 0;
     for (let t = o.a + 1; t < o.b - 4;) {
+      const z = zone(...(o.ax === "x" ? [t + 4, o.c + side * 9] : [o.c + side * 9, t + 4]));
+      if (z === "town") { // a house on its own plot, a few steps back from the road
+        const w = 8.5 + rnd() * 3.5, d = 8 + rnd() * 2, f = o.c + side * (o.half + 2.6), g = f + side * d, lo = Math.min(f, g), hi = Math.max(f, g);
+        const q = o.ax === "x" ? { x0: t, x1: t + w, z0: lo, z1: hi } : { x0: lo, x1: hi, z0: t, z1: t + w };
+        const ok = t + w < o.b && free(q, 1.2);
+        if (ok) add(Object.assign(q, { kind: "villa", fw: w, fd: d, ry: o.ax === "x" ? (side > 0 ? 0 : Math.PI) : side > 0 ? Math.PI / 2 : -Math.PI / 2 }));
+        t += ok ? w + 2 + rnd() * 2 : 1.7; continue;
+      }
+      if (z === "basti") { t += 4; continue; }
       if (--run < 0) { run = 3 + rnd() * 5; set = main ? 1.6 + rnd() * 1.1 : 0.32 + rnd() * 0.35; }
       const w = main ? 6 + rnd() * 4.4 : 4.6 + rnd() * 3.6; let ok = false;
       for (const d of main ? [10.5, 8.5, 6] : [8.4, 6.6, 5]) {
@@ -80,9 +101,18 @@ export function cityPlan(rn) {
       t += ok ? w + (rnd() < 0.88 ? 0.03 : 1.15) : 1.7;
     }
   }
+  // basti: tin-roofed shacks with a step or two between them; the rest of the town quarter gets more houses
+  if (R.monument) for (let x = R.x0 + 1; x < R.x1 - 5; x += 2.1) for (let z = R.z0 + 1; z < R.z1 - 5; z += 2.1) {
+    const k = zone(x + 3, z + 3); if (k !== "basti" && k !== "town") continue;
+    const shack = k === "basti", w = shack ? 4 + rnd() * 2.6 : 9 + rnd() * 2, d = shack ? 3.8 + rnd() * 2.4 : 8.5 + rnd() * 2;
+    const q = { x0: x, x1: x + w, z0: z - (shack ? 1.5 : 0), z1: z + d };
+    if (!free(q, shack ? 0.9 : 2.4)) continue;
+    add(Object.assign(q, { kind: shack ? "shack" : "villa", fw: w, fd: d, ry: rnd() < 0.5 ? 0 : Math.PI }));
+  }
   // what is left inside the blocks fills up with plain houses and hand-wide passages
   for (let x = R.x0 + 1; x < R.x1 - 7; x += 3.4) for (let z = R.z0 + 1; z < R.z1 - 7; z += 3.4) {
     const w = 6 + rnd() * 2.6, d = 6 + rnd() * 2.6, jx = x + rnd(), jz = z + rnd(), q = { x0: jx, x1: jx + w, z0: jz, z1: jz + d };
+    if (R.monument && /basti|town/.test(zone(jx, jz))) continue;
     if (free(q, 1.0)) { const s = Math.floor(rnd() * 4); add(Object.assign(q, { kind: "fill", ry: [0, Math.PI, -Math.PI / 2, Math.PI / 2][s], w: s < 2 ? w : d, d: s < 2 ? d : w })); }
   }
   // which side walls can be seen (nothing built against them)
@@ -110,19 +140,89 @@ export function cityPlan(rn) {
       (best.o.land ||= []).push({ ax, sg: -1, mid }); (q.land ||= []).push({ ax, sg: 1, mid });
     }
   });
-  const byChunk = new Map();
-  for (const q of lots) { const k = Math.floor(q.x / CS) + "," + Math.floor(q.z / CS); let l = byChunk.get(k); if (!l) byChunk.set(k, (l = [])); l.push(q); }
-  return (rn._rangpur = { lots, byChunk });
+  return { id: R.id, lots };
 }
 
-export function rangpurChunk(ctx, cx, cz, rn, enter) {
-  for (const q of cityPlan(rn).byChunk.get(cx + "," + cz) || []) {
+export function cityChunk(ctx, cx, cz, rn, enter) {
+  for (const q of planCities(rn).byChunk.get(cx + "," + cz) || []) {
     const lx = q.x - ctx.worldX, lz = q.z - ctx.worldZ, rnd = makeRng(q.seed);
     if (q.kind === "tower") tower(ctx, q, lx, lz, rnd);
     else if (q.kind === "enter") enter({ type: "tower", lx, lz, baseY: q.y, w: 14.5, h: 0, d: 14, doorSide: "S", tower: { floors: q.floors, seed: Math.abs(q.seed) % 9973 } });
     else if (q.kind === "shrine") meerutBlock(ctx, lx, lz, q.seed, q.r);
+    else if (q.kind === "shack") slumBlock(ctx, lx, lz + 0.75, q.seed, { w: q.fw, d: q.fd });
+    else if (q.kind === "villa") villa(ctx, q, lx, lz, rnd);
     else house(ctx, q, lx, lz, rnd);
   }
+  for (const k in MONUMENT) { const [x, z] = MONUMENT[k].at; if (Math.floor(x / CS) === cx && Math.floor(z / CS) === cz) MONUMENT[k].build(ctx, x - ctx.worldX, getTerrainHeight(x, z), z - ctx.worldZ); }
+}
+
+// a house of the small towns: mostly the flat-roofed haveli, some white ones with a blue dome, some with a tiled roof
+function villa(ctx, q, lx, lz, rnd) {
+  const r = rnd(), yaw = q.ry === 0 ? 2 : q.ry === Math.PI ? 0 : q.ry < 0 ? 1 : 3, big = rnd() < 0.45;
+  if (r < 0.78) return townHouse(ctx, r < 0.6 ? "souk" : "santorini", lx, lz, q.y, yaw, rnd, q.fw, q.fd, big);
+  const w = q.x1 - q.x0 - 0.8, d = q.z1 - q.z0 - 0.8, h = big ? 6.6 : 3.8, c = pick(rnd, [[0.9, 0.82, 0.66], [0.8, 0.62, 0.5], [0.72, 0.8, 0.74]]);
+  ctx.slot({ lx, lz, baseY: q.y, w, h, d, r: c[0], g: c[1], b: c[2] });
+  helpers(ctx).solid(lx, lz, w / 2, d / 2, q.y + h);
+  Object.assign(ctx.colliders[ctx.colliders.length - 1], { roofH: 2.6, roofHx: 0.56 * w, roofHz: 0.56 * d });
+  ctx.arch.push({ geo: ctx.p.roofPyramid, color: 0x9a4a2c, pos: [lx, q.y + h + 1.3, lz], scale: [w * 1.1, 2.6, d * 1.1] });
+}
+
+// ---- the landmark of a mixed city, on an open square beside its main crossing
+const MONUMENT = {
+  charminar: {
+    at: [-36, -684], r: 21, open: [[-26, -704, 13], [-46, -704, 13], [-16, -690, 12]],
+    build(ctx, x, y, z) {
+      const { B, G, C, solid } = helpers(ctx), p = ctx.p, L = 0xd8c39a, K = 0xc2a878, T = 0xe6d6b4, S = 8;
+      B(0x9a8f7e, x, y + 0.1, z, 38, 0.24, 38); B(0xb3a792, x, y + 0.2, z, 24, 0.24, 24);
+      for (const a of [-1, 1]) for (const b of [-1, 1]) { // piers and minarets
+        const mx = x + a * S, mz = z + b * S;
+        B(L, x + a * 6.1, y + 5, z + b * 6.1, 3.8, 10, 3.8); solid(x + a * 6.1, z + b * 6.1, 1.9, 1.9, y + 17);
+        C(p.cyl, T, mx, y + 14, mz, 3, 28, 3); solid(mx, mz, 1.4, 1.4, y + 33);
+        for (const [h, d] of [[10.4, 4.2], [17, 4.2], [22.5, 4], [28, 4]]) { C(p.cyl, K, mx, y + h, mz, d, 0.5, d); C(p.cyl, T, mx, y + h + 0.6, mz, d - 0.3, 0.7, d - 0.3); }
+        for (let i = 0; i < 8; i++) { const t = (i * Math.PI) / 4; B(T, mx + Math.cos(t) * 1.1, y + 29.9, mz + Math.sin(t) * 1.1, 0.3, 2.8, 0.3); }
+        C(p.cyl, K, mx, y + 31.5, mz, 3.4, 0.5, 3.4); C(p.dome, T, mx, y + 31.7, mz, 1.5, 2.1, 1.5); B(0xd9a520, mx, y + 34.5, mz, 0.16, 1.9, 0.16);
+      }
+      for (const a of [-1, 1]) for (const ax of [0, 1]) { // the four great arches
+        const f = (c, u, h, o, su, sh, so) => (ax ? B(c, x + a * o, y + h, z + u, so, sh, su) : B(c, x + u, y + h, z + a * o, su, sh, so));
+        for (let i = 0; i < 4; i++) for (const e of [-1, 1]) f(L, e * (3.9 - i * 0.45), 6.6 + i * 0.85, 6.9, 0.7 + i * 0.9, 0.9, 2.2);
+        f(L, 0, 9.9, 6.9, 9, 0.9, 2.2); f(K, 0, 10.5, 8.1, 14, 0.5, 0.6); f(K, 0, 16.9, 8.1, 14, 0.5, 0.6);
+        for (let i = -3; i <= 3; i++) { f(0x3a3026, i * 1.8, 12.6, 7.95, 1.05, 2.4, 0.2); f(0x3a3026, i * 1.8, 14, 7.95, 0.6, 0.5, 0.2); f(T, i * 1.8 + 0.9, 12.7, 8.05, 0.2, 3.4, 0.3); }
+        for (let i = -6; i <= 6; i++) f(T, i, 17.9, 7.7, 0.55, 1.5, 0.35);
+        for (const e of [-1, 1]) (ax ? G(0xffd9a0, x + a * 7, y + 5.2, z + e * 4.1, 0.3, 0.4, 0.1) : G(0xffd9a0, x + e * 4.1, y + 5.2, z + a * 7, 0.1, 0.4, 0.3));
+      }
+      B(L, x, y + 13.6, z, 15.6, 6.6, 15.6); solid(x, z, 7.8, 7.8, y + 17, y + 10.3);
+      B(T, x, y + 18, z, 6, 2.2, 6); C(p.dome, T, x, y + 19, z, 2.7, 2.6, 2.7); B(0xd9a520, x, y + 22.3, z, 0.16, 1.6, 0.16);
+      around(ctx, x, y, z, 14.5, 0x43);
+    },
+  },
+  hawamahal: {
+    at: [1000, -686], r: 19, open: [[988, -706, 12], [1000, -706, 12], [1012, -706, 12]],
+    build(ctx, x, y, z) { // the pink front with its little bay windows looks at the main road (-z)
+      const { B, D, C, solid } = helpers(ctx), p = ctx.p, R = 0xc46a50, K = 0xe8c9ae, N = 0xb0573f;
+      B(0x9a8f7e, x, y + 0.1, z - 4, 34, 0.24, 28);
+      [[30, 7], [30, 6.2], [24, 5.2], [16, 4.2], [9, 3.2]].forEach(([w, d], i) => {
+        const h = 3.7, b = y + i * h, f = z + 3.5 - d, n = Math.floor(w / 2.4);
+        B(i % 2 ? R : 0xca7358, x, b + h / 2, z + 3.5 - d / 2, w, h, d); solid(x, z + 3.5 - d / 2, w / 2, d / 2, b + h, b - 0.1);
+        B(K, x, b + h - 0.1, f - 0.12, w + 0.2, 0.2, 0.3);
+        for (let k = 0; k < n; k++) {
+          const u = x + (k - (n - 1) / 2) * (w / n);
+          if (!i && Math.abs(u - x) < 2) continue; // the gate
+          B(N, u, b + 1.55, f - 0.35, 1.5, 2.1, 0.7); B(K, u, b + 0.5, f - 0.4, 1.7, 0.16, 0.9); B(K, u, b + 2.62, f - 0.4, 1.8, 0.14, 1);
+          B(0x33221c, u, b + 1.6, f - 0.71, 0.9, 1.3, 0.05); for (const e of [-0.22, 0.22]) D(K, u + e, b + 1.6, f - 0.74, 0.06, 1.3, 0.03);
+          C(p.dome, R, u, b + 2.68, f - 0.3, 0.72, 0.62, 0.6); D(0xd9a520, u, b + 3.4, f - 0.3, 0.07, 0.4, 0.07);
+        }
+        if (i > 1 || i === 1) for (const e of [-1, 1]) { const u = x + e * (w / 2 - 0.9); C(p.dome, K, u, b + h, z + 2.2, 0.9, 1.1, 0.9); }
+      });
+      B(0x3b2a20, x, y + 1.6, z - 3.56, 2.6, 3.2, 0.16); for (const e of [-1, 1]) B(K, x + e * 1.6, y + 1.7, z - 3.66, 0.5, 3.4, 0.4); B(K, x, y + 3.4, z - 3.66, 3.7, 0.4, 0.4);
+      C(p.dome, K, x, y + 18.5, z + 1.9, 1.5, 1.8, 1.5); B(0xd9a520, x, y + 21, z + 1.9, 0.14, 1.5, 0.14);
+      around(ctx, x, y, z - 2, 13, 0x48);
+    },
+  },
+};
+function around(ctx, x, y, z, r, seed) { // stalls and people on the square
+  const rnd = makeRng(seed), kinds = ["chai", "fruit", "food", "juice", "veg", "thela"];
+  for (let i = 0; i < 6; i++) { const e = i % 2 ? 1 : -1, zz = z + (Math.floor(i / 2) - 1) * 7.5; bazaarStall(ctx, rnd, x + e * (r + 2), y + 0.2, zz, (-e * Math.PI) / 2, kinds[i]); }
+  for (let i = 0; i < 3; i++) ctx.activity?.("crowd_gather", x + (i - 1) * 6, z - r + (i % 2), i * 2, "social_talk");
 }
 
 // how high a house is (the first two throws of its dice)
@@ -134,7 +234,7 @@ function storeys(q, rnd) {
 
 function tower(ctx, q, lx, lz, rnd) {
   const { B, solid } = helpers(ctx), w = 13, d = 12.5, h = q.h, c = pick(rnd, [[0.72, 0.62, 0.5], [0.62, 0.6, 0.56], [0.7, 0.55, 0.45], [0.55, 0.58, 0.6]]), top = q.y + h;
-  ctx.slot({ lx, lz, baseY: q.y, w, h, d, r: c[0], g: c[1], b: c[2] });
+  ctx.slot({ lx, lz, baseY: q.y, w, h, d, r: c[0], g: c[1], b: c[2], dress: q.dress });
   ctx.lots.push({ x: lx, z: lz, seed: q.seed, style: "meerut" });
   solid(lx, lz, w / 2, d / 2, top);
   B(0x8a8782, lx, top + 1.5, lz + 2, 4.4, 3, 4); B(0x77746f, lx, top + 3.1, lz + 2, 4.9, 0.2, 4.5);

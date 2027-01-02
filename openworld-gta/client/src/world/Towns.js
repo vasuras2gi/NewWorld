@@ -443,3 +443,8 @@ export function themedTownChunk(ctx, cx, cz) {
 }
 
 export { TOWNS };
+
+/** One house of a town theme on its own (the mixed cities use them); yaw in quarter turns, 0 looks to +z. */
+export function townHouse(ctx, theme, lx, lz, y, yaw, rnd, w, d, big) {
+  THEMES[theme].house(makeQ(ctx, lx, lz, y, yaw), rnd, w, d, big);
+}

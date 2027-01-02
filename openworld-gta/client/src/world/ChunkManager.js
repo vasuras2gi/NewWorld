@@ -19,7 +19,7 @@ import { chainCompile, addWorldPos, lampsOffByDay } from "../engine/GfxShared";
 import { autoSolidify, clearRoadProps, solidifyRoofs } from "./AutoCollide";
 import { airportChunk } from "./AirportBuilder";
 import { landmarkChunk } from "./Landmarks";
-import { rangpurChunk, cityPlan } from "./IndianCity";
+import { cityChunk, planCities } from "./IndianCity";
 import { isCourseRoof, roofCourse } from "./RoofCourse";
 import { bazaarStall, makeRng, lotFiller, miniLot, slumBlock, jungleBlock, desertBlock, frostBlock, harborBlock, cyberExtras, cyberPlaza, alpineTownChunk, meerutLandmarks, cityClutter, realismDetails, parkourExtras } from "./DistrictBuilders";
 import { buildBoundaries, addCityPlot } from "./Boundaries";
@@ -338,7 +338,7 @@ export class ChunkManager {
     this.dummy = new THREE.Object3D();
     this.color = new THREE.Color();
     this.buildRoadLampGlow();
-    cityPlan(this.roadNetwork); // a quarter of a second: spent while loading, not on the first drive into the city
+    planCities(this.roadNetwork); // half a second: spent while loading, not on the first drive into the city
   }
 
   seededRandom(seed) {
@@ -1492,7 +1492,7 @@ export class ChunkManager {
       }
     }
     if (district === "alptown") alpineTownChunk(lifeCtx, MOUNTAIN_TOWNS);
-    if (district === "meerut") { meerutLandmarks(lifeCtx); rangpurChunk(lifeCtx, cx, cz, this.roadNetwork, spawnEnterable); compoundBuilt = true; }
+    if (district === "meerut") { meerutLandmarks(lifeCtx); cityChunk(lifeCtx, cx, cz, this.roadNetwork, spawnEnterable); compoundBuilt = true; }
 
     yield;
     // ==================== AAA DENSE 4x4 MULTI-ARCHETYPE CITY BLOCKS ====================

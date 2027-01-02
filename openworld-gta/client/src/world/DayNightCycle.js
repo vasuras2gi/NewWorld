@@ -1,4 +1,4 @@
-import { inRangpur } from './maps/BayMap';
+import { cityAt } from './maps/BayMap';
 import * as THREE from 'three';
 import { GFX } from '../engine/GfxShared';
 import { SkyDome } from './SkyDome';
@@ -192,7 +192,7 @@ export class DayNightCycle {
         const lamp = nearest[i];
         if (lamp && i < cap) {
           this.streetLights[i].position.set(lamp.x, (lamp.y || 0) + 5.8, lamp.z);
-          const oldCity = inRangpur(lamp.x, lamp.z);
+          const oldCity = !!cityAt(lamp.x, lamp.z);
           // A stable mixture of amber sodium lamps and cooler LEDs, even as the pool is reassigned.
           const warm = oldCity || ((Math.round(lamp.x) ^ Math.round(lamp.z)) & 2);
           this.streetLights[i].color.setHex(oldCity ? 0xffb465 : warm ? 0xffce8c : 0xd5e7ff);

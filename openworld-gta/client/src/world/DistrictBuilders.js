@@ -54,7 +54,8 @@ const shadeC = (c, f) => {
   return (r << 16) | (g << 8) | b;
 };
 
-export function slumBlock(ctx, lx, lz, seed) {
+/** Three to five shacks around a point, or with `one` a single shack of that size exactly there. */
+export function slumBlock(ctx, lx, lz, seed, one = null) {
   const rnd = makeRng(seed);
   const { p, worldX, worldZ, clear, height } = ctx;
   const { B, D, G, C, solid } = helpers(ctx);
@@ -64,17 +65,17 @@ export function slumBlock(ctx, lx, lz, seed) {
   const cloth = LAUNDRY, P = ctx.prop;
   const roofs = [0x8a4a2c, 0x7d8388, 0x4f6a80, 0x857d74, 0x5f7f74, 0x7a3a34, 0x8a6f4a];
   const placed = [];
-  const n = 3 + Math.floor(rnd() * 3);
+  const n = one ? 1 : 3 + Math.floor(rnd() * 3);
 
   for (let i = 0; i < n; i++) {
-    const w = 3.6 + rnd() * 3.4;
-    const d = 3.4 + rnd() * 3.4;
-    const x = lx + (rnd() - 0.5) * 12;
-    const z = lz + (rnd() - 0.5) * 12;
+    const w = one ? one.w : 3.6 + rnd() * 3.4;
+    const d = one ? one.d : 3.4 + rnd() * 3.4;
+    const x = one ? lx : lx + (rnd() - 0.5) * 12;
+    const z = one ? lz : lz + (rnd() - 0.5) * 12;
     if (placed.some((q) => Math.abs(q.x - x) < (q.w + w) * 0.5 + 0.6 && Math.abs(q.z - z) < (q.d + d) * 0.5 + 0.6)) continue;
     const wx = worldX + x;
     const wz = worldZ + z;
-    if (!clear(wx, wz, w, d, 0.8)) continue;
+    if (!one && !clear(wx, wz, w, d, 0.8)) continue;
     placed.push({ x, z, w, d });
 
     const y = height(wx, wz);
@@ -241,6 +242,7 @@ export function slumBlock(ctx, lx, lz, seed) {
     }
   }
 
+  if (one) return; // packed tight: no room for a pole or a fire
   // street power pole with tangled lines
   if (rnd() > 0.35) {
     const px = lx + 8.2;

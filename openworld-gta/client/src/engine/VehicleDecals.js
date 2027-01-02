@@ -43,7 +43,7 @@ export function drawCluster(g, x, y, w, h, { speed = 0, rpm = 0.12, gear = "N", 
 }
 
 /** Navigation screen. map: optional function drawing into (g, x, y, w, h). */
-export function drawScreen(g, x, y, w, h, { title = "MG ROAD", song = "Raat Baaki  -  Bayview FM 98.3", time = "18:05", map = null } = {}) {
+export function drawScreen(g, x, y, w, h, { title = "MG ROAD", song = "Raat Baaki  -  Sagarpur FM 98.3", time = "18:05", map = null } = {}) {
   g.save();
   g.beginPath(); g.rect(x, y, w, h); g.clip();
   g.fillStyle = "#1c232c"; g.fillRect(x, y, w, h);
@@ -99,7 +99,7 @@ export function vehicleDecals(S = 2048) {
     g.fillStyle = "#e9a22b"; g.beginPath(); g.moveTo(x, y + h * 0.62); g.quadraticCurveTo(x + w * 0.4, y + h * 0.95, x + w, y + h * 0.42); g.lineTo(x + w, y + h * 0.35); g.quadraticCurveTo(x + w * 0.4, y + h * 0.88, x, y + h * 0.55); g.fill();
     text("Chacha Chai", x + w * 0.06, y + h * 0.26, h * 0.235, "#6d1f12", { font: "Georgia, serif", weight: 700, align: "left" });
     text("Kadak. Garam. Roz.", x + w * 0.065, y + h * 0.46, h * 0.085, "#3b2a20", { font: "Georgia, serif", weight: 400, align: "left" });
-    text("BAYVIEW TEA TRADERS  -  0141 555 0198", x + w * 0.06, y + h * 0.92, h * 0.062, "#fff3df", { align: "left" });
+    text("SAGARPUR TEA TRADERS  -  0141 555 0198", x + w * 0.06, y + h * 0.92, h * 0.062, "#fff3df", { align: "left" });
     // a glass of tea
     const cx = x + w * 0.9, cy = y + h * 0.36, r = h * 0.115;
     g.fillStyle = "#c97a34"; g.beginPath(); g.moveTo(cx - r, cy - r * 1.25); g.lineTo(cx + r, cy - r * 1.25); g.lineTo(cx + r * 0.72, cy + r * 1.35); g.lineTo(cx - r * 0.72, cy + r * 1.35); g.fill();
@@ -119,7 +119,7 @@ export function vehicleDecals(S = 2048) {
     const s = m * 0.05;
     for (let r = 0; r < 2; r++) for (let i = 0; i < 68; i++) if ((i + r) & 1) { g.fillStyle = "#15140f"; g.fillRect(X(-1.7) + i * s, Y(0.735) + r * s, s + 0.5, s + 0.5); }
     text("TAXI", X(0.42), Y(0.55), h * 0.17, "#15140f", { weight: 900, font: "Arial, sans-serif" }); text("TAXI", X(-0.42), Y(0.55), h * 0.17, "#15140f", { weight: 900, font: "Arial, sans-serif" });
-    text("BAYVIEW CAB CO.   0141 555 0123", X(0), Y(0.40), h * 0.062, "#15140f", { weight: 700 });
+    text("SAGARPUR CAB CO.   0141 555 0123", X(0), Y(0.40), h * 0.062, "#15140f", { weight: 700 });
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;

@@ -215,7 +215,7 @@ export class CarCabin {
     this.t = 0.07;
     const d = new Date(), clock = s.clock || String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
     drawCluster(this.g, 0, 0, 512, 256, { ...s, clock });
-    if (this.n++ % 8 === 0) drawScreen(this.g, 512, 0, 512, 256, { time: clock, title: s.street || "BAYVIEW", map: s.map || null });
+    if (this.n++ % 8 === 0) drawScreen(this.g, 512, 0, 512, 256, { time: clock, title: s.street || "SAGARPUR", map: s.map || null });
     this.tex.needsUpdate = true;
   }
   dispose() { this.tex.dispose(); this.mirror.geometry.dispose(); this.mirror.material.dispose(); }

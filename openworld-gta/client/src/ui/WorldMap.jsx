@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useOnline } from "../entities/store/useOnline";
 import { tagCss } from "../network/tagColor";
+import { MIX_CITIES, cityAt } from "../world/maps/BayMap";
 import { getDistrict, DISTRICT_NAMES, MOUNTAIN_TOWNS, TOWNS, ROAD_CONFIG } from "../world/Terrain";
 import { getMapArt, drawGroundAndRoads, drawPin, drawMission, HALF } from "./mapArt";
 
@@ -11,7 +12,7 @@ function buildLabels() {
   for (let cz = -n; cz < n; cz++) {
     for (let cx = -n; cx < n; cx++) {
       const d = getDistrict(cx, cz);
-      if (d === "ocean" || d === "coast" || d === "alptown" || d === "town") continue;
+      if (d === "ocean" || d === "coast" || d === "alptown" || d === "town" || MIX_CITIES.includes(cityAt((cx + 0.5) * cs, (cz + 0.5) * cs))) continue;
       const a = acc.get(d) || { x: 0, z: 0, c: 0 };
       a.x += (cx + 0.5) * cs; a.z += (cz + 0.5) * cs; a.c++;
       acc.set(d, a);
@@ -101,7 +102,7 @@ export default function WorldMap() {
         }
       }
 
-      for (const t of TOWNS) {
+      for (const t of [...TOWNS, ...MIX_CITIES]) {
         const [lx, ly] = toScreen(t.x, t.z);
         ctx.fillStyle = "#f59e0b"; ctx.strokeStyle = "#000"; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.moveTo(lx, ly - 7); ctx.lineTo(lx + 6, ly + 4); ctx.lineTo(lx - 6, ly + 4); ctx.closePath(); ctx.fill(); ctx.stroke();

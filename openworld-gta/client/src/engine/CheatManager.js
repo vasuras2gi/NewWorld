@@ -55,19 +55,21 @@ export const CHEAT_LIST = [
   { code: 'SAAND',      label: 'Angry Bull',     desc: 'A bull that charges you - dodge it!',      category: 'World' },
   { code: 'JANWARFIGHT', label: 'Animal Fight',  desc: 'Two dogs or two bulls fight nearby',       category: 'World' },
   { code: 'CRIME',      label: 'Crime Scene',    desc: 'Spawn a random gang crime nearby',         category: 'World' },
-  { code: 'TPDESERT',   label: 'Teleport: Sunstrip', desc: 'Desert casino city',            category: 'Teleport' },
+  { code: 'TPDESERT',   label: 'Teleport: Sonapur', desc: 'Desert casino city',            category: 'Teleport' },
+  { code: 'TPSHERGARH', label: 'Teleport: Shergarh', desc: 'Mixed city with a Charminar', category: 'Teleport' },
+  { code: 'TPMIRZAGANJ', label: 'Teleport: Mirzaganj', desc: 'Mixed city with a Hawa Mahal', category: 'Teleport' },
   { code: 'TPRANGPUR',  label: 'Teleport: Rangpur',  desc: 'Old Indian city, galis & flyover', category: 'Teleport' },
-  { code: 'TPSLUMS',    label: 'Teleport: Slums',    desc: 'Favela hillside',               category: 'Teleport' },
-  { code: 'TPJUNGLE',   label: 'Teleport: Jungle',   desc: 'Emerald jungle trails',         category: 'Teleport' },
-  { code: 'TPNEON',     label: 'Teleport: Neo-Vice', desc: 'Cyberpunk district',            category: 'Teleport' },
+  { code: 'TPSLUMS',    label: 'Teleport: Slums',    desc: 'Pahadi basti',               category: 'Teleport' },
+  { code: 'TPJUNGLE',   label: 'Teleport: Jungle',   desc: 'Hara jungle trails',         category: 'Teleport' },
+  { code: 'TPNEON',     label: 'Teleport: Naya Shehar', desc: 'New city towers',            category: 'Teleport' },
   { code: 'TPHARBOR',   label: 'Teleport: Harbor',   desc: 'Docks & industrial',            category: 'Teleport' },
-  { code: 'TPFROST',    label: 'Teleport: Frostpeak',desc: 'Snow town',                     category: 'Teleport' },
+  { code: 'TPFROST',    label: 'Teleport: Barfgaon', desc: 'Snow town',                     category: 'Teleport' },
   { code: 'TPBAZAAR',  label: 'Teleport: Rangpur Bazaar',   desc: 'Sadar Bazaar & Ghantaghar',     category: 'Teleport' },
-  { code: 'TPTOWN',     label: 'Teleport: Mountain Town', desc: 'Pinehaven village',          category: 'Teleport' },
-  { code: 'TPMOUNTAIN', label: 'Teleport: Mountain', desc: 'Serpentine pass',               category: 'Teleport' },
-  { code: 'TPLAKE',     label: 'Teleport: Lake',     desc: 'Vinewood lake',                 category: 'Teleport' },
-  { code: 'TPRIVER',    label: 'Teleport: River',    desc: 'Aqua Verde bridge',             category: 'Teleport' },
-  { code: 'TPDOWNTOWN', label: 'Teleport: Downtown', desc: 'Back to Metro Central',         category: 'Teleport' },
+  { code: 'TPTOWN',     label: 'Teleport: Mountain Town', desc: 'Devdar Gaon',          category: 'Teleport' },
+  { code: 'TPMOUNTAIN', label: 'Teleport: Mountain', desc: 'Himgiri pass',               category: 'Teleport' },
+  { code: 'TPLAKE',     label: 'Teleport: Lake',     desc: 'Neel Jheel',                 category: 'Teleport' },
+  { code: 'TPRIVER',    label: 'Teleport: River',    desc: 'Chandi Nadi pul',             category: 'Teleport' },
+  { code: 'TPDOWNTOWN', label: 'Teleport: Downtown', desc: 'Back to Sagarpur Central',         category: 'Teleport' },
   { code: 'HULK',       label: 'Hulk Mode',      desc: 'God mode + super jump/speed/punch',      category: 'Powers' },
 
   // Police & World
@@ -82,13 +84,13 @@ export const CHEAT_LIST = [
   { code: 'FOG',        label: 'Dense Fog',      desc: 'Heavy Atmospheric Fog',                  category: 'World' },
 ];
 
-// teleport entries carry Bayview's place names
+// teleport entries carry the place names of the map
 for (const c of CHEAT_LIST) {
   const t = BAY_TELEPORTS[c.code];
-  if (t) { c.label = `Teleport: ${t[2].split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ')}`; c.desc = 'Bayview'; }
+  if (t) { c.label = `Teleport: ${t[2].split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ')}`; c.desc = 'Sagarpur'; }
 }
-CHEAT_LIST.push({ code: 'TPAIRPORT', label: 'Teleport: Bayview Airport', desc: 'Bayview International', category: 'Teleport' });
-CHEAT_LIST.push({ code: 'TPMETRO', label: 'Teleport: Central Metro Station', desc: 'BAYLINE elevated metro', category: 'Teleport' });
+CHEAT_LIST.push({ code: 'TPAIRPORT', label: 'Teleport: Sagarpur Airport', desc: 'Sagarpur International', category: 'Teleport' });
+CHEAT_LIST.push({ code: 'TPMETRO', label: 'Teleport: Central Metro Station', desc: 'Sagar Metro', category: 'Teleport' });
 
 // everything that can be typed straight into the game
 const TYPED = [...new Set([...CHEAT_LIST.map((c) => c.code), 'GUNS', 'NOCOPS'])].filter((c) => /^[A-Z]{3,}$/.test(c));
@@ -410,7 +412,7 @@ export class CheatManager {
       }
 
       case 'TPDESERT': case 'TPSLUMS': case 'TPJUNGLE': case 'TPNEON': case 'TPHARBOR':
-      case 'TPFROST': case 'TPTOWN': case 'TPBAZAAR': case 'TPRANGPUR': case 'TPMOUNTAIN': case 'TPLAKE': case 'TPRIVER': case 'TPDOWNTOWN': case 'TPAIRPORT': case 'TPMETRO': {
+      case 'TPFROST': case 'TPTOWN': case 'TPBAZAAR': case 'TPRANGPUR': case 'TPSHERGARH': case 'TPMIRZAGANJ': case 'TPMOUNTAIN': case 'TPLAKE': case 'TPRIVER': case 'TPDOWNTOWN': case 'TPAIRPORT': case 'TPMETRO': {
         const pick = BAY_TELEPORTS[code];
         if (!pick) { this.onToast('No such place on this map'); return true; }
         const [tx, tz, name] = pick;

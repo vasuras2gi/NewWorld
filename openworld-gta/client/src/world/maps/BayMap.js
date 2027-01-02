@@ -23,7 +23,7 @@ const ss = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
-export const BAY_NAME = "BAYVIEW";
+export const BAY_NAME = "SAGARPUR";
 
 // ------------------------------------------------------------------ coastline
 export const BAY = { cx: 250, cz: 960, rx: 620, rz: 440 }; // Coral Bay (ellipse, opens to the southern ocean)
@@ -34,21 +34,21 @@ export const JUNGLE_BOX = { x0: 216, x1: 504, z0: -864, z1: -540 };        // EM
 export const TEMPLE_CHUNK = { cx: 4, cz: -11 };                            // jungle temple pyramid
 // elevated metro: one line from the east pier to the airport (the builder snaps stations onto the path)
 export const METRO = {
-  name: "BAYLINE",
+  name: "SAGAR METRO",
   color: 0x2563eb,
   cornerR: 60,
   path: [[1290, -200], [-1000, -200], [-1000, 812], [-1160, 812]],
   stations: [
-    { name: "EAST PIER", x: 1230, z: -200 },
-    { name: "PORT OF BAYVIEW", x: 860, z: -200 },
-    { name: "HARBOR GATE", x: 480, z: -200 },
-    { name: "BAYVIEW CENTRAL", x: 0, z: -200 },
-    { name: "RIVERSIDE", x: -440, z: -200 },
-    { name: "NEON QUARTER", x: -850, z: -200 },
-    { name: "NEON SOUTH", x: -1000, z: 130 },
-    { name: "SOUTHSHORE", x: -1000, z: 400 },
+    { name: "PURVI GHAT", x: 1230, z: -200 },
+    { name: "SAGARPUR BANDARGAH", x: 860, z: -200 },
+    { name: "BANDARGAH GATE", x: 480, z: -200 },
+    { name: "SAGARPUR CENTRAL", x: 0, z: -200 },
+    { name: "NADI GHAT", x: -440, z: -200 },
+    { name: "NAYA SHEHAR", x: -850, z: -200 },
+    { name: "NAYA SHEHAR SOUTH", x: -1000, z: 130 },
+    { name: "NADI KINARE", x: -1000, z: 400 },
     { name: "SADAR BAZAAR", x: -1000, z: 640 },
-    { name: "BAYVIEW AIRPORT", x: -1110, z: 812 },
+    { name: "SAGARPUR AIRPORT", x: -1110, z: 812 },
   ],
 };
 export function metroStationAt(x, z) {
@@ -97,59 +97,85 @@ export const RIVERS = [
 ];
 // RANGPUR: the old Indian city around Sadar Bazaar. ew: [z, half width with pavement, x from, x to], ns: [x, half, z from, z to]
 export const RANGPUR = {
+  id: "rangpur", name: "RANGPUR", seed: 0x52414e47, towers: 9, enter: 4, shrines: 5,
   x0: -1150, x1: -434, z0: 434, z1: 790,
   ew: [...[520, 640, 760].map((z) => [z, 7.5, -1060, -480]), ...[470, 580].map((z) => [z, 3.7, -1060, -480]), [700, 3.7, -1060, -628], [700, 3.7, -572, -480], ...[560, 725].map((z) => [z, 3.7, -985, -715])],
   ns: [...[-700, -850, -1000].map((x) => [x, 7.5, 430, 820]), ...[-930, -770].map((x) => [x, 3.7, 500, 790]), [-530, 3.7, 470, 760], [-665, 3.7, 470, 760]],
 };
-export const inRangpur = (x, z) => x > RANGPUR.x0 && x < RANGPUR.x1 && z > RANGPUR.z0 && z < RANGPUR.z1;
+const inBox = (c, x, z) => x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1;
+export const inRangpur = (x, z) => inBox(RANGPUR, x, z);
+// Mixed cities: a chowk with a monument and tall blocks in the middle, bazaar rows along the roads, a basti in two
+// corners and a quarter of town houses in the other two. The ground under them is levelled (see Terrain).
+export const MIX_CITIES = [
+  {
+    id: "shergarh", name: "SHERGARH", seed: 0x53484552, monument: "charminar", towers: 9, enter: 3, shrines: 4,
+    x0: -216, x1: 144, z0: -864, z1: -576, level: 5,
+    ew: [[-720, 7.5, -216, 144], ...[-842, -780, -655, -602].map((z) => [z, 3.7, -200, 128])],
+    ns: [[0, 7.5, -880, -576], [-144, 7.5, -842, -566], ...[-200, -72, 64, 128].map((x) => [x, 3.7, -842, -602])],
+  },
+  {
+    id: "mirzaganj", name: "MIRZAGANJ", seed: 0x4d49525a, monument: "hawamahal", towers: 8, enter: 3, shrines: 4,
+    x0: 864, x1: 1224, z0: -864, z1: -576, level: 6,
+    ew: [[-720, 7.5, 800, 1180], ...[-842, -780, -655, -602].map((z) => [z, 3.7, 885, 1180])],
+    ns: [[960, 7.5, -842, -576], [1116, 7.5, -842, -602], ...[885, 1038, 1180].map((x) => [x, 3.7, -842, -602])],
+  },
+];
+for (const c of MIX_CITIES) { c.x = (c.x0 + c.x1) / 2; c.z = (c.z0 + c.z1) / 2; c.hx = (c.x1 - c.x0) / 2; c.hz = (c.z1 - c.z0) / 2; }
+export const CITIES = [RANGPUR, ...MIX_CITIES];
+export const cityAt = (x, z) => CITIES.find((c) => inBox(c, x, z)) || null;
+/** Which part of a mixed city this is: "chowk", "bazaar", "basti" or "town" (Rangpur is all bazaar). */
+export function cityZone(c, x, z) {
+  if (!c.monument) return "bazaar";
+  const u = (x - c.x) / c.hx, v = (z - c.z) / c.hz;
+  if (Math.hypot(u, v) < 0.42) return "chowk";
+  return Math.abs(u) > 0.34 && Math.abs(v) > 0.2 ? (u * v > 0 ? "basti" : "town") : "bazaar";
+}
 export const LAKES = [{ x: 650, z: -700, r: 105, level: -0.1 }];
 
 // ------------------------------------------------------------------ settlements
 export const MOUNTAIN_TOWNS = [
-  { id: "pinecrest", name: "PINECREST VILLAGE", x: -760, z: -1130, r: 95 },
-  { id: "highmoor", name: "HIGHMOOR TOWN", x: -150, z: -1240, r: 95 },
-  { id: "cloudrest", name: "CLOUDREST LODGE", x: 420, z: -1180, r: 85 },
-  { id: "stonebrook", name: "STONEBROOK", x: 980, z: -1090, r: 95 },
+  { id: "pinecrest", name: "DEVDAR GAON", x: -760, z: -1130, r: 95 },
+  { id: "highmoor", name: "UNCHAGAON", x: -150, z: -1240, r: 95 },
+  { id: "cloudrest", name: "BADALPUR", x: 420, z: -1180, r: 85 },
+  { id: "stonebrook", name: "PATTHARKOT", x: 980, z: -1090, r: 95 },
 ];
 // themed towns: 3x3 chunks each, centred on a chunk centre (36 + 72k)
 export const TOWNS = [
-  { id: "santorini", name: "SANTORINI CLIFFS", theme: "santorini", x: 1188, z: 1188, hx: 108, hz: 108, ground: [0.74, 0.70, 0.60] },
-  { id: "tuscan", name: "TOSCANA VILLAGE", theme: "tuscan", x: 36, z: -684, hx: 108, hz: 108, ground: [0.60, 0.70, 0.36] },
-  { id: "nordic", name: "NORDHAVEN", theme: "nordic", x: -1188, z: -108, hx: 108, hz: 108, ground: [0.40, 0.55, 0.30] },
-  { id: "westgulch", name: "DUSTY GULCH", theme: "westgulch", x: -396, z: -756, hx: 108, hz: 108, ground: [0.85, 0.70, 0.46] },
-  { id: "souk", name: "MARRAKESH SOUK", theme: "souk", x: -612, z: -756, hx: 108, hz: 108, ground: [0.86, 0.72, 0.50] },
-  { id: "sakura", name: "SAKURA GARDENS", theme: "sakura", x: 1116, z: -684, hx: 108, hz: 108, ground: [0.62, 0.66, 0.50] },
+  { id: "santorini", name: "NEELGARH", theme: "santorini", x: 1188, z: 1188, hx: 108, hz: 108, ground: [0.74, 0.70, 0.60] },
+  { id: "nordic", name: "LAKDI GAON", theme: "nordic", x: -1188, z: -108, hx: 108, hz: 108, ground: [0.40, 0.55, 0.30] },
+  { id: "westgulch", name: "CHAMBAL GAON", theme: "westgulch", x: -396, z: -756, hx: 108, hz: 108, ground: [0.85, 0.70, 0.46] },
+  { id: "souk", name: "SONAGARH MANDI", theme: "souk", x: -612, z: -756, hx: 108, hz: 108, ground: [0.86, 0.72, 0.50] },
 ];
 
 export const DISTRICT_NAMES = {
   town: "TOWN",
   alptown: "MOUNTAIN TOWN",
-  downtown: "BAYVIEW CENTRAL",
-  monument: "LIBERTY PLAZA",
-  mall: "BAYVIEW GALLERIA",
-  civic: "CIVIC CENTRE",
-  park: "CENTRAL PARK",
-  cyberpunk: "NEON QUARTER",
-  industrial: "PORT OF BAYVIEW",
-  grove: "SOUTHSHORE & RIVERSIDE",
-  slums: "FAVELA HEIGHTS",
-  hills: "CREST HILLS",
-  mountains: "SILVERPEAK RANGE",
-  frost: "FROSTVALE",
-  forest: "WESTWOOD FOREST",
-  airport: "BAYVIEW INTERNATIONAL AIRPORT",
-  coast: "CORAL BAY SHORE",
-  ocean: "CORAL BAY",
+  downtown: "SAGARPUR CENTRAL",
+  monument: "AZAD CHOWK",
+  mall: "SAGARPUR GALLERIA",
+  civic: "NAGAR NIGAM",
+  park: "GANDHI PARK",
+  cyberpunk: "NAYA SHEHAR",
+  industrial: "SAGARPUR BANDARGAH",
+  grove: "NADI KINARE",
+  slums: "PAHADI BASTI",
+  hills: "SHIVALIK HILLS",
+  mountains: "HIMGIRI RANGE",
+  frost: "BARFGAON",
+  forest: "PASHCHIM VAN",
+  airport: "SAGARPUR INTERNATIONAL AIRPORT",
+  coast: "SAGAR KINARA",
+  ocean: "SAGAR KHADI",
   meerut: "RANGPUR CITY",
-  desert: "SUNSTRIP CASINO CITY",
-  jungle: "EMERALD JUNGLE & RUINS",
+  desert: "SONAPUR CASINO CITY",
+  jungle: "HARA JUNGLE & KHANDAHAR",
 };
 
 export function areaName(x, z) {
   const ms = metroStationAt(x, z);
   if (ms) return ms;
-  if (Math.abs(z - 480) < 60 && x > -150 && x < 650) return "BAY PROMENADE";
-  if (Math.abs(z - 952) < 40 && x > -440 && x < 940) return "CORAL BAY BRIDGE";
+  if (Math.abs(z - 480) < 60 && x > -150 && x < 650) return "MARINE DRIVE";
+  if (Math.abs(z - 952) < 40 && x > -440 && x < 940) return "SAGAR SETU";
   const mx = x - MEERUT_BOX.x, mz = z - MEERUT_BOX.z;
   if (Math.abs(mx) < MEERUT_BOX.hx && Math.abs(mz) < MEERUT_BOX.hz) {
     if (Math.hypot(mx - 35, mz + 40) < 40) return "GHANTAGHAR CHOWK";
@@ -159,6 +185,8 @@ export function areaName(x, z) {
     if (mz < -80) return "SADAR BAZAAR";
     return "MANDI BAZAAR";
   }
+  const mix = MIX_CITIES.find((c) => inBox(c, x, z));
+  if (mix) return `${mix.name} - ${{ chowk: mix.monument === "charminar" ? "CHARMINAR CHOWK" : "HAWA MAHAL CHOWK", bazaar: "BADA BAZAAR", basti: "NAYI BASTI", town: "MODEL TOWN" }[cityZone(mix, x, z)]}`;
   if (inRangpur(x, z)) return z < 500 ? "RANGPUR - CIVIL LINES" : x > -690 ? "RANGPUR - NADI PAAR" : x < -985 ? "RANGPUR - STATION MOHALLA" : "RANGPUR - PURANA SHEHAR";
   return null;
 }
@@ -277,47 +305,49 @@ export function district(cx, cz, wx, wz, cs) {
 
 // ------------------------------------------------------------------ gameplay anchors
 export const GANG_TURFS = [
-  { id: "t_slums", gang: "crimson", x: 1130, z: 700, r: 46, name: "CRIMSON KINGS - FAVELA TURF" },
+  { id: "t_slums", gang: "crimson", x: 1130, z: 700, r: 46, name: "CRIMSON KINGS - BASTI TURF" },
   { id: "t_harbor", gang: "azure", x: 760, z: 60, r: 46, name: "AZURE WOLVES - PORT TURF" },
-  { id: "t_neon", gang: "violet", x: -850, z: 70, r: 46, name: "VIOLET SYNDICATE - NEON TURF" },
-  { id: "t_desert", gang: "gold", x: -580, z: 1000, r: 46, name: "GOLD CARTEL - SUNSTRIP TURF" },
+  { id: "t_neon", gang: "violet", x: -850, z: 70, r: 46, name: "VIOLET SYNDICATE - NAYA SHEHAR TURF" },
+  { id: "t_desert", gang: "gold", x: -580, z: 1000, r: 46, name: "GOLD CARTEL - SONAPUR TURF" },
   { id: "t_bazaar", gang: "viper", x: -815, z: 600, r: 46, name: "VERDANT VIPERS - BAZAAR TURF" },
 ];
 
 // cheat-menu teleports: [x, z, label]
 export const TELEPORTS = {
-  TPDOWNTOWN: [0, 35, "BAYVIEW CENTRAL"],
-  TPSLUMS: [1130, 700, "FAVELA HEIGHTS"],
-  TPHARBOR: [760, 60, "PORT OF BAYVIEW"],
-  TPNEON: [-850, 70, "NEON QUARTER"],
-  TPDESERT: [-580, 1000, "SUNSTRIP CASINO CITY"],
-  TPJUNGLE: [340, -690, "EMERALD JUNGLE"],
-  TPFROST: [-860, -700, "FROSTVALE"],
-  TPTOWN: [-760, -1130, "PINECREST VILLAGE"],
-  TPMOUNTAIN: [-40, -980, "SILVERPEAK PASS"],
-  TPLAKE: [500, -700, "CREST LAKE"],
-  TPRIVER: [-520, 64, "SILVER RIVER BRIDGE"],
+  TPDOWNTOWN: [0, 35, "SAGARPUR CENTRAL"],
+  TPSLUMS: [1130, 700, "PAHADI BASTI"],
+  TPHARBOR: [760, 60, "SAGARPUR BANDARGAH"],
+  TPNEON: [-850, 70, "NAYA SHEHAR"],
+  TPDESERT: [-580, 1000, "SONAPUR CASINO CITY"],
+  TPJUNGLE: [340, -690, "HARA JUNGLE"],
+  TPFROST: [-860, -700, "BARFGAON"],
+  TPTOWN: [-760, -1130, "DEVDAR GAON"],
+  TPMOUNTAIN: [-40, -980, "HIMGIRI PASS"],
+  TPLAKE: [500, -700, "NEEL JHEEL"],
+  TPRIVER: [-520, 64, "CHANDI NADI PUL"],
   TPBAZAAR: [-822, 594, "SADAR BAZAAR"],
+  TPSHERGARH: [-36, -706, "SHERGARH"],
+  TPMIRZAGANJ: [1000, -707, "MIRZAGANJ"],
   TPRANGPUR: [-700, 612, "RANGPUR CITY"],
-  TPPROMENADE: [250, 470, "BAY PROMENADE"],
-  TPAIRPORT: [-1110, 850, "BAYVIEW AIRPORT"],
-  TPMETRO: [0, -200, "BAYVIEW CENTRAL METRO"],
-  TPGULCH: [-396, -756, "DUSTY GULCH"],
-  TPSOUK: [-612, -756, "MARRAKESH SOUK"],
+  TPPROMENADE: [250, 470, "MARINE DRIVE"],
+  TPAIRPORT: [-1110, 850, "SAGARPUR AIRPORT"],
+  TPMETRO: [0, -200, "SAGARPUR CENTRAL METRO"],
+  TPGULCH: [-396, -756, "CHAMBAL GAON"],
+  TPSOUK: [-612, -756, "SONAGARH MANDI"],
 };
 
 // businesses: [kind, name, x, z]
 export const BUSINESS_SPOTS = [
-  ["house", "PARK APARTMENT", -231.4, 150], ["hotel", "BAYVIEW GRAND HOTEL", 180, 180], ["bank", "BAYVIEW CENTRAL BANK", -180, -60],
-  ["club", "PROMENADE CLUB", 150, 470], ["shop", "BEACH SHACK", 350, 470],
-  ["club", "NEON NIGHTS", -775, 100], ["dealer", "ALLEY DEALER", -925, -100], ["house", "SKY LOFT", -775, -100], ["shop", "NIGHT MART", -925, 100], ["bank", "QUARTER CREDIT", -1075, 100],
-  ["warehouse", "PIER 7 WAREHOUSE", 660, 100], ["buyer", "DOCK SMUGGLER", 660, -100], ["chop", "PORTSIDE AUTO", 1060, 100], ["shop", "DOCKSIDE SHOP", 860, -100],
-  ["dealer", "FAVELA DEALER", 1130, 700], ["house", "FAVELA HOUSE", 1146, 717], ["fence", "HILL FENCE", 1114, 682],
-  ["house", "SOUTHSHORE HOUSE", -775, 580], ["gunshop", "SOUTHSHORE ARMS", -925, 700], ["buyer", "SOUTHSHORE CAR BUYER", -775, 700],
-  ["hotel", "FROSTVALE LODGE", -860, -700], ["house", "SNOW CABIN", -845, -720],
-  ["house", "CREST VILLA", 450, -640], ["warehouse", "CARGO HANGAR", -850, 960],
-  ["hotel", "SUNSTRIP CASINO HOTEL", -640, 900], ["bank", "SUNSTRIP BANK", -520, 900], ["club", "LUCKY 7 CASINO", -640, 1060], ["house", "DESERT VILLA", -520, 1060],
-  ["buyer", "HIGH ROLLER BUYER", -640, 1190], ["gunshop", "DESERT ARMS", -520, 1190],
+  ["house", "GANDHI PARK APARTMENT", -231.4, 150], ["hotel", "SAGARPUR GRAND HOTEL", 180, 180], ["bank", "SAGARPUR CENTRAL BANK", -180, -60],
+  ["club", "MARINE DRIVE CLUB", 150, 470], ["shop", "CHOWPATTY STALL", 350, 470],
+  ["club", "RANGEEN RAATEIN", -775, 100], ["dealer", "ALLEY DEALER", -925, -100], ["house", "UNCHI ATARI", -775, -100], ["shop", "RAAT BAZAAR", -925, 100], ["bank", "NAYA SHEHAR SAHKARI BANK", -1075, 100],
+  ["warehouse", "GHAT NO.7 GODOWN", 660, 100], ["buyer", "DOCK SMUGGLER", 660, -100], ["chop", "BANDARGAH MOTORS", 1060, 100], ["shop", "BANDARGAH STORE", 860, -100],
+  ["dealer", "BASTI DEALER", 1130, 700], ["house", "BASTI HOUSE", 1146, 717], ["fence", "HILL FENCE", 1114, 682],
+  ["house", "NADI KINARE HOUSE", -775, 580], ["gunshop", "NADI KINARE ARMS", -925, 700], ["buyer", "NADI KINARE CAR BUYER", -775, 700],
+  ["hotel", "BARFGAON LODGE", -860, -700], ["house", "SNOW CABIN", -845, -720],
+  ["house", "SHIVALIK VILLA", 450, -640], ["warehouse", "CARGO HANGAR", -850, 960],
+  ["hotel", "SONAPUR CASINO HOTEL", -640, 900], ["bank", "SONAPUR BANK", -520, 900], ["club", "LUCKY 7 TEEN PATTI", -640, 1060], ["house", "DESERT VILLA", -520, 1060],
+  ["buyer", "SETH JI BUYER", -640, 1190], ["gunshop", "DESERT ARMS", -520, 1190],
   ["shop", "SADAR BAZAAR SPORTS HOUSE", -880, 590], ["bank", "RANGPUR CENTRAL BANK", -800, 680], ["hotel", "HOTEL GHANTAGHAR INN", -900, 700],
   ["buyer", "GALI NO.4 BUYER", -950, 600], ["gunshop", "STATION ARMS", -760, 590],
   ["dealer", "JUNGLE LAB", 300, -700], ["warehouse", "JUNGLE STASH", 330, -660],
@@ -334,7 +364,7 @@ export function buildBayRoads(rn, junctions, H) {
   // a street of Rangpur, with a station on every edge of the streets it crosses: pavement, kerb and lamps stop there
   const street = (ax, c, a, b, opts) => {
     const kerb = (half) => (half > 5 ? 6 : 3);
-    const cuts = (ax === "x" ? RANGPUR.ns : RANGPUR.ew).filter(([p, , u, v]) => p > a && p < b && c > u - 1 && c < v + 1).map(([p, half]) => [p - kerb(half), p + kerb(half)]);
+    const cuts = CITIES.flatMap((q) => (ax === "x" ? q.ns : q.ew)).filter(([p, , u, v]) => p > a && p < b && c > u - 1 && c < v + 1).map(([p, half]) => [p - kerb(half), p + kerb(half)]);
     const edges = cuts.flat().filter((t) => t > a + 0.5 && t < b - 0.5), at = [a, b, ...edges];
     for (let t = a + 6; t < b - 1; t += 6) if (!edges.some((q) => Math.abs(q - t) < 1.5)) at.push(t);
     at.sort((p, q) => p - q);
@@ -347,7 +377,7 @@ export function buildBayRoads(rn, junctions, H) {
   // ---------------- HIGHWAYS ----------------
   rn.splineRoad([[340, 60], [520, 66], [700, 40], [880, 60], [1060, 90], [1240, 70], [1340, 70]], { ...hw, name: "hwy_east_port" });
   rn.splineRoad([[-340, 60], [-470, 64], [-600, 52], [-800, 70], [-1000, 56], [-1180, 40], [-1330, 30]], { ...hw, name: "hwy_west_neon" });
-  rn.splineRoad([[0, -340], [0, -470], [-20, -600], [20, -760], [0, -880]], { ...av(14), name: "hwy_north_crest" });
+  rn.splineRoad([[0, -340], [0, -400], [0, -470], [0, -520], [0, -576]], { ...av(12), name: "hwy_north_crest" });
   // south-west motorway: neon -> Southshore -> airport -> bay bridge
   rn.splineRoad([[-1180, 40], [-1150, 250], [-1100, 450], [-1080, 650], [-1020, 800], [-860, 890], [-640, 930], [-430, 950]], { ...hw, name: "hwy_southwest" });
   // CORAL BAY BRIDGE: 1.36 km elevated deck across the bay mouth
@@ -363,12 +393,12 @@ export function buildBayRoads(rn, junctions, H) {
   rn.splineRoad([[-240, 340], [-260, 420], [-150, 470], [0, 478], [150, 470], [300, 462], [450, 455], [600, 440], [760, 400], [880, 350]], { ...av(14), name: "bay_promenade" });
 
   // ---------------- NEON QUARTER + SOUTHSHORE: long north-south avenues tie both together ----------------
-  [-700, -850, -1000].forEach((x) => street("z", x, -380, 820, { ...av(12), variant: "neon", desiFrom: 425, name: `neon_ns_${x}` }));
-  [-300, -150, 200, 330].forEach((z) => rn.lineRoad(-640, z, -1120, z, { ...av(12), variant: "neon", name: `neon_ew_${z}` }));
+  [-700, -850, -1000].forEach((x) => street("z", x, -380, 820, { ...av(12), desiFrom: -1e9, name: `neon_ns_${x}` }));
+  [-300, -150, 200, 330].forEach((z) => rn.lineRoad(-640, z, -1120, z, { ...av(12), desiFrom: -1e9, name: `neon_ew_${z}` }));
   rn.buildRoadFromStations(H.buildStraightStations(-380, -70, -1120, -70, 6.0), {
     name: "neon_elevated_express", width: 18, sidewalkW: 1.4, closed: false, elevPeak: 10.0,
     rampStart: 0.03, rampTop: 0.14, rampDownStart: 0.86, rampEnd: 0.97,
-    hasDivider: true, hasSideWalls: true, isFlyover: true, variant: "neon", junctions,
+    hasDivider: true, hasSideWalls: true, isFlyover: true, variant: "avenue", junctions,
   });
   [520, 640, 760].forEach((z) => street("x", z, -1060, -480, { ...av(12), desiFrom: -1e9, name: `southshore_ew_${z}` }));
   // the flyover over Rangpur: from the neon quarter over the roofs down to Station Road
@@ -381,7 +411,7 @@ export function buildBayRoads(rn, junctions, H) {
   [-200, -60, 200, 330].forEach((z) => rn.lineRoad(420, z, 1300, z, { ...av(15), name: `port_ew_${z}` }));
   [560, 760, 1160].forEach((x) => rn.lineRoad(x, -250, x, 400, { ...av(15), name: `port_ns_${x}` }));
   // canal crossing up into the eastern hills / Sakura Gardens
-  rn.splineRoad([[960, 200], [960, -250], [960, -430], [980, -560], [1060, -640], [1116, -700]], { ...av(13), name: "port_north_link" });
+  rn.splineRoad([[960, 200], [960, -250], [960, -430], [960, -500], [960, -576]], { ...av(12), name: "port_north_link" });
 
   // ---------------- FAVELA HEIGHTS: alleys winding up the hill ----------------
   const alleys = [
@@ -395,15 +425,14 @@ export function buildBayRoads(rn, junctions, H) {
   alleys.forEach((pts, i) => rn.splineRoad(pts, { ...tr(6.4, "gully"), name: `favela_alley_${i}` }));
 
   // ---------------- NORTH: Crest Hills, lake ring, Frostvale, west coast ----------------
-  rn.splineRoad([[2, -700], [200, -680], [380, -690], [500, -700]], { ...av(12), name: "crest_lake_road" });
+  rn.splineRoad([[144, -720], [200, -712], [290, -690], [380, -690], [500, -700]], { ...av(12), name: "crest_lake_road" });
   {
     const L = LAKES[0], R = L.r + 45, ring = [];
     for (let k = 0; k <= 16; k++) { const a = (k / 16) * Math.PI * 2; ring.push([L.x + Math.cos(a) * R, L.z + Math.sin(a) * R]); }
     rn.splineRoad(ring, { width: 10.5, sidewalkW: 0.9, hasDivider: false, hasSideWalls: false, variant: "avenue", junctions, name: "lake_scenic_ring" });
   }
-  rn.splineRoad([[-396, -648], [-396, -588]], { ...av(9), name: "gulch_spur" });
   rn.splineRoad([[-612, -648], [-612, -596]], { ...av(9), name: "souk_spur" });
-  rn.splineRoad([[-600, -560], [-450, -600], [-300, -570], [-150, -620], [-20, -600]], { ...av(11), name: "crest_hill_road" });
+  rn.splineRoad([[-600, -560], [-450, -600], [-300, -560], [-144, -562], [-8, -560]], { ...av(11), name: "crest_hill_road" });
   rn.splineRoad([[-850, -380], [-860, -560], [-840, -700], [-800, -860], [-780, -1040]], { ...av(11), name: "frostvale_road" });
   rn.splineRoad([[-1330, 30], [-1250, -120], [-1250, -380], [-1120, -560], [-980, -640], [-843, -700]], { ...av(12), name: "westwood_coast_road" });
   rn.splineRoad([[-1330, 30], [-1300, 300], [-1270, 560], [-1230, 760]], { ...tr(8.5, "avenue"), name: "west_beach_road" });
@@ -450,6 +479,10 @@ export function buildBayRoads(rn, junctions, H) {
   rn.splineRoad([[250, -690], [290, -760], [370, -830], [460, -790], [490, -700]], { ...tr(8.0), name: "jungle_trail_a" });
   rn.splineRoad([[330, -690], [350, -620], [430, -570], [490, -560]], { ...tr(7.0), name: "jungle_trail_b" });
   rn.splineRoad([[250, -690], [250, -780], [300, -850]], { ...tr(6.5), name: "jungle_trail_c" });
+  rn.splineRoad([[-216, -720], [-252, -714], [-300, -690], [-345, -668], [-384, -644], [-396, -612], [-396, -588]], { ...av(12), name: "shergarh_gulch_road" });
+  // ---------------- SHERGARH and MIRZAGANJ: main roads and galis ----------------
+  for (const c of MIX_CITIES) for (const ax of ["x", "z"]) for (const [p, half, a, e] of ax === "x" ? c.ew : c.ns)
+    street(ax, p, a, e, { ...(half > 5 ? av(12) : g()), desiFrom: -1e9, name: `${c.id}_${half > 5 ? "road" : "gali"}_${ax}_${p}` });
   rn.resolveDeadEnds(junctions);
 }
 
@@ -496,7 +529,7 @@ function bayMountainNetwork(rn, junctions) {
   rn.splineRoad([[-780, -1040], ringPt(T.pinecrest, -780, -1040)], { ...mt(10), name: "link_pinecrest_frost" });
   {
     // the way down from Stonebrook falls 58 m in 270 m: a straight line is a 25 % wall, so it is laid out as hairpin switchbacks
-    const A = ringPt(T.stonebrook, 1100, -760), B = [1116, -790];
+    const A = ringPt(T.stonebrook, 1100, -760), B = [1116, -842];
     const dx = B[0] - A[0], dz = B[1] - A[1], L = Math.hypot(dx, dz) || 1, px = -dz / L, pz = dx / L;
     const pts = [A];
     const N = 14;

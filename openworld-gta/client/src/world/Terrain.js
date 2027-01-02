@@ -44,14 +44,15 @@ export function getTown(x, z, pad = 0) {
   }
   return null;
 }
+const LEVELLED = [...BAYMAP.MIX_CITIES, ...TOWNS];
 const townLevel = new Map();
 function applyTowns(x, z, h) {
-  for (let i = 0; i < TOWNS.length; i++) {
-    const t = TOWNS[i];
+  for (let i = 0; i < LEVELLED.length; i++) {
+    const t = LEVELLED[i];
     const d = Math.max(Math.abs(x - t.x) - t.hx, Math.abs(z - t.z) - t.hz);
     if (d >= 40) continue;
     let y = townLevel.get(t.id);
-    if (y === undefined) { y = Math.max(1.2, baseTerrain(t.x, t.z)); townLevel.set(t.id, y); }
+    if (y === undefined) { y = t.level ?? Math.max(1.2, baseTerrain(t.x, t.z)); townLevel.set(t.id, y); }
     const m = 1 - smoothstep(0, 40, d);
     h = h + (y - h) * m;
   }
@@ -79,6 +80,7 @@ export function getDistrict(cx, cz) {
   if (getMountainTown(wx, wz, 22)) return "alptown";
   if (inMeerut(wx, wz, -20)) return "meerut";
   if (BAYMAP.inRangpur(wx, wz) && BAYMAP.district(cx, cz, wx, wz, ROAD_CONFIG.chunkSize) === "grove") return "meerut";
+  if (BAYMAP.MIX_CITIES.includes(BAYMAP.cityAt(wx, wz))) return "meerut";
   if (getTown(wx, wz, 1)) return "town";
   return BAYMAP.district(cx, cz, wx, wz, ROAD_CONFIG.chunkSize);
 }
