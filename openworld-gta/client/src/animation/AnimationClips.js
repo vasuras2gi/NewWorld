@@ -216,12 +216,13 @@ const DEFAULT_CLIPS = {
     ],
   },
   jump: {
-    id: 'jump', name: 'Parkour Athletic Jump', category: 'locomotion', mask: 'full', duration: 0.72, loop: false,
+    id: 'jump', authored: true, name: 'Parkour Athletic Jump', category: 'locomotion', mask: 'full', duration: 0.72, loop: false,
     keys: [
-      { t: 0.0, curve: CURVE_PRESETS.fastOut.pts, pose: { pelvisY: 0.64, spine: [-0.28, 0, 0], head: [0.16, 0, 0], leftLeg: [0.78, 0, 0], lKnee: [-1.32, 0, 0], rightLeg: [0.52, 0, 0], rKnee: [-1.05, 0, 0], leftArm: [-0.45, 0, -0.22], lElbow: [0.65, 0, 0], rightArm: [-0.45, 0, 0.22], rElbow: [0.65, 0, 0] } },
-      { t: 0.22, curve: CURVE_PRESETS.fastOut.pts, pose: { pelvisY: 0.90, spine: [-0.14, -0.10, 0], head: [0.06, 0, 0], leftLeg: [1.12, 0, -0.06], lKnee: [-1.62, 0, 0], rightLeg: [-0.42, 0, 0.06], rKnee: [-0.36, 0, 0], leftArm: [1.45, 0, -0.32], lElbow: [0.52, 0, 0], rightArm: [0.65, 0, 0.38], rElbow: [0.95, 0, 0] } },
-      { t: 0.60, curve: CURVE_PRESETS.smooth.pts, pose: { pelvisY: 0.88, spine: [-0.18, 0.08, 0], head: [-0.08, 0, 0], leftLeg: [0.92, 0, -0.08], lKnee: [-1.35, 0, 0], rightLeg: [0.22, 0, 0.08], rKnee: [-0.95, 0, 0], leftArm: [1.05, 0, -0.45], lElbow: [0.78, 0, 0], rightArm: [0.95, 0, 0.45], rElbow: [0.78, 0, 0] } },
-      { t: 1.0, pose: { pelvisY: 0.78, spine: [-0.22, 0, 0], head: [0.10, 0, 0], leftLeg: [0.46, 0, 0], lKnee: [-0.62, 0, 0], rightLeg: [0.32, 0, 0], rKnee: [-0.55, 0, 0], leftArm: [0.48, 0, -0.28], lElbow: [0.85, 0, 0], rightArm: [0.48, 0, 0.28], rElbow: [0.85, 0, 0] } },
+      // he springs off long and tall, the arms throw him up; the knees come along, then the legs reach for the ground
+      { t: 0.0, curve: CURVE_PRESETS.fastOut.pts, pose: { pelvisY: 0.74, spine: [-0.2, 0, 0], head: [0.02, 0, 0], leftLeg: [0.5, 0, -0.04], lKnee: [-0.95, 0, 0], rightLeg: [0.3, 0, 0.04], rKnee: [-0.8, 0, 0], leftArm: [-0.65, 0, -0.25], lElbow: [0.35, 0, 0], rightArm: [-0.55, 0, 0.25], rElbow: [0.35, 0, 0] } },
+      { t: 0.18, curve: CURVE_PRESETS.smooth.pts, pose: { pelvisY: 0.9, spine: [0.03, -0.08, 0], head: [-0.1, 0.05, 0], leftLeg: [0.34, 0, -0.05], lKnee: [-0.5, 0, 0], rightLeg: [-0.3, 0, 0.05], rKnee: [-0.16, 0, 0], leftArm: [1.35, 0, -0.5], lElbow: [0.75, 0, 0], rightArm: [1.75, 0, 0.45], rElbow: [0.6, 0, 0] } },
+      { t: 0.52, curve: CURVE_PRESETS.smooth.pts, pose: { pelvisY: 0.88, spine: [-0.07, 0.05, 0], head: [0.02, 0, 0], leftLeg: [0.72, 0, -0.08], lKnee: [-1.05, 0, 0], rightLeg: [0.02, 0, 0.07], rKnee: [-0.8, 0, 0], leftArm: [0.5, 0, -0.6], lElbow: [0.6, 0, 0], rightArm: [0.75, 0, 0.55], rElbow: [0.65, 0, 0] } },
+      { t: 1.0, pose: { pelvisY: 0.85, spine: [-0.1, 0, 0], head: [0.06, 0, 0], leftLeg: [0.34, 0, -0.05], lKnee: [-0.34, 0, 0], rightLeg: [0.06, 0, 0.05], rKnee: [-0.3, 0, 0], leftArm: [0.25, 0, -0.55], lElbow: [0.6, 0, 0], rightArm: [0.2, 0, 0.55], rElbow: [0.5, 0, 0] } },
     ],
   },
   jump_land: {

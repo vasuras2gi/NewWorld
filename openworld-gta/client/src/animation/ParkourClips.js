@@ -218,10 +218,10 @@ export function buildParkourClips(C) {
   // ---------------------------------------------------------------- MORE WAYS UP AND DOWN A BARE WALL ----
   const both = (id, name, d, keys) => { PK(id + "_r", name + " (R)", d, keys); PK(id + "_l", name + " (L)", d, keys.map((k) => ({ ...k, pose: mirror(k.pose) }))); };
   const loop4 = (a, m) => [K(0, a), K(0.25, m), K(0.5, mirror(a)), K(0.75, m), K(1, a)];
-  // in a hurry: the whole side stretches after the hand, the trunk snakes
-  PK("pk_climbfast", "Wall Climb, fast", 1.1, loop4(
-    P({ ...climbA, pelvisY: 0.86, pelvis: [0.02, 0.26, 0.16], spine: [-0.06, -0.3, -0.18], head: [-0.5, 0.16, 0.08] }),
-    P({ ...climbM, pelvisY: 0.77, pelvisZ: 0.13, pelvis: [0.14, 0, 0], spine: [-0.2, 0, 0], head: [-0.34, 0, 0] })), true);
+  // Shift: he runs up the wall, hand and opposite foot together
+  PK("pk_wallsprint", "Wall Climb, running", 1.1, loop4(
+    P({ pelvisY: 0.83, pelvisZ: 0.05, pelvisX: 0.025, pelvis: [0.04, 0.12, 0.05], spine: [0.08, -0.14, -0.04], head: [-0.3, 0.1, 0], leftArm: [2.95, 0, -0.22], lElbow: [0.2, 0, 0], rightArm: [2.0, 0, 0.3], rElbow: [1.5, 0, 0], leftLeg: [0.25, 0, -0.04], lKnee: [-0.3, 0, 0], rightLeg: [1.25, 0, 0.1], rKnee: [-1.5, 0, 0] }),
+    P({ pelvisY: 0.8, pelvisZ: 0.07, pelvis: [0.06, 0, 0], spine: [0.1, 0, 0], head: [-0.34, 0, 0], leftArm: [2.6, 0, -0.26], lElbow: [0.55, 0, 0], rightArm: [2.6, 0, 0.26], rElbow: [0.55, 0, 0], leftLeg: [0.8, 0, -0.06], lKnee: [-0.9, 0, 0], rightLeg: [0.8, 0, 0.06], rKnee: [-0.9, 0, 0] })), true);
   // down: he looks past his shoulder for the next foothold
   PK("pk_climbdown", "Wall Climb, down", 1.1, loop4(
     P({ ...climbA, pelvisY: 0.8, pelvisZ: 0.1, pelvis: [0.1, 0.2, 0.06], spine: [-0.04, 0.16, -0.06], head: [0.5, 0.62, 0.1] }),
