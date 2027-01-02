@@ -39,6 +39,7 @@ export async function loadVehicles({ base = "/vehicles/", decalSize = 2048, onPr
   geo.setAttribute("aOct", new THREE.InterleavedBufferAttribute(il, 2, 4, true));
   geo.setAttribute("uv", new THREE.InterleavedBufferAttribute(il, 2, 6, true));
   geo.setIndex(new THREE.BufferAttribute(I, 1));
+  smoothNormals(V, I, 20, (v) => info.mats[V[v * 8 + 3] >> 8]?.[6] === 1);
   const types = new Map();
   for (const [name, t] of Object.entries(info.types)) {
     t.name = name;
@@ -51,6 +52,38 @@ export async function loadVehicles({ base = "/vehicles/", decalSize = 2048, onPr
   }
   onProgress(1);
   return { info, geo, types, mats: info.mats, decals: vehicleDecals(decalSize) };
+}
+
+// The panels were reduced from finer models and their normals kept small jitters, which glossy paint shows as facets.
+// Every normal is averaged with its neighbours on the same panel; folds and edges (more than ~26 degrees) stay sharp.
+export function smoothNormals(V, I, rounds = 3, only = null) {
+  const n = V.length / 8, A = new Float32Array(n * 3), B = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    let x = V[i * 8 + 4] / 32767, y = V[i * 8 + 5] / 32767; const z = 1 - Math.abs(x) - Math.abs(y), t = Math.max(-z, 0);
+    x += x >= 0 ? -t : t; y += y >= 0 ? -t : t;
+    const l = Math.hypot(x, y, z) || 1; A[i * 3] = x / l; A[i * 3 + 1] = y / l; A[i * 3 + 2] = z / l;
+  }
+  const pick = new Uint8Array(n), E = [];
+  for (let i = 0; i < n; i++) pick[i] = !only || only(i) ? 1 : 0;
+  for (let i = 0; i < I.length; i += 3) if (pick[I[i]]) for (let e = 0; e < 3; e++) {
+    const a = I[i + e], b = I[i + ((e + 1) % 3)];
+    if (a < b && pick[a] && pick[b]) E.push(a * 3, b * 3); // an inner edge comes twice, once each way round
+  }
+  for (let r = 0; r < rounds; r++) {
+    B.set(A);
+    for (let i = 0; i < E.length; i += 2) {
+      const a = E[i], b = E[i + 1];
+      if (A[a] * A[b] + A[a + 1] * A[b + 1] + A[a + 2] * A[b + 2] < 0.9) continue;
+      for (let k = 0; k < 3; k++) { B[a + k] += A[b + k]; B[b + k] += A[a + k]; }
+    }
+    for (let i = 0; i < n * 3; i += 3) { if (!pick[i / 3]) continue; const l = Math.sqrt(B[i] * B[i] + B[i + 1] * B[i + 1] + B[i + 2] * B[i + 2]) || 1; A[i] = B[i] / l; A[i + 1] = B[i + 1] / l; A[i + 2] = B[i + 2] / l; }
+  }
+  for (let i = 0; i < n; i++) {
+    if (!pick[i]) continue;
+    const x = A[i * 3], y = A[i * 3 + 1], z = A[i * 3 + 2], s = Math.abs(x) + Math.abs(y) + Math.abs(z) || 1; let u = x / s, v = y / s;
+    if (z < 0) { const q = u; u = (1 - Math.abs(v)) * (q >= 0 ? 1 : -1); v = (1 - Math.abs(q)) * (v >= 0 ? 1 : -1); }
+    V[i * 8 + 4] = Math.round(u * 32767); V[i * 8 + 5] = Math.round(v * 32767);
+  }
 }
 
 // Where the headlights sit: [[x, y, z], ...], two for a car, one in the middle for a bike.

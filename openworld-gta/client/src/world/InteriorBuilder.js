@@ -371,7 +371,7 @@ export class InteriorBuilder {
     // 2b. EXTERIOR GLAZING for walk-in ground floors under solid towers: window band on every wall + shopfront glass
     // beside the door, so the lowest storey reads as a real facade instead of a blank wall
     if (foundation > 0) {
-      const glass = type === "cyber_club" || type === "cyber_office" ? 0x0e2a4a : 0x2a5478;
+      const glass = type === "cyber_club" || type === "cyber_office" ? 0x18242f : 0x2b3942;
       const winW = 2.1, winY = 1.9, winH = 1.9, pitch = 3.5;
       ["N", "S", "E", "W"].forEach((side) => {
         const ns = side === "N" || side === "S";

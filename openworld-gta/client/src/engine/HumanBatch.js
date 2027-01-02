@@ -271,7 +271,7 @@ const LOOK_FRAG = /* glsl */ `
 	float hSkin = step( abs( vHM.w - 1.0 ), 0.3 ), hHair = step( abs( vHM.w - 2.0 ), 0.3 );
 	#ifdef HUMAN_HAIR
 		float hDz = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
-		if ( hTex.a < 0.24 + hDz * 0.36 ) discard;
+		if ( hTex.a < mix( 0.42, 0.24 + hDz * 0.36, smoothstep( 1.8, 6.0, length( vViewPosition ) ) ) ) discard; // close up the dither showed as black dots
 	#endif
 	diffuseColor.rgb = hTex.rgb * mix( vHP, vHQ, hTex.a ) * mix( 0.74, 1.0, vHM.y );
 	float hBeard = hSkin * hTex.a;

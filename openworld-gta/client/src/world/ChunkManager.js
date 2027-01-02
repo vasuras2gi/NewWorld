@@ -1,4 +1,5 @@
 import { GroundMap } from './GroundMap';
+import { GrassField } from './GrassField';
 import { DestructionSystem } from "./DestructionSystem";
 import { SmashProps } from "./SmashProps";
 import { TinRoofs, sheetTop } from "./TinRoofs";
@@ -14,7 +15,7 @@ import { PropBatch, PROPS } from "./Props";
 import { createFoliageMaterials, tuftGeometry } from "./Foliage";
 import { isBeachAt, getDistrict, getTown, getTerrainHeight, ROAD_CONFIG, WORLD_BOUNDS, riverInfluence, getMountainTown, MOUNTAIN_TOWNS, TEMPLE_CHUNK } from "./Terrain";
 import { createWaterMaterial } from "./WaterSurface";
-import { chainCompile, addWorldPos } from "../engine/GfxShared";
+import { chainCompile, addWorldPos, lampsOffByDay } from "../engine/GfxShared";
 import { autoSolidify, clearRoadProps, solidifyRoofs } from "./AutoCollide";
 import { airportChunk } from "./AirportBuilder";
 import { landmarkChunk } from "./Landmarks";
@@ -204,6 +205,7 @@ export class ChunkManager {
 
     applyArchWeathering(this.archMat);
     this.trees = new TreeBatch(scene);
+    this.grass = new GrassField(scene, this);
     this.foliage = createFoliageMaterials(); // leaf / bark / grass shaders (see Foliage.js)
 
     this.lampMat = new THREE.MeshStandardMaterial({
@@ -218,10 +220,11 @@ export class ChunkManager {
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
         #ifdef USE_COLOR
-          totalEmissiveRadiance *= vColor.rgb;
+          totalEmissiveRadiance *= diffuseColor.rgb;
         #endif`
       );
     };
+    lampsOffByDay(this.lampMat);
 
     this.lightPoolGeo = new THREE.PlaneGeometry(24, 24);
     this.lightPoolGeo.rotateX(-Math.PI / 2);
@@ -989,7 +992,7 @@ export class ChunkManager {
       };
 
       const darkFrame = 0x141923;
-      const glassDoor = 0x172b45;
+      const glassDoor = 0x1c2730;
       const chrome = 0xe2e8f0;
 
       archParts.push({
@@ -1078,7 +1081,7 @@ export class ChunkManager {
         [-winOff, winOff].forEach((wu) => {
           if (Math.abs(wu) + 1.25 > faceW * 0.48) return;
           pushFace(detailParts, p.box, darkFrame, wu, 1.85, 0.10, 2.2, 2.3, 0.18);
-          pushFace(emissiveParts, p.box, isApt ? 0x64748b : 0x38bdf8, wu, 1.85, 0.19, 1.9, 1.95, 0.04);
+          pushFace(emissiveParts, p.box, 0xffdfae, wu, 1.85, 0.19, 1.9, 1.95, 0.04);
           if (isApt) {
             pushFace(detailParts, p.box, accentColor, wu, 3.15, 0.48, 2.35, 0.16, 0.90, 0.28);
           }
@@ -2739,7 +2742,7 @@ export class ChunkManager {
     this.buildingGeo.dispose();
     this.buildingMat.dispose();
     this.archMat.dispose();
-    this.trees.dispose(); this.props.dispose(); this.foliage.grassMat.map?.dispose(); this.foliage.grassMat.dispose();
+    this.trees.dispose(); this.grass.dispose(); this.props.dispose(); this.foliage.grassMat.map?.dispose(); this.foliage.grassMat.dispose();
     this.lampMat.dispose();
     this.lightPoolGeo.dispose();
     this.lightPoolMat.dispose();

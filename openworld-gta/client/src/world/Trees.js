@@ -18,7 +18,7 @@ function paint() {
   const c = document.createElement('canvas'); c.width = c.height = SIZE;
   const g = c.getContext('2d', { willReadFrequently: true }), R = rng(4711);
   g.lineCap = 'round';
-  const green = (h0, h1, l0, l1, s = 44) => { const l = l0 + R() * (l1 - l0); return [h0 + R() * (h1 - h0), s * (0.8 + R() * 0.4), l]; };
+  const green = (h0, h1, l0, l1, s = 33) => { const l = l0 + R() * (l1 - l0); return [h0 + R() * (h1 - h0), s * (0.8 + R() * 0.4), l]; };
   const css = ([h, s, l], dl = 0) => `hsl(${h | 0},${s | 0}%,${Math.max(3, l + dl) | 0}%)`;
   const leaf = (x, y, len, wid, a, col, heart = 0) => {
     g.save(); g.translate(x, y); g.rotate(a);
@@ -60,7 +60,7 @@ function paint() {
   clip(TILE.frond, (w, h) => {
     for (let layer = 0; layer < 2; layer++) for (let i = 0; i < 84; i++) for (const s of [-1, 1]) {
       const t = (i + R() * 0.6) / 84, x = 10 + t * (w - 70), l = h * 0.62 * Math.sin(Math.PI * Math.min(1, 0.16 + t * 0.86)) ** 0.6 * (0.85 + R() * 0.2), a = s * (1.02 - t * 0.55 + (R() - 0.5) * 0.16);
-      leaf(x, h / 2, l, 4.4, a, green(74, 98, 17 + layer * 8, 27 + layer * 9, 46));
+      leaf(x, h / 2, l, 4.4, a, green(74, 98, 17 + layer * 8, 27 + layer * 9, 36));
     }
     g.strokeStyle = '#7f8748'; g.lineWidth = 7; g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w * 0.6, h / 2); g.stroke(); g.lineWidth = 3.5; g.beginPath(); g.moveTo(w * 0.6, h / 2); g.lineTo(w - 40, h / 2); g.stroke();
   });
@@ -200,7 +200,7 @@ const KINDS = {
 
 function treeMaterial() {
   const m = new THREE.MeshStandardMaterial({ map: paint(), vertexColors: true, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.82, metalness: 0, envMapIntensity: 0.7 });
-  return chainCompile(m, 'trees1', (sh) => {
+  return chainCompile(m, 'trees2', (sh) => {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 aT; varying vec3 vTW; varying vec2 vKS; uniform float uGTime, uGWind;')
       .replace('#include <color_vertex>', '#include <color_vertex>\nvKS = vec2(aT.x, clamp(1.0 - vColor.a, 0.0, 1.0)); vColor.a = 1.0; if (aT.x < 0.5) vColor.rgb = color;')
@@ -215,6 +215,7 @@ function treeMaterial() {
       }`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vTW; varying vec2 vKS;')
+      .replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vMapUv, -0.9);') // single leaves instead of a smear
       .replace('#include <alphatest_fragment>', `float bkH = 0.0;
         {
           float dc = distance(vTW, cameraPosition);
@@ -226,7 +227,10 @@ function treeMaterial() {
             float ridge = gNoise(q) * 0.6 + gNoise(q * 2.7 + 4.0) * 0.4, crack = smoothstep(0.36, 0.16, gNoise(vec2(q.x * 1.5, q.y * 0.5 + 7.0)));
             float k = 1.0 - smoothstep(20.0, 60.0, dc); bkH = (ridge - crack * 0.4) * k;
             diffuseColor.rgb *= mix(0.85, (0.62 + 0.62 * ridge) * (1.0 - 0.42 * crack), k);
-          } else diffuseColor.rgb *= mix(vec3(0.90, 0.97, 0.86), vec3(1.10, 1.04, 0.90), gNoise(vTW.xz * 0.21 + vTW.y * 0.13));
+          } else {
+            float lf = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)); // gaps between the leaves are dark, their faces are not
+            diffuseColor.rgb *= mix(vec3(0.74, 0.84, 0.72), vec3(1.02, 0.94, 0.80), gNoise(vTW.xz * 0.21 + vTW.y * 0.13)) * mix(0.55, 1.10, smoothstep(0.01, 0.085, lf));
+          }
         }
         #include <alphatest_fragment>`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -237,7 +241,7 @@ function treeMaterial() {
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         if (vKS.x > 0.5) { // sunlight through the leaves
           float back = pow(max(dot(-normalize(vViewPosition), uGSunV), 0.0), 3.0);
-          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.15, 1.2, 0.5) * uGSunCol * (uGSunI * uGDay * (0.10 + 0.75 * back) * (1.0 - snow));
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.15, 1.2, 0.5) * uGSunCol * (uGSunI * uGDay * (0.04 + 0.62 * back) * (1.0 - snow));
         }`);
   });
 }

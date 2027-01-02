@@ -22,8 +22,8 @@ export function buildCityEnvironmentMap(renderer) {
       void main() {
         float y = vPos.y;
         vec3 col = y > 0.0
-          ? mix(vec3(0.84, 0.88, 0.92), vec3(0.30, 0.47, 0.72), pow(y, 0.6))
-          : mix(vec3(0.34, 0.33, 0.31), vec3(0.15, 0.14, 0.13), pow(-y, 0.5));
+          ? mix(vec3(0.86, 0.87, 0.87), vec3(0.41, 0.49, 0.60), pow(y, 0.6))
+          : mix(vec3(0.38, 0.35, 0.31), vec3(0.20, 0.18, 0.155), pow(-y, 0.5));
         float sun = pow(max(dot(vPos, normalize(vec3(0.5, 0.65, 0.4))), 0.0), 24.0);
         col += vec3(2.2, 2.0, 1.7) * sun;
         gl_FragColor = vec4(col, 1.0);

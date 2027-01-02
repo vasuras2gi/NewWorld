@@ -102,6 +102,8 @@ export class RainFX {
       e.m.color.copy(e.color).multiplyScalar(1 - 0.32 * w);
     }
     this.puddleMat.opacity = Math.min(0.78, w * 1.4);
+    const dips = this.cm.roadNetwork.puddleMat; // a dry day shows no puddle at all
+    if (dips) { dips.opacity = 0.57 * w; dips.visible = w > 0.02; }
   }
 
   _onRoad(x, z) {

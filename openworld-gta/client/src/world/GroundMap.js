@@ -9,7 +9,7 @@ export class GroundMap {
   add(cx, cz, group) {
     group.updateMatrixWorld(true);
     let t = null; const S = this.size, x0 = cx * S, z0 = cz * S, step = S / CELLS, c = { t: null, pad: null };
-    for (const m of group.children) if (m.userData.isGround) { const p = m.geometry.attributes.position; t = new Float32Array(p.count); for (let i = 0; i < p.count; i++) t[i] = p.getY(i); }
+    for (const m of group.children) if (m.userData.isGround) { const p = m.geometry.attributes.position; t = new Float32Array(p.count); for (let i = 0; i < p.count; i++) t[i] = p.getY(i); c.col = m.geometry.attributes.color?.array; }
     if (!t) return; c.t = t;
     const v = new Float64Array(9);
     group.traverse((m) => {
@@ -44,6 +44,16 @@ export class GroundMap {
   _tri(t, x, z) { // the same two triangles PlaneGeometry draws
     const s = this.size / N, fx = Math.min(N - 1e-6, Math.max(0, x / s)), fz = Math.min(N - 1e-6, Math.max(0, z / s)), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, w = fz - j, k = j * (N + 1) + i, a = t[k], d = t[k + 1], b = t[k + N + 1], c = t[k + N + 2];
     return u + w <= 1 ? a + (d - a) * u + (b - a) * w : c + (b - c) * (1 - u) + (d - c) * (1 - w);
+  }
+  /** Open ground for plants: its height, and its colour in out[o..o+2]. null = something is built here, undefined = not loaded. */
+  lawn(x, z, out, o) {
+    const S = this.size, cx = Math.floor(x / S), cz = Math.floor(z / S), c = this.map.get(cx * 100003 + cz);
+    if (!c || !c.col) return undefined;
+    const lx = x - cx * S, lz = z - cz * S;
+    if (c.pad && c.pad[Math.min(CELLS - 1, Math.floor((lz / S) * CELLS)) * CELLS + Math.min(CELLS - 1, Math.floor((lx / S) * CELLS))] > -1e8) return null;
+    const k = (Math.round((lz / S) * N) * (N + 1) + Math.round((lx / S) * N)) * 3;
+    out[o] = c.col[k]; out[o + 1] = c.col[k + 1]; out[o + 2] = c.col[k + 2];
+    return this._tri(c.t, lx, lz);
   }
   /** Height of the drawn ground, or null when that chunk is not loaded. */
   at(x, z, refY) {

@@ -118,17 +118,6 @@ export class TextureFactory {
       ctx.stroke(); bCtx.stroke();
     }
 
-    // Cast-iron street manholes
-    [[260, 52], [760, S - 52], [52, 640], [S - 52, 340]].forEach(([mx, my]) => {
-      ctx.fillStyle = '#20242c';
-      ctx.beginPath(); ctx.arc(mx, my, 10, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#475569'; ctx.lineWidth = 2; ctx.stroke();
-      rCtx.fillStyle = '#555555'; // Metallic sheen on manhole cover
-      rCtx.beginPath(); rCtx.arc(mx, my, 10, 0, Math.PI * 2); rCtx.fill();
-      bCtx.fillStyle = '#9a9a9a';
-      bCtx.beginPath(); bCtx.arc(mx, my, 10, 0, Math.PI * 2); bCtx.fill();
-    });
-
     // 2. Curb Contact Shadow (Ambient Occlusion gutter along asphalt edge!)
     ctx.strokeStyle = 'rgba(8, 10, 14, 0.55)';
     ctx.lineWidth = 10;
@@ -420,10 +409,10 @@ export class TextureFactory {
     const S = 256, c = document.createElement('canvas');
     c.width = c.height = S;
     const x = c.getContext('2d');
-    x.fillStyle = '#6f7580'; x.fillRect(0, 0, S, S); // grout
+    x.fillStyle = '#6b6761'; x.fillRect(0, 0, S, S); // grout
     for (let ty = 0; ty < 2; ty++) for (let tx = 0; tx < 2; tx++) {
       const v = 176 + Math.floor(Math.random() * 40);
-      x.fillStyle = `rgb(${v},${v + 3},${v + 8})`;
+      x.fillStyle = `rgb(${v},${v - 4},${v - 11})`;
       x.fillRect(tx * 128 + 3, ty * 128 + 3, 122, 122);
     }
     for (let i = 0; i < 2600; i++) { // grain

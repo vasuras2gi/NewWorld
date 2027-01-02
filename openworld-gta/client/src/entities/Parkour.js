@@ -14,10 +14,12 @@ if (import.meta.env?.DEV) window.__ANIMLIB__ = animLibrary;
 const L = THREE.MathUtils.lerp;
 const _t = new THREE.Vector3(), _d = new THREE.Vector3();
 const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _qs = new THREE.Quaternion();
+const _pole = new THREE.Vector3(), _pl = new THREE.Vector3(), _bu = new THREE.Vector3(), _cr = new THREE.Vector3(), _jp = new THREE.Vector3(), _qp = new THREE.Quaternion(), _qf = new THREE.Quaternion(), _ef = new THREE.Euler();
 const _down = new THREE.Vector3(0, -1, 0), _ax = new THREE.Vector3(1, 0, 0);
 
-// analytic two-bone IK for an arm (elbow bulges back) or a leg (knee bulges forward); target in world space
-function limbIK(root, mid, tx, ty, tz, l1, l2, isLeg, w) {
+// analytic two-bone IK for an arm (elbow bulges back) or a leg (knee bulges forward); target in world space.
+// pole (a world direction): the way the knee or the elbow points instead
+function limbIK(root, mid, tx, ty, tz, l1, l2, isLeg, w, pole = null) {
   if (!root || !mid || w <= 0.01) return;
   const parent = root.parent;
   parent.updateWorldMatrix(true, false);
@@ -33,6 +35,15 @@ function limbIK(root, mid, tx, ty, tz, l1, l2, isLeg, w) {
   _q1.setFromUnitVectors(_down, _d);
   _q2.setFromAxisAngle(_ax, isLeg ? alpha : -alpha);
   _qs.copy(_q1).multiply(_q2);
+  if (pole) { // turn the whole limb round the line from its root to its end
+    parent.getWorldQuaternion(_qp).invert();
+    _pl.copy(pole).applyQuaternion(_qp).addScaledVector(_d, -_d.dot(_pl));
+    _bu.set(0, -1, 0).applyQuaternion(_qs).addScaledVector(_d, -_d.dot(_bu));
+    if (_pl.lengthSq() > 1e-4 && _bu.lengthSq() > 1e-6) {
+      const a = Math.atan2(_d.dot(_cr.crossVectors(_bu, _pl)), _bu.dot(_pl));
+      _qs.premultiply(_q1.setFromAxisAngle(_d, a));
+    }
+  }
   const flex = isLeg ? -(Math.PI - beta) : Math.PI - beta;
   root.quaternion.slerp(_qs, w);
   mid.rotation.x += (flex - mid.rotation.x) * w;
@@ -47,8 +58,19 @@ const smooth = (a, b, x) => {
 const HANG = 1.8, OUT = 0.55; // a hanging man's soles are this far under the edge, his middle this far out from it
 const MONK_PITCH = -1.15; // how far forward he is tipped when his hands touch down
 const BF_G = 14, BF_OFF = 0.22, BF_LAND = 0.14; // back flip: gravity in it, lean at take-off, how far short of upright he lands
+const GAP = 0.62; // a climber's middle is this far from the wall
+const SOLE = 0.12, PALM = 0.06; // ankle and wrist in front of the wall, so that the toes and the palm are ON it
+const STANCE = 0.74; // one limb moves at a time, the other three hold
 const COM = 0.95; // centre of mass above the feet: whole-body turns go round it
-const FLIPS = { tuck: "pk_flip", layout: "pk_layout" };
+const FLIPS = { tuck: "pk_flip", layout: "pk_layout", twist: "pk_twist", pike: "pk_pike" };
+/** One limb of a climber. phase: how far along his own cycle; returns g +0.5 just gripped .. -0.5 about to let go,
+ *  how far it is lifted off the wall, and two numbers that are fixed for as long as it holds (no two grips alike). */
+export function climbLimb(phase, stance = STANCE) {
+  const n = Math.floor(phase), t = phase - n, rnd = (k, q) => { const v = Math.sin(k * 127.1 + q * 311.7) * 43758.5453; return (v - Math.floor(v)) * 2 - 1; };
+  if (t < stance) return { g: 0.5 - t / stance, lift: 0, a: rnd(n, 1), b: rnd(n, 2) };
+  const v = (t - stance) / (1 - stance), e = v * v * (3 - 2 * v);
+  return { g: -0.5 + e, lift: Math.sin(Math.PI * v), a: L(rnd(n, 1), rnd(n + 1, 1), e), b: L(rnd(n, 2), rnd(n + 1, 2), e) };
+}
 const bump = (a, b, c, d, u) => smooth(a, b, u) * (1 - smooth(c, d, u));
 
 export class Parkour {
@@ -71,6 +93,9 @@ export class Parkour {
     this.wrCool = 0;
     this.ikTail = null; // last IK targets, faded out after a move ends
     this.ikTailW = 0;
+    this.sx = this.sz = this.sYaw = 0; // a jump of the body into its place on the wall, still to be seen as movement
+    this.ax = this.az = 0; // what of it, and of keepOut, is in the rig now
+    this.kx = this.kz = 0;
   }
 
   get active() {
@@ -88,8 +113,54 @@ export class Parkour {
     this.m = null;
     this.flipT = this.leapT = this.fallT = 0;
     this.monk = null;
+    this.sx = this.sz = this.sYaw = this.ax = this.az = this.kx = this.kz = 0;
     this.p.rigGroup.position.set(0, 0, 0);
     this.p.rigGroup.rotation.y = 0;
+  }
+
+  /** The body was set somewhere else this frame: he is seen moving there. */
+  glide(x0, z0, yaw0) {
+    const p = this.p, dx = x0 - p.mesh.position.x, dz = z0 - p.mesh.position.z;
+    if (Math.hypot(dx, dz) < 1.3) { this.sx += dx; this.sz += dz; }
+    if (yaw0 !== undefined) this.sYaw = Math.atan2(Math.sin(this.sYaw + yaw0 - p.heading), Math.cos(this.sYaw + yaw0 - p.heading));
+  }
+
+  /** Out of a turn in the air on to a wall: no head through it while he comes upright. */
+  upright() {
+    const g = this.p.rigGroup, a = Math.atan2(Math.sin(g.rotation.x), Math.cos(g.rotation.x));
+    g.rotation.x = Math.max(-0.35, Math.min(0.35, a));
+    if (Math.abs(a) > 0.35) { g.position.set(0, 0, 0); this.ax = this.az = 0; }
+    this.flipT = 0; this.monk = null;
+  }
+
+  /** The face in front of him measured straight at it: a slanted ray reads too far. */
+  square(hit, cm = this.p._cm) {
+    if (!hit || (!hit.nx && !hit.nz)) return hit;
+    const pos = this.p.mesh.position, h = cm.rayBox(pos.x, pos.z, -hit.nx, -hit.nz, 2.4, pos.y);
+    return h && h.nx === hit.nx && h.nz === hit.nz && Math.abs(h.top - hit.top) < 0.05 ? h : null;
+  }
+
+  /** How far head, chest and hips have to move (world x, z) to be out of the walls. `over`: what he is crossing. */
+  keepOut(over = -Infinity) {
+    const cm = this.p._cm, r = this.p.rig;
+    let ox = 0, oz = 0;
+    if (!cm) return [0, 0];
+    for (let k = 0; k < 4; k++) {
+      const j = k < 2 ? r.head : k === 2 ? r.spine : r.pelvis, R = k < 2 ? 0.13 : 0.16;
+      j.updateWorldMatrix(true, false);
+      _jp.set(0, k === 1 ? 0.14 : k === 2 ? 0.2 : 0, 0).applyMatrix4(j.matrixWorld);
+      const test = (b) => {
+        const top = b.top ?? b.maxY;
+        if (b.sheet || b.thin || b.low || b.step || top === undefined || top < over + 0.3 || _jp.y > top - 0.12 || (b.minY !== undefined && _jp.y < b.minY - 0.08)) return;
+        const x = _jp.x + ox, z = _jp.z + oz, l = x - b.minX + R, q = b.maxX - x + R, n = z - b.minZ + R, f = b.maxZ - z + R, m = Math.min(l, q, n, f);
+        if (m <= 0 || m > 0.9) return;
+        if (m === l) ox -= m; else if (m === q) ox += m; else if (m === n) oz -= m; else oz += m;
+      };
+      for (const b of cm._cellBoxes(_jp.x, _jp.z)) test(b);
+      for (const b of cm.extraColliders) test(b);
+    }
+    const d = Math.hypot(ox, oz);
+    return d > 0.9 ? [ox * 0.9 / d, oz * 0.9 / d] : [ox, oz];
   }
 
   /** Same situation, another way over it each time. */
@@ -272,7 +343,7 @@ export class Parkour {
     // air flip (double jump)
     if (!p.isGrounded && spaceJust && !this.flipUsed && p.airTime > 0.12 && this.cool <= 0) {
       this.flipUsed = true;
-      const back = S && !W, kind = back ? this.next("back", ["tuck", "layout"]) : hs < 1.5 ? this.next("still", ["tuck", "layout"]) : this.next("front", ["tuck", "layout", "monkey"]);
+      const back = S && !W, kind = back ? this.next("back", ["tuck", "twist", "layout"]) : hs < 1.5 ? this.next("still", ["tuck", "pike", "twist", "layout"]) : this.next("front", ["tuck", "twist", "monkey", "pike", "layout"]);
       this.flipDir = back ? -1 : 1;
       this.leapT = 0;
       if (kind === "monkey") {
@@ -383,10 +454,16 @@ export class Parkour {
     const kind = depth > 1.7 ? (fast && H < 1.2 ? this.next("onto", ["precision", "onto"]) : "onto")
       : !fast || depth >= 1.6 ? this.next("slow", ["step", "both"])
       : H < 0.72 && hop ? "hurdle"
-      : this.next("vault", H < 0.95 && hop ? ["speed", "hurdle", "kong", "dash"] : ["kong", "speed", "dash", "reverse"]);
+      : this.next("vault", depth > 0.85 && H > 0.7 ? ["hipslide", "kong", "thief", "dash"] : H < 0.95 && hop ? ["speed", "lazy", "hurdle", "kong", "thief", "dash"] : ["kong", "lazy", "speed", "thief", "dash", "reverse"]);
     const onto = kind === "onto" || kind === "precision";
     this.vside = -(this.vside || 1);
-    const reach = onto ? hit.dist + 0.8 : hit.dist + depth + (kind === "hurdle" ? 1.1 : 0.85);
+    let reach = onto ? hit.dist + 0.8 : hit.dist + depth + (kind === "hurdle" ? 1.1 : 0.85);
+    for (let d = hit.dist * 0.5; d < reach + 0.2; d += 0.25) { // a taller thing on it or behind it: he would go through that
+      if (!p._cm.resolveCollision(pos.x + fx * d, pos.z + fz * d, 0.3, hit.top + 0.05).hit) continue;
+      if (d < hit.dist + (onto ? 0.45 : depth + 0.35)) return false;
+      reach = d - 0.3;
+      break;
+    }
     let x1 = pos.x + fx * reach, z1 = pos.z + fz * reach;
     if (!onto) { // something else stands right behind it: land in front of that
       const w = p._cm.resolveCollision(x1, z1, 0.45, pos.y);
@@ -398,7 +475,7 @@ export class Parkour {
     if (drop && !(p.sprintingNow && hs > 7)) return false; // an ordinary run (5.8) is stopped by the parapet
     this.m = {
       x0: pos.x, z0: pos.z, y0: pos.y, x1, z1,
-      y1: drop ? pos.y : under, drop, H, dur: THREE.MathUtils.clamp(reach / (sp * (kind === "onto" ? 0.5 : kind === "precision" ? 0.62 : kind === "both" || kind === "step" ? 0.72 : kind === "reverse" ? 0.78 : 0.9)), 0.42, 1), fx, fz,
+      y1: drop ? pos.y : under, drop, H, dur: THREE.MathUtils.clamp(reach / (sp * (kind === "onto" ? 0.5 : kind === "precision" ? 0.62 : kind === "both" || kind === "step" || kind === "hipslide" ? 0.72 : kind === "lazy" || kind === "thief" ? 0.8 : kind === "reverse" ? 0.78 : 0.9)), 0.42, 1), fx, fz,
       spd: sp, edge: hit.dist, depth, kind, side: this.vside,
     };
     this.state = "vault";
@@ -427,9 +504,10 @@ export class Parkour {
     } else if (m.kind === "precision") {
       pos.y = base + (smooth(0.04, 0.55, u) - u) * m.H + 0.22 * Math.sin(Math.PI * Math.min(1, u / 0.6));
       this.drive(delta, { clip: "pk_precision", time: u * 0.8, speed: 0, ik: [] });
-    } else if (m.kind === "kong" || m.kind === "dash" || m.kind === "reverse" || m.kind === "step") {
+    } else if (m.kind === "kong" || m.kind === "dash" || m.kind === "reverse" || m.kind === "step" || m.kind === "lazy" || m.kind === "thief" || m.kind === "hipslide") {
       const kd = m.kind, sd = m.side, rx = Math.cos(p.heading), rz = -Math.sin(p.heading);
-      pos.y = base + arc * Math.max(0.14, m.H - { kong: 0.08, dash: 0.08, reverse: 0.12, step: 0.26 }[kd]);
+      pos.y = base + arc * Math.max(0.14, m.H - { kong: 0.08, dash: 0.08, reverse: 0.12, step: 0.26, lazy: 0.24, thief: 0.24, hipslide: 0 }[kd]);
+      if (kd === "hipslide") pos.y = base + (m.H - 0.64) * bump(0, 0.24, 0.68, 0.98, u) + 0.14 * bump(0.02, 0.2, 0.24, 0.42, u); // up at once, then level across it
       const inn = m.edge + Math.min(kd === "dash" ? 0.45 : 0.35, m.depth * 0.5), hx = m.x0 + m.fx * inn, hz = m.z0 + m.fz * inn, top = m.y0 + m.H;
       const put = (arm, s, o, y, w) => ({ arm, side: s, x: hx + rx * o * s, y: top + y, z: hz + rz * o * s, w });
       if (kd === "kong") {
@@ -438,6 +516,13 @@ export class Parkour {
       } else if (kd === "dash") {
         const w = bump(0.4, 0.5, 0.64, 0.74, u);
         this.drive(delta, { clip: "pk_dash", time: u * 0.56, speed: 0, rotX: 0.42 * bump(0.05, 0.3, 0.5, 0.8, u), com: true, ik: [put(true, -1, 0.26, 0.03, w), put(true, 1, 0.26, 0.03, w)] });
+      } else if (kd === "lazy") { // past it sideways: the near hand down, one leg after the other, the far hand takes over
+        this.drive(delta, { clip: sd > 0 ? "pk_lazy_r" : "pk_lazy_l", time: u * 0.62, speed: 0, rotY: sd * 0.5 * bump(0.05, 0.3, 0.55, 0.85, u), rotZ: -sd * 0.28 * bump(0.08, 0.34, 0.5, 0.8, u), ik: [put(true, sd, 0.34, 0.03, bump(0.08, 0.2, 0.42, 0.54, u)), put(true, -sd, 0.24, 0.03, bump(0.44, 0.54, 0.66, 0.76, u) * 0.9)] });
+      } else if (kd === "thief") { // one leg leads, then both hands push him off behind
+        const w = bump(0.38, 0.5, 0.64, 0.74, u);
+        this.drive(delta, { clip: sd > 0 ? "pk_thief_r" : "pk_thief_l", time: u * 0.6, speed: 0, rotX: 0.3 * bump(0.08, 0.34, 0.5, 0.8, u), rotY: sd * 0.3 * bump(0.05, 0.3, 0.45, 0.7, u), com: true, ik: [put(true, sd, 0.28, 0.03, Math.max(w, bump(0.14, 0.26, 0.64, 0.74, u))), put(true, -sd, 0.26, 0.03, w)] });
+      } else if (kd === "hipslide") { // over a car or a table on one hip
+        this.drive(delta, { clip: sd > 0 ? "pk_hipslide_r" : "pk_hipslide_l", time: u * 0.7, speed: 0, rotY: sd * 0.75 * bump(0.06, 0.28, 0.6, 0.9, u), rotZ: -sd * 0.16 * bump(0.1, 0.3, 0.6, 0.85, u), ik: [put(true, sd, 0.36, 0.03, bump(0.14, 0.26, 0.5, 0.62, u))] });
       } else if (kd === "reverse") {
         const yaw = -sd * Math.PI * 2 * smooth(0.1, 0.92, u), w = bump(0.2, 0.32, 0.5, 0.62, u) * 0.9;
         // the hand that faces the obstacle changes as he turns: the leading one plants
@@ -448,7 +533,7 @@ export class Parkour {
       }
     } else {
       const one = m.kind === "speed", sd = m.side;
-      pos.y = base + (m.kind === "onto" ? (smooth(0.05, 0.7, u) - u) * m.H + 0.12 * Math.sin(Math.PI * u) : arc * Math.max(0.12, m.H - (one ? 0.58 : 0.36))); // hips just clear the top, so the arm really carries them
+      pos.y = base + (m.kind === "onto" ? (smooth(0.05, 0.7, u) - u) * m.H + 0.12 * Math.sin(Math.PI * u) : arc * Math.max(0.12, m.H - (one ? 0.46 : 0.36))); // hips just clear the top, so the arm really carries them
       // the planted hand stays on the top while the hips pass it
       const w = smooth(0.06, 0.2, u) * (1 - smooth(0.52, 0.7, u));
       const rx = Math.cos(p.heading), rz = -Math.sin(p.heading);
@@ -549,31 +634,43 @@ export class Parkour {
 
   startMantle(hit, fx, fz) {
     const p = this.p, pos = p.mesh.position;
+    const from = [pos.x, pos.z, p.heading];
+    if ((hit.nx || hit.nz) && -(fx * hit.nx + fz * hit.nz) > 0.35) { // he turns square to the wall
+      const h = this.square(hit);
+      if (h) { hit = h; fx = -h.nx; fz = -h.nz; }
+    }
     const back = this.setback(p._cm, hit, fx, fz);
     if (back < 0.9 && (hit.nx || hit.nz)) return this.startClimb(hit); // no room to stand up there: on up the next wall
     // the search ray is short: measure the real depth. A thin wall is stood ON, not stepped past
     const far = p._cm.rayBox(pos.x, pos.z, fx, fz, 4, pos.y);
     const depth = (far && far.box === hit.box ? far.out : hit.out) - hit.dist;
     const inside = Math.min(back - 0.45, depth < 0.7 ? depth * 0.5 : Math.min(0.9, depth * 0.5 + 0.35));
-    const hang = hit.top - 1.68;
+    const hang = hit.top - 1.68, near = hit.nx || hit.nz ? hit.dist - GAP : 0;
     this.m = {
+      gx: pos.x + fx * near, gz: pos.z + fz * near,
       x0: pos.x, z0: pos.z, y0: pos.y, yh: Math.max(pos.y, hang),
       x1: pos.x + fx * (hit.dist + inside), z1: pos.z + fz * (hit.dist + inside), y1: hit.top,
       ex: pos.x + fx * hit.dist, ez: pos.z + fz * hit.dist,
-      dur: 1.0, fx, fz, clip: this.next("mantle", ["pk_mantle2", "pk_mantle"]),
+      dur: 1.0, fx, fz, clip: this.next("mantle", ["pk_mantle2", "pk_legup", "pk_mantle", "pk_bellyup"]),
     };
+    if (this.m.clip === "pk_legup") { this.m.leg = this.vside = -(this.vside || 1); this.m.clip += this.m.leg > 0 ? "_r" : "_l"; this.m.dur = 1.15; }
+    if (this.m.clip === "pk_bellyup") this.m.dur = 1.3;
     if (this.m.clip === "pk_mantle2") this.m.dur = 0.88;
     if (this.isNarrow(hit.box)) { // a wall: he stays up there
       const m = this.m, k = this.next("wall", ["hook", "cat", "pull"]);
       m.stand = hit.box;
       const lx = hit.box.maxX - hit.box.minX, lz = hit.box.maxZ - hit.box.minZ;
-      if (k === "hook" && Math.abs(lx > lz ? fz : fx) > 0.7) { m.side = this.vside = -(this.vside || 1); m.clip = m.side > 0 ? "pk_hook_r" : "pk_hook_l"; m.dur = 1.3; m.kind = "hook"; }
-      else { m.clip = k === "cat" ? "pk_catup" : "pk_mantle"; m.dur = 1.05; }
+      if (k === "hook" && Math.abs(lx > lz ? fz : fx) > 0.7 && Math.abs(near) < 0.3) { m.side = this.vside = -(this.vside || 1); m.clip = m.side > 0 ? "pk_hook_r" : "pk_hook_l"; m.dur = 1.3; m.kind = "hook"; }
+      else { m.leg = 0; m.clip = k === "cat" ? "pk_catup" : "pk_mantle"; m.dur = 1.05; }
     }
+    const end = p._cm.resolveCollision(this.m.x1, this.m.z1, 0.3, hit.top + 0.05); // something up there beside him
+    if (end.hit && Math.hypot(end.x - this.m.x1, end.z - this.m.z1) < 0.6) { this.m.x1 = end.x; this.m.z1 = end.z; }
     this.state = "mantle";
     this.t = 0;
     p.heading = Math.atan2(-fx, -fz);
     p.vx = p.vz = 0;
+    this.glide(...from);
+    this.upright();
   }
 
   /** Up onto something low: a two-footed hop, or a hand down and one foot after the other. */
@@ -739,7 +836,7 @@ export class Parkour {
   }
 
   runMantle(delta) {
-    if (this.state !== "mantle") return true; // startMantle chose to climb on instead
+    if (this.state !== "mantle") { this.place(delta); return true; } // startMantle chose to climb on instead
     const p = this.p, m = this.m, pos = p.mesh.position;
     this.t += delta;
     if (m.kind) {
@@ -755,15 +852,25 @@ export class Parkour {
     const a = smooth(0, 0.2, u), b = smooth(0.2, 0.62, u), c = smooth(0.58, 1, u);
     const yMid = m.y1 - 0.5;
     pos.y = u < 0.2 ? L(m.y0, m.yh, a) : u < 0.62 ? L(m.yh, Math.max(m.yh, yMid), b) : L(Math.max(m.yh, yMid), m.y1, c);
-    pos.x = L(m.x0, m.x1, smooth(0.55, 1, u));
-    pos.z = L(m.z0, m.z1, smooth(0.55, 1, u));
+    pos.x = L(L(m.x0, m.gx, a), m.x1, smooth(0.55, 1, u));
+    pos.z = L(L(m.z0, m.gz, a), m.z1, smooth(0.55, 1, u));
     // hands: on the ledge edge, then pushing on the top surface just behind it
     const onTop = smooth(0.45, 0.6, u);
     const w = smooth(0.0, 0.1, u) * (1 - smooth(0.62, 0.78, u));
     const rx = Math.cos(p.heading), rz = -Math.sin(p.heading);
     const ik = [];
     for (const s of [-1, 1]) {
-      ik.push({ arm: true, side: s, x: m.ex + m.fx * 0.3 * onTop + rx * 0.24 * s, y: m.y1 + 0.02, z: m.ez + m.fz * 0.3 * onTop + rz * 0.24 * s, w });
+      ik.push({ arm: true, side: s, x: m.ex + m.fx * 0.3 * onTop + rx * 0.24 * s, y: m.y1 + 0.02, z: m.ez + m.fz * 0.3 * onTop + rz * 0.24 * s, w, pole: u < 0.45 ? "edge" : undefined });
+    }
+    // the feet walk up the wall under him until the hips are over the edge
+    if (m.leg && u > 0.2) { // one heel goes up on to the edge beside the hand
+      const s = m.leg, k = smooth(0.2, 0.36, u);
+      ik.push({ arm: false, side: s, x: m.ex + m.fx * L(-0.2, 0.1, k) + rx * (0.2 + 0.4 * k) * s, y: L(m.yh + 0.5, m.y1 + 0.07, k), z: m.ez + m.fz * L(-0.2, 0.1, k) + rz * (0.2 + 0.4 * k) * s, w: bump(0.2, 0.3, 0.5, 0.64, u) });
+    }
+    if (u < 0.56) for (const s of [-1, 1]) {
+      if (s === m.leg && u > 0.2) continue;
+      const k = s < 0 ? smooth(0.26, 0.4, u) : smooth(0.14, 0.28, u), lo = m.yh + (s < 0 ? 0.42 : 0.24), up = m.y1 - (s < 0 ? 0.72 : 0.9), off = SOLE + 0.14 * Math.sin(Math.PI * k);
+      ik.push({ arm: false, side: s, x: m.ex - m.fx * off + rx * 0.17 * s, y: Math.min(pos.y + 0.5, L(lo, Math.max(lo, up), k)), z: m.ez - m.fz * off + rz * 0.17 * s, w: smooth(0, 0.1, u) * (1 - smooth(s < 0 ? 0.47 : 0.42, 0.56, u)), pole: true });
     }
     const body = 1 - smooth(0.55, 1, u);
     this.drive(delta, { clip: m.clip, time: u, speed: 0, rigZ: -0.3 * body, ik });
@@ -818,10 +925,13 @@ export class Parkour {
     this.state = "climb";
     this.t = 0;
     this.cphase = 0;
-    const dirx = -hit.nx, dirz = -hit.nz;
-    pos.x += dirx * (hit.dist - 0.62);
-    pos.z += dirz * (hit.dist - 0.62);
+    const dirx = -hit.nx, dirz = -hit.nz, x0 = pos.x, z0 = pos.z, yaw0 = p.heading, near = (this.square(hit) || { dist: GAP }).dist - GAP;
+    pos.x += dirx * near;
+    pos.z += dirz * near;
     p.heading = Math.atan2(hit.nx, hit.nz);
+    this.glide(x0, z0, yaw0);
+    this.upright();
+    this.slipIn = 6 + Math.random() * 9;
     p.vx = p.vz = 0;
     p.vy = 0;
     p.isCrouching = false;
@@ -834,6 +944,8 @@ export class Parkour {
     this.prompt = m.hold?.pipe ? "PIPE — W: up  •  S: slide  •  A/D: ledge beside  •  Jump + S: wall kick  •  C: let go"
       : m.hold ? "LEDGE — W/S: up / down  •  A/D: along  •  Jump: leap where you look, to another wall too  •  C: let go"
       : "CLIMBING — W: up  •  Shift: faster  •  A/D: sideways  •  Jump: leap where you look, to another wall too  •  C: let go";
+    if (m.lx1 !== undefined && !m.mv && Math.hypot(pos.x - m.lx1, pos.z - m.lz1) > 0.05) this.glide(m.lx1, m.lz1); // pushed out by an edge above him
+    m.lx1 = undefined;
     if (m.mv) return this.runHoldMove(delta, cm);
     const hit = cm.rayBox(pos.x, pos.z, dirx, dirz, 2.4, pos.y);
     if (!hit || (!hit.nx && !hit.nz)) {
@@ -864,7 +976,7 @@ export class Parkour {
       this.flipUsed = false;
       this.flipT = 0.72;
       this.flipDir = -1;
-      this.flipKind = this.next("kick", ["tuck", "layout"]);
+      this.flipKind = this.next("kick", ["tuck", "twist", "layout"]);
       this.cool = 0.45;
       return false;
     }
@@ -892,7 +1004,7 @@ export class Parkour {
       m.lx0 = 0; m.ly0 = 0;
     }
     let sh = (D ? 1 : 0) - (A ? 1 : 0);
-    let vyT = (W || input.isPressed("Space")) ? 1.9 * fast * (1 + 0.3 * Math.sin(this.cphase * Math.PI * 4)) : S ? -2.1 : 0; // two pulls per cycle
+    let vyT = (W || input.isPressed("Space")) ? 1.75 * fast * (m.slip > 0 ? 0.15 : 1) * (1 + 0.5 * Math.sin((this.cphase - 0.25) * Math.PI * 4)) : S ? -2.1 : 0; // he rises when a foot has found its hold and pushes
     let leapW = 1;
     let y0c = pos.y;
     if (m.leap > 0) {
@@ -903,7 +1015,7 @@ export class Parkour {
       m.lx0 = nxl; m.ly0 = nyl;
       const px = pos.x + rx * dxl, pz = pos.z + rz * dxl;
       const chk = cm.rayBox(px, pz, dirx, dirz, 1.4, pos.y + dyl);
-      if (chk && (chk.nx || chk.nz)) { pos.x = px; pos.z = pz; pos.y += dyl; }
+      if (chk && (chk.nx || chk.nz) && !cm.resolveCollision(px, pz, 0.4, pos.y + dyl).hit) { pos.x = px; pos.z = pz; pos.y += dyl; }
       vyT = 0; sh = 0;
       leapW = 1 - Math.sin(Math.PI * Math.min(1, lu * 1.15)) * 0.85;
       if (lu >= 1) {
@@ -913,11 +1025,11 @@ export class Parkour {
     if (sh) {
       const nx = pos.x + rx * sh * 1.7 * delta, nz = pos.z + rz * sh * 1.7 * delta;
       const chk = cm.rayBox(nx, nz, dirx, dirz, 1.4, pos.y);
-      if (chk && (chk.nx || chk.nz)) { pos.x = nx; pos.z = nz; }
+      if (chk && (chk.nx || chk.nz) && !cm.resolveCollision(nx, nz, 0.4, pos.y).hit) { pos.x = nx; pos.z = nz; } // not into the wall beside him
     }
     const h2 = cm.rayBox(pos.x, pos.z, dirx, dirz, 1.4, pos.y);
     let gap = 0;
-    if (h2) { const g = h2.dist - 0.62, k = g < 0 ? 1 : 1 - Math.exp(-11 * delta); pos.x += dirx * g * k; pos.z += dirz * g * k; gap = g * (1 - k); } // leans back in after an edge
+    if (h2) { const g = h2.dist - GAP, k = g < 0 ? 1 : 1 - Math.exp(-11 * delta); pos.x += dirx * g * k; pos.z += dirz * g * k; gap = g * (1 - k); } // leans back in after an edge
     y0c = pos.y;
     pos.y += vyT * delta;
     const gy = this.ground(pos.x, pos.z, pos.y);
@@ -929,35 +1041,35 @@ export class Parkour {
       return false;
     }
 
-    // ---- diagonal gait tied to the distance climbed: a gripping limb stays put on the wall while the
-    //      body passes it, then lets go, swings and takes the next hold (left hand with right foot) ----
+    // ---- three points hold, one moves: left hand, right foot, right hand, left foot. A limb that holds stays put on
+    //      the wall while the body goes past it; what it reaches for next is never quite the same spot ----
     const moving = Math.abs(vyT) > 0.1 || sh || m.leap > 0;
-    const moved = m.leap > 0 ? 0 : pos.y - y0c;
-    this.cphase += moved / (fast > 1 ? 1.35 : 1) + (Math.abs(vyT) < 0.1 ? (sh * 1.7 * delta) / 0.62 : 0);
-    const kg = 1 - Math.exp(-9 * delta);
+    const moved = m.leap > 0 ? 0 : pos.y - y0c, CX = 0.62, kg = 1 - Math.exp(-9 * delta); // CX, cy: metres in one cycle
+    // in a hurry (Shift) he goes up like a langur: hand and opposite foot together, long pulls
+    const k = m.fk = (m.fk || 0) + ((fast > 1 ? 1 : 0) - (m.fk || 0)) * (1 - Math.exp(-5 * delta)), st = L(STANCE, 0.6, k);
+    m.cy = L(0.82, 1.18, k);
+    this.cphase += moved / m.cy + (Math.abs(vyT) < 0.1 ? (sh * 1.7 * delta) / CX : 0);
     m.av = (m.av ?? 0.6) + ((Math.abs(vyT) > 0.1 ? 1 : sh ? 0.15 : m.av ?? 0.6) - (m.av ?? 0.6)) * kg;
     m.al = (m.al || 0) + ((sh && Math.abs(vyT) < 0.1 ? 1 : 0) - (m.al || 0)) * kg;
-    const STANCE = 0.62;
-    const limb = (off, hi, span) => {
-      const t = (((this.cphase + off) % 1) + 1) % 1;
-      let g, lift = 0; // g: +0.5 just gripped .. -0.5 about to let go
-      if (t < STANCE) g = 0.5 - t / STANCE;
-      else { const v = (t - STANCE) / (1 - STANCE); g = -0.5 + v * v * (3 - 2 * v); lift = Math.sin(Math.PI * v); }
-      return { h: pos.y + hi + g * span * m.av, x: g * 0.36 * m.al, lift: lift * (moving ? 1 : 0.4) };
-    };
-    const HL = limb(0, 1.77, 0.56 * Math.min(1.25, fast)), HR = limb(0.5, 1.8, 0.56 * Math.min(1.25, fast)), FL = limb(0.5, 0.33, 0.56), FR = limb(0, 0.36, 0.56);
-    const wx = pos.x + dirx * (0.55 + gap), wz = pos.z + dirz * (0.55 + gap); // wall face
-    const lat = (s, o, l, out) => [wx + rx * (o * s + l.x) - dirx * out * l.lift, wz + rz * (o * s + l.x) - dirz * out * l.lift];
-    const [hlx, hlz] = lat(-1, 0.24, HL, 0.1), [hrx, hrz] = lat(1, 0.24, HR, 0.1), [flx, flz] = lat(-1, 0.16, FL, 0.13), [frx, frz] = lat(1, 0.16, FR, 0.13);
-    const ik = [
-      { arm: true, side: -1, x: hlx, y: HL.h, z: hlz, w: leapW },
-      { arm: true, side: 1, x: hrx, y: HR.h, z: hrz, w: leapW },
-      { arm: false, side: -1, x: flx + dirx * 0.04, y: FL.h, z: flz + dirz * 0.04, w: 0.95 * leapW },
-      { arm: false, side: 1, x: frx + dirx * 0.04, y: FR.h, z: frz + dirz * 0.04, w: 0.95 * leapW },
-    ];
-    // the hips shift over the standing foot and the reaching shoulder goes up with its hand
-    const sw = Math.sin((this.cphase + 0.12) * Math.PI * 2) * m.av;
-    this.drive(delta, { clip: moving ? "pk_climb" : "pk_hang", time: moving ? ((((this.cphase - 0.06) % 1) + 1) % 1) * 1.1 : undefined, speed: moving ? 0 : 1, rigX: sw * 0.045, rotZ: sw * 0.06, rigZ: -0.3 + 0.03 * Math.cos(this.cphase * Math.PI * 4) * m.av, ik });
+    // now and then a foot loses its hold: it scrapes down, he hangs on his arms for a moment and finds the wall again
+    if (vyT > 0.1 && !(m.slip > 0)) { this.slipIn -= moved; if (this.slipIn < 0) { this.slipIn = 9 + Math.random() * 12; m.slip = 0.0001; m.slipS = Math.random() < 0.5 ? -1 : 1; } }
+    if (m.slip > 0) { m.slip += delta / 0.75; if (m.slip >= 1) m.slip = 0; }
+    const sl = m.slip > 0 ? bump(0, 0.18, 0.5, 1, m.slip) : 0;
+    // waiting: one hand after the other is shaken out while he looks over the street
+    m.wait = moving || S || spaceJust ? 0 : (m.wait || 0) + delta;
+    const rs = Math.floor(m.wait / 4.8) % 2 ? -1 : 1, wt = m.wait % 4.8, rest = m.wait > 2.2 ? smooth(2.2, 2.7, wt) * (1 - smooth(4.3, 4.8, wt)) : 0;
+    const c = this.cphase, wall = GAP + gap, ik = [];
+    for (const [arm, sd, o0, o1] of [[true, -1, 0, 0], [false, 1, 0.75, 1], [true, 1, 0.5, 0.5], [false, -1, 0.25, 0.5]]) {
+      const q = climbLimb(c + L(o0, o1, k), st), lift = q.lift * (moving ? 1 : 0), o = (arm ? 0.25 : 0.2) * sd + q.a * (arm ? 0.05 : 0.04) + q.g * CX * st * m.al;
+      const h = pos.y + (arm ? 1.62 : 0.37) + q.g * st * m.cy * m.av + q.b * 0.035 + (arm ? 0.05 * lift : 0), d = wall - (arm ? PALM + 0.11 * lift : SOLE + 0.13 * lift);
+      const off = !arm && sd === m.slipS ? sl : 0;
+      ik.push({ arm, side: sd, x: pos.x + dirx * (d - 0.06 * off) + rx * o, y: arm ? h : Math.min(h, pos.y + 0.62) - 0.34 * off, z: pos.z + dirz * (d - 0.06 * off) + rz * o, w: (arm ? 1 : 0.97) * leapW * (arm && sd === rs ? 1 - rest : 1), pole: true });
+    }
+    // the weight goes over the foot that stands, the shoulder goes up with the hand that reaches, he hangs back to look and pulls in to rise
+    const sw = -Math.sin((c + 0.12) * Math.PI * 2) * m.av, pull = Math.sin((c - 0.25) * Math.PI * 4) * m.av, breath = moving ? 0 : 0.012 * Math.sin(this.t * 2.1);
+    const clip = !moving ? (rest > 0.02 ? (rs > 0 ? "pk_rest_r" : "pk_rest_l") : "pk_hang") : vyT < -0.1 ? "pk_climbdown" : k > 0.5 ? "pk_climbfast" : "pk_climb";
+    this.drive(delta, { clip, time: moving ? ((((c - 0.06) % 1) + 1) % 1) * 1.1 : undefined, speed: moving ? 0 : 1, rigX: sw * L(0.07, 0.1, k) - 0.05 * sl * (m.slipS || 0), rigY: -0.11 * sl, rotZ: -sw * L(0.085, 0.13, k) + 0.12 * sl * (m.slipS || 0), rotY: -sw * 0.1, rigZ: -0.28 - 0.045 * pull + breath, ik });
+    m.lx1 = pos.x; m.lz1 = pos.z;
     return true;
   }
 
@@ -1018,8 +1130,8 @@ export class Parkour {
     const m = this.m, right = m.nx ? -m.nx : m.nz;
     let g = q + s * right * (h.pipe ? 0.025 : 0.21);
     if (!h.pipe) g = Math.min(h.a1 - 0.04, Math.max(h.a0 + 0.04, g));
-    const n = h.lip - (h.pipe ? 0.02 : 0.05);
-    return m.nx ? { arm: true, side: s, x: n * m.nx, y, z: g, w } : { arm: true, side: s, x: g, y, z: n * m.nz, w };
+    const n = h.lip - (h.pipe ? 0.02 : 0.0), pole = h.pipe ? "pipe" : "edge";
+    return m.nx ? { arm: true, side: s, x: n * m.nx, y, z: g, w, pole } : { arm: true, side: s, x: g, y, z: n * m.nz, w, pole };
   }
 
   runHoldMove(delta, cm) {
@@ -1115,7 +1227,7 @@ export class Parkour {
     m.sw = (m.sw || 0); m.swv = (m.swv || 0) + (-34 * m.sw - 3.2 * (m.swv || 0)) * delta; m.sw += m.swv * delta;
     m.sz = (m.sz || 0); m.szv = (m.szv || 0) + (-30 * m.sz - 3 * (m.szv || 0)) * delta; m.sz += m.szv * delta;
 
-    const wall = hit.dist, free2 = wall > 1.0, far = Math.min(wall - 0.08, 0.9), ik = [];
+    const wall = hit.dist, free2 = wall > 1.0, far = Math.min(wall - SOLE, 0.9), ik = [];
     const step = (off) => { // a planted hand or foot stays where it is while the body passes, then swings on
       const t = (((this.cphase + off) % 1) + 1) % 1;
       if (t < 0.6) return [0.5 - t / 0.6, 0];
@@ -1129,7 +1241,7 @@ export class Parkour {
         k.x += m.nx * 0.09 * up * a; k.z += m.nz * 0.09 * up * a;
         ik.push(k);
         const q = pos[ax] + s * right * 0.15, d = far - 0.1 * fu * a, fy = pos.y + (slide ? 0.4 + s * 0.05 : 0.44 + f * 0.44 * (moving ? 1 : 0.5));
-        ik.push({ arm: false, side: s, x: m.nx ? pos.x - m.nx * d : q, y: fy, z: m.nx ? q : pos.z - m.nz * d, w: 0.95 });
+        ik.push({ arm: false, side: s, x: m.nx ? pos.x - m.nx * d : q, y: fy, z: m.nx ? q : pos.z - m.nz * d, w: 0.95, pole: true });
         continue;
       }
       const off = vq ? g * 0.3 * Math.sign(vq) * a : 0, k = this.grip(h, s, pos[ax] + off, h.y + 0.02 + 0.07 * up * (vq ? 1 : 0), 1);
@@ -1137,7 +1249,7 @@ export class Parkour {
       ik.push(k);
       if (free2) continue; // nothing for the feet out here
       const q = pos[ax] + s * right * 0.16 + (vq ? f * 0.3 * Math.sign(vq) : 0), d = far - 0.12 * fu * (vq ? 1 : 0);
-      ik.push({ arm: false, side: s, x: m.nx ? pos.x - m.nx * d : q, y: pos.y + 0.42 - s * 0.07 + 0.08 * fu * (vq ? 1 : 0), z: m.nx ? q : pos.z - m.nz * d, w: 0.92 * (1 - Math.min(1, Math.abs(m.sw) * 4)) });
+      ik.push({ arm: false, side: s, x: m.nx ? pos.x - m.nx * d : q, y: pos.y + 0.42 - s * 0.07 + 0.08 * fu * (vq ? 1 : 0), z: m.nx ? q : pos.z - m.nz * d, w: 0.92 * (1 - Math.min(1, Math.abs(m.sw) * 4)), pole: true });
     }
     const letGo = rest && ik.some((o) => o.arm && o.w < 0.5);
     const clip = h.pipe ? (slide ? "pk_pipeslide" : "pk_pipe") : letGo ? (rs > 0 ? "pk_rest_r" : "pk_rest_l") : free2 ? "pk_dangle" : "pk_brace";
@@ -1227,6 +1339,9 @@ export class Parkour {
       if (face < 0.25) continue;
       const x = pos.x + rx * h.dist, z = pos.z + rz * h.dist;
       if (m && h.nx === m.nx && h.nz === m.nz && Math.abs(x * h.nx + z * h.nz - (own - 0.62)) < 0.4 && h.dist < 2.2) continue; // the one he is on
+      let free = true;
+      for (let k = 1; k < 6 && free; k++) { const q = (h.dist - GAP) * (k / 6); free = !cm.resolveCollision(pos.x + rx * q, pos.z + rz * q, 0.32, pos.y + 0.3).hit; }
+      if (!free) continue; // something stands between
       const score = Math.abs(a) * 4 + h.dist * 0.12 + (1 - face);
       if (score < bs) { bs = score; best = { h, x, z }; }
     }
@@ -1260,7 +1375,7 @@ export class Parkour {
       const w = smooth(0.78, 0.93, u), rx = m.nz, rz = -m.nx, X = m.x1 - m.nx * 0.55, Z = m.z1 - m.nz * 0.55;
       for (const s of [-1, 1]) {
         ik.push({ arm: true, side: s, x: X + rx * 0.25 * s, y: m.y1 + 1.77 + 0.02 * s, z: Z + rz * 0.25 * s, w });
-        ik.push({ arm: false, side: s, x: X + rx * 0.17 * s, y: m.y1 + 0.42 - 0.07 * s, z: Z + rz * 0.17 * s, w: w * 0.9 });
+        ik.push({ arm: false, side: s, x: X + m.nx * 0.05 + rx * 0.17 * s, y: m.y1 + 0.42 - 0.07 * s, z: Z + rz * 0.17 * s, w: w * 0.9, pole: true });
       }
     }
     const air = bump(0.14, 0.32, 0.6, 0.86, u), rotX = -0.5 * air;
@@ -1308,7 +1423,7 @@ export class Parkour {
     p.airTime = 0;
     p.mesh.rotation.y = p.heading;
     const base = a.layers.base;
-    if (base.clipId !== o.clip) a.setBase(o.clip, o.speed ?? 0);
+    if (base.clipId !== o.clip) { a.setBase(o.clip, o.speed ?? 0); if (this.state === "vault") a.blendFrom(0.1); } // a vault is over in half a second: the legs must be up in time
     base.speed = o.speed ?? 0;
     base.playing = true;
     if (o.time !== undefined) base.time = o.time;
@@ -1316,16 +1431,59 @@ export class Parkour {
     const k = 1 - Math.exp(-14 * delta);
     if (o.com) { const c = COM * (1 - Math.cos(o.rotX || 0)); o.rigY = c; o.rigZ = -COM * Math.sin(o.rotX || 0); } // pitch round the middle, not the soles
     if (o.hang) { o.rigZ -= HANG * Math.sin(o.rotX || 0); o.rigX += HANG * Math.sin(o.rotZ || 0); } // swings from the hands
-    rg.rotation.y = o.rotY || 0;
+    const fade = Math.exp(-11 * delta);
+    this.sx *= fade; this.sz *= fade; this.sYaw *= fade;
+    rg.position.x -= this.ax; rg.position.z -= this.az;
+    rg.rotation.y = (o.rotY || 0) + this.sYaw;
     rg.position.x += ((o.rigX || 0) - rg.position.x) * k;
     rg.position.y += ((o.rigY || 0) - rg.position.y) * k;
     rg.position.z += ((o.rigZ || 0) - rg.position.z) * k;
     rg.rotation.x += ((o.rotX || 0) - rg.rotation.x) * k;
     rg.rotation.z += ((o.rotZ || 0) - rg.rotation.z) * k;
+    this.place(delta, this.state === "vault" ? this.m.y0 + this.m.H : this.state === "mantle" && this.m.kind ? this.m.y1 : this.state === "stand" || this.state === "slide" || this.state === "wallrun" ? Infinity : -Infinity);
     p.gunSocket.visible = false;
     this.applyIK(o.ik, 1);
     this.ikTail = o.ik && o.ik.length ? o.ik : null;
     this.ikTailW = 1;
+  }
+
+  /** The rest of a glide, and whatever keeps head and trunk out of the walls, as an offset of the rig. */
+  place(delta, over = -Infinity) {
+    const p = this.p, rg = p.rigGroup, c = Math.cos(p.heading), s = Math.sin(p.heading), put = (x, z) => { this.ax = x * c - z * s; this.az = x * s + z * c; rg.position.x += this.ax; rg.position.z += this.az; };
+    p.mesh.rotation.y = p.heading;
+    put(this.sx + this.kx, this.sz + this.kz);
+    const ax = this.ax, az = this.az, [ox, oz] = over === Infinity ? [0, 0] : this.keepOut(over), back = Math.exp(-7 * delta);
+    // out at once, back in gently
+    const nx = ox ? this.kx + ox : this.kx * back, nz = oz ? this.kz + oz : this.kz * back, l = Math.hypot(nx, nz), q = l > 0.9 ? 0.9 / l : 1;
+    this.kx = nx * q; this.kz = nz * q;
+    rg.position.x -= ax; rg.position.z -= az;
+    put(this.sx + this.kx, this.sz + this.kz);
+  }
+
+  /** The palm on the wall with the fingers up, or (edge) the fingers over an edge. */
+  handOnWall(elbow, side, w, edge) {
+    const r = this.p.rig, h = r.hands || (r.hands = { v: new Float32Array(14), l: r.leftArm.position.clone(), r: r.rightArm.position.clone(), on: false });
+    elbow.updateWorldMatrix(true, false);
+    const i = side < 0 ? 6 : 9, g = side < 0 ? 12 : 13, c = Math.cos(this.p.heading), n = Math.sin(this.p.heading), own = this.hv || (this.hv = new Float32Array(14));
+    // fingers, and the way the palm looks (body: right c,-n / to the wall -n,-c)
+    const fu = edge ? 0.5 : 0.96, fi = edge ? 0.85 : 0.06, fo = edge ? 0 : 0.26 * side;
+    _bu.set(fo * c - fi * n, fu, -fo * n - fi * c).normalize();
+    _pl.set(-n * (edge ? 0.5 : 1), edge ? -0.85 : 0, -c * (edge ? 0.5 : 1)).addScaledVector(_bu, -_pl.dot(_bu)).normalize().multiplyScalar(-side);
+    elbow.getWorldQuaternion(_qp).invert();
+    _bu.negate().applyQuaternion(_qp); _pl.applyQuaternion(_qp); _cr.crossVectors(_pl, _bu);
+    const grip = edge ? 0.5 : 0.22, q = 1 - 0.7 * grip, lim = (v, m) => Math.max(-m, Math.min(m, v)) / q;
+    const want = [Math.atan2(-_pl.z, _pl.x), lim(Math.asin(Math.max(-1, Math.min(1, _pl.y))), 1.15), lim(Math.atan2(-_cr.y, _bu.y), 0.6), grip];
+    for (let k = 0; k < 4; k++) { const a = k < 3 ? i + k : g, d = k ? want[k] - own[a] : Math.atan2(Math.sin(want[0] - own[a]), Math.cos(want[0] - own[a])); own[a] += d * 0.35; h.v[a] = own[a] * w; }
+    h.on = true;
+  }
+
+  /** Feet flat against the wall, toes up and turned out. */
+  footOnWall(ankle, side, w) {
+    if (!ankle) return;
+    ankle.parent.updateWorldMatrix(true, false);
+    ankle.parent.getWorldQuaternion(_qp).invert();
+    _qf.setFromEuler(_ef.set(0.62, this.p.heading - side * 0.55, 0, "YXZ"));
+    ankle.quaternion.slerp(_qp.multiply(_qf), w);
   }
 
   applyIK(list, scale) {
@@ -1334,8 +1492,17 @@ export class Parkour {
     this.p.mesh.updateWorldMatrix(true, true);
     for (const e of list) {
       const w = e.w * scale;
-      if (e.arm) limbIK(e.side < 0 ? r.leftArm : r.rightArm, e.side < 0 ? r.lElbow : r.rElbow, e.x, e.y, e.z, 0.285, 0.3, false, w);
-      else limbIK(e.side < 0 ? r.leftLeg : r.rightLeg, e.side < 0 ? r.lKnee : r.rKnee, e.x, e.y, e.z, 0.39, 0.4, true, w);
+      let pole = null;
+      if (e.pole) { // on a wall the knees open outwards and the elbows hang down and out: nothing folds into the wall
+        const c = Math.cos(this.p.heading), n = Math.sin(this.p.heading), x = (e.arm ? 0.75 : 0.95) * e.side, z = e.arm ? 0.45 : 0.12;
+        pole = _pole.set(x * c + z * n, e.arm ? -0.6 : 0.3, -x * n + z * c);
+      }
+      if (e.arm) limbIK(e.side < 0 ? r.leftArm : r.rightArm, e.side < 0 ? r.lElbow : r.rElbow, e.x, e.y, e.z, 0.285, pole ? 0.24 : 0.3, false, w, pole);
+      if (e.arm && pole && e.pole !== "pipe" && w > 0.3) this.handOnWall(e.side < 0 ? r.lElbow : r.rElbow, e.side, Math.min(1, w * 1.2), e.pole === "edge");
+      else {
+        limbIK(e.side < 0 ? r.leftLeg : r.rightLeg, e.side < 0 ? r.lKnee : r.rKnee, e.x, e.y, e.z, 0.39, pole ? 0.35 : 0.4, true, w, pole);
+        if (pole) this.footOnWall(e.side < 0 ? r.lAnkle : r.rAnkle, e.side, w);
+      }
     }
   }
 
@@ -1364,6 +1531,7 @@ export class Parkour {
       const n = smooth(0, 0.1, k.t), low = 0.44 * smooth(0.72, 1, u);
       rg.rotation.set(L(rg.rotation.x, a, n), 0, 0);
       rg.position.set(0, COM * (1 - Math.cos(rg.rotation.x)) - low, -COM * Math.sin(rg.rotation.x));
+      this.ax = this.az = 0; this.place(delta);
       this.overlay("pk_monkey", u, 0.95 * n, true);
       p.gunSocket.visible = false;
       return;
@@ -1388,8 +1556,9 @@ export class Parkour {
     }
     this.flipT = Math.max(0, this.flipT - delta);
     const u = 1 - this.flipT / 0.72, kd = this.flipKind, e = smooth(0, 1, u) * Math.PI * 2;
-    rg.rotation.set(-this.flipDir * e, 0, 0);
+    rg.rotation.set(-this.flipDir * e, kd === "twist" ? Math.PI * 2 * smooth(0.12, 0.86, u) : 0, 0); // a full turn round his own length on the way over
     rg.position.copy(_d.set(0, -COM, 0).applyEuler(rg.rotation)); rg.position.y += COM;
+    this.ax = this.az = 0; this.place(delta);
     // the shape in the air from the flip clip, layered over the airborne animation
     this.overlay(FLIPS[kd], Math.min(1, u), 0.92, true);
     p.gunSocket.visible = false;

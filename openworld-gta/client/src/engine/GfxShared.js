@@ -171,6 +171,15 @@ export function chainCompile(mat, key, patch) {
   return mat;
 }
 
+/** Glowing parts in the colour of a lamp or a lit room are dark glass by day; coloured signs keep shining. */
+export function lampsOffByDay(mat) {
+  return chainCompile(mat, "lampsOff", (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
+      float lampK = step(0.7, diffuseColor.r) * step(0.5, diffuseColor.g) * step(0.1, diffuseColor.b) * step(diffuseColor.b, diffuseColor.g);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.05, 0.055) + uGSkyHor * 0.05, lampK * smoothstep(0.35, 0.8, uGDay));`);
+  });
+}
+
 // the vertex stage of a "world position" varying, for materials that do not have one yet
 export function addWorldPos(shader) {
   if (shader.vertexShader.includes("varying vec3 gWP;")) return;

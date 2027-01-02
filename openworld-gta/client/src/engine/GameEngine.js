@@ -3364,6 +3364,7 @@ export class GameEngine {
     }
     this.chunkManager.trees.update(this.camera.position);
     this.chunkManager.props.update(this.camera.position);
+    this.chunkManager.grass.update(this.camera.position, rawDelta, this.quality >= 2 && this.governor.level < 3);
     this.chunkManager.roadNetwork?.updateLamps(this.camera.position);
     this._updateReflections();
     // chunks behind the camera and things of a few pixels do not get draw calls

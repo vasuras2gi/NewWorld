@@ -1,3 +1,4 @@
+import { lampsOffByDay } from '../engine/GfxShared';
 import * as THREE from 'three';
 import { propMaterial, roadLampGeometry } from './Props';
 import { getTerrainHeight, registerBridgeZone, riverInfluence, registerRoadCorridor, enableCorridors, MOUNTAIN_TOWNS } from './Terrain';
@@ -57,11 +58,21 @@ function createAsphaltTexture(variant = 'avenue') {
     const rn = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
     ctx.fillStyle = '#4a4b4a';
     ctx.fillRect(0, 0, W, 512);
-    for (let i = 0; i < 90; i++) { // mottled patches of old concrete / dirt / tar
+    // soft stain: a few faded spots on top of each other, so there is no outline and no clean shape
+    const stain = (x, y, rx, ry, rgb, a) => {
+      for (let k = 0; k < 4; k++) {
+        const r = 0.5 + rn() * 0.5, px = x + (rn() - 0.5) * rx, py = y + (rn() - 0.5) * ry;
+        ctx.save(); ctx.translate(px, py); ctx.scale(rx * r, ry * r);
+        const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+        g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(0.45, `rgba(${rgb},${a * 0.55})`); g.addColorStop(1, `rgba(${rgb},0)`);
+        ctx.fillStyle = g; ctx.fillRect(-1, -1, 2, 2); ctx.restore();
+      }
+    };
+    for (let i = 0; i < 46; i++) { // old concrete / dirt / tar, one running into the other
       const g = rn();
-      ctx.fillStyle = g < 0.35 ? 'rgba(90,70,45,0.22)' : g < 0.7 ? 'rgba(25,25,25,0.2)' : 'rgba(150,150,140,0.14)';
-      ctx.fillRect(rn() * W, rn() * 512, 8 + rn() * 38, 6 + rn() * 60);
+      stain(rn() * W, rn() * 512, 10 + rn() * 26, 14 + rn() * 46, g < 0.35 ? '90,70,45' : g < 0.7 ? '25,25,25' : '150,150,140', g < 0.7 ? 0.14 : 0.09);
     }
+    for (let i = 0; i < 2600; i++) { const l = rn(); ctx.fillStyle = l < 0.55 ? 'rgba(0,0,0,0.16)' : 'rgba(200,192,175,0.13)'; ctx.fillRect(rn() * W, rn() * 512, 1, 1 + rn()); } // grit
     ctx.fillStyle = 'rgba(15,15,15,0.55)'; // central open drain
     ctx.fillRect(W * 0.5 - 4, 0, 8, 512);
     ctx.fillStyle = 'rgba(60,70,70,0.5)';
@@ -76,10 +87,7 @@ function createAsphaltTexture(variant = 'avenue') {
       ctx.stroke();
     }
     for (let i = 0; i < 16; i++) { // oil stains and tyre scuffs
-      ctx.fillStyle = 'rgba(10,10,12,0.32)';
-      ctx.beginPath();
-      ctx.ellipse(rn() * W, rn() * 512, 5 + rn() * 14, 8 + rn() * 26, 0, 0, Math.PI * 2);
-      ctx.fill();
+      stain(rn() * W, rn() * 512, 3 + rn() * 7, 5 + rn() * 14, '10,10,12', 0.2);
     }
     const edge = ctx.createLinearGradient(0, 0, W, 0); // grime / trash line along the walls
     edge.addColorStop(0, 'rgba(25,20,12,0.75)');
@@ -405,7 +413,7 @@ export class RoadNetwork {
     this.highwayTex = createAsphaltTexture('highway');
     this.avenueTex = createAsphaltTexture('avenue');
     this.gullyTex = createAsphaltTexture('gully');
-    this.puddleMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.08, metalness: 0.0, transparent: true, opacity: 0.5, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    this.puddleMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.08, metalness: 0.0, transparent: true, opacity: 0, visible: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     this.puddleParts = [];
 
     this.highwayMat = new THREE.MeshStandardMaterial({
@@ -467,7 +475,7 @@ export class RoadNetwork {
       polygonOffsetUnits: -3,
     });
     this.sidewalkMat = new THREE.MeshStandardMaterial({
-      color: 0x99a0aa, // was 0xc6ccd6: pavements read as snow under the midday sun
+      color: 0xa09d96, // was 0xc6ccd6: pavements read as snow under the midday sun
       map: TextureFactory.getPavingTexture(),
       flatShading: true,
       roughness: 0.90,
@@ -478,10 +486,10 @@ export class RoadNetwork {
       roughness: 0.80,
       metalness: 0.16,
     });
-    this.glowMat = new THREE.MeshBasicMaterial({
+    this.glowMat = lampsOffByDay(new THREE.MeshBasicMaterial({
       vertexColors: true,
       toneMapped: false,
-    });
+    }));
 
     for (const m of [this.highwayMat, this.avenueMat, this.desiMat]) applySurface(m, 'road', m === this.avenueMat);
     applySurface(this.sidewalkMat, 'pave');

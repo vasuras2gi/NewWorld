@@ -34,17 +34,17 @@ export function buildParkourClips(C) {
   // ---------------------------------------------------------------- CLIMB (loop) ----
   // limbs are IK-planted on the wall; the clip supplies the torso / hip sway and a fallback limb cycle
   const climbA = P({
-    pelvisY: 0.83, pelvisZ: 0.05, pelvisX: 0.025, pelvis: [0.04, 0.12, 0.05], spine: [0.08, -0.14, -0.04], head: [-0.3, 0.1, 0],
+    pelvisY: 0.83, pelvisZ: 0.05, pelvisX: 0.025, pelvis: [0.05, 0.16, 0.09], spine: [0.02, -0.2, -0.1], head: [-0.42, 0.3, 0.05],
     leftArm: [2.95, 0, -0.22], lElbow: [0.2, 0, 0], rightArm: [2.0, 0, 0.3], rElbow: [1.5, 0, 0],
     leftLeg: [0.25, 0, -0.04], lKnee: [-0.3, 0, 0], rightLeg: [1.25, 0, 0.1], rKnee: [-1.5, 0, 0],
   });
   const climbM = P({
-    pelvisY: 0.8, pelvisZ: 0.07, pelvis: [0.06, 0, 0], spine: [0.1, 0, 0], head: [-0.34, 0, 0],
+    pelvisY: 0.8, pelvisZ: 0.09, pelvis: [0.1, 0, 0], spine: [-0.08, 0, 0], head: [-0.24, 0, 0],
     leftArm: [2.6, 0, -0.26], lElbow: [0.55, 0, 0], rightArm: [2.6, 0, 0.26], rElbow: [0.55, 0, 0],
     leftLeg: [0.8, 0, -0.06], lKnee: [-0.9, 0, 0], rightLeg: [0.8, 0, 0.06], rKnee: [-0.9, 0, 0],
   });
   const climbB = P({
-    pelvisY: 0.83, pelvisZ: 0.05, pelvisX: -0.025, pelvis: [0.04, -0.12, -0.05], spine: [0.08, 0.14, 0.04], head: [-0.3, -0.1, 0],
+    pelvisY: 0.83, pelvisZ: 0.05, pelvisX: -0.025, pelvis: [0.05, -0.16, -0.09], spine: [0.02, 0.2, 0.1], head: [-0.42, -0.3, -0.05],
     leftArm: [2.0, 0, -0.3], lElbow: [1.5, 0, 0], rightArm: [2.95, 0, 0.22], rElbow: [0.2, 0, 0],
     leftLeg: [1.25, 0, -0.1], lKnee: [-1.5, 0, 0], rightLeg: [0.25, 0, 0.04], rKnee: [-0.3, 0, 0],
   });
@@ -214,6 +214,73 @@ export function buildParkourClips(C) {
   PK("pk_balwalk", "Balance Walk", 1, [K(0, tight(1), LIN), K(0.25, pass(1), LIN), K(0.5, tight(-1), LIN), K(0.75, pass(-1), LIN), K(1, tight(1), LIN)], true);
   // nearly over: the arms wheel, one leg comes off
   PK("pk_teeter", "Teeter", 0.8, [0, 0.25, 0.5, 0.75, 1].map((t) => { const a = Math.sin(t * Math.PI * 2), o = Math.cos(t * Math.PI * 2); return K(t, P({ pelvisY: 0.8, spine: [0.1 - 0.22 * o, 0, 0.1 * a], head: [0.05, 0, 0], leftArm: [1.1 + 1.1 * a, 0, -1.1], lElbow: [0.3, 0, 0], rightArm: [1.1 - 1.1 * a, 0, 1.1], rElbow: [0.3, 0, 0], leftLeg: [0.15, 0, -0.03], lKnee: [-0.35, 0, 0], rightLeg: [0.1 + 0.3 * Math.max(0, o), 0, 0.12 + 0.18 * Math.max(0, a)], rKnee: [-0.35 - 0.3 * Math.max(0, o), 0, 0] })); }), true);
+
+  // ---------------------------------------------------------------- MORE WAYS UP AND DOWN A BARE WALL ----
+  const both = (id, name, d, keys) => { PK(id + "_r", name + " (R)", d, keys); PK(id + "_l", name + " (L)", d, keys.map((k) => ({ ...k, pose: mirror(k.pose) }))); };
+  const loop4 = (a, m) => [K(0, a), K(0.25, m), K(0.5, mirror(a)), K(0.75, m), K(1, a)];
+  // in a hurry: the whole side stretches after the hand, the trunk snakes
+  PK("pk_climbfast", "Wall Climb, fast", 1.1, loop4(
+    P({ ...climbA, pelvisY: 0.86, pelvis: [0.02, 0.26, 0.16], spine: [-0.06, -0.3, -0.18], head: [-0.5, 0.16, 0.08] }),
+    P({ ...climbM, pelvisY: 0.77, pelvisZ: 0.13, pelvis: [0.14, 0, 0], spine: [-0.2, 0, 0], head: [-0.34, 0, 0] })), true);
+  // down: he looks past his shoulder for the next foothold
+  PK("pk_climbdown", "Wall Climb, down", 1.1, loop4(
+    P({ ...climbA, pelvisY: 0.8, pelvisZ: 0.1, pelvis: [0.1, 0.2, 0.06], spine: [-0.04, 0.16, -0.06], head: [0.5, 0.62, 0.1] }),
+    P({ ...climbM, pelvisY: 0.77, pelvisZ: 0.12, head: [0.42, 0, 0] })), true);
+  // over the edge: a heel first, then he rolls up over that leg
+  const EDGE = { spine: [0.04, 0, 0], head: [-0.32, 0, 0], leftArm: [3.0, 0, -0.2], lElbow: [0.25, 0, 0], rightArm: [3.0, 0, 0.2], rElbow: [0.25, 0, 0] };
+  both("pk_legup", "Heel over the Edge", 1, [
+    K(0.0, P({ ...EDGE, leftLeg: [0.2, 0, -0.05], lKnee: [-0.4, 0, 0], rightLeg: [0.3, 0, 0.1], rKnee: [-0.6, 0, 0] })),
+    K(0.22, P({ ...EDGE, spine: [0.05, 0, -0.12], leftLeg: [0.3, 0, -0.08], lKnee: [-0.5, 0, 0], rightLeg: [0.9, 0, 0.55], rKnee: [-1.0, 0, 0] })),
+    K(0.42, P({ pelvisY: 0.86, pelvis: [0, -0.15, 0.2], spine: [-0.25, -0.1, -0.2], head: [-0.05, 0, 0.1], leftArm: [2.1, 0, -0.25], lElbow: [1.8, 0, 0], rightArm: [1.9, 0, 0.3], rElbow: [1.6, 0, 0], leftLeg: [0.0, 0, -0.1], lKnee: [-0.35, 0, 0], rightLeg: [1.5, 0, 0.95], rKnee: [-1.1, 0, 0] })),
+    K(0.62, P({ pelvisY: 0.74, pelvis: [-0.1, -0.2, 0.12], spine: [-0.6, -0.1, -0.1], head: [0.3, 0, 0], leftArm: [1.1, 0, -0.2], lElbow: [0.5, 0, 0], rightArm: [1.0, 0, 0.3], rElbow: [0.6, 0, 0], leftLeg: [0.15, 0, -0.3], lKnee: [-1.1, 0, 0], rightLeg: [1.7, 0, 0.5], rKnee: [-2.0, 0, 0] })),
+    K(0.8, P({ pelvisY: 0.6, spine: [-0.45, 0, 0], head: [0.2, 0, 0], leftArm: [0.6, 0, -0.25], lElbow: [0.6, 0, 0], rightArm: [1.2, 0, 0.1], rElbow: [0.9, 0, 0], leftLeg: [0.35, 0, -0.08], lKnee: [-1.5, 0, 0], rightLeg: [1.35, 0, 0.12], rKnee: [-1.5, 0, 0] })),
+    K(1.0, P({ pelvisY: 0.82, spine: [-0.14, 0, 0], leftArm: [0.1, 0, -0.1], lElbow: [0.35, 0, 0], rightArm: [0.2, 0, 0.1], rElbow: [0.4, 0, 0], leftLeg: [-0.1, 0, 0], lKnee: [-0.25, 0, 0], rightLeg: [0.25, 0, 0], rKnee: [-0.35, 0, 0] })),
+  ]);
+  // tired: chest on the edge, a wriggle, one knee, a hand on it to stand up
+  PK("pk_bellyup", "Chest over the Edge", 1, [
+    K(0.0, P({ ...EDGE, leftLeg: [0.1, 0, -0.05], lKnee: [-0.3, 0, 0], rightLeg: [0.0, 0, 0.05], rKnee: [-0.4, 0, 0] })),
+    K(0.24, P({ ...EDGE, head: [-0.45, 0, 0], lElbow: [0.6, 0, 0], rElbow: [0.6, 0, 0], leftLeg: [0.6, 0, -0.1], lKnee: [-0.9, 0, 0], rightLeg: [0.1, 0, 0.08], rKnee: [-0.4, 0, 0] })),
+    K(0.48, P({ pelvisY: 0.84, pelvis: [-0.2, 0.1, 0], spine: [-0.75, 0.08, 0], head: [0.55, 0.1, 0], leftArm: [1.9, 0, -0.5], lElbow: [1.9, 0, 0], rightArm: [2.1, 0, 0.5], rElbow: [1.7, 0, 0], leftLeg: [-0.1, 0, -0.1], lKnee: [-0.5, 0, 0], rightLeg: [-0.25, 0, 0.15], rKnee: [-0.9, 0, 0] })),
+    K(0.64, P({ pelvisY: 0.66, pelvis: [-0.35, 0, 0.06], spine: [-0.8, 0, 0], head: [0.6, 0, 0], leftArm: [1.5, 0, -0.2], lElbow: [0.35, 0, 0], rightArm: [1.5, 0, 0.2], rElbow: [0.35, 0, 0], leftLeg: [0.1, 0, -0.1], lKnee: [-1.5, 0, 0], rightLeg: [1.8, 0, 0.35], rKnee: [-2.1, 0, 0] })),
+    K(0.84, P({ pelvisY: 0.58, spine: [-0.45, 0, 0], head: [0.3, 0, 0], leftArm: [0.1, 0, -0.2], lElbow: [0.5, 0, 0], rightArm: [1.0, 0, -0.05], rElbow: [0.75, 0, 0], leftLeg: [0.2, 0, -0.05], lKnee: [-1.6, 0, 0], rightLeg: [1.45, 0, 0.08], rKnee: [-1.5, 0, 0] })),
+    K(1.0, P({ pelvisY: 0.82, spine: [-0.18, 0, 0], head: [0.05, 0, 0], leftArm: [0.05, 0, -0.1], lElbow: [0.35, 0, 0], rightArm: [0.3, 0, 0.05], rElbow: [0.5, 0, 0], leftLeg: [-0.1, 0, 0], lKnee: [-0.25, 0, 0], rightLeg: [0.25, 0, 0], rKnee: [-0.35, 0, 0] })),
+  ]);
+
+  // ---------------------------------------------------------------- THREE MORE VAULTS ----
+  // side on: the near hand down, the near leg over, the other after it
+  both("pk_lazy", "Lazy Vault", 0.62, [
+    K(0.0, P(RUN0), FO),
+    K(0.22, P({ pelvisY: 0.88, spine: [-0.2, -0.1, -0.12], head: [0.1, 0, 0], leftArm: [0.7, 0, -0.6], lElbow: [0.8, 0, 0], rightArm: [0.9, 0, 0.3], rElbow: [0.2, 0, 0], leftLeg: [-0.3, 0, -0.1], lKnee: [-0.5, 0, 0], rightLeg: [1.5, 0, 0.1], rKnee: [-0.5, 0, 0] })),
+    K(0.46, P({ pelvisY: 0.92, spine: [-0.1, -0.1, -0.16], head: [0.05, 0, 0], leftArm: [0.9, 0, -0.5], lElbow: [0.6, 0, 0], rightArm: [0.1, 0, 0.35], rElbow: [0.15, 0, 0], leftLeg: [1.45, 0, -0.1], lKnee: [-0.6, 0, 0], rightLeg: [1.25, 0, 0.1], rKnee: [-0.25, 0, 0] })),
+    K(0.7, P({ pelvisY: 0.86, spine: [-0.2, 0, 0], leftArm: [0.1, 0, -0.3], lElbow: [0.3, 0, 0], rightArm: [0.5, 0, 0.6], rElbow: [0.8, 0, 0], leftLeg: [1.1, 0, -0.05], lKnee: [-0.9, 0, 0], rightLeg: [0.3, 0, 0], rKnee: [-0.2, 0, 0] })),
+    K(1.0, P(RUN1)),
+  ]);
+  // one leg shoots over, the other follows, both hands throw him off behind
+  both("pk_thief", "Thief Vault", 0.6, [
+    K(0.0, P(RUN0), FO),
+    K(0.24, P({ pelvisY: 0.9, spine: [-0.05, 0, 0], head: [-0.1, 0, 0], leftArm: [0.9, 0, -0.5], lElbow: [0.6, 0, 0], rightArm: [0.8, 0, 0.35], rElbow: [0.25, 0, 0], leftLeg: [1.6, 0, -0.1], lKnee: [-0.15, 0, 0], rightLeg: [0.2, 0, 0.1], rKnee: [-1.5, 0, 0] })),
+    K(0.48, P({ pelvisY: 0.92, spine: [-0.15, 0, 0], head: [-0.05, 0, 0], leftArm: [-0.6, 0, -0.25], lElbow: [0.15, 0, 0], rightArm: [-0.6, 0, 0.25], rElbow: [0.15, 0, 0], leftLeg: [1.45, 0, -0.06], lKnee: [-0.15, 0, 0], rightLeg: [1.75, 0, 0.06], rKnee: [-1.9, 0, 0] })),
+    K(0.72, P({ pelvisY: 0.88, spine: [-0.28, 0, 0], leftArm: [-0.5, 0, -0.5], lElbow: [0.5, 0, 0], rightArm: [-0.2, 0, 0.5], rElbow: [0.6, 0, 0], leftLeg: [0.5, 0, 0], lKnee: [-0.2, 0, 0], rightLeg: [1.35, 0, 0], rKnee: [-1.5, 0, 0] })),
+    K(1.0, P(RUN1)),
+  ]);
+  // across something wide on one hip, legs out in front
+  both("pk_hipslide", "Hip Slide", 0.7, [
+    K(0.0, P(RUN0), FO),
+    K(0.26, P({ pelvisY: 0.88, pelvis: [0.15, 0, 0], spine: [0.0, 0, -0.1], head: [-0.15, 0, 0], leftArm: [0.9, 0, -0.9], lElbow: [0.5, 0, 0], rightArm: [0.1, 0, 0.4], rElbow: [0.15, 0, 0], leftLeg: [1.4, 0, -0.1], lKnee: [-0.3, 0, 0], rightLeg: [1.25, 0, 0.05], rKnee: [-0.9, 0, 0] })),
+    K(0.5, P({ pelvisY: 0.86, pelvis: [0.25, 0, 0], spine: [-0.05, 0, -0.14], head: [-0.15, 0, 0], leftArm: [0.7, 0, -1.2], lElbow: [0.4, 0, 0], rightArm: [-0.5, 0, 0.35], rElbow: [0.15, 0, 0], leftLeg: [1.35, 0, -0.1], lKnee: [-0.1, 0, 0], rightLeg: [1.3, 0, 0.05], rKnee: [-0.45, 0, 0] })),
+    K(0.76, P({ pelvisY: 0.82, spine: [-0.35, 0, 0], leftArm: [0.3, 0, -0.7], lElbow: [0.7, 0, 0], rightArm: [-0.4, 0, 0.5], rElbow: [0.6, 0, 0], leftLeg: [0.5, 0, 0], lKnee: [-0.4, 0, 0], rightLeg: [1.0, 0, 0], rKnee: [-1.0, 0, 0] })),
+    K(1.0, P(RUN1)),
+  ]);
+
+  // ---------------------------------------------------------------- TWO MORE SHAPES FOR A FLIP ----
+  const FL0 = { pelvisY: 0.84, spine: [-0.1, 0, 0], leftArm: [2.6, 0, -0.3], lElbow: [0.3, 0, 0], rightArm: [2.6, 0, 0.3], rElbow: [0.3, 0, 0], leftLeg: [0.1, 0, 0], lKnee: [-0.3, 0, 0], rightLeg: [0.0, 0, 0], rKnee: [-0.3, 0, 0] };
+  const FL1 = { pelvisY: 0.82, spine: [-0.15, 0, 0], leftArm: [0.7, 0, -0.8], lElbow: [0.4, 0, 0], rightArm: [0.7, 0, 0.8], rElbow: [0.4, 0, 0], leftLeg: [0.45, 0, -0.06], lKnee: [-0.6, 0, 0], rightLeg: [0.35, 0, 0.06], rKnee: [-0.6, 0, 0] };
+  // straight as a plank, arms wrapped across the chest, a full turn round his own length
+  const WRAP = { pelvisY: 0.84, spine: [0.05, 0, 0], head: [-0.05, 0.3, 0], leftArm: [0.95, 0, 0.45], lElbow: [1.9, 0, 0], rightArm: [0.85, 0, -0.45], rElbow: [2.0, 0, 0], leftLeg: [0.02, 0, 0.03], lKnee: [-0.08, 0, 0], rightLeg: [0.02, 0, -0.03], rKnee: [-0.08, 0, 0] };
+  PK("pk_twist", "Full Twist", 0.72, [K(0, P(FL0)), K(0.24, P(WRAP)), K(0.72, P(WRAP)), K(1, P(FL1))]);
+  // folded at the hips, legs straight, hands behind the knees
+  const PIKE = { pelvisY: 0.86, spine: [-0.75, 0, 0], head: [0.1, 0, 0], leftArm: [1.75, 0, -0.1], lElbow: [0.35, 0, 0], rightArm: [1.75, 0, 0.1], rElbow: [0.35, 0, 0], leftLeg: [1.95, 0, -0.03], lKnee: [-0.1, 0, 0], rightLeg: [1.95, 0, 0.03], rKnee: [-0.1, 0, 0] };
+  PK("pk_pike", "Pike Flip", 0.72, [K(0, P(FL0)), K(0.3, P(PIKE)), K(0.66, P(PIKE)), K(1, P(FL1))]);
 
   // ---------------------------------------------------------------- RUN UP A WALL ----
   PK("pk_wallup", "Wall Run Up", 0.46, [

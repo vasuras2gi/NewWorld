@@ -1,3 +1,4 @@
+import { lampsOffByDay } from '../engine/GfxShared';
 import * as THREE from 'three';
 
 const _m4 = new THREE.Matrix4();
@@ -27,10 +28,10 @@ export class CityDetailBuilder {
       roughness: 0.82,
       metalness: 0.14,
     });
-    this.glowMat = new THREE.MeshBasicMaterial({
+    this.glowMat = lampsOffByDay(new THREE.MeshBasicMaterial({
       vertexColors: true,
       toneMapped: false,
-    });
+    }));
   }
 
   static mergeList(parts, material) {

@@ -47,7 +47,7 @@ export class DayNightCycle {
     this.dayHemiGroundWarm = new THREE.Color(0x4a3b2c); // sunlit ground bouncing warm light into the shadows
     this.moonColorNight = new THREE.Color(0x7fa6e8);
 
-    this.dayHemiSky = new THREE.Color(0xddeeff);
+    this.dayHemiSky = new THREE.Color(0xecf0f4);
     this.nightHemiSky = new THREE.Color(0x44608f);
     this.dayHemiGround = new THREE.Color(0x2a2a2a);
     this.nightHemiGround = new THREE.Color(0x1a1f2e);
