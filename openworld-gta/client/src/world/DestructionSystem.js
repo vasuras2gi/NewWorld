@@ -136,7 +136,7 @@ export class DestructionSystem {
   impactDust(pos) {
     for (let i = 0; i < 5; i++) {
       const a = i * 1.257;
-      this.groundPuff(pos.x, pos.y, pos.z, Math.sin(a) * 1.45, Math.cos(a) * 1.45, 0.86, 0.32);
+      this.groundPuff(pos.x, pos.y, pos.z, Math.sin(a) * 1.45, Math.cos(a) * 1.45, 0.6, 0.15);
     }
   }
 

@@ -2306,15 +2306,16 @@ export class GameEngine {
     this._dustAirborne = !driving && !P.isGrounded && P.vy < -3;
     if (!fx.dryGround || this.carjackSeq || this.isWasted) return;
     if (driving ? c.isAirVehicle() || c.isAirborne || c.bikeDown : !P.isGrounded || P.inCover) return;
-    if (landed) fx.impactDust(pos);
     this._dustWait = (this._dustWait || 0) - delta;
-    if (this._dustWait > 0) return;
+    if (this._dustWait > 0 && !landed) return;
     const speed = driving ? Math.abs(c.speed) : Math.hypot(P.vx, P.vz);
-    if (speed < (driving ? 5 : 3.8)) return;
+    if (speed < (driving ? 5 : 3.8) && !landed) return;
     const { x, y, z } = pos;
     const district = getDistrict(Math.floor(x / cm.chunkSize), Math.floor(z / cm.chunkSize));
     const loose = district === "desert" || district === "slums" || district === "industrial" ||
       (!cm.roadNetwork.isNearCurvedRoad(x, z, 0) && Math.abs(y - getTerrainHeight(x, z)) < 0.24);
+    if (!driving && !loose) return; // shoes raise no dust off paving or tar
+    if (landed) fx.impactDust(pos);
     const yaw = driving ? c.heading : P.heading, sx = Math.sin(yaw), sz = Math.cos(yaw);
     const budget = this.quality === 0 ? 1.6 : 1;
     if (driving) {
