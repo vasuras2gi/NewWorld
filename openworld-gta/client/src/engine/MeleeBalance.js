@@ -83,6 +83,21 @@ export function receiveBlow(actor, now, yaw, hit, recovery, roll = Math.random) 
   };
 }
 
+// ---- the player only: a crowd must not keep him on the floor. While protected, blows still hurt
+// but do not stagger him, knock him down or cut off his own move, so he can answer.
+export const shrugsOff = (actor, now) => now < (actor.armourUntil ?? 0);
+
+export function giveArmour(actor, now, seconds) {
+  actor.armourUntil = Math.max(actor.armourUntil ?? 0, now + seconds);
+  actor.balance = actor.lastStagger = null;
+}
+
+/** Call for every blow that did stagger him. Two close together buy him time to hit back. */
+export function countStagger(actor, now, duration) {
+  if (actor.lastStagger != null && now - actor.lastStagger < 2.5) giveArmour(actor, now, duration + 2);
+  else actor.lastStagger = now;
+}
+
 // ---- reeling: one state on the AnimationController, used by the player, NPCs, police and gangs
 export function startDizzy(anim, { dirX, dirZ }, { duration, collapse }) {
   const d = Math.hypot(dirX, dirZ) || 1;

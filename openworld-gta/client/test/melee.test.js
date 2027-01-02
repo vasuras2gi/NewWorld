@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canGuard, dizzyLayer, duckAvoids, incomingHigh, meleeContact, receiveBlow, startDizzy, stumble } from '../src/engine/MeleeBalance.js';
+import { canGuard, countStagger, dizzyLayer, giveArmour, shrugsOff, duckAvoids, incomingHigh, meleeContact, receiveBlow, startDizzy, stumble } from '../src/engine/MeleeBalance.js';
 
 const jab = { dirX: 0, dirZ: 1, knockback: 8, hitZone: 'torso', moveId: 'punch_jab' };
 const hit = (actor, time, extra = {}, roll = () => 0.99) => receiveBlow(actor, time, 0, { ...jab, ...extra }, 4.5, roll);
@@ -111,4 +111,25 @@ test('he reels the way the blow pushed him and ends where the pose began', () =>
     assert.equal(anim.dizzy, null);
     assert.equal(stumble(anim), null);
   }
+});
+
+test('just after getting up he cannot be staggered, then he can again', () => {
+  const actor = {};
+  hit(actor, 0, { knockdown: true });
+  giveArmour(actor, 5, 3);
+  assert.equal(shrugsOff(actor, 5.1), true);
+  assert.equal(shrugsOff(actor, 7.9), true);
+  assert.equal(shrugsOff(actor, 8.1), false);
+});
+
+test('a crowd cannot stun him forever: the second stagger in a row buys him time', () => {
+  const actor = {};
+  countStagger(actor, 10, 0.4);
+  assert.equal(shrugsOff(actor, 10.5), false);
+  countStagger(actor, 10.8, 0.4);
+  assert.equal(shrugsOff(actor, 11.5), true);
+  assert.equal(shrugsOff(actor, 13.5), false);
+  countStagger(actor, 20, 0.4);
+  countStagger(actor, 24, 0.4); // far apart: an ordinary fight
+  assert.equal(shrugsOff(actor, 24.5), false);
 });

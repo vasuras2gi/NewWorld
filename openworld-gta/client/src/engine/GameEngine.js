@@ -1,4 +1,4 @@
-import { canGuard, duckAvoids, incomingHigh, receiveBlow, reelFrom } from "./MeleeBalance";
+import { canGuard, duckAvoids, incomingHigh, receiveBlow, reelFrom, shrugsOff, giveArmour, countStagger } from "./MeleeBalance";
 import { Navigation } from "../world/Navigation";
 import { TrialGate } from "../world/TrialGate";
 import { nearbyCounter, orderAt } from "../world/StreetRoutine";
@@ -1475,7 +1475,7 @@ export class GameEngine {
     this.damageFlash = 1.0;
     this.audio?.impact(1.2);
     this.camShake = Math.max(this.camShake, 0.14);
-    if (this.mode === "foot") { this.player.cancelGesture?.(true); if (!hole) this.player.anim.playImpact("impact_head_snap"); }
+    if (this.mode === "foot") { this.player.cancelGesture?.(true); if (!hole && !shrugsOff(this.player, this.npcs?.clock || 0)) this.player.anim.playImpact("impact_head_snap"); }
 
     if (this.playerHealth <= 0) {
       this.isWasted = true;
@@ -2348,7 +2348,9 @@ export class GameEngine {
       P.vz += info.dirZ;
       return;
     }
+    if (shrugsOff(P, this.npcs.clock || 0)) return; // it hurts, but he stays on his feet and keeps his move
     const reaction = receiveBlow(P, this.npcs.clock || 0, P.heading, info, 4.5);
+    countStagger(P, this.npcs.clock || 0, reaction.duration);
     P.interruptAttack();
     this.rmbHold = 0;
     this.hitStopTimer = Math.max(this.hitStopTimer, reaction.dazed ? 0.04 : 0.022);
@@ -2446,7 +2448,7 @@ export class GameEngine {
       P.vx = P.vz = P.vy = 0;
       P.anim.update(delta);
       const go = ["KeyW", "KeyA", "KeyS", "KeyD", "Space"].some((q) => I.isPressed(q));
-      if (k >= 1 || (k > 0.74 && go)) { if (k < 1) P.anim.stopOverlays(); this.carjackSeq = null; }
+      if (k >= 1 || (k > 0.74 && go)) { if (k < 1) P.anim.stopOverlays(); this.carjackSeq = null; giveArmour(P, this.npcs.clock || 0, 3); } // room to fight back
       return true;
     }
     if (seq.bike) { updateBikeEntry(this, delta, seq, () => this.completeCarjack(seq)); return true; }
